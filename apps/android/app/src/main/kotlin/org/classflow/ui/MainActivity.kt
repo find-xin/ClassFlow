@@ -62,7 +62,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleIntent(intent)
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+            // A user launch also repairs alarms that Android cleared during force-stop.
+            org.classflow.notifications.ReminderScheduler.requestRebuild(this, rearm = true)
+        }
         setContent {
             MainApp(
                 targetTab = targetTabState.value,

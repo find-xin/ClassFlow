@@ -94,48 +94,61 @@ final class MCPDesktopCommandReceiver {
     private weak var app: AppState?
     private let directory: URL
     private var observer: NSObjectProtocol?
-    private var timer: Timer?
-    private var inFlight: Set<UUID> = []
+    private var watcher: DispatchSourceFileSystemObject?
+    private var unacknowledgedRequests: Set<URL> = []
     private var isExecuting = false
+    private var isStopped = false
 
     init(app: AppState, directory: URL = MCPDesktopBridge.directory) {
         self.app = app
         self.directory = directory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        try? String(ProcessInfo.processInfo.processIdentifier).write(to: directory.appendingPathComponent("executor.pid"), atomically: true, encoding: .utf8)
         observer = DistributedNotificationCenter.default().addObserver(forName: MCPDesktopBridge.notification,
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.drain() }
             }
-        // Also handle cold launch, missed notifications, and requests arriving during a sync.
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.drain() }
-        }
+        watchMailbox()
+        try? String(ProcessInfo.processInfo.processIdentifier).write(to: directory.appendingPathComponent("executor.pid"), atomically: true, encoding: .utf8)
+        // A client may have written its request before launching the app.
         drain()
     }
 
-    func stop() {
-        timer?.invalidate()
-        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+    private func watchMailbox() {
+        let fd = Darwin.open(directory.path, O_EVTONLY | O_CLOEXEC)
+        guard fd >= 0 else { return } // The distributed notification can still trigger a drain.
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        source.setCancelHandler { _ = Darwin.close(fd) }
+        source.setEventHandler { [weak self] in
+            Task { @MainActor in self?.drain() }
+        }
+        watcher = source
+        source.activate()
     }
 
-    func drain() {
-        guard !isExecuting, let app else { return }
+    func stop() {
+        isStopped = true
+        watcher?.cancel()
+        watcher = nil
+        if let observer { DistributedNotificationCenter.default().removeObserver(observer); self.observer = nil }
+    }
+
+    private func drain() {
+        guard !isStopped, !isExecuting, let app else { return }
         let root = directory
         guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
-        for url in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where url.lastPathComponent.hasSuffix(".request.json") {
+        if !unacknowledgedRequests.isEmpty { unacknowledgedRequests.formIntersection(files) }
+        let requests = files.filter { $0.lastPathComponent.hasSuffix(".request.json") }
+        for url in requests.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard let data = try? Data(contentsOf: url),
                   let request = try? JSONDecoder().decode(MCPDesktopBridge.Request.self, from: data),
-                  url.lastPathComponent == "\(request.id).request.json",
-                  !inFlight.contains(request.id) else { continue }
+                  url.lastPathComponent == "\(request.id).request.json" else { continue }
             let responseURL = root.appendingPathComponent("\(request.id).response.json")
             if request.expiresAt < Date() {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
-            if FileManager.default.fileExists(atPath: responseURL.path) { continue }
-            inFlight.insert(request.id)
+            if unacknowledgedRequests.contains(url) || FileManager.default.fileExists(atPath: responseURL.path) { continue }
             isExecuting = true
             Task { @MainActor [weak self] in
                 let response: MCPDesktopBridge.Response
@@ -146,9 +159,15 @@ final class MCPDesktopCommandReceiver {
                 } catch {
                     response = .init(result: nil, error: error.localizedDescription)
                 }
-                if let data = try? JSONEncoder().encode(response) { try? data.write(to: responseURL, options: .atomic) }
-                self?.inFlight.remove(request.id)
+                do {
+                    try JSONEncoder().encode(response).write(to: responseURL, options: .atomic)
+                } catch {
+                    // A failed receipt does not authorize re-executing an already processed request.
+                    self?.unacknowledgedRequests.insert(url)
+                }
                 self?.isExecuting = false
+                // File changes may have been coalesced or delivered while the executor was busy.
+                self?.drain()
             }
             break
         }

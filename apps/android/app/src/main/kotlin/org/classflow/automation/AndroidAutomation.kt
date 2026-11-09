@@ -52,7 +52,7 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
     private fun toolError(message: String) = JSONObject().put("isError", true)
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
 
-    private data class CleanupPreview(val token: String, val started: Long, val plan: CalendarCancellationCleanup.Plan)
+    private data class CleanupPreview(val token: String, val started: Long, val fingerprint: String, val removeRedundant: Boolean)
     private var cleanupPreview: CleanupPreview? = null
 
     fun call(name: String, args: JSONObject): JSONObject {
@@ -60,16 +60,12 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
         val data = store.read()
         return when (name) {
             "preview_calendar_cancellation_cleanup" -> {
-                val events = CourseDataManager.deserializeSchedules(data.getJSONArray("events").toString())
-                val exceptions = CourseDataManager.deserializeExceptions(data.getJSONArray("exceptions").toString())
-                val courses = CourseDataManager.deserializeCourses(data.getJSONArray("courses").toString())
-                require(events.size == data.getJSONArray("events").length() && exceptions.size == data.getJSONArray("exceptions").length() &&
-                    courses.size == data.getJSONArray("courses").length()) { "无法完整读取维护数据" }
-                val plan = CalendarCancellationCleanup.preview(events, exceptions, courses.flatMap { it.schedules }.map { it.id }.toSet(),
-                    removeRedundant = args.optBoolean("remove_redundant", true))
+                val removeRedundant = args.optBoolean("remove_redundant", true)
+                val plan = cleanupPlan(data, removeRedundant)
                 val token = UUID.randomUUID().toString()
-                cleanupPreview = CleanupPreview(token, System.nanoTime(), plan)
-                val before = events.associateBy { it.id }
+                // Retain only a short fingerprint, not the entire timetable snapshot in the service.
+                cleanupPreview = CleanupPreview(token, System.nanoTime(), cleanupFingerprint(data), removeRedundant)
+                val before = plan.sourceEvents.associateBy { it.id }
                 val removed = plan.removed.groupBy { it.scheduleId.lowercase() }
                 val series = JSONArray(plan.affectedSeries.map { event ->
                     val dates = (event.excludedDates - before[event.id]?.excludedDates.orEmpty().toSet()) +
@@ -86,8 +82,10 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
                 require(args.getBoolean("confirmed") && pending != null && args.getString("preview_token") == pending.token &&
                     System.nanoTime() - pending.started < 600_000_000_000L) { "需要用户确认及有效预览；请重新预览。" }
                 cleanupPreview = null
-                if (pending.plan.migratedDates > 0 || pending.plan.removed.isNotEmpty()) store.applyCleanup(pending.plan)
-                JSONObject().put("applied", true).put("migrated_dates", pending.plan.migratedDates).put("removed_records", pending.plan.removed.size)
+                require(cleanupFingerprint(data) == pending.fingerprint) { "数据已变化，请重新预览后再清理。" }
+                val plan = cleanupPlan(data, pending.removeRedundant)
+                if (plan.migratedDates > 0 || plan.removed.isNotEmpty()) store.applyCleanup(plan)
+                JSONObject().put("applied", true).put("migrated_dates", plan.migratedDates).put("removed_records", plan.removed.size)
             }
             "get_status" -> JSONObject().put("platform", "android").put("executor", "this_device")
                 .put("today", LocalDate.now().toString()).put("totals", totals(data)).put("tool_count", contract.tools.length())
@@ -104,6 +102,25 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
             "batch_edit_items" -> batch(data, args)
             else -> throw IllegalArgumentException("未知工具")
         }
+    }
+
+    private fun cleanupFingerprint(data: JSONObject): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        for (kind in listOf("courses", "events", "exceptions")) {
+            hash.update(data.getJSONArray(kind).toString().toByteArray(Charsets.UTF_8))
+            hash.update(0.toByte())
+        }
+        return java.util.Base64.getEncoder().encodeToString(hash.digest())
+    }
+
+    private fun cleanupPlan(data: JSONObject, removeRedundant: Boolean): CalendarCancellationCleanup.Plan {
+        val events = CourseDataManager.deserializeSchedules(data.getJSONArray("events").toString())
+        val exceptions = CourseDataManager.deserializeExceptions(data.getJSONArray("exceptions").toString())
+        val courses = CourseDataManager.deserializeCourses(data.getJSONArray("courses").toString())
+        require(events.size == data.getJSONArray("events").length() && exceptions.size == data.getJSONArray("exceptions").length() &&
+            courses.size == data.getJSONArray("courses").length()) { "无法完整读取维护数据" }
+        return CalendarCancellationCleanup.preview(events, exceptions, courses.flatMap { it.schedules }.map { it.id }.toSet(),
+            removeRedundant = removeRedundant)
     }
 
     private fun totals(data: JSONObject): JSONObject = JSONObject().also { out ->

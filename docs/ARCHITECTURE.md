@@ -157,8 +157,8 @@ Every item returned is a concrete `TimelineItem`:
 
 ## 6. ChatGPT Automation (macOS)
 
-Local Work/Codex plugins and private Secure MCP Tunnel connections share the same
-stdio MCP server. The desktop AppState executes commands through a same-user,
+Local Work/Codex plugins, local Antigravity clients, and private Secure MCP Tunnel
+connections share the same stdio MCP server. The desktop AppState executes commands through a same-user,
 0700-protected mailbox and acknowledges results. MCP mutations enter the App's sync
 operation stream; cloud credentials remain in Keychain. Focus runtime state is kept
 in a separate local `focusSession`, never in timetable profile IDs or cloud payloads.

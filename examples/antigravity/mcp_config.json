@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "classflow": {
+      "command": "/Applications/ClassFlow.app/Contents/MacOS/ClassFlow",
+      "args": ["--mcp"]
+    }
+  }
+}

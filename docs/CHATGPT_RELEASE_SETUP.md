@@ -45,3 +45,7 @@ Claude 等其他支持 stdio MCP 的客户端可自行配置 `/Applications/Clas
 修复 GUI 隧道未沿用系统静态 HTTPS/SOCKS 代理造成的连接超时；状态同时检查云端轮询。连接时读取系统代理，修改代理后在 App 停止并重连；PAC 自动代理脚本暂不解析。
 
 批量工具仍为 `batch_edit_items`：operations 上限1000；selection按条件统一修改/删除/完成上限5000；日程导入上限2000。删除全部日程可一次提交 selection={kind:events,all:true}, action=delete，无需逐条查询和删除。更新 App 后请在 ChatGPT 原连接刷新工具，再新建聊天，以便加载新增参数。App不能修改ChatGPT每轮工具调用配额。
+
+## Google Antigravity
+
+同一台 Mac 上使用 ClassFlow 的 stdio MCP。配置路径和模板见 [接入指南](https://github.com/find-xin/ClassFlow/blob/main/docs/ANTIGRAVITY_INTEGRATION.md)。本地插件附件内也提供该指南和配置模板。当前 macOS 有 30 项工具，工具发现与对话写操作分别验收。

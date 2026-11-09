@@ -34,6 +34,7 @@ final class TunnelManager {
     @ObservationIgnored private let makeProcess: @MainActor () -> any TunnelChildProcess
     @ObservationIgnored private let readiness: @Sendable (URL) async -> Bool
     @ObservationIgnored private let pollInterval: Duration
+    @ObservationIgnored private let readyPollInterval: Duration
     @ObservationIgnored private var preparation: (any TunnelChildProcess)?
     @ObservationIgnored private var runtime: (any TunnelChildProcess)?
     @ObservationIgnored private var startTask: Task<Void, Never>?
@@ -50,7 +51,7 @@ final class TunnelManager {
          existingProfile: URL? = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/tunnel-client/classflow.yaml"),
          makeProcess: @escaping @MainActor () -> any TunnelChildProcess = { FoundationTunnelChild() },
          readiness: @escaping @Sendable (URL) async -> Bool = { url in await TunnelManager.probe(url) },
-         pollInterval: Duration = .seconds(2)) {
+         pollInterval: Duration = .seconds(2), readyPollInterval: Duration = .seconds(15)) {
         self.defaults = defaults
         self.secrets = secrets
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -60,6 +61,7 @@ final class TunnelManager {
         self.makeProcess = makeProcess
         self.readiness = readiness
         self.pollInterval = pollInterval
+        self.readyPollInterval = readyPollInterval
         self.configuration = TunnelConfiguration(
             tunnelID: defaults.string(forKey: "chatgpt_tunnel_id") ?? existingProfile.flatMap { TunnelConfiguration.existingTunnelID(profile: $0) } ?? "",
             clientPath: defaults.string(forKey: "chatgpt_tunnel_client_path") ?? TunnelConfiguration.detectedClientPath(),
@@ -200,19 +202,24 @@ final class TunnelManager {
     }
 
     private func monitor(token: UUID) async {
+        let readyMessage = "客户端已通过就绪检查，可以在 ChatGPT 中调用 ClassFlow。"
         while !Task.isCancelled && generation == token && runtime?.isRunning == true {
             var ready = false
             if let healthFile, let text = try? String(contentsOf: healthFile, encoding: .utf8),
                let url = TunnelLaunchPlan.healthBaseURL(text) { ready = await readiness(url) }
             guard !Task.isCancelled, generation == token else { return }
-            if ready { state = .ready; message = "客户端已通过就绪检查，可以在 ChatGPT 中调用 ClassFlow。" }
-            else {
-                state = .connecting
-                if message.isEmpty || message == "客户端已通过就绪检查，可以在 ChatGPT 中调用 ClassFlow。" {
+            if ready {
+                if state != .ready { state = .ready }
+                if message != readyMessage { message = readyMessage }
+            } else {
+                if state != .connecting { state = .connecting }
+                if message.isEmpty || message == readyMessage {
                     message = "隧道尚未连通 OpenAI；请检查网络、系统代理及隧道权限。"
                 }
             }
-            try? await Task.sleep(for: pollInterval)
+            let interval = ready ? readyPollInterval : pollInterval
+            do { try await Task.sleep(for: interval, tolerance: interval / 10) }
+            catch { return }
         }
     }
 

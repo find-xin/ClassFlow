@@ -1,18 +1,35 @@
 import SwiftUI
 import AppKit
+import ImageIO
 
 @MainActor
 final class WallpaperImageCache {
     static let shared = WallpaperImageCache()
     private let cache = NSCache<NSString, NSImage>()
 
+    init() { cache.countLimit = 1 }
+
     func image(for path: String) -> NSImage? {
         let key = path as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        guard FileManager.default.fileExists(atPath: path),
-              let img = NSImage(contentsOfFile: path) else {
+        // Decode a display-sized image directly, without retaining the full-resolution bitmap.
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        let thumbnailOptions = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 4096,
+            kCGImageSourceShouldCacheImmediately: true
+        ] as CFDictionary
+        let img: NSImage
+        if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, sourceOptions),
+           let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) {
+            img = NSImage(cgImage: pixels, size: .zero)
+        } else if let original = NSImage(contentsOfFile: path) {
+            // Retain support for formats that only AppKit can read.
+            img = original
+        } else {
             return nil
         }
         cache.setObject(img, forKey: key)

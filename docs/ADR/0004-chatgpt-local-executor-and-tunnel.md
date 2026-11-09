@@ -19,6 +19,9 @@ mailbox; AppState serially consumes commands and returns a completion/error resp
 Only the current user can access the mailbox. Requests expire, responses do not imply
 auto-retry, and all arguments are interpreted as tool data. AppState records domain
 changes into its existing sync engine before acknowledging them.
+The app listens for mailbox directory changes rather than polling while idle. It
+also checks on startup and after each command; distributed notifications remain
+available as a compatibility signal.
 
 Keep focus state as an optional, backward-compatible local runtime field. Store cloud
 credentials in Keychain and use a common preferences domain across binary entrypoints.
@@ -41,3 +44,6 @@ runtime key in Keychain; create a separate private profile that references its c
 environment. Allowlist inherited variables, drain and classify diagnostics without
 retaining raw output, and validate loopback health URLs before probing. Configuration
 creation and local ready checks remain separate from real ChatGPT tool-call acceptance.
+The app checks readiness every two seconds while connecting and every 15 seconds
+after readiness is confirmed. Process exit is handled separately, without waiting
+for the next readiness probe.

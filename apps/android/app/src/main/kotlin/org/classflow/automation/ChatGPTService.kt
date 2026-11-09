@@ -35,7 +35,6 @@ class ChatGPTService : Service() {
                 var failures = 0
                 while (isActive) {
                     try {
-                        ChatGPTConnection.report("正在连接")
                         val poll = request(tunnel, key, "poll?channel=main&limit=1&timeout_ms=15000")
                         ChatGPTConnection.report("云端轮询正常 · 等待 ChatGPT 调用")
                         failures = 0

@@ -514,3 +514,35 @@ build14 尝试将所有节次放入一个滚动列表项并将标题拆分到多
 Mac 桌面执行器及 Android 独立执行器新增只读预览和确认提交，工具分别为 30、6 项。10 分钟单次令牌绑定当前预览，提交沿用原生过期检查、备份和原子保存。确认参数由调用方声明，不是系统级确认。不自动同步。
 [VERIFIED] macOS 113 项、Android app 79 项通过，Mac stdio 30 工具协议通过。测试使用隔离数据，未执行真实清理。
 [UNVERIFIED] 未重新打包、安装或进行 ChatGPT 云端验收；此前安装包不包含新接口。
+
+### 2026-11-07 Android 2×2 小组件按时间推进（build22）
+
+2×2 原先只在重绘时按节次筛选未结束事项，且 15 分钟的宿主刷新配置低于平台支持的最小周期。改为从当前学期的本地数据投影，按真实时间选择进行中和下一项，并用一个非唤醒闹钟在开始、结束或午夜请求更新；活跃 Glance 会话订阅刷新信号。宿主定时更新作为后备。说明见 ANDROID_WIDGET_LAYOUT.md。
+
+[VERIFIED] Android app 83 项、hyperos-adapter 2 项测试通过，assembleRelease 成功；build22 APK 已写入 dist/，签名证书与 build21 一致，SHA256 验证通过。
+[UNVERIFIED] 未覆盖安装、未发布；HyperOS 真机后台时点刷新仍待观察。
+
+### 2026-11-07 Android 后台资源优化（build23）
+
+小组件或提醒唤醒进程时不再顺带构造 Room 或触发整套提醒重排。首次进入界面、重启、应用升级、系统时间/时区或精确权限变更仍恢复必要闹钟。提醒队列记录本机实例 ID 和触发时间，普通业务编辑仅更新变动的条目；收到一条提醒后只消费该条并核对本地数据，其他闹钟保留。每日补排不会因普通编辑而推迟，没有启用提醒的事项时取消补排。业务数据格式和通知规则保持原样。
+
+Android MCP 清理预览仅保留令牌、摘要及选项，不长期持有完整课表；提交重新读取、校验和计算。独立 ChatGPT 服务保持现有隧道轮询协议，空闲轮询不再来回更新“正在连接/已就绪”状态。自动同步和专注定时语义未改动。
+
+[VERIFIED] Android app 87 项、adapter 2 项，共 89 项通过；Release 构建、APK 版本码 23、签名证书与 build22 一致、SHA256 校验通过。build23 包含 build22 的 2×2 小组件修复。
+[UNVERIFIED] 未安装或发布；真机的后台内存、耗电变化和系统通知送达尚未测量。
+
+### 2026-11-08 macOS 后台资源优化（build20）
+
+桌面 MCP 执行器移除了每 250 毫秒扫描一次私有命令目录的定时器，改用目录变更事件。启动时检查已有请求，每条命令完成后继续检查队列，保留分布式通知作为兼容入口；执行结果写回失败时，本进程不会重放该请求。MCP 协议和工具列表未变。
+
+隧道尚未就绪时沿用约 2 秒的探测间隔，已就绪后约 15 秒检查一次，不重复写入相同的 UI 状态。进程退出仍由回调立即处理。学习页只在计时运行时刷新时钟；普通位图壁纸通过 ImageIO 以最长边 4096 像素解码并限制缓存数量，原图文件不改动。
+
+[VERIFIED] 核心 77 项、macOS 114 项、Foundation 5 组通过，覆盖 MCP 冷启动与连续提交、过期拒绝、避免重放、隧道掉线检测和壁纸缩放比例。`CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh` 生成 `dist/ClassFlow-1.2.0-macOS-arm64-build20.dmg` 和同名 ZIP，已核对 SHA256、DMG/ZIP 完整性、主 App 与 WidgetKit 的签名和版本，并对两份包中的主程序验证了 30 项 MCP 工具的 stdio 握手与发现。
+[UNVERIFIED] 未进行整机长时间待机功耗、CPU 或常驻内存对比，也未复测真实 ChatGPT 云端连接。未安装或发布。
+
+### 2026-11-09 Google Antigravity 本地接入
+
+提供 `examples/antigravity/mcp_config.json` 和 `docs/ANTIGRAVITY_INTEGRATION.md`。Antigravity 直接启动已安装的 ClassFlow `--mcp`，复用 Mac 桌面执行器，无需新增服务或重打包 App。普通 ChatGPT 的 Secure MCP Tunnel 独立配置。
+
+[VERIFIED] 本机 Antigravity 2.29.0 全局注册 `classflow` 后，界面显示 30 项工具已启用。以同一配置直连已安装的 macOS build 20，真实 stdio 工具发现及桌面执行器的只读 `get_status` 通过，未打印业务数据。
+[UNVERIFIED] 尚未从 Antigravity 对话发起业务工具调用，未测试由模型发起的编辑。

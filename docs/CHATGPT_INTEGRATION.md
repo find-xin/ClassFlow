@@ -10,6 +10,7 @@
 | 普通 ChatGPT 聊天 | Secure MCP Tunnel → 本机 stdio MCP → ClassFlow App | 隧道、运行凭据、对应组织与 ChatGPT 工作区权限、本机隧道进程在线 |
 
 模型是否在云端与工具在哪里执行是两个不同的问题。本地插件不能仅通过名称、SKILL.md 或任意 `ChatGPT/mcp.json` 配置文件，使云端会话获得本机执行能力。
+Google Antigravity 可在同一台 Mac 上直接使用 stdio MCP，参见 [Antigravity 接入指南](ANTIGRAVITY_INTEGRATION.md)。
 
 官方参考：
 - [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)

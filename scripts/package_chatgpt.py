@@ -24,6 +24,8 @@ def package(root: Path, output: Path) -> list[Path]:
         'scripts/install_mcp.sh': root / 'scripts/install_mcp.sh',
         'README.md': root / 'docs/CHATGPT_RELEASE_SETUP.md',
         'docs/CHATGPT_INTEGRATION.md': root / 'docs/CHATGPT_INTEGRATION.md',
+        'docs/ANTIGRAVITY_INTEGRATION.md': root / 'docs/ANTIGRAVITY_INTEGRATION.md',
+        'examples/antigravity/mcp_config.json': root / 'examples/antigravity/mcp_config.json',
         'LICENSE': root / 'LICENSE',
     })
     # Read and validate everything before writing any artifact. Never traverse user configuration.

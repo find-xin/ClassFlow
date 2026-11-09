@@ -27,7 +27,10 @@ class ChatGPTReleaseTests(unittest.TestCase):
             with ZipFile(archive) as bundle:
                 self.assertIsNone(bundle.testzip())
                 names = bundle.namelist()
-                self.assertEqual(len(names), 8)
+                self.assertEqual(len(names), 10)
+                config = json.loads(bundle.read("ClassFlow-Local-Plugin/examples/antigravity/mcp_config.json"))
+                self.assertEqual(config["mcpServers"]["classflow"]["args"], ["--mcp"])
+                self.assertIn("ClassFlow-Local-Plugin/docs/ANTIGRAVITY_INTEGRATION.md", names)
                 self.assertIn('ClassFlow-Local-Plugin/plugins/classflow/.mcp.json', names)
                 self.assertIn('ClassFlow-Local-Plugin/plugins/classflow/.codex-plugin/plugin.json', names)
                 wrapper = bundle.getinfo('ClassFlow-Local-Plugin/plugins/classflow/scripts/classflow-mcp')

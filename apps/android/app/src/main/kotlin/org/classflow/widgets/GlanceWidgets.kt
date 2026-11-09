@@ -1,9 +1,14 @@
 package org.classflow.widgets
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,16 +57,23 @@ class NextClassGlanceWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val settings = SettingsManager.loadSettings(context)
-        val widgetData = WidgetDataManager.loadWidgetData(context)
-        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val isDark = when (settings.themeMode) {
-            "dark" -> true
-            "light" -> false
-            else -> systemDark
-        }
-
+        val initialRevision = NextClassWidgetRefresh.revision.value
+        val initial = NextClassWidgetRefresh.load(context)
         provideContent {
+            val snapshot by produceState(initial) {
+                // updateAll does not restart a running Glance session; observe invalidations.
+                NextClassWidgetRefresh.revision.collect { revision ->
+                    if (revision != initialRevision) {
+                        value = withContext(Dispatchers.IO) { NextClassWidgetRefresh.load(context) }
+                    }
+                }
+            }
+            val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val isDark = when (snapshot.themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
+            }
             val cardBg = if (isDark) Color(0xF0181A24) else Color(0xF8FFFFFF)
             val semesterColor = if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B5563)
             val dateColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
@@ -69,68 +81,25 @@ class NextClassGlanceWidget : GlanceAppWidget() {
             val titleColor = if (isDark) Color.White else Color(0xFF111827)
             val subtextColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
 
-            val cal = Calendar.getInstance()
-            val todayWeekday = when (cal.get(Calendar.DAY_OF_WEEK)) {
-                Calendar.MONDAY -> 1
-                Calendar.TUESDAY -> 2
-                Calendar.WEDNESDAY -> 3
-                Calendar.THURSDAY -> 4
-                Calendar.FRIDAY -> 5
-                Calendar.SATURDAY -> 6
-                Calendar.SUNDAY -> 7
-                else -> 1
-            }
-            val todayDateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            val todayDateStr = todayDateFormat.format(cal.time)
-            val month = cal.get(Calendar.MONTH) + 1
-            val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
-            val weekdayName = when (todayWeekday) {
-                1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"; 5 -> "周五"; 6 -> "周六"; else -> "周日"
-            }
-
-            val curHour = cal.get(Calendar.HOUR_OF_DAY)
-            val curMin = cal.get(Calendar.MINUTE)
-            val currentTimeStr = String.format(java.util.Locale.getDefault(), "%02d:%02d", curHour, curMin)
-
-            val hasDatesInCache = widgetData.items.any { it.date.isNotBlank() }
-            val rawTodayItems = if (hasDatesInCache) {
-                widgetData.items.filter { it.date == todayDateStr && it.isCurrentWeek }.sortedBy { it.startSection }
-            } else {
-                val byWeek = widgetData.items.filter { (it.weekNumber == widgetData.currentWeek || it.weekNumber == 0) && it.dayOfWeek == todayWeekday && it.isCurrentWeek }
-                if (byWeek.isNotEmpty()) byWeek.sortedBy { it.startSection }
-                else widgetData.items.filter { it.dayOfWeek == todayWeekday && it.isCurrentWeek }.sortedBy { it.startSection }
-            }
-
-            // Filter out past/expired events (where endTime <= currentTimeStr)
-            val upcomingTodayItems = rawTodayItems.filter { occ ->
-                val endT = extractTime(occ.endTime)
-                if (endT.isNotBlank()) {
-                    endT > currentTimeStr
-                } else {
-                    val startT = extractTime(occ.startTime)
-                    if (startT.isNotBlank()) startT >= currentTimeStr
-                    else true
-                }
-            }
-
-            val todayItems = if (upcomingTodayItems.isNotEmpty()) {
-                upcomingTodayItems.map { occ ->
-                    val locationText = listOfNotNull(occ.teacher, occ.classroom).filter { it.isNotBlank() }.joinToString(" ")
-                    val fallbackLocation = if (occ.isSchedule && locationText.isBlank()) "日程安排" else locationText
+            val month = snapshot.now.monthValue
+            val dayOfMonth = snapshot.now.dayOfMonth
+            val weekdayName = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[snapshot.now.dayOfWeek.value - 1]
+            val todayItems = if (snapshot.plan.entries.isNotEmpty()) {
+                snapshot.plan.entries.map { entry ->
+                    val occ = entry.item
+                    val location = listOfNotNull(occ.teacher, occ.location).filter { it.isNotBlank() }.joinToString(" ")
+                    val active = entry.start <= snapshot.now.toInstant()
                     GlanceCardItem(
                         title = occ.title,
-                        location = fallbackLocation,
-                        time = if (occ.startTime.isNotBlank()) "${occ.startTime} - ${occ.endTime}" else "第${occ.startSection}-${occ.endSection}节",
-                        accentColor = try {
-                            Color(android.graphics.Color.parseColor(occ.colorHex))
-                        } catch (_: Throwable) {
-                            Color(0xFF4F46E5)
-                        },
-                        isSchedule = occ.isSchedule,
+                        location = location.ifBlank { if (occ.calendarEventId != null) "日程安排" else "" },
+                        time = (if (active) "进行中 · " else "") +
+                            if (occ.isAllDay) "全天" else "${extractTime(occ.startTime)} - ${extractTime(occ.endTime)}",
+                        accentColor = Color(WidgetCardStyle.rgb(occ.color) or 0xff000000.toInt()),
+                        isSchedule = occ.calendarEventId != null,
                         occurrenceId = occ.id, week = occ.weekNumber
                     )
                 }
-            } else if (rawTodayItems.isNotEmpty()) {
+            } else if (snapshot.plan.hasTodayItems) {
                 listOf(
                     GlanceCardItem(
                         title = "今日课程与日程已结束",
@@ -172,7 +141,7 @@ class NextClassGlanceWidget : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = widgetData.semesterName.ifEmpty { "ClassFlow" },
+                            text = snapshot.semesterName.ifEmpty { "ClassFlow" },
                             style = TextStyle(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -715,6 +684,15 @@ internal fun widgetOccurrenceIntent(context: Context, occurrence: WidgetOccurren
 // Glance Receivers
 class NextClassWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NextClassGlanceWidget()
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        NextClassWidgetRefresh.invalidate()
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+    }
+
+    override fun onDisabled(context: Context) {
+        NextClassWidgetRefresh.cancel(context)
+        super.onDisabled(context)
+    }
 }
 
 class TodayClassesWidgetReceiver : GlanceAppWidgetReceiver() {

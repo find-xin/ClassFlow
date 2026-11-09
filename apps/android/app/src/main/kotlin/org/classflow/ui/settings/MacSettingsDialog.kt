@@ -813,7 +813,7 @@ private fun NotificationsSettingsView(
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) Thread { org.classflow.notifications.ReminderScheduler.rebuild(context) }.start()
+        if (granted) org.classflow.notifications.ReminderScheduler.requestRebuild(context)
     }
     var enableNotifications by remember { mutableStateOf(reminderPrefs.getBoolean("courses", true)) }
     var leadTime by remember { mutableStateOf(reminderPrefs.getInt("lead", 15).toString()) }
@@ -849,7 +849,7 @@ private fun NotificationsSettingsView(
                 Switch(checked = enableNotifications, onCheckedChange = {
                     enableNotifications = it
                     reminderPrefs.edit().putBoolean("courses", it).apply()
-                    Thread { org.classflow.notifications.ReminderScheduler.rebuild(context) }.start()
+                    org.classflow.notifications.ReminderScheduler.requestRebuild(context)
                 })
             }
 
@@ -871,7 +871,7 @@ private fun NotificationsSettingsView(
                                 .clickable {
                                     leadTime = min
                                     reminderPrefs.edit().putInt("lead", min.toInt()).apply()
-                                    Thread { org.classflow.notifications.ReminderScheduler.rebuild(context) }.start()
+                                    org.classflow.notifications.ReminderScheduler.requestRebuild(context)
                                 }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center

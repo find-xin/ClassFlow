@@ -85,4 +85,13 @@ class AndroidAutomationTest {
         assertEquals(0, store.data.getJSONArray("exceptions").length())
         assertEquals("2026-10-23", store.data.getJSONArray("events").getJSONObject(0).getJSONArray("excludedDates").getString(0))
     }
+    @Test fun cleanupFingerprintRejectsAChangedOccurrenceBeforeApplying() {
+        val store = Store()
+        val executor = executor(store)
+        val preview = executor.call("preview_calendar_cancellation_cleanup", JSONObject())
+        store.data.getJSONArray("events").put(JSONObject().put("id", "new-event"))
+        val apply = JSONObject().put("preview_token", preview.getString("preview_token")).put("confirmed", true)
+        assertThrows(IllegalArgumentException::class.java) { executor.call("apply_calendar_cancellation_cleanup", apply) }
+        assertEquals(0, store.commits)
+    }
 }

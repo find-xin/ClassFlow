@@ -10,7 +10,7 @@ import org.classflow.data.model.Course
 import org.classflow.data.model.ScheduleException
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.TimelineItem
-import org.classflow.widgets.NextClassGlanceWidget
+import org.classflow.widgets.NextClassWidgetRefresh
 import org.classflow.widgets.TodayClassesGlanceWidget
 import org.classflow.widgets.WeekTimetableGlanceWidget
 import org.json.JSONArray
@@ -265,11 +265,11 @@ object WidgetDataManager {
     }
 
     fun triggerWidgetUpdate(context: Context) {
+        NextClassWidgetRefresh.request(context)
         // Trigger Glance AppWidgets to update immediately
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 WeekTimetableGlanceWidget().updateAll(context)
-                NextClassGlanceWidget().updateAll(context)
                 TodayClassesGlanceWidget().updateAll(context)
             } catch (_: Throwable) {}
         }

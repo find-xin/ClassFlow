@@ -57,7 +57,13 @@ private final class TunnelChildFactory {
 private actor TunnelProbeSpy {
     var reachable = true
     var hits = 0
-    func probe(_ url: URL) -> Bool { hits += 1; return reachable }
+    var lastSuccess: ContinuousClock.Instant?
+    var lastFailure: ContinuousClock.Instant?
+    func probe(_ url: URL) -> Bool {
+        hits += 1
+        if reachable { lastSuccess = .now } else { lastFailure = .now }
+        return reachable
+    }
     func setReachable(_ value: Bool) { reachable = value }
 }
 
@@ -158,15 +164,17 @@ struct TunnelManagerTests {
         #expect(factory.children.isEmpty)
     }
 
-    @Test("Ready state follows health checks; duplicate start and stop are safe")
+    @Test("Ready state checks less frequently and still detects a disconnect")
     func lifecycle() async throws {
         let (root, defaults, executable) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let factory = TunnelChildFactory()
         let spy = TunnelProbeSpy()
         await spy.setReachable(false)
+        let readyInterval: Duration = .milliseconds(120)
         let manager = TunnelManager(defaults: defaults, secrets: MemoryTunnelSecrets(), root: root, mcpExecutable: executable, existingProfile: nil,
-                                    makeProcess: { factory.make() }, readiness: { await spy.probe($0) }, pollInterval: .milliseconds(10))
+                                    makeProcess: { factory.make() }, readiness: { await spy.probe($0) },
+                                    pollInterval: .milliseconds(10), readyPollInterval: readyInterval)
         defer { manager.shutdown() }
         #expect(manager.save(tunnelID: "tunnel_00000000000000000000000000000000", clientPath: executable.path, newKey: ""))
         manager.start()
@@ -177,6 +185,9 @@ struct TunnelManagerTests {
         try await waitFor { manager.state == .ready }
         await spy.setReachable(false)
         try await waitFor { manager.state == .connecting }
+        let lastSuccess = try #require(await spy.lastSuccess)
+        let lastFailure = try #require(await spy.lastFailure)
+        #expect(lastSuccess.duration(to: lastFailure) >= readyInterval)
         manager.stop()
         try await waitFor { manager.state == .stopped }
         #expect(factory.children.allSatisfy { !$0.isRunning })
@@ -270,7 +281,8 @@ struct TunnelManagerTests {
         let factory = TunnelChildFactory()
         let spy = TunnelProbeSpy()
         let manager = TunnelManager(defaults: defaults, secrets: MemoryTunnelSecrets(), root: root, mcpExecutable: executable, existingProfile: nil,
-                                    makeProcess: { factory.make() }, readiness: { await spy.probe($0) }, pollInterval: .milliseconds(10))
+                                    makeProcess: { factory.make() }, readiness: { await spy.probe($0) },
+                                    pollInterval: .milliseconds(10), readyPollInterval: .milliseconds(20))
         defer { manager.shutdown() }
         #expect(manager.save(tunnelID: "tunnel_00000000000000000000000000000000", clientPath: executable.path, newKey: ""))
         manager.start()

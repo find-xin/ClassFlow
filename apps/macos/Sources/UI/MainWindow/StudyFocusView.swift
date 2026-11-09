@@ -53,8 +53,6 @@ public struct StudyFocusView: View {
     }
     @State private var selectedSubTab: StudySubTab = .focusTimer
 
-    private let ticker = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
-
     public init(appState: AppState) {
         self.appState = appState
     }
@@ -145,9 +143,19 @@ public struct StudyFocusView: View {
         }
         .onAppear { restoreFocusSession() }
         .onChange(of: appState.focusSession) { _, _ in restoreFocusSession() }
-        .onReceive(ticker) { _ in
-            if isRunning {
+        .task(id: isRunning) {
+            guard isRunning else { return }
+            let clock = ContinuousClock()
+            let interval = Duration.seconds(1)
+            var nextTick = clock.now + interval
+            while isRunning && !Task.isCancelled {
+                do { try await clock.sleep(until: nextTick, tolerance: .milliseconds(100)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
                 handleTick()
+                // Keep a steady cadence without replaying missed UI updates after a long sleep.
+                nextTick += interval
+                if nextTick <= clock.now { nextTick = clock.now + interval }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("org.classflow.startFocusTimer"))) { notif in

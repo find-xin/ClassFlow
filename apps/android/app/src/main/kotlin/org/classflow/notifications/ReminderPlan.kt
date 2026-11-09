@@ -15,15 +15,16 @@ object ReminderPlan {
               courseEnabled: Boolean, courseOffset: Int, now: Long, zone: ZoneId): List<PlannedReminder> {
         val firstDay = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val currentWeek = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, java.util.Date(now))
-        val eventMap = events.associateBy { it.id }
+        val alertEvents = events.filter { !it.isAllDay && (it.alertMinutes ?: -1) >= 0 }
+        val eventMap = alertEvents.associateBy { it.id }
         val plans = mutableListOf<PlannedReminder>()
         for (week in currentWeek..minOf(semester.totalWeeks, currentWeek + 2)) {
             // Project each entity independently: the screen projection merges similarly named
             // cards, which must never erase an independent reminder.
-            val items = courses.flatMap { course ->
+            val items = (if (courseEnabled) courses else emptyList()).flatMap { course ->
                 TimelineProjection.projectOccurrences(listOf(course), emptyList(), week, currentWeek,
                     sections, semester.totalWeeks, false, semester.startDate, exceptions)
-            } + events.flatMap { event ->
+            } + alertEvents.flatMap { event ->
                 TimelineProjection.projectOccurrences(emptyList(), listOf(event), week, currentWeek,
                     sections, semester.totalWeeks, false, semester.startDate, exceptions)
             }

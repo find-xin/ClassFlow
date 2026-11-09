@@ -186,7 +186,7 @@ struct MCPAutomationTests {
         #expect(throws: Error.self) { try server.invokeTool(name: "add_task", arguments: ["title": "Do not write"]) }
         #expect(try Data(contentsOf: db.fileURL) == bytes)
     }
-    @Test("Desktop mailbox acknowledges once and rejects expired requests")
+    @Test("Desktop mailbox handles cold launch and atomic writes without polling or replay")
     @MainActor
     func mailboxAcknowledgement() async throws {
         let (_, db, root) = isolated()
@@ -194,28 +194,39 @@ struct MCPAutomationTests {
         let mailbox = root.appendingPathComponent("mailbox")
         try FileManager.default.createDirectory(at: mailbox, withIntermediateDirectories: true)
         let app = AppState(database: db, notificationService: MockNotificationService(), widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")))
+        func writeRequest(_ title: String, expiresIn: TimeInterval = 10) throws -> (request: URL, response: URL) {
+            let id = UUID()
+            let request = MCPDesktopBridge.Request(id: id, tool: "add_task", arguments: try JSONSerialization.data(withJSONObject: ["title": title]), expiresAt: Date().addingTimeInterval(expiresIn))
+            let file = mailbox.appendingPathComponent("\(id).request.json")
+            try JSONEncoder().encode(request).write(to: file, options: .atomic)
+            return (file, mailbox.appendingPathComponent("\(id).response.json"))
+        }
+
+        func waitForReceipt(_ url: URL, title: String) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let result = try JSONDecoder().decode(MCPDesktopBridge.Response.self, from: Data(contentsOf: url))
+            #expect(result.error == nil)
+            #expect(result.result?.contains(title) == true)
+        }
+
+        let cold = try writeRequest("Cold launch task")
         let receiver = MCPDesktopCommandReceiver(app: app, directory: mailbox)
         defer { receiver.stop() }
-        let id = UUID()
-        let request = MCPDesktopBridge.Request(id: id, tool: "add_task", arguments: try JSONSerialization.data(withJSONObject: ["title": "Mailbox task"]), expiresAt: Date().addingTimeInterval(10))
-        let file = mailbox.appendingPathComponent("\(id).request.json")
-        let response = mailbox.appendingPathComponent("\(id).response.json")
-        try JSONEncoder().encode(request).write(to: file)
-        receiver.drain()
-        for _ in 0..<100 {
-            if FileManager.default.fileExists(atPath: response.path) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let result = try JSONDecoder().decode(MCPDesktopBridge.Response.self, from: Data(contentsOf: response))
-        #expect(result.error == nil)
-        #expect(result.result?.contains("Mailbox task") == true)
-        receiver.drain()
-        #expect(app.pomodoroTasks.filter { $0.title == "Mailbox task" }.count == 1)
-        let expiredId = UUID()
-        let expired = MCPDesktopBridge.Request(id: expiredId, tool: "add_task", arguments: try JSONSerialization.data(withJSONObject: ["title": "Expired task"]), expiresAt: Date().addingTimeInterval(-1))
-        try JSONEncoder().encode(expired).write(to: mailbox.appendingPathComponent("\(expiredId).request.json"))
-        receiver.drain()
+        try await waitForReceipt(cold.response, title: "Cold launch task")
+
+        let expired = try writeRequest("Expired task", expiresIn: -1)
+        let first = try writeRequest("First task")
+        let second = try writeRequest("Second task")
+        try await waitForReceipt(first.response, title: "First task")
+        try await waitForReceipt(second.response, title: "Second task")
+        #expect(app.pomodoroTasks.filter { $0.title == "Cold launch task" }.count == 1)
+        #expect(app.pomodoroTasks.filter { $0.title == "First task" }.count == 1)
+        #expect(app.pomodoroTasks.filter { $0.title == "Second task" }.count == 1)
         #expect(!app.pomodoroTasks.contains { $0.title == "Expired task" })
+        #expect(!FileManager.default.fileExists(atPath: expired.request.path))
     }
 
     @Test("GUI preferences use the application domain without force-unwrapping a nil suite")
