@@ -546,3 +546,11 @@ Android MCP 清理预览仅保留令牌、摘要及选项，不长期持有完�
 
 [VERIFIED] 本机 Antigravity 2.29.0 全局注册 `classflow` 后，界面显示 30 项工具已启用。以同一配置直连已安装的 macOS build 20，真实 stdio 工具发现及桌面执行器的只读 `get_status` 通过，未打印业务数据。
 [UNVERIFIED] 尚未从 Antigravity 对话发起业务工具调用，未测试由模型发起的编辑。
+
+### 2026-11-09 v1.2.0 发布准备
+
+本次整理 macOS build20、Android build23 预览包、Antigravity 集成说明和 AI_HANDOFF_PROMPT.md。应用源码提交为 faa5cf0。README 更新当前 JSON 持久化、30 项 Mac MCP、测试边界与最新附件入口。Release 工作流改为上传 build23 预览包，插件 ZIP 同步携带 Antigravity 指南和模板。
+
+[VERIFIED] 本轮重新运行核心 77 项、macOS 114 项、Android app 87 项 + adapter 2 项，基础 5 组与插件打包 4 项均通过。现有 build20 安装包完整性、签名及 30 工具 stdio 测试通过；Android assembleRelease 通过，其输出与 dist/build23 APK 一致。包内容对应已提交源码。
+
+线上完成状态以本次 GitHub CI、Release 工作流和附件摘要核验为准。历史 v1.2.0 标签保留，后续 AI 应读取发布说明中的源码提交链接，不能仅按标签判断修订版本。

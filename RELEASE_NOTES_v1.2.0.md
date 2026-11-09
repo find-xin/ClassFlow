@@ -1,3 +1,19 @@
+## 2026-11-09 修订（macOS build20、Android build23 预览）
+
+- [macOS build20 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)
+- [Android build23 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build23-preview.apk)，最新 Android 改动在此预览包。原同名正式 APK 与历史预览附件保留。
+- macOS 移除 MCP 邮箱每 250 毫秒的空闲扫描，改用目录变化事件；隧道就绪后降低探测频率，专注暂停后停止每秒刷新，大壁纸按显示尺寸解码并限制缓存。
+- Android 2×2 小组件按真实开始/结束时间和午夜更新当前/下一项。后台唤醒按需初始化，提醒队列按差异更新，维护预览减少长期持有完整数据。
+- Google Antigravity 可直接使用本地 stdio MCP。本机已显示 30 项工具，配置入口的只读 get_status 通过。插件包增加 Antigravity 文档与配置示例，插件版本仍为 1.2.0。
+- [新 AI 对话接手提示词](https://github.com/find-xin/ClassFlow/blob/main/docs/AI_HANDOFF_PROMPT.md) · [Antigravity 接入](https://github.com/find-xin/ClassFlow/blob/main/docs/ANTIGRAVITY_INTEGRATION.md)
+- 本次应用与集成源码对应 [提交 faa5cf0](https://github.com/find-xin/ClassFlow/commit/faa5cf01a1c61f02f27f5a73168e994063af0aad)。v1.2.0 历史标签保留，安装包校验见附件 SHA256SUMS.txt。
+
+[VERIFIED] 本轮核心 77 项、macOS 114 项、Android app 87 项及 adapter 2 项测试通过，基础测试 5 组和插件打包 4 项通过。DMG/ZIP 完整性、App/Widget 签名、30 项 MCP stdio 工具发现及 Android build23 APK 校验通过。
+
+[UNVERIFIED] 整机实际耗电/CPU/内存降幅、HyperOS 最新 2×2 后台刷新、通知长期送达、完整 BYOC 多设备同步、Antigravity 对话写操作仍待实测。macOS 沿用本地开发签名，Android 沿用已有开发签名。手环硬件功能仍待验收。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-11-04 修订（macOS build19、Android build21 预览）
 
 - [macOS build19 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)
