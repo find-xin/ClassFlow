@@ -5,7 +5,7 @@
 - **课程时段删除云同步防复活**：macOS 与 Android 云同步引入课程时段墓碑与全量覆盖（Force Pull）对齐保护，解决删除课程部分上午时段后双端同步／全量覆盖时旧时段复活的问题。
 - **macOS 菜单栏精简重设计与设置修复**：移除顶部日期/统计冗余标题，聚焦「已结束折叠条 / 进行中卡片 / 下一项 / 稍后折叠条」与底部工具栏，修复齿轮设置按钮无响应问题并降低状态栏展开卡顿。
 - **macOS 与 Android 性能优化**：批量预处理日程周投影与节次索引、缓存颜色解析与日期格式器，消除主界面与小组件/状态栏视图中的重复计算。
-- v1.2.0 历史标签保留，安装包校验见附件 SHA256SUMS.txt。
+- 源码基线提交：[ecf626f](https://github.com/find-xin/ClassFlow/commit/ecf626f)（含本次全部改动）；v1.2.0 历史标签保留，安装包校验见附件 SHA256SUMS.txt。
 
 [VERIFIED] 核心引擎 78 项、macOS 120 项、Android app 90 项与 hyperos-adapter 2 项单元测试通过，30 项 MCP stdio 工具协议检查及 macOS build26 / Android build27 打包校验通过。
 
