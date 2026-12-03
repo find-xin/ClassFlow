@@ -1,35 +1,114 @@
 import SwiftUI
 
-extension Color {
-    public init(hex: String, defaultColor: Color = .accentColor) {
-        var hexSanitized = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if hexSanitized.hasPrefix("#") {
-            hexSanitized.removeFirst()
+private struct HexRGBA: Sendable {
+    let r: Double
+    let g: Double
+    let b: Double
+    let a: Double
+    let isLight: Bool
+}
+
+private final class HexColorCache: @unchecked Sendable {
+    static let shared = HexColorCache()
+    private let lock = NSLock()
+    private var entries: [String: HexRGBA] = [:]
+
+    func rgba(for hex: String) -> HexRGBA? {
+        lock.lock()
+        let cached = entries[hex]
+        lock.unlock()
+        if let cached { return cached }
+
+        guard let parsed = Self.parse(hex) else { return nil }
+
+        lock.lock()
+        if entries.count >= 512 {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[hex] = parsed
+        lock.unlock()
+        return parsed
+    }
+
+    private static func parse(_ raw: String) -> HexRGBA? {
+        let utf8 = Array(raw.utf8)
+        var start = 0
+        var end = utf8.count
+        while start < end && (utf8[start] == 0x20 || utf8[start] == 0x09 || utf8[start] == 0x0A || utf8[start] == 0x0D) {
+            start += 1
+        }
+        while end > start && (utf8[end - 1] == 0x20 || utf8[end - 1] == 0x09 || utf8[end - 1] == 0x0A || utf8[end - 1] == 0x0D) {
+            end -= 1
+        }
+        if start < end && utf8[start] == 0x23 { // '#'
+            start += 1
         }
 
-        guard hexSanitized.count == 6 || hexSanitized.count == 8 else {
-            self = defaultColor
-            return
-        }
+        let len = end - start
+        guard len == 6 || len == 8 else { return nil }
 
         var rgb: UInt64 = 0
-        guard Scanner(string: hexSanitized).scanHexInt64(&rgb) else {
+        for i in start..<end {
+            let c = utf8[i]
+            let nibble: UInt64
+            if c >= 0x30 && c <= 0x39 {
+                nibble = UInt64(c - 0x30)
+            } else if c >= 0x41 && c <= 0x46 {
+                nibble = UInt64(c - 0x41 + 10)
+            } else if c >= 0x61 && c <= 0x66 {
+                nibble = UInt64(c - 0x61 + 10)
+            } else {
+                return nil
+            }
+            rgb = (rgb << 4) | nibble
+        }
+
+        let r: Double
+        let g: Double
+        let b: Double
+        let a: Double
+        if len == 6 {
+            r = Double((rgb & 0xFF0000) >> 16) / 255.0
+            g = Double((rgb & 0x00FF00) >> 8) / 255.0
+            b = Double(rgb & 0x0000FF) / 255.0
+            a = 1.0
+        } else {
+            r = Double((rgb & 0xFF000000) >> 24) / 255.0
+            g = Double((rgb & 0x00FF0000) >> 16) / 255.0
+            b = Double((rgb & 0x0000FF00) >> 8) / 255.0
+            a = Double(rgb & 0x000000FF) / 255.0
+        }
+        let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        return HexRGBA(r: r, g: g, b: b, a: a, isLight: luminance > 0.62)
+    }
+}
+
+extension Color {
+    public init(hex: String, defaultColor: Color = .accentColor) {
+        guard let parsed = HexColorCache.shared.rgba(for: hex) else {
             self = defaultColor
             return
         }
-
-        if hexSanitized.count == 6 {
-            let r = Double((rgb & 0xFF0000) >> 16) / 255.0
-            let g = Double((rgb & 0x00FF00) >> 8) / 255.0
-            let b = Double(rgb & 0x0000FF) / 255.0
-            self.init(red: r, green: g, blue: b)
+        if parsed.a < 1.0 {
+            self.init(red: parsed.r, green: parsed.g, blue: parsed.b, opacity: parsed.a)
         } else {
-            let r = Double((rgb & 0xFF000000) >> 24) / 255.0
-            let g = Double((rgb & 0x00FF0000) >> 16) / 255.0
-            let b = Double((rgb & 0x0000FF00) >> 8) / 255.0
-            let a = Double(rgb & 0x000000FF) / 255.0
-            self.init(red: r, green: g, blue: b, opacity: a)
+            self.init(red: parsed.r, green: parsed.g, blue: parsed.b)
         }
+    }
+
+    /// Cached hex color resolution avoiding per-frame NSColor space conversions in grid cards.
+    static func resolvedAppearance(hex: String, defaultHex: String = "#5B7FB5") -> (color: Color, isLight: Bool, deepShade: Color) {
+        let parsed = HexColorCache.shared.rgba(for: hex) ?? HexColorCache.shared.rgba(for: defaultHex)
+        guard let p = parsed else {
+            let fallback = Color(hex: defaultHex)
+            return (fallback, fallback.isLight, fallback.deepShade)
+        }
+        let base = p.a < 1.0
+            ? Color(red: p.r, green: p.g, blue: p.b, opacity: p.a)
+            : Color(red: p.r, green: p.g, blue: p.b)
+        let factor = 0.45
+        let deep = Color(red: p.r * factor, green: p.g * factor, blue: p.b * factor)
+        return (base, p.isLight, deep)
     }
 
     public func toHex() -> String? {

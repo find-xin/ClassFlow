@@ -10,10 +10,15 @@ public struct MainWindowView: View {
         self.appState = appState
     }
 
-    private var todayDateString: String {
+    private static let isoDateFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
-        return df.string(from: Date())
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+
+    private var todayDateString: String {
+        Self.isoDateFormatter.string(from: Date())
     }
 
     public var body: some View {

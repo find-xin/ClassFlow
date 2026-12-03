@@ -386,16 +386,44 @@ public final class SyncEngine: @unchecked Sendable {
         }
 
         var bestSnapshot: DeviceSnapshot? = nil
-        var bestCourseCount = 0
+        var bestPeerId: String? = nil
+        var bestPeerSeq = 0
+        var bestHasCourses = false
+        var bestUpdatedAt: Date = .distantPast
+        var bestCourseCount = -1
+        let isoFormatter = ISO8601DateFormatter()
 
         for (peerId, _) in registry.devices where peerId != deviceId {
-            let snapPath = "devices/\(peerId)/snapshots/snapshot.json"
-            if let snapData = try? await storage.readObject(path: snapPath),
-               let snap = try? decoder.decode(DeviceSnapshot.self, from: snapData) {
-                if snap.courses.count > bestCourseCount || bestSnapshot == nil {
-                    bestSnapshot = snap
-                    bestCourseCount = snap.courses.count
-                }
+            var peerManifest: DeviceSyncManifest? = nil
+            if let manifestData = try? await storage.readObject(path: "devices/\(peerId)/device_manifest.json") {
+                peerManifest = try? decoder.decode(DeviceSyncManifest.self, from: manifestData)
+            }
+            let snapPath = "devices/\(peerId)/\(peerManifest?.snapshotFile ?? "snapshots/snapshot.json")"
+            guard let snapData = try? await storage.readObject(path: snapPath),
+                  let snap = try? decoder.decode(DeviceSnapshot.self, from: snapData) else { continue }
+
+            let hasCourses = !snap.courses.isEmpty
+            let updatedAt = (peerManifest.flatMap { isoFormatter.date(from: $0.lastUpdated) }) ?? Date.distantPast
+            let peerSeq = max(peerManifest?.latestSequence ?? 0, snap.sequence)
+            let isBetter: Bool
+            if bestSnapshot == nil {
+                isBetter = true
+            } else if hasCourses != bestHasCourses {
+                isBetter = hasCourses
+            } else if updatedAt != bestUpdatedAt {
+                isBetter = updatedAt > bestUpdatedAt
+            } else if peerSeq != bestPeerSeq {
+                isBetter = peerSeq > bestPeerSeq
+            } else {
+                isBetter = snap.courses.count > bestCourseCount
+            }
+            if isBetter {
+                bestSnapshot = snap
+                bestPeerId = peerId
+                bestPeerSeq = peerSeq
+                bestHasCourses = hasCourses
+                bestUpdatedAt = updatedAt
+                bestCourseCount = snap.courses.count
             }
         }
 
@@ -403,23 +431,41 @@ public final class SyncEngine: @unchecked Sendable {
             throw NSError(domain: "SyncEngine", code: 404, userInfo: [NSLocalizedDescriptionKey: "未在云端找到其他设备的有效快照"])
         }
 
-        tombstones.removeAll()
+        tombstones = Self.garbageCollectTombstones(targetSnapshot.tombstones)
+        let tombstoneIds = Set(tombstones.flatMap { tombstone -> [String] in
+            guard let id = UUID(uuidString: tombstone.entityId) else { return [tombstone.entityId] }
+            return [id.uuidString, id.uuidString.lowercased()]
+        })
 
         courses = targetSnapshot.courses
-        exceptions = targetSnapshot.exceptions
+            .filter { !tombstoneIds.contains($0.id.uuidString) }
+            .map { course in
+                var filtered = course
+                filtered.schedules.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
+                return filtered
+            }
+        exceptions = targetSnapshot.exceptions.filter {
+            !tombstoneIds.contains($0.id.uuidString) && !tombstoneIds.contains($0.scheduleId.uuidString)
+        }
         if !targetSnapshot.semesters.isEmpty {
             semesters = targetSnapshot.semesters
         }
         let exclusionSources = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        calendarEvents = targetSnapshot.calendarEvents.map { event in
-            exclusionSources[event.id].map { event.preservingExclusions(from: $0) } ?? event
-        }
-        pomodoroTasks = targetSnapshot.pomodoroTasks
-        pomodoroRecords = targetSnapshot.pomodoroRecords
+        calendarEvents = targetSnapshot.calendarEvents
+            .filter { !tombstoneIds.contains($0.id.uuidString) }
+            .map { event in
+                exclusionSources[event.id].map { event.preservingExclusions(from: $0) } ?? event
+            }
+        pomodoroTasks = targetSnapshot.pomodoroTasks.filter { !tombstoneIds.contains($0.id.uuidString) }
+        pomodoroRecords = targetSnapshot.pomodoroRecords.filter { !tombstoneIds.contains($0.id.uuidString) }
         if !targetSnapshot.timetableProfiles.isEmpty {
-            timetableProfiles = targetSnapshot.timetableProfiles
+            timetableProfiles = targetSnapshot.timetableProfiles.filter { !tombstoneIds.contains($0.id.uuidString) }
         }
 
+        pendingOperations.removeAll()
+        if let bestPeerId {
+            peerSequences[bestPeerId] = max(peerSequences[bestPeerId] ?? 0, bestPeerSeq)
+        }
         localSequence += 1
         let snapFile = "snapshots/snapshot.json"
         let snapshot = DeviceSnapshot(
@@ -432,10 +478,21 @@ public final class SyncEngine: @unchecked Sendable {
             pomodoroTasks: pomodoroTasks,
             pomodoroRecords: pomodoroRecords,
             timetableProfiles: timetableProfiles,
-            tombstones: []
+            tombstones: tombstones
         )
         let snapData = try encoder.encode(snapshot)
         try await storage.writeObject(path: "devices/\(deviceId)/\(snapFile)", data: snapData, metadata: nil)
+
+        let manifest = DeviceSyncManifest(
+            schemaVersion: 1,
+            deviceId: deviceId,
+            deviceName: deviceName,
+            latestSequence: localSequence,
+            latestRevisionFile: "revisions/latest.json",
+            snapshotFile: snapFile
+        )
+        let manifestData = try encoder.encode(manifest)
+        try await storage.writeObject(path: "devices/\(deviceId)/device_manifest.json", data: manifestData, metadata: nil)
 
         var summary = SyncSummary()
         summary.uploadedOperationsCount = 1
@@ -503,6 +560,9 @@ public final class SyncEngine: @unchecked Sendable {
 
         // 2. Purge local entities marked by tombstones
         courses.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
+        for i in courses.indices {
+            courses[i].schedules.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
+        }
         exceptions.removeAll(where: { tombstoneIds.contains($0.id.uuidString) || tombstoneIds.contains($0.scheduleId.uuidString) })
         calendarEvents.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
         pomodoroTasks.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
@@ -587,6 +647,7 @@ public final class SyncEngine: @unchecked Sendable {
                 var scheduleMap: [UUID: CourseSchedule] = [:]
                 for s in merged.schedules { scheduleMap[s.id] = s }
                 for s in pc.schedules {
+                    guard !tombstoneIds.contains(s.id.uuidString) else { continue }
                     if let existingSchedIdx = merged.schedules.firstIndex(where: {
                         $0.dayOfWeek == s.dayOfWeek && max($0.startSection, s.startSection) <= min($0.endSection, s.endSection)
                     }) {
@@ -618,6 +679,7 @@ public final class SyncEngine: @unchecked Sendable {
                 var scheduleMap: [UUID: CourseSchedule] = [:]
                 for s in merged.schedules { scheduleMap[s.id] = s }
                 for s in pc.schedules {
+                    guard !tombstoneIds.contains(s.id.uuidString) else { continue }
                     if let existingSchedIdx = merged.schedules.firstIndex(where: {
                         $0.dayOfWeek == s.dayOfWeek && max($0.startSection, s.startSection) <= min($0.endSection, s.endSection)
                     }) {
@@ -641,6 +703,7 @@ public final class SyncEngine: @unchecked Sendable {
             } else {
                 var newC = pc
                 newC.semesterId = resolvedSemId
+                newC.schedules.removeAll(where: { tombstoneIds.contains($0.id.uuidString) })
                 courses.append(newC)
             }
         }
@@ -756,17 +819,26 @@ public final class SyncEngine: @unchecked Sendable {
             case "UPDATE":
                 if let payload = op.payload,
                    let peerCourse = try? decoder.decode(Course.self, from: payload) {
+                    let deletedScheduleIds = Set(tombstones.flatMap { tombstone -> [String] in
+                        guard tombstone.entityType == "schedule", let id = UUID(uuidString: tombstone.entityId) else { return [] }
+                        return [id.uuidString, id.uuidString.lowercased()]
+                    })
+                    let activePeerSchedules = peerCourse.schedules.filter { !deletedScheduleIds.contains($0.id.uuidString) }
                     if let idx = courses.firstIndex(where: { $0.id == peerCourse.id }) {
                         // Field-level 3-way merge: preserve local changes if distinct
                         var merged = courses[idx]
                         merged.name = peerCourse.name
                         if let peerTeacher = peerCourse.teacher { merged.teacher = peerTeacher }
                         merged.color = peerCourse.color
-                        if !peerCourse.schedules.isEmpty { merged.schedules = peerCourse.schedules }
+                        if !activePeerSchedules.isEmpty || peerCourse.schedules.isEmpty {
+                            merged.schedules = activePeerSchedules
+                        }
                         courses[idx] = merged
                     } else {
                         // Delete vs Modify: Modify wins! Restore entity
-                        courses.append(peerCourse)
+                        var restored = peerCourse
+                        restored.schedules = activePeerSchedules
+                        courses.append(restored)
                     }
                 }
             case "DELETE":
@@ -774,6 +846,14 @@ public final class SyncEngine: @unchecked Sendable {
                 tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "course"))
             default:
                 break
+            }
+        } else if op.entityType == "schedule" {
+            if op.action == "DELETE" {
+                for i in courses.indices {
+                    courses[i].schedules.removeAll(where: { $0.id == op.entityId })
+                }
+                exceptions.removeAll(where: { $0.scheduleId == op.entityId })
+                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "schedule"))
             }
         } else if op.entityType == "exception" {
             switch op.action {

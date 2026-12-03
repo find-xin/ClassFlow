@@ -101,13 +101,15 @@ fun AgendaScreen(
     val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     // Calculate dates for current view (Monday to Sunday)
+    val agendaMonthDayFormat = remember { SimpleDateFormat("M/d", Locale.CHINESE) }
+    val agendaTitleDateFormat = remember { SimpleDateFormat("yyyy/M/d", Locale.getDefault()) }
+
     val dayDates = remember(selectedWeek, currentWeek) {
         val cal = Calendar.getInstance()
         val diff = todayWeekday - 1
         cal.add(Calendar.DAY_OF_YEAR, -diff + (selectedWeek - currentWeek) * 7)
-        val df = SimpleDateFormat("M/d", Locale.CHINESE)
         (1..7).map {
-            val dStr = df.format(cal.time)
+            val dStr = agendaMonthDayFormat.format(cal.time)
             cal.add(Calendar.DAY_OF_YEAR, 1)
             dStr
         }
@@ -118,8 +120,7 @@ fun AgendaScreen(
         val cal = Calendar.getInstance()
         val diff = todayWeekday - selectedDayOfWeek
         cal.add(Calendar.DAY_OF_YEAR, -diff + (selectedWeek - currentWeek) * 7)
-        val df = SimpleDateFormat("yyyy/M/d", Locale.getDefault())
-        df.format(cal.time)
+        agendaTitleDateFormat.format(cal.time)
     }
 
     // Dynamically project occurrences for the selectedWeek

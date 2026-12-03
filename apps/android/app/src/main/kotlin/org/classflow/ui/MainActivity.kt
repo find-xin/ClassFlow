@@ -1478,6 +1478,18 @@ fun MainScreenHost(
                                             org.classflow.data.local.CourseDataManager.addTombstone(context, s.id, "schedule")
                                         }
                                     } else {
+                                        val retainedIds = updatedSchedules.map { it.id.lowercase() }.toSet()
+                                        val removedScheds = course.schedules.filter { it.id.lowercase() !in retainedIds }
+                                        removedScheds.forEach { removed ->
+                                            org.classflow.data.local.CourseDataManager.addTombstone(context, removed.id, "schedule")
+                                            sampleExceptions.filter { it.scheduleId.equals(removed.id, true) }.forEach { ex ->
+                                                org.classflow.data.local.CourseDataManager.addTombstone(context, ex.id, "exception")
+                                            }
+                                            sampleExceptions.removeAll { it.scheduleId.equals(removed.id, true) }
+                                        }
+                                        if (removedScheds.isNotEmpty()) {
+                                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                                        }
                                         val updatedCourse = course.copy(schedules = updatedSchedules)
                                         val idx = sampleCourses.indexOfFirst { it.id == course.id }
                                         if (idx >= 0) {
@@ -1572,6 +1584,19 @@ fun MainScreenHost(
                 onSaveCourse = { updatedCourse ->
                     val idx = sampleCourses.indexOfFirst { it.id == updatedCourse.id }
                     if (idx >= 0) {
+                        val oldCourse = sampleCourses[idx]
+                        val retainedIds = updatedCourse.schedules.map { it.id.lowercase() }.toSet()
+                        val removedScheds = oldCourse.schedules.filter { it.id.lowercase() !in retainedIds }
+                        removedScheds.forEach { removed ->
+                            org.classflow.data.local.CourseDataManager.addTombstone(context, removed.id, "schedule")
+                            sampleExceptions.filter { it.scheduleId.equals(removed.id, true) }.forEach { ex ->
+                                org.classflow.data.local.CourseDataManager.addTombstone(context, ex.id, "exception")
+                            }
+                            sampleExceptions.removeAll { it.scheduleId.equals(removed.id, true) }
+                        }
+                        if (removedScheds.isNotEmpty()) {
+                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                        }
                         sampleCourses[idx] = updatedCourse
                     } else {
                         sampleCourses.add(updatedCourse)

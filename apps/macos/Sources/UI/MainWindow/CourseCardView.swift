@@ -28,13 +28,9 @@ public struct CourseCardView: View {
         self.onTap = onTap
     }
 
-    private var themeColor: Color {
-        Color(hex: item.color, defaultColor: Color(hex: "#5B7FB5"))
-    }
-
-    private var effectiveTextColor: Color {
+    private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color) -> Color {
         if settings.cardTextBlendCardColor {
-            return (themeColor.isLight && !isDarkMode) ? themeColor.deepShade : themeColor
+            return (isLight && !isDarkMode) ? deepShade : themeColor
         }
         switch settings.cardTextColorMode {
         case "light":
@@ -46,8 +42,8 @@ public struct CourseCardView: View {
             if isDarkMode {
                 return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.78)
             } else {
-                if themeColor.isLight {
-                    return item.isCurrentWeek ? themeColor.deepShade : Color.black.opacity(0.65)
+                if isLight {
+                    return item.isCurrentWeek ? deepShade : Color.black.opacity(0.65)
                 } else {
                     return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
                 }
@@ -55,7 +51,7 @@ public struct CourseCardView: View {
         }
     }
 
-    private var borderStrokeColor: Color {
+    private func borderStrokeColor(themeColor: Color) -> Color {
         switch settings.cardBorderColorMode {
         case "cardColor":
             return isDarkMode ? themeColor.opacity(0.85) : themeColor
@@ -68,11 +64,17 @@ public struct CourseCardView: View {
         }
     }
 
-    private var effectiveSecondaryTextColor: Color {
-        effectiveTextColor.opacity(0.82)
-    }
-
     public var body: some View {
+        let appearance = Color.resolvedAppearance(hex: item.color)
+        let themeColor = appearance.color
+        let textColor = effectiveTextColor(
+            themeColor: themeColor,
+            isLight: appearance.isLight,
+            deepShade: appearance.deepShade
+        )
+        let secondaryTextColor = textColor.opacity(0.82)
+        let borderColor = borderStrokeColor(themeColor: themeColor)
+
         Button(action: onTap) {
             ZStack(alignment: settings.cardTextVerticalCenter ? .center : .topLeading) {
                 // Background & Border
@@ -99,7 +101,7 @@ public struct CourseCardView: View {
                     // Subtle border stroke
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(
-                            borderStrokeColor,
+                            borderColor,
                             style: settings.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
                         )
                 }
@@ -119,12 +121,12 @@ public struct CourseCardView: View {
                     HStack(alignment: .top, spacing: 3) {
                         Text(item.title)
                             .font(.system(size: CGFloat(settings.cardFontSize), weight: .bold))
-                            .foregroundColor(effectiveTextColor)
+                            .foregroundColor(textColor)
                             .multilineTextAlignment(settings.cardTextHorizontalCenter ? .center : .leading)
                             // Taller cards let SwiftUI wrap the title into the available height.
                             // Compact cards retain one line so their content stays inside the time slot.
                             .lineLimit(height < 55 ? 1 : nil)
-                            .strikethrough(item.status == .cancelled, color: effectiveTextColor.opacity(0.8))
+                            .strikethrough(item.status == .cancelled, color: textColor.opacity(0.8))
 
                         if !settings.cardTextHorizontalCenter {
                             Spacer(minLength: 0)
@@ -148,7 +150,7 @@ public struct CourseCardView: View {
                         let prefix = settings.showAtPrefixForRoom ? "@" : ""
                         Text("\(prefix)\(location)")
                             .font(.system(size: max(9, CGFloat(settings.cardFontSize) - 2.5), weight: .medium))
-                            .foregroundColor(effectiveSecondaryTextColor)
+                            .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
                     }
 
@@ -156,7 +158,7 @@ public struct CourseCardView: View {
                     if settings.showTeacherInCard, height >= 75, let teacher = item.teacher, !teacher.isEmpty {
                         Text(teacher)
                             .font(.system(size: max(8.5, CGFloat(settings.cardFontSize) - 3.5), weight: .regular))
-                            .foregroundColor(effectiveSecondaryTextColor.opacity(0.9))
+                            .foregroundColor(secondaryTextColor.opacity(0.9))
                             .lineLimit(1)
                     }
 
@@ -164,7 +166,7 @@ public struct CourseCardView: View {
                     if settings.showTimeInCard, height >= 85, let sTime = item.startTime, let eTime = item.endTime {
                         Text("\(sTime)-\(eTime)")
                             .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                            .foregroundColor(effectiveSecondaryTextColor.opacity(0.85))
+                            .foregroundColor(secondaryTextColor.opacity(0.85))
                             .lineLimit(1)
                     }
 
@@ -172,7 +174,7 @@ public struct CourseCardView: View {
                     if settings.showNotesInCard, height >= 95, let notes = item.notes, !notes.isEmpty {
                         Text(notes)
                             .font(.system(size: 8.5))
-                            .foregroundColor(effectiveSecondaryTextColor.opacity(0.75))
+                            .foregroundColor(secondaryTextColor.opacity(0.75))
                             .lineLimit(1)
                     }
 

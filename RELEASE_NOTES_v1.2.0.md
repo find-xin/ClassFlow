@@ -1,3 +1,18 @@
+## 2026-12-03 修订（macOS build26、Android build27 预览）
+
+- [macOS build26 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)
+- [Android build27 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build27-preview.apk)（与同名 [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) 内容一致，延用开发签名）。
+- **课程时段删除云同步防复活**：macOS 与 Android 云同步引入课程时段墓碑与全量覆盖（Force Pull）对齐保护，解决删除课程部分上午时段后双端同步／全量覆盖时旧时段复活的问题。
+- **macOS 菜单栏精简重设计与设置修复**：移除顶部日期/统计冗余标题，聚焦「已结束折叠条 / 进行中卡片 / 下一项 / 稍后折叠条」与底部工具栏，修复齿轮设置按钮无响应问题并降低状态栏展开卡顿。
+- **macOS 与 Android 性能优化**：批量预处理日程周投影与节次索引、缓存颜色解析与日期格式器，消除主界面与小组件/状态栏视图中的重复计算。
+- v1.2.0 历史标签保留，安装包校验见附件 SHA256SUMS.txt。
+
+[VERIFIED] 核心引擎 78 项、macOS 120 项、Android app 90 项与 hyperos-adapter 2 项单元测试通过，30 项 MCP stdio 工具协议检查及 macOS build26 / Android build27 打包校验通过。
+
+[UNVERIFIED] 实体 Android 手机最新 build27 UI 视觉、跨端 S3 同步防复活实战以及通知长期送达仍待真机验收。macOS 沿用本地开发签名，Android 延用已有开发签名。手环硬件功能仍待验收。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-03 修订（macOS build22、Android build25 预览）
 
 - [macOS build22 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)

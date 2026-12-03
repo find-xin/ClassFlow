@@ -741,6 +741,20 @@ public final class AppState {
         return df
     }()
 
+    private static let hhmmFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+
+    private static let isoDateTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+
     public nonisolated static func normalizeFrequency(_ freq: String?) -> String {
         guard let freq = freq?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !freq.isEmpty else {
             return "none"
@@ -775,6 +789,11 @@ public final class AppState {
     private var _cachedSemesterId: UUID? = nil
     private var _cachedDataVersion: Int = -1
     private var _cachedShowNonCurrent: Bool = true
+    private var _cachedMenuBarSnapshot: MenuBarScheduleSnapshot? = nil
+    private var _cachedMenuBarDataVersion: Int = -1
+    private var _cachedMenuBarSemesterId: UUID? = nil
+    private var _cachedMenuBarMinuteBucket: Int = Int.min
+    private var _cachedMenuBarTimeZoneId: String = ""
 
     public func invalidateOccurrencesCache() {
         dataVersion += 1
@@ -784,6 +803,35 @@ public final class AppState {
         _cachedDatesSemesterId = nil
         _cachedWeekNumber = nil
         _cachedSemesterId = nil
+        _cachedMenuBarSnapshot = nil
+    }
+
+    /// Returns today's menu bar timeline snapshot cached at minute granularity and invalidated on data edits.
+    public func menuBarSnapshot(at now: Date) -> MenuBarScheduleSnapshot {
+        let minuteBucket = Int(floor(now.timeIntervalSince1970 / 60.0))
+        let tzId = TimeZone.current.identifier
+        let semId = currentSemester?.id
+        if let cached = _cachedMenuBarSnapshot,
+           _cachedMenuBarDataVersion == dataVersion,
+           _cachedMenuBarSemesterId == semId,
+           _cachedMenuBarMinuteBucket == minuteBucket,
+           _cachedMenuBarTimeZoneId == tzId {
+            return cached
+        }
+        let snapshot = MenuBarTimelinePolicy.build(
+            semester: currentSemester,
+            courses: courses,
+            events: calendarEvents,
+            exceptions: exceptions,
+            allSemesters: semesters,
+            now: now
+        )
+        _cachedMenuBarSnapshot = snapshot
+        _cachedMenuBarDataVersion = dataVersion
+        _cachedMenuBarSemesterId = semId
+        _cachedMenuBarMinuteBucket = minuteBucket
+        _cachedMenuBarTimeZoneId = tzId
+        return snapshot
     }
 
     public var currentWeekDates: [String] {
@@ -1012,8 +1060,7 @@ public final class AppState {
     ) -> Semester {
         let defaultSections = sections ?? defaultSectionTimes()
         let cal = Calendar.current
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
+        let df = Self.isoDateFormatter
         let startD = df.date(from: startDate) ?? Date()
         let endD = cal.date(byAdding: .weekOfYear, value: totalWeeks, to: startD) ?? startD
         let endDateStr = df.string(from: endD)
@@ -1158,6 +1205,23 @@ public final class AppState {
 
     public func updateCourse(_ course: Course) {
         if let idx = courses.firstIndex(where: { $0.id == course.id }) {
+            let previousSchedules = courses[idx].schedules
+            let retainedIds = Set(course.schedules.map(\.id))
+            for removed in previousSchedules where !retainedIds.contains(removed.id) {
+                tombstones.append(SyncTombstone(entityId: removed.id.uuidString, entityType: "schedule"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: removed.id)
+                let orphanedExceptions = exceptions.filter { $0.scheduleId == removed.id }
+                for ex in orphanedExceptions {
+                    tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+                    _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+                }
+                exceptions.removeAll { $0.scheduleId == removed.id }
+            }
+            for kept in course.schedules {
+                tombstones.removeAll {
+                    $0.entityType == "schedule" && $0.entityId.caseInsensitiveCompare(kept.id.uuidString) == .orderedSame
+                }
+            }
             courses[idx] = course
             if let data = try? JSONEncoder().encode(course) {
                 _ = syncEngine.recordOperation(action: "UPDATE", entityType: "course", entityId: course.id, payload: data)
@@ -1405,17 +1469,13 @@ public final class AppState {
         weekOccurrences.append(contentsOf: CalendarEventProjector().project(
             events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
 
-        let dfTime = DateFormatter()
-        dfTime.dateFormat = "HH:mm"
-        dfTime.timeZone = TimeZone.current
-        let currentTimeStr = dfTime.string(from: now)
+        let currentTimeStr = Self.hhmmFormatter.string(from: now)
 
         let todayItems = weekOccurrences.filter { $0.date == todayStr && $0.status != .cancelled }.sorted {
             ($0.startTime ?? "00:00") < ($1.startTime ?? "00:00")
         }
 
-        let dfFull = DateFormatter()
-        dfFull.dateFormat = "yyyy-MM-dd HH:mm"
+        let dfFull = Self.isoDateTimeFormatter
         let todayWidgetItems: [WidgetCourseItem] = todayItems.map { item in
             let start = item.startTime ?? "00:00"
             let end = item.endTime ?? "23:59"

@@ -649,5 +649,79 @@ struct SyncEngineTests {
         #expect(tombstonesB.contains(where: { $0.entityId == c1Id.uuidString }))
         #expect(tombstonesB.contains(where: { $0.entityId == c2Id.uuidString }))
     }
+
+    @Test("Deleting partial schedules within a course propagates via schedule tombstones and force pull prefers most recent manifest")
+    func testPartialScheduleDeletionAndForcePullRecency() async throws {
+        let storage = MockStorageProvider()
+        let semId = UUID()
+        let sem = Semester(id: semId, name: "秋季学期", startDate: "2026-09-01", endDate: "2027-01-20")
+        let courseId = UUID()
+        let morningTue = CourseSchedule(courseId: courseId, dayOfWeek: 2, startSection: 2, endSection: 4, classroom: "A415")
+        let morningFri = CourseSchedule(courseId: courseId, dayOfWeek: 5, startSection: 2, endSection: 4, classroom: "A415")
+        let afternoonTue = CourseSchedule(courseId: courseId, dayOfWeek: 2, startSection: 7, endSection: 8, classroom: "A415")
+        let afternoonFri = CourseSchedule(courseId: courseId, dayOfWeek: 5, startSection: 9, endSection: 10, classroom: "A415")
+
+        let staleMac = SyncEngine(deviceId: "stale_mac", deviceName: "Old Mac")
+        let activeMac = SyncEngine(deviceId: "active_mac", deviceName: "New Mac")
+        let droid = SyncEngine(deviceId: "dev_android", deviceName: "Android")
+
+        // Stale Mac synced earlier with all 4 schedules (2 morning + 2 afternoon)
+        var staleCourses = [Course(id: courseId, semesterId: semId, name: "认证与访问控制", schedules: [morningTue, morningFri, afternoonTue, afternoonFri])]
+        var staleEx: [ScheduleException] = []
+        var staleSem = [sem]
+        var staleEv: [CalendarEvent] = []
+        var staleTask: [PomodoroTask] = []
+        var staleRec: [PomodoroRecord] = []
+        var staleProf: [TimetableProfile] = []
+        var staleTomb: [SyncTombstone] = []
+        _ = try await staleMac.executeSync(
+            storage: storage, courses: &staleCourses, exceptions: &staleEx, semesters: &staleSem,
+            calendarEvents: &staleEv, pomodoroTasks: &staleTask, pomodoroRecords: &staleRec,
+            timetableProfiles: &staleProf, tombstones: &staleTomb
+        )
+
+        // Active Mac has deleted the two morning slots and recorded schedule tombstones
+        try await Task.sleep(for: .seconds(1.1))
+        var activeCourses = [Course(id: courseId, semesterId: semId, name: "认证与访问控制", schedules: [afternoonTue, afternoonFri])]
+        var activeEx: [ScheduleException] = []
+        var activeSem = [sem]
+        var activeEv: [CalendarEvent] = []
+        var activeTask: [PomodoroTask] = []
+        var activeRec: [PomodoroRecord] = []
+        var activeProf: [TimetableProfile] = []
+        var activeTomb = [
+            SyncTombstone(entityId: morningTue.id.uuidString, entityType: "schedule"),
+            SyncTombstone(entityId: morningFri.id.uuidString, entityType: "schedule")
+        ]
+        _ = activeMac.recordOperation(action: "DELETE", entityType: "schedule", entityId: morningTue.id)
+        _ = activeMac.recordOperation(action: "DELETE", entityType: "schedule", entityId: morningFri.id)
+        _ = try await activeMac.executeSync(
+            storage: storage, courses: &activeCourses, exceptions: &activeEx, semesters: &activeSem,
+            calendarEvents: &activeEv, pomodoroTasks: &activeTask, pomodoroRecords: &activeRec,
+            timetableProfiles: &activeProf, tombstones: &activeTomb
+        )
+
+        // Active Mac must not resurrect the 2 morning schedules from staleMac
+        #expect(activeCourses[0].schedules.map(\.id) == [afternoonTue.id, afternoonFri.id])
+
+        // Android performs force pull: even though stale_mac has the same course count (1),
+        // force pull MUST select active_mac (newer lastUpdated) and must not bring back deleted morning slots.
+        var droidCourses = [Course(id: courseId, semesterId: semId, name: "认证与访问控制", schedules: [morningTue, morningFri, afternoonTue, afternoonFri])]
+        var droidEx: [ScheduleException] = []
+        var droidSem: [Semester] = []
+        var droidEv: [CalendarEvent] = []
+        var droidTask: [PomodoroTask] = []
+        var droidRec: [PomodoroRecord] = []
+        var droidProf: [TimetableProfile] = []
+        var droidTomb: [SyncTombstone] = []
+        _ = try await droid.executeForcePull(
+            storage: storage, courses: &droidCourses, exceptions: &droidEx, semesters: &droidSem,
+            calendarEvents: &droidEv, pomodoroTasks: &droidTask, pomodoroRecords: &droidRec,
+            timetableProfiles: &droidProf, tombstones: &droidTomb
+        )
+        #expect(droidCourses.count == 1)
+        #expect(droidCourses[0].schedules.map(\.id) == [afternoonTue.id, afternoonFri.id])
+        #expect(droidTomb.contains { $0.entityId == morningTue.id.uuidString })
+    }
 }
 

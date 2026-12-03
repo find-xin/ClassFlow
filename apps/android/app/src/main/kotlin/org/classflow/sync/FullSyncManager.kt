@@ -314,23 +314,23 @@ object FullSyncManager {
 
         val tombstoneIds = localTombstones.flatMap { tombstone ->
             val uuid = runCatching { UUID.fromString(tombstone.entityId).toString() }.getOrNull()
-            if (uuid == null) listOf(tombstone.entityId) else listOf(uuid, uuid.uppercase())
+            if (uuid == null) listOf(tombstone.entityId, tombstone.entityId.lowercase()) else listOf(uuid.lowercase(), uuid.uppercase())
         }.toSet()
 
         // 2. Purge local entities that match tombstones
-        localCourses.removeAll { it.id in tombstoneIds }
+        localCourses.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
         for (i in localCourses.indices) {
             val c = localCourses[i]
-            val filteredScheds = c.schedules.filter { it.id !in tombstoneIds }
+            val filteredScheds = c.schedules.filter { it.id !in tombstoneIds && it.id.lowercase() !in tombstoneIds }
             if (filteredScheds.size != c.schedules.size) {
                 localCourses[i] = c.copy(schedules = filteredScheds)
             }
         }
-        localSchedules.removeAll { it.id in tombstoneIds }
-        localExceptions.removeAll { it.id in tombstoneIds || it.scheduleId in tombstoneIds }
-        localSemesters.removeAll { it.id in tombstoneIds }
-        localFocusRecords.removeAll { it.id in tombstoneIds }
-        localStudyTasks.removeAll { it.id in tombstoneIds }
+        localSchedules.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
+        localExceptions.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds || it.scheduleId in tombstoneIds || it.scheduleId.lowercase() in tombstoneIds }
+        localSemesters.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
+        localFocusRecords.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
+        localStudyTasks.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
 
         // 3. Merge Semesters first to establish peer-to-local semesterId mapping (by id or by name)
         val semesterIdMapping = mutableMapOf<String, String>()
@@ -498,9 +498,9 @@ object FullSyncManager {
         peerScheds: List<CourseSchedule>,
         tombstoneIds: Set<String>
     ): List<CourseSchedule> {
-        val result = localScheds.filter { it.id !in tombstoneIds }.toMutableList()
+        val result = localScheds.filter { it.id !in tombstoneIds && it.id.lowercase() !in tombstoneIds }.toMutableList()
         for (ps in peerScheds) {
-            if (ps.id in tombstoneIds) continue
+            if (ps.id in tombstoneIds || ps.id.lowercase() in tombstoneIds) continue
             val overlapIdx = result.indexOfFirst {
                 it.dayOfWeek == ps.dayOfWeek && maxOf(it.startSection, ps.startSection) <= minOf(it.endSection, ps.endSection)
             }
@@ -513,7 +513,7 @@ object FullSyncManager {
                     classroom = if (cur.classroom.isNullOrBlank()) ps.classroom else cur.classroom,
                     customWeeks = if (mergedWeeks.isNotEmpty()) mergedWeeks else cur.customWeeks
                 )
-            } else if (result.none { it.id == ps.id }) {
+            } else if (result.none { it.id.equals(ps.id, ignoreCase = true) }) {
                 result.add(ps)
             }
         }
@@ -843,6 +843,61 @@ object FullSyncManager {
         return try { executeForcePullFromCloudInternal(context) } finally { org.classflow.automation.AutomationGate.endSync() }
     }
 
+    internal data class PeerSnapshotCandidate(
+        val peerId: String,
+        val snapshot: JSONObject,
+        val lastUpdatedMillis: Long,
+        val sequence: Int
+    )
+
+    internal fun parseManifestUpdatedMillis(lastUpdated: String?): Long {
+        if (lastUpdated.isNullOrBlank()) return Long.MIN_VALUE
+        return runCatching { java.time.Instant.parse(lastUpdated).toEpochMilli() }.getOrElse { Long.MIN_VALUE }
+    }
+
+    internal fun selectBestPeerSnapshot(candidates: List<PeerSnapshotCandidate>): JSONObject? {
+        if (candidates.isEmpty()) return null
+        return candidates.maxWithOrNull(
+            compareBy<PeerSnapshotCandidate>(
+                { (it.snapshot.optJSONArray("courses")?.length() ?: 0) > 0 },
+                { it.lastUpdatedMillis },
+                { maxOf(it.sequence, it.snapshot.optInt("sequence", 0)) },
+                { it.snapshot.optJSONArray("courses")?.length() ?: 0 }
+            )
+        )?.snapshot
+    }
+
+    private fun buildSnapshotObject(
+        deviceId: String,
+        sequence: Int,
+        courses: List<Course>,
+        schedules: List<CalendarEvent>,
+        exceptions: List<ScheduleException>,
+        semesters: List<Semester>,
+        focusRecords: List<FocusRecord>,
+        studyTasks: List<StudyTask>,
+        tombstones: List<SyncTombstone>
+    ): JSONObject {
+        val snapObj = JSONObject()
+        snapObj.put("deviceId", deviceId)
+        snapObj.put("sequence", sequence)
+        snapObj.put("courses", JSONArray(org.classflow.data.local.CourseDataManager.serializeCourses(courses)))
+        val schedsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeSchedules(schedules))
+        snapObj.put("schedules", schedsJson)
+        snapObj.put("calendarEvents", schedsJson)
+        snapObj.put("exceptions", JSONArray(org.classflow.data.local.CourseDataManager.serializeExceptions(exceptions)))
+        snapObj.put("semesters", JSONArray(org.classflow.data.local.CourseDataManager.serializeSemesters(semesters)))
+        val focusRecordsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeFocusRecords(focusRecords))
+        snapObj.put("focusRecords", focusRecordsJson)
+        snapObj.put("pomodoroRecords", focusRecordsJson)
+        val studyTasksJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeStudyTasks(studyTasks))
+        snapObj.put("studyTasks", studyTasksJson)
+        snapObj.put("pomodoroTasks", studyTasksJson)
+        val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(tombstones)
+        snapObj.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+        return snapObj
+    }
+
     private suspend fun executeForcePullFromCloudInternal(context: Context): Result<SyncResultSummary> = withContext(Dispatchers.IO) {
         try {
             val creds = org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
@@ -850,94 +905,115 @@ object FullSyncManager {
                 return@withContext Result.failure(Exception("请先在设置中配置云存储服务 (S3 / WebDAV)"))
             }
             val deviceId = org.classflow.data.local.SettingsManager.getOrCreateSyncDeviceId(context)
+            val nextSeq = org.classflow.data.local.SettingsManager.getSyncSequence(context) + 1
+            val isoDateFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
 
-            // 1. Purge all local tombstones so nothing is suppressed
-            org.classflow.data.local.CourseDataManager.saveTombstones(context, emptyList())
-
-            var bestSnapJson: JSONObject? = null
-            var bestCourseCount = 0
-
-            if (creds.providerType == "s3") {
-                val provider = S3StorageProvider(
+            suspend fun readObjectForProvider(path: String): Result<ByteArray> = when (creds.providerType) {
+                "s3" -> S3StorageProvider(
                     endpoint = creds.s3Endpoint,
                     region = creds.s3Region,
                     bucket = creds.s3Bucket,
                     accessKey = creds.s3AccessKey,
                     secretKey = creds.s3SecretKey,
                     pathPrefix = creds.s3PathPrefix
-                )
-                val regRead = provider.readObject("global/device_registry.json")
-                if (regRead.isFailure) {
-                    return@withContext Result.failure(Exception("无法读取云端设备注册表，云端可能为空"))
-                }
-                val regObj = JSONObject(String(regRead.getOrThrow(), Charsets.UTF_8))
-                val devicesMap = regObj.optJSONObject("devices") ?: JSONObject()
-
-                val keys = devicesMap.keys()
-                while (keys.hasNext()) {
-                    val peerId = keys.next()
-                    if (peerId == deviceId) continue
-                    val peerSnapRead = provider.readObject("devices/$peerId/snapshots/snapshot.json")
-                    if (peerSnapRead.isSuccess) {
-                        try {
-                            val snap = JSONObject(String(peerSnapRead.getOrThrow(), Charsets.UTF_8))
-                            val courses = snap.optJSONArray("courses")?.length() ?: 0
-                            if (courses > bestCourseCount || bestSnapJson == null) {
-                                bestSnapJson = snap
-                                bestCourseCount = courses
-                            }
-                        } catch (_: Exception) {}
-                    }
-                }
-            } else if (creds.providerType == "webdav") {
-                val provider = WebDAVStorageProvider(
+                ).readObject(path)
+                else -> WebDAVStorageProvider(
                     serverUrl = creds.webdavUrl,
                     username = creds.webdavUsername,
                     appPassword = creds.webdavPassword,
                     rootDirectory = creds.webdavRootDir
-                )
-                val regRead = provider.downloadFile("global/device_registry.json")
-                if (regRead.isFailure) {
-                    return@withContext Result.failure(Exception("无法读取云端设备注册表，云端可能为空"))
-                }
-                val regObj = JSONObject(String(regRead.getOrThrow(), Charsets.UTF_8))
-                val devicesMap = regObj.optJSONObject("devices") ?: JSONObject()
+                ).downloadFile(path)
+            }
 
-                val keys = devicesMap.keys()
-                while (keys.hasNext()) {
-                    val peerId = keys.next()
-                    if (peerId == deviceId) continue
-                    val peerSnapRead = provider.downloadFile("devices/$peerId/snapshots/snapshot.json")
-                    if (peerSnapRead.isSuccess) {
-                        try {
-                            val snap = JSONObject(String(peerSnapRead.getOrThrow(), Charsets.UTF_8))
-                            val courses = snap.optJSONArray("courses")?.length() ?: 0
-                            if (courses > bestCourseCount || bestSnapJson == null) {
-                                bestSnapJson = snap
-                                bestCourseCount = courses
-                            }
-                        } catch (_: Exception) {}
+            suspend fun writeObjectForProvider(path: String, bytes: ByteArray): Result<Unit> = when (creds.providerType) {
+                "s3" -> S3StorageProvider(
+                    endpoint = creds.s3Endpoint,
+                    region = creds.s3Region,
+                    bucket = creds.s3Bucket,
+                    accessKey = creds.s3AccessKey,
+                    secretKey = creds.s3SecretKey,
+                    pathPrefix = creds.s3PathPrefix
+                ).writeObject(path, bytes).map { }
+                else -> WebDAVStorageProvider(
+                    serverUrl = creds.webdavUrl,
+                    username = creds.webdavUsername,
+                    appPassword = creds.webdavPassword,
+                    rootDirectory = creds.webdavRootDir
+                ).uploadFile(path, bytes).map { }
+            }
+
+            // 1. Purge all local tombstones before adopting target snapshot
+            org.classflow.data.local.CourseDataManager.saveTombstones(context, emptyList())
+
+            val regRead = readObjectForProvider("global/device_registry.json")
+            if (regRead.isFailure) {
+                return@withContext Result.failure(Exception("无法读取云端设备注册表，云端可能为空"))
+            }
+            val regObj = JSONObject(String(regRead.getOrThrow(), Charsets.UTF_8))
+            val devicesMap = regObj.optJSONObject("devices") ?: JSONObject()
+
+            val candidates = mutableListOf<PeerSnapshotCandidate>()
+            val keys = devicesMap.keys()
+            while (keys.hasNext()) {
+                val peerId = keys.next()
+                if (peerId == deviceId) continue
+                val manifestObj = readObjectForProvider("devices/$peerId/device_manifest.json").getOrNull()?.let {
+                    runCatching { JSONObject(String(it, Charsets.UTF_8)) }.getOrNull()
+                }
+                val snapRelPath = manifestObj?.optString("snapshotFile")?.ifBlank { null } ?: "snapshots/snapshot.json"
+                val peerSnapRead = readObjectForProvider("devices/$peerId/$snapRelPath")
+                if (peerSnapRead.isSuccess) {
+                    runCatching {
+                        val snap = JSONObject(String(peerSnapRead.getOrThrow(), Charsets.UTF_8))
+                        candidates.add(
+                            PeerSnapshotCandidate(
+                                peerId = peerId,
+                                snapshot = snap,
+                                lastUpdatedMillis = parseManifestUpdatedMillis(manifestObj?.optString("lastUpdated")),
+                                sequence = manifestObj?.optInt("latestSequence", 0) ?: 0
+                            )
+                        )
                     }
                 }
             }
 
-            val targetSnap = bestSnapJson ?: return@withContext Result.failure(Exception("未在云端找到其他设备的有效快照"))
+            val targetSnap = selectBestPeerSnapshot(candidates)
+                ?: return@withContext Result.failure(Exception("未在云端找到其他设备的有效快照"))
+
+            val targetTombstonesArr = targetSnap.optJSONArray("tombstones")
+            val targetTombstones = if (targetTombstonesArr != null) {
+                org.classflow.data.local.CourseDataManager.garbageCollectTombstones(
+                    org.classflow.data.local.CourseDataManager.deserializeTombstones(targetTombstonesArr.toString())
+                )
+            } else emptyList()
+            val tombstoneIdsLower = targetTombstones.mapNotNull { t ->
+                runCatching { UUID.fromString(t.entityId).toString().lowercase() }.getOrNull() ?: t.entityId.lowercase()
+            }.toSet()
 
             val peerCoursesArr = targetSnap.optJSONArray("courses")
-            val courses = if (peerCoursesArr != null) org.classflow.data.local.CourseDataManager.deserializeCourses(peerCoursesArr.toString()) else emptyList()
+            val courses = (if (peerCoursesArr != null) org.classflow.data.local.CourseDataManager.deserializeCourses(peerCoursesArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower }
+                .map { c -> c.copy(schedules = c.schedules.filterNot { it.id.lowercase() in tombstoneIdsLower }) }
             val peerSchedsArr = targetSnap.optJSONArray("calendarEvents") ?: targetSnap.optJSONArray("schedules")
-            val scheds = if (peerSchedsArr != null) org.classflow.data.local.CourseDataManager.deserializeSchedules(peerSchedsArr.toString()) else emptyList()
+            val scheds = (if (peerSchedsArr != null) org.classflow.data.local.CourseDataManager.deserializeSchedules(peerSchedsArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower }
             val peerExcArr = targetSnap.optJSONArray("exceptions")
-            val exceptions = if (peerExcArr != null) org.classflow.data.local.CourseDataManager.deserializeExceptions(peerExcArr.toString()) else emptyList()
+            val exceptions = (if (peerExcArr != null) org.classflow.data.local.CourseDataManager.deserializeExceptions(peerExcArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower || it.scheduleId.lowercase() in tombstoneIdsLower }
             val peerSemArr = targetSnap.optJSONArray("semesters")
-            val semesters = if (peerSemArr != null) org.classflow.data.local.CourseDataManager.deserializeSemesters(peerSemArr.toString()) else emptyList()
+            val semesters = (if (peerSemArr != null) org.classflow.data.local.CourseDataManager.deserializeSemesters(peerSemArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower }
             val peerFocusArr = targetSnap.optJSONArray("pomodoroRecords") ?: targetSnap.optJSONArray("focusRecords")
-            val focusRecords = if (peerFocusArr != null) org.classflow.data.local.CourseDataManager.deserializeFocusRecords(peerFocusArr.toString()) else emptyList()
+            val focusRecords = (if (peerFocusArr != null) org.classflow.data.local.CourseDataManager.deserializeFocusRecords(peerFocusArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower }
             val peerTaskArr = targetSnap.optJSONArray("pomodoroTasks") ?: targetSnap.optJSONArray("studyTasks")
-            val studyTasks = if (peerTaskArr != null) org.classflow.data.local.CourseDataManager.deserializeStudyTasks(peerTaskArr.toString()) else emptyList()
+            val studyTasks = (if (peerTaskArr != null) org.classflow.data.local.CourseDataManager.deserializeStudyTasks(peerTaskArr.toString()) else emptyList())
+                .filterNot { it.id.lowercase() in tombstoneIdsLower }
 
             org.classflow.data.local.CourseDataManager.saveCourses(context, courses)
-            org.classflow.data.local.CourseDataManager.saveSchedules(context, scheds)
+            org.classflow.data.local.CourseDataManager.replaceSchedules(context, scheds)
             org.classflow.data.local.CourseDataManager.saveExceptions(context, exceptions)
             if (semesters.isNotEmpty()) {
                 org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters)
@@ -948,15 +1024,56 @@ object FullSyncManager {
             }
             org.classflow.data.local.CourseDataManager.saveFocusRecords(context, focusRecords)
             org.classflow.data.local.CourseDataManager.saveStudyTasks(context, studyTasks)
-            org.classflow.data.local.CourseDataManager.saveTombstones(context, emptyList())
+            org.classflow.data.local.CourseDataManager.saveTombstones(context, targetTombstones)
 
-            executeFullSync(context)
+            // Publish Android's newly overwritten state directly without merging stale peer snapshots back in.
+            devicesMap.put(deviceId, "Android Device (${android.os.Build.MODEL ?: "Phone"})")
+            regObj.put("devices", devicesMap)
+            writeObjectForProvider("global/device_registry.json", regObj.toString(2).toByteArray(Charsets.UTF_8))
+
+            val snapObj = buildSnapshotObject(
+                deviceId = deviceId,
+                sequence = nextSeq,
+                courses = courses,
+                schedules = scheds,
+                exceptions = exceptions,
+                semesters = semesters,
+                focusRecords = focusRecords,
+                studyTasks = studyTasks,
+                tombstones = targetTombstones
+            )
+            writeObjectForProvider("devices/$deviceId/snapshots/snapshot.json", snapObj.toString(2).toByteArray(Charsets.UTF_8))
+
+            val revFileName = String.format("%06d_%s.json", nextSeq, UUID.randomUUID().toString())
+            val revObj = JSONObject().apply {
+                put("opId", UUID.randomUUID().toString())
+                put("deviceId", deviceId)
+                put("sequence", nextSeq)
+                put("timestamp", isoDateFormatter.format(Date()))
+                put("entityType", "snapshot")
+                put("entityId", UUID.randomUUID().toString())
+                put("action", "FORCE_PULL")
+            }
+            writeObjectForProvider("devices/$deviceId/revisions/$revFileName", revObj.toString(2).toByteArray(Charsets.UTF_8))
+
+            val manifestObj = JSONObject().apply {
+                put("schemaVersion", 1)
+                put("deviceId", deviceId)
+                put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
+                put("clientVersion", "1.2.0")
+                put("lastUpdated", isoDateFormatter.format(Date()))
+                put("latestSequence", nextSeq)
+                put("latestRevisionFile", "revisions/$revFileName")
+                put("snapshotFile", "snapshots/snapshot.json")
+            }
+            writeObjectForProvider("devices/$deviceId/device_manifest.json", manifestObj.toString(2).toByteArray(Charsets.UTF_8))
+            org.classflow.data.local.SettingsManager.setSyncSequence(context, nextSeq)
 
             lastSyncTimestamp = System.currentTimeMillis()
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncTimestamp))
             lastSyncStatus = "已全量恢复 (${courses.size}门课程, $timeStr)"
 
-            Result.success(SyncResultSummary(uploadedCount = 1, downloadedCount = courses.size, mergedCoursesCount = courses.size, peerDevicesCount = 1, activeCoursesCount = courses.size))
+            Result.success(SyncResultSummary(uploadedCount = 1, downloadedCount = courses.size, mergedCoursesCount = courses.size, peerDevicesCount = candidates.size, activeCoursesCount = courses.size))
         } catch (e: Exception) {
             Result.failure(e)
         }

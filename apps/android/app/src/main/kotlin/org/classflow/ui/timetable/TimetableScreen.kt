@@ -54,6 +54,10 @@ private fun Color.deepShade(): Color {
     return Color(red * factor, green * factor, blue * factor, 1f)
 }
 
+private val timetableIsoDateFormat = ThreadLocal.withInitial {
+    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+}
+
 @Composable
 fun TimetableScreen(
     currentWeek: Int,
@@ -99,7 +103,7 @@ fun TimetableScreen(
         cal.add(Calendar.WEEK_OF_YEAR, weekDiff)
         cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
 
-        val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val df = timetableIsoDateFormat.get()!!
         (0..6).map {
             val dateStr = df.format(cal.time)
             cal.add(Calendar.DAY_OF_YEAR, 1)
@@ -108,7 +112,7 @@ fun TimetableScreen(
     }
 
     val todayDateString = remember {
-        SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        timetableIsoDateFormat.get()!!.format(Date())
     }
 
     val effectiveShowSaturday = appSettings.showWeekends && appSettings.showSaturday
@@ -356,17 +360,29 @@ data class OverlapCluster(
  */
 fun parseTimeToMinutes(timeStr: String?): Int? {
     if (timeStr.isNullOrBlank()) return null
-    val t = if (timeStr.contains("T")) {
-        timeStr.substringAfter("T").take(5)
-    } else if (timeStr.contains(" ")) {
-        timeStr.substringAfter(" ").take(5)
-    } else {
-        timeStr.take(5)
+    val len = timeStr.length
+    var start = 0
+    for (i in 0 until len) {
+        val ch = timeStr[i]
+        if (ch == 'T' || ch == ' ') {
+            start = i + 1
+            break
+        }
     }
-    val parts = t.split(":")
-    if (parts.size >= 2) {
-        val h = parts[0].toIntOrNull() ?: return null
-        val m = parts[1].toIntOrNull() ?: return null
+    if (start + 5 <= len && timeStr[start + 2] == ':') {
+        val h0 = timeStr[start] - '0'
+        val h1 = timeStr[start + 1] - '0'
+        val m0 = timeStr[start + 3] - '0'
+        val m1 = timeStr[start + 4] - '0'
+        if (h0 in 0..9 && h1 in 0..9 && m0 in 0..9 && m1 in 0..9) {
+            return (h0 * 10 + h1) * 60 + (m0 * 10 + m1)
+        }
+    }
+    val t = timeStr.substring(start).take(5)
+    val colonIdx = t.indexOf(':')
+    if (colonIdx > 0) {
+        val h = t.substring(0, colonIdx).toIntOrNull() ?: return null
+        val m = t.substring(colonIdx + 1).toIntOrNull() ?: return null
         return h * 60 + m
     }
     return null
@@ -382,10 +398,17 @@ fun itemMinutesRange(item: TimelineItem, sections: List<SectionTime>): Pair<Int,
     if (sM != null && eM != null && eM > sM) {
         return sM to eM
     }
-    val matching = sections.filter { it.section in item.startSection..item.endSection }
-    if (matching.isNotEmpty()) {
-        val firstSm = parseTimeToMinutes(matching.first().startTime)
-        val lastEm = parseTimeToMinutes(matching.last().endTime)
+    var firstMatch: SectionTime? = null
+    var lastMatch: SectionTime? = null
+    for (sec in sections) {
+        if (sec.section in item.startSection..item.endSection) {
+            if (firstMatch == null) firstMatch = sec
+            lastMatch = sec
+        }
+    }
+    if (firstMatch != null && lastMatch != null) {
+        val firstSm = parseTimeToMinutes(firstMatch.startTime)
+        val lastEm = parseTimeToMinutes(lastMatch.endTime)
         if (firstSm != null && lastEm != null && lastEm > firstSm) {
             return firstSm to lastEm
         }
@@ -401,9 +424,15 @@ fun itemMinutesRange(item: TimelineItem, sections: List<SectionTime>): Pair<Int,
  * Aligns with macOS TimetableGridView.itemsOverlap.
  */
 fun itemsOverlap(a: TimelineItem, b: TimelineItem, sections: List<SectionTime> = emptyList()): Boolean {
-    val aRange = itemMinutesRange(a, sections)
-    val bRange = itemMinutesRange(b, sections)
+    return itemsOverlapRanges(a, itemMinutesRange(a, sections), b, itemMinutesRange(b, sections))
+}
 
+private fun itemsOverlapRanges(
+    a: TimelineItem,
+    aRange: Pair<Int, Int>?,
+    b: TimelineItem,
+    bRange: Pair<Int, Int>?
+): Boolean {
     if (aRange != null && bRange != null) {
         return aRange.first < bRange.second && bRange.first < aRange.second
     }
@@ -428,7 +457,14 @@ fun yOffsetForMinutes(
         val em = parseTimeToMinutes(s.endTime)
         if (sm != null && em != null) Triple(s.section, sm, em) else null
     }
+    return yOffsetForPrecomputedMinutes(minutes, secTimes, periodHeight)
+}
 
+private fun yOffsetForPrecomputedMinutes(
+    minutes: Int,
+    secTimes: List<Triple<Int, Int, Int>>,
+    periodHeight: Float
+): Float {
     if (secTimes.isEmpty()) return 0f
 
     val firstStart = secTimes.first().second
@@ -546,9 +582,38 @@ fun clusterDayCourses(
     if (courses.isEmpty()) return emptyList()
 
     val effectiveSections = if (sectionTimes.isNotEmpty()) {
-        sectionTimes.sortedBy { it.section }
+        var sorted = true
+        for (i in 1 until sectionTimes.size) {
+            if (sectionTimes[i].section < sectionTimes[i - 1].section) {
+                sorted = false
+                break
+            }
+        }
+        if (sorted) sectionTimes else sectionTimes.sortedBy { it.section }
     } else {
         CourseDataManager.defaultSectionTimes()
+    }
+
+    val secTimes = ArrayList<Triple<Int, Int, Int>>(effectiveSections.size)
+    val sectionIndexByNumber = HashMap<Int, Int>(effectiveSections.size * 2)
+    for (idx in effectiveSections.indices) {
+        val sec = effectiveSections[idx]
+        sectionIndexByNumber[sec.section] = idx
+        val sm = parseTimeToMinutes(sec.startTime)
+        val em = parseTimeToMinutes(sec.endTime)
+        if (sm != null && em != null) {
+            secTimes.add(Triple(sec.section, sm, em))
+        }
+    }
+
+    val itemRangeMap = java.util.IdentityHashMap<TimelineItem, Pair<Int, Int>?>(courses.size * 2)
+    fun cachedRange(item: TimelineItem): Pair<Int, Int>? {
+        if (itemRangeMap.containsKey(item)) {
+            return itemRangeMap[item]
+        }
+        val range = itemMinutesRange(item, effectiveSections)
+        itemRangeMap[item] = range
+        return range
     }
 
     // 1. Active courses (current-week, non-cancelled) suppress overlapping calendar events.
@@ -556,8 +621,11 @@ fun clusterDayCourses(
     val activeCourses = courses.filter { it.calendarEventId == null && it.isCurrentWeek && it.status != org.classflow.data.model.OccurrenceStatus.CANCELLED }
     val activeItems = courses.filter { item ->
         if (!item.isCurrentWeek) return@filter false
-        if (item.calendarEventId != null && activeCourses.any { course -> itemsOverlap(item, course, effectiveSections) }) {
-            return@filter false
+        if (item.calendarEventId != null) {
+            val itemRange = cachedRange(item)
+            if (activeCourses.any { course -> itemsOverlapRanges(item, itemRange, course, cachedRange(course)) }) {
+                return@filter false
+            }
         }
         true
     }
@@ -567,9 +635,10 @@ fun clusterDayCourses(
     // A non-current-week item is only displayed if it does NOT overlap with any active item this week.
     val displayableNonCurrent = mutableListOf<TimelineItem>()
     for (nonItem in nonCurrentItems) {
-        val overlapsActive = activeItems.any { active -> itemsOverlap(nonItem, active, effectiveSections) }
+        val nonRange = cachedRange(nonItem)
+        val overlapsActive = activeItems.any { active -> itemsOverlapRanges(nonItem, nonRange, active, cachedRange(active)) }
         if (!overlapsActive) {
-            val overlapsExisting = displayableNonCurrent.any { existing -> itemsOverlap(nonItem, existing, effectiveSections) }
+            val overlapsExisting = displayableNonCurrent.any { existing -> itemsOverlapRanges(nonItem, nonRange, existing, cachedRange(existing)) }
             if (!overlapsExisting) {
                 displayableNonCurrent.add(nonItem)
             }
@@ -578,17 +647,18 @@ fun clusterDayCourses(
 
     val displayCourses = (activeItems + displayableNonCurrent).sortedWith(
         compareBy(
-            { itemMinutesRange(it, effectiveSections)?.first ?: (it.startSection * 60) },
-            { itemMinutesRange(it, effectiveSections)?.second ?: (it.endSection * 60) }
+            { cachedRange(it)?.first ?: (it.startSection * 60) },
+            { cachedRange(it)?.second ?: (it.endSection * 60) }
         )
     )
     val clusters = mutableListOf<MutableList<TimelineItem>>()
 
     for (item in displayCourses) {
+        val itemRange = cachedRange(item)
         var placed = false
         for (cluster in clusters) {
             val overlaps = cluster.any { other ->
-                itemsOverlap(item, other, effectiveSections)
+                itemsOverlapRanges(item, itemRange, other, cachedRange(other))
             }
             if (overlaps) {
                 cluster.add(item)
@@ -602,31 +672,36 @@ fun clusterDayCourses(
     }
 
     return clusters.map { list ->
-        val sortedList = list.sortedWith(
+        val sortedList = if (list.size <= 1) list else list.sortedWith(
             compareBy(
-                { itemMinutesRange(it, effectiveSections)?.first ?: (it.startSection * 60) },
-                { itemMinutesRange(it, effectiveSections)?.second ?: (it.endSection * 60) }
+                { cachedRange(it)?.first ?: (it.startSection * 60) },
+                { cachedRange(it)?.second ?: (it.endSection * 60) }
             )
         )
         val minStart = sortedList.minOf { it.startSection }
         val maxEnd = sortedList.maxOf { it.endSection }
 
-        // Compute continuous vertical layout coordinates
-        val clusterStartMin = sortedList.mapNotNull { itemMinutesRange(it, effectiveSections)?.first }.minOrNull()
-        val clusterEndMin = sortedList.mapNotNull { itemMinutesRange(it, effectiveSections)?.second }.maxOrNull()
+        // Compute continuous vertical layout coordinates using precomputed ranges
+        var clusterStartMin: Int? = null
+        var clusterEndMin: Int? = null
+        for (it in sortedList) {
+            val r = cachedRange(it) ?: continue
+            if (clusterStartMin == null || r.first < clusterStartMin) clusterStartMin = r.first
+            if (clusterEndMin == null || r.second > clusterEndMin) clusterEndMin = r.second
+        }
 
         val topOffset: Float
         val cardHeight: Float
 
         if (clusterStartMin != null && clusterEndMin != null && clusterEndMin > clusterStartMin) {
-            val yTop = yOffsetForMinutes(clusterStartMin, effectiveSections, gridHeight)
-            val yBottom = yOffsetForMinutes(clusterEndMin, effectiveSections, gridHeight)
+            val yTop = yOffsetForPrecomputedMinutes(clusterStartMin, secTimes, gridHeight)
+            val yBottom = yOffsetForPrecomputedMinutes(clusterEndMin, secTimes, gridHeight)
             topOffset = yTop
             cardHeight = maxOf(24f, (yBottom - yTop) - 2f)
         } else {
-            val sIdx = effectiveSections.indexOfFirst { it.section == minStart }.takeIf { it >= 0 }
+            val sIdx = sectionIndexByNumber[minStart]
                 ?: maxOf(0, minOf(effectiveSections.size - 1, minStart - 1))
-            val eIdx = effectiveSections.indexOfFirst { it.section == maxEnd }.takeIf { it >= 0 }
+            val eIdx = sectionIndexByNumber[maxEnd]
                 ?: maxOf(sIdx, minOf(effectiveSections.size - 1, maxEnd - 1))
             topOffset = sIdx * gridHeight
             val span = maxOf(1, eIdx - sIdx + 1)

@@ -115,6 +115,8 @@ class CalendarCancellationCleanupTest {
         assertEquals(events.map { it.id }, plan.events.map { it.id })
         assertEquals(1000, plan.migratedDates); assertEquals(1000, plan.duplicateRecords); assertEquals(2000, plan.removed.size)
         assertEquals(2000, plan.events.flatMap { project(it) }.size)
+        val batchProjected = CalendarEventProjection.project(plan.events, "2026-11-02", 1, sections, emptyList())
+        assertEquals(plan.events.flatMap { project(it) }, batchProjected)
     }
 
 }

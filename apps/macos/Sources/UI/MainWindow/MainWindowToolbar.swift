@@ -18,10 +18,14 @@ public struct MainWindowToolbar: View {
         return dayNames[(weekday - 1) % 7]
     }
 
-    private var currentDateSlashFormat: String {
+    private static let slashDateFormatter: DateFormatter = {
         let df = DateFormatter()
         df.dateFormat = "yyyy/MM/dd"
-        return df.string(from: Date())
+        return df
+    }()
+
+    private var currentDateSlashFormat: String {
+        Self.slashDateFormatter.string(from: Date())
     }
 
     public var body: some View {

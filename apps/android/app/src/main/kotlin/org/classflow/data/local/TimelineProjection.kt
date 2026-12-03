@@ -17,7 +17,7 @@ object TimelineProjection {
 
     fun calculateDateString(semesterStartDate: String?, selectedWeek: Int, dayOfWeek: Int): String {
         return try {
-            val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            val df = isoDateFormat.get()!!
             val baseDate = if (!semesterStartDate.isNullOrBlank()) {
                 df.parse(semesterStartDate) ?: java.util.Date()
             } else {
@@ -32,7 +32,7 @@ object TimelineProjection {
             df.format(cal.time)
         } catch (_: Exception) {
             val cal = java.util.Calendar.getInstance()
-            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(cal.time)
+            isoDateFormat.get()!!.format(cal.time)
         }
     }
 
@@ -43,7 +43,7 @@ object TimelineProjection {
     ): Int {
         if (semesterStartDate.isNullOrBlank()) return 1
         return try {
-            val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            val df = isoDateFormat.get()!!
             val startDate = df.parse(semesterStartDate) ?: return 1
             val cal = java.util.Calendar.getInstance()
             cal.time = startDate
@@ -195,25 +195,38 @@ object TimelineProjection {
         }
 
         // Project arrivals on the target date, including moves across teaching weeks.
-        for (exception in exceptions.filter { it.type == ExceptionType.RESCHEDULE && it.targetDate != null }) {
-            val course = safeCourses.firstOrNull { c -> c.schedules.any { it.id == exception.scheduleId } } ?: continue
-            val slot = course.schedules.first { it.id == exception.scheduleId }
-            val day = (1..7).firstOrNull { calculateDateString(semesterStartDate, selectedWeek, it) == exception.targetDate } ?: continue
-            val first = exception.targetStartSection ?: slot.startSection
-            val last = exception.targetEndSection ?: slot.endSection
-            results.add(TimelineItem(id = "course_arrival_${exception.id}", courseId = course.id, scheduleId = slot.id,
-                title = course.name, location = exception.targetClassroom ?: slot.classroom, date = exception.targetDate!!,
-                dayOfWeek = day, startSection = first, endSection = last,
-                startTime = sectionTimes.firstOrNull { it.section == first }?.startTime,
-                endTime = sectionTimes.firstOrNull { it.section == last }?.endTime,
-                weekNumber = selectedWeek, isCurrentWeek = true, status = OccurrenceStatus.RESCHEDULED,
-                color = course.color, teacher = slot.teacher ?: course.teacher, notes = exception.reason ?: course.notes, credit = course.credit))
+        val rescheduleExceptions = exceptions.filter { it.type == ExceptionType.RESCHEDULE && it.targetDate != null }
+        if (rescheduleExceptions.isNotEmpty()) {
+            val weekDateToDay = HashMap<String, Int>(14)
+            for (d in 1..7) {
+                weekDateToDay[calculateDateString(semesterStartDate, selectedWeek, d)] = d
+            }
+            for (exception in rescheduleExceptions) {
+                val course = safeCourses.firstOrNull { c -> c.schedules.any { it.id == exception.scheduleId } } ?: continue
+                val slot = course.schedules.first { it.id == exception.scheduleId }
+                val day = weekDateToDay[exception.targetDate] ?: continue
+                val first = exception.targetStartSection ?: slot.startSection
+                val last = exception.targetEndSection ?: slot.endSection
+                results.add(TimelineItem(id = "course_arrival_${exception.id}", courseId = course.id, scheduleId = slot.id,
+                    title = course.name, location = exception.targetClassroom ?: slot.classroom, date = exception.targetDate!!,
+                    dayOfWeek = day, startSection = first, endSection = last,
+                    startTime = sectionTimes.firstOrNull { it.section == first }?.startTime,
+                    endTime = sectionTimes.firstOrNull { it.section == last }?.endTime,
+                    weekNumber = selectedWeek, isCurrentWeek = true, status = OccurrenceStatus.RESCHEDULED,
+                    color = course.color, teacher = slot.teacher ?: course.teacher, notes = exception.reason ?: course.notes, credit = course.credit))
+            }
         }
 
-        // 2. Project Calendar Events / Agenda Schedules
-        for (event in safeSchedules) {
-            results.addAll(CalendarEventProjection.project(event, semesterStartDate, selectedWeek, sectionTimes, exceptions))
-        }
+        // 2. Project Calendar Events / Agenda Schedules in one precomputed batch
+        results.addAll(
+            CalendarEventProjection.project(
+                events = safeSchedules,
+                semesterStart = semesterStartDate,
+                week = selectedWeek,
+                sections = sectionTimes,
+                exceptions = exceptions
+            )
+        )
 
         // 3. Annotate conflicts across active occurrences on the same day
         val activeItems = results.filter { it.status != OccurrenceStatus.CANCELLED && it.isCurrentWeek }
@@ -258,9 +271,13 @@ object TimelineProjection {
         }
     }
 
+    private val isoDateFormat = ThreadLocal.withInitial {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+    }
+
     fun getDayOfWeekFromDateString(dateStr: String): Int {
         return try {
-            val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            val df = isoDateFormat.get()!!
             val date = df.parse(dateStr) ?: return 1
             val cal = java.util.Calendar.getInstance()
             cal.time = date

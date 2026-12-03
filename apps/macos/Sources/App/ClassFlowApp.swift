@@ -8,7 +8,7 @@ struct ClassFlowApp: App {
 
     var body: some Scene {
         // 1. Primary Application Window
-        WindowGroup {
+        WindowGroup(id: "main") {
             MainWindowView(appState: appState)
                 .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
                 .task {

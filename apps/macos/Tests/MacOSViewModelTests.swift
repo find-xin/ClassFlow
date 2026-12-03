@@ -1020,6 +1020,35 @@ struct MacOSViewModelTests {
         #expect(renderedIds.contains("course_cancelled"))
         #expect(renderedIds.contains("event_free_after_cancel"))
     }
+
+    @Test("Updating a course removes deleted schedules and records schedule tombstones")
+    @MainActor
+    func updateCourseEmitsTombstonesForRemovedSchedules() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ClassFlowUpdateCourse-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let db = LocalDatabase(customURL: tempDir.appendingPathComponent("db.json"))
+        let appState = AppState(
+            database: db,
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: tempDir.appendingPathComponent("widget.json"))
+        )
+        let semId = appState.currentSemester!.id
+        let courseId = UUID()
+        let morning = CourseSchedule(courseId: courseId, dayOfWeek: 2, startSection: 2, endSection: 4, classroom: "A415")
+        let afternoon = CourseSchedule(courseId: courseId, dayOfWeek: 2, startSection: 7, endSection: 8, classroom: "A415")
+        let course = Course(id: courseId, semesterId: semId, name: "认证与访问控制", schedules: [morning, afternoon])
+        appState.addCourse(course)
+
+        var updated = course
+        updated.schedules = [afternoon]
+        appState.updateCourse(updated)
+
+        #expect(appState.courses.first(where: { $0.id == courseId })?.schedules.map(\.id) == [afternoon.id])
+        #expect(appState.tombstones.contains { $0.entityType == "schedule" && $0.entityId == morning.id.uuidString })
+        #expect(!appState.tombstones.contains { $0.entityType == "schedule" && $0.entityId == afternoon.id.uuidString })
+    }
 }
 
 

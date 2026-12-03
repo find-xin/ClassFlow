@@ -113,9 +113,12 @@ public struct TimetableGridView: View {
 
         var earliestStart = baseFirstStart
         var latestEnd = baseLastEnd
+        var maxOccurrenceSection = 0
 
-        for item in occurrences {
-            if item.isAllDay { continue }
+        for item in occurrences where !item.isAllDay {
+            if item.endSection > maxOccurrenceSection {
+                maxOccurrenceSection = item.endSection
+            }
             if let sStr = item.startTime, let sM = parseTimeToMinutes(sStr) {
                 if sM < earliestStart {
                     earliestStart = sM
@@ -137,7 +140,6 @@ public struct TimetableGridView: View {
         }
 
         // Accommodate any course whose endSection is beyond the base section count
-        let maxOccurrenceSection = occurrences.filter { !$0.isAllDay }.map { $0.endSection }.max() ?? 0
         if let lastSec = result.filter({ $0.section < 90 }).last, maxOccurrenceSection > lastSec.section {
             var currentSec = lastSec.section
             var currentEnd = parseTimeToMinutes(lastSec.endTime) ?? 1290
@@ -176,6 +178,15 @@ public struct TimetableGridView: View {
     }
 
     static func parseTimeToMinutes(_ timeStr: String) -> Int? {
+        let bytes = Array(timeStr.utf8)
+        if bytes.count >= 5, bytes[2] == 0x3A,
+           bytes[0] >= 0x30 && bytes[0] <= 0x39,
+           bytes[1] >= 0x30 && bytes[1] <= 0x39,
+           bytes[3] >= 0x30 && bytes[3] <= 0x39,
+           bytes[4] >= 0x30 && bytes[4] <= 0x39 {
+            return (Int(bytes[0] - 0x30) * 10 + Int(bytes[1] - 0x30)) * 60
+                + (Int(bytes[3] - 0x30) * 10 + Int(bytes[4] - 0x30))
+        }
         let parts = timeStr.split(separator: ":")
         guard parts.count >= 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return nil }
         return h * 60 + m
@@ -186,18 +197,26 @@ public struct TimetableGridView: View {
     }
 
     static func yOffset(forMinutes minutes: Int, sections: [SectionTime], periodHeight: CGFloat, periodSpacing: CGFloat) -> CGFloat {
-        let secTimes = sections.compactMap { s -> (sec: SectionTime, start: Int, end: Int)? in
+        let secTimes = sections.compactMap { s -> (start: Int, end: Int)? in
             guard let sM = parseTimeToMinutes(s.startTime), let eM = parseTimeToMinutes(s.endTime) else { return nil }
-            return (s, sM, eM)
+            return (sM, eM)
         }
+        return yOffset(forMinutes: minutes, sectionRanges: secTimes, periodHeight: periodHeight, periodSpacing: periodSpacing)
+    }
 
+    private static func yOffset(
+        forMinutes minutes: Int,
+        sectionRanges secTimes: [(start: Int, end: Int)],
+        periodHeight: CGFloat,
+        periodSpacing: CGFloat
+    ) -> CGFloat {
         guard !secTimes.isEmpty else {
             return 0
         }
 
         let firstStart = secTimes.first!.start
         let lastEnd = secTimes.last!.end
-        let totalSections = sections.count
+        let totalSections = secTimes.count
 
         if minutes <= firstStart {
             return 0
@@ -261,7 +280,8 @@ public struct TimetableGridView: View {
                 }
             }()
 
-            let totalSections = max(1, effectiveSections.count)
+            let sections = effectiveSections
+            let totalSections = max(1, sections.count)
             let totalSpacingY = CGFloat(max(0, totalSections - 1)) * periodSpacing
             let headerOverhead: CGFloat = displayMode == .day ? 64 : 58
             let gridAvailableHeight = max(0, availableHeight - headerOverhead - totalSpacingY)
@@ -281,13 +301,19 @@ public struct TimetableGridView: View {
                     allDayRow(axisWidth: axisWidth, columnWidth: columnWidth)
 
                     // 2. Main Timetable Canvas
-                    let itemsByDay = Dictionary(grouping: occurrences.filter { !$0.isAllDay }, by: { $0.dayOfWeek })
+                    let itemsByDay: [Int: [TimelineItem]] = {
+                        var grouped: [Int: [TimelineItem]] = [:]
+                        for item in occurrences where !item.isAllDay {
+                            grouped[item.dayOfWeek, default: []].append(item)
+                        }
+                        return grouped
+                    }()
 
                     ZStack(alignment: .topLeading) {
                         HStack(alignment: .top, spacing: 4) {
                             // Left Section Axis
                             SectionAxisView(
-                                sections: effectiveSections,
+                                sections: sections,
                                 periodHeight: dynamicPeriodHeight,
                                 showTime: settings.showSectionTimeInAxis
                             )
@@ -299,7 +325,7 @@ public struct TimetableGridView: View {
                                 let dayItems = itemsByDay[dayOfWeek] ?? []
                                 let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
 
-                                dayColumn(dayOfWeek: dayOfWeek, items: dayItems, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
+                                dayColumn(dayOfWeek: dayOfWeek, items: dayItems, sections: sections, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
                                     .frame(width: columnWidth)
                             } else {
                                 // Multi-day Columns for Week View
@@ -307,7 +333,7 @@ public struct TimetableGridView: View {
                                     let dayItems = itemsByDay[dayOfWeek] ?? []
                                     let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
 
-                                    dayColumn(dayOfWeek: dayOfWeek, items: dayItems, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
+                                    dayColumn(dayOfWeek: dayOfWeek, items: dayItems, sections: sections, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
                                         .frame(width: columnWidth)
                                 }
                             }
@@ -619,8 +645,13 @@ public struct TimetableGridView: View {
                let sm = parseTimeToMinutes(s), let em = parseTimeToMinutes(e), em > sm {
                 return (sm, em)
             }
-            let matching = sections.filter { $0.section >= item.startSection && $0.section <= item.endSection }
-            if let first = matching.first, let last = matching.last,
+            var firstMatch: SectionTime?
+            var lastMatch: SectionTime?
+            for sec in sections where sec.section >= item.startSection && sec.section <= item.endSection {
+                if firstMatch == nil { firstMatch = sec }
+                lastMatch = sec
+            }
+            if let first = firstMatch, let last = lastMatch,
                let sm = parseTimeToMinutes(first.startTime), let em = parseTimeToMinutes(last.endTime), em > sm {
                 return (sm, em)
             }
@@ -682,22 +713,34 @@ public struct TimetableGridView: View {
             }
         }
 
+        // Precompute section time ranges and index map once for all items in the day.
+        var sectionRanges: [(start: Int, end: Int)] = []
+        sectionRanges.reserveCapacity(sections.count)
+        var sectionIndexByNumber: [Int: Int] = [:]
+        for (idx, s) in sections.enumerated() {
+            sectionIndexByNumber[s.section] = idx
+            if let sM = parseTimeToMinutes(s.startTime), let eM = parseTimeToMinutes(s.endTime) {
+                sectionRanges.append((sM, eM))
+            }
+        }
+
         var metrics: [ItemMetric] = []
+        metrics.reserveCapacity(displayItems.count)
         for item in displayItems {
             var yTop: CGFloat = 0
             var yBottom: CGFloat = 0
 
             if let sTime = item.startTime, let eTime = item.endTime,
                let sM = parseTimeToMinutes(sTime), let eM = parseTimeToMinutes(eTime), eM > sM {
-                yTop = yOffset(forMinutes: sM, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
-                yBottom = yOffset(forMinutes: eM, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
+                yTop = yOffset(forMinutes: sM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
+                yBottom = yOffset(forMinutes: eM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
                 let minH: CGFloat = 28
                 if yBottom - yTop < minH {
                     yBottom = yTop + minH
                 }
             } else {
-                let sIdx = sections.firstIndex(where: { $0.section == item.startSection }) ?? max(0, min(sections.count - 1, item.startSection - 1))
-                let eIdx = sections.firstIndex(where: { $0.section == item.endSection }) ?? max(sIdx, min(sections.count - 1, item.endSection - 1))
+                let sIdx = sectionIndexByNumber[item.startSection] ?? max(0, min(sections.count - 1, item.startSection - 1))
+                let eIdx = sectionIndexByNumber[item.endSection] ?? max(sIdx, min(sections.count - 1, item.endSection - 1))
                 yTop = CGFloat(sIdx) * (periodHeight + periodSpacing)
                 let span = CGFloat(eIdx - sIdx + 1)
                 let h = span * periodHeight + (span - 1) * periodSpacing
@@ -784,10 +827,10 @@ public struct TimetableGridView: View {
         return result
     }
 
-    private func computeDayLayout(items: [TimelineItem], columnWidth: CGFloat, periodHeight: CGFloat) -> [CardLayoutInfo] {
+    private func computeDayLayout(items: [TimelineItem], sections: [SectionTime], columnWidth: CGFloat, periodHeight: CGFloat) -> [CardLayoutInfo] {
         Self.computeDayLayout(
             items: items,
-            sections: effectiveSections,
+            sections: sections,
             columnWidth: columnWidth,
             periodHeight: periodHeight,
             periodSpacing: periodSpacing
@@ -795,10 +838,10 @@ public struct TimetableGridView: View {
     }
 
     @ViewBuilder
-    private func dayColumn(dayOfWeek: Int, items: [TimelineItem], isToday: Bool, columnWidth: CGFloat, periodHeight: CGFloat) -> some View {
-        let totalSections = effectiveSections.count
+    private func dayColumn(dayOfWeek: Int, items: [TimelineItem], sections: [SectionTime], isToday: Bool, columnWidth: CGFloat, periodHeight: CGFloat) -> some View {
+        let totalSections = sections.count
         let totalHeight = CGFloat(totalSections) * periodHeight + CGFloat(max(0, totalSections - 1)) * periodSpacing
-        let layoutItems = computeDayLayout(items: items, columnWidth: columnWidth, periodHeight: periodHeight)
+        let layoutItems = computeDayLayout(items: items, sections: sections, columnWidth: columnWidth, periodHeight: periodHeight)
 
         ZStack(alignment: .topLeading) {
             // Distinct Today vertical column wash/highlight (WakeUp & Google Calendar style)
@@ -815,7 +858,7 @@ public struct TimetableGridView: View {
 
             // Subtle slot tracks so wallpaper shines through cleanly
             VStack(spacing: periodSpacing) {
-                ForEach(effectiveSections) { sec in
+                ForEach(sections) { sec in
                     EmptySlotButton(
                         dayOfWeek: dayOfWeek,
                         section: sec.section,

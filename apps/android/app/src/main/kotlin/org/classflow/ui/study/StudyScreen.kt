@@ -187,11 +187,11 @@ fun StudyScreen(
     val fallbackDailyMinutesMap = remember {
         val map = mutableStateMapOf<String, Int>()
         val cal = Calendar.getInstance()
-        val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val now = Date()
         for (i in 0..90) {
-            cal.time = Date()
+            cal.time = now
             cal.add(Calendar.DAY_OF_YEAR, -i)
-            val key = df.format(cal.time)
+            val key = StudyDateUtils.formatDay(cal.time)
             val mins = when {
                 i == 0 -> 50
                 i == 1 -> 45
@@ -222,12 +222,12 @@ fun StudyScreen(
                     secondsRemaining = 5 * 60
 
                     // Record session
-                    val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                    val todayKey = df.format(Date())
+                    val now = Date()
+                    val todayKey = StudyDateUtils.formatDay(now)
                     val added = focusDurationMinutes
                     actualDailyMinutesMap[todayKey] = (actualDailyMinutesMap[todayKey] ?: 0) + added
 
-                    val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    val timeStr = StudyDateUtils.formatTime(now)
                     actualFocusRecords.add(
                         0,
                         FocusRecord(
@@ -398,11 +398,11 @@ fun StudyScreen(
                             countUpSeconds / 60
                         }
                         if (earnedMinutes > 0) {
-                            val df = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                            val todayKey = df.format(Date())
+                            val now = Date()
+                            val todayKey = StudyDateUtils.formatDay(now)
                             actualDailyMinutesMap[todayKey] = (actualDailyMinutesMap[todayKey] ?: 0) + earnedMinutes
 
-                            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                            val timeStr = StudyDateUtils.formatTime(now)
                             actualFocusRecords.add(
                                 0,
                                 FocusRecord(
@@ -2482,11 +2482,13 @@ private fun getHeatColor(level: Int): Color {
 
 private object StudyDateUtils {
     private val dfDayLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
+    private val dfTimeLocal = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     private val dfMonthLocal = ThreadLocal.withInitial { SimpleDateFormat("M月", Locale.CHINESE) }
     private val dfYearMonthLocal = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM", Locale.getDefault()) }
     private val dfWeekdayLocal = ThreadLocal.withInitial { SimpleDateFormat("E", Locale.CHINESE) }
 
     fun formatDay(date: Date): String = dfDayLocal.get()!!.format(date)
+    fun formatTime(date: Date): String = dfTimeLocal.get()!!.format(date)
     fun formatMonth(date: Date): String = dfMonthLocal.get()!!.format(date)
     fun formatYearMonth(date: Date): String = dfYearMonthLocal.get()!!.format(date)
     fun formatWeekday(date: Date): String = dfWeekdayLocal.get()!!.format(date)

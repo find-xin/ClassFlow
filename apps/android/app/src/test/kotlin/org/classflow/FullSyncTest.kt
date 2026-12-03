@@ -220,4 +220,113 @@ class FullSyncTest {
         assertEquals(1, downloaded)
         assertTrue(localTombstones.isEmpty())
     }
+
+    @Test
+    fun testDeletedCourseSchedulesDoNotResurrectFromPeerSnapshot() {
+        val courseId = "20418424-8AA7-44E8-B9DD-B23ED0C82EB3"
+        val morningTueId = "11111111-1111-1111-1111-111111111111"
+        val afternoonTueId = "6AFA9A44-9149-421C-B45D-6C58491A1EAF"
+
+        val localCourses = mutableListOf(
+            Course(
+                id = courseId,
+                semesterId = "sem_1",
+                name = "认证与访问控制",
+                schedules = listOf(
+                    CourseSchedule(id = afternoonTueId, courseId = courseId, dayOfWeek = 2, startSection = 7, endSection = 8)
+                )
+            )
+        )
+        val localTombstones = mutableListOf<SyncTombstone>()
+
+        // Peer snapshot has both morning (deleted on Mac with uppercase tombstone) and afternoon slots
+        val peerScheds = JSONArray().apply {
+            put(JSONObject().apply {
+                put("id", morningTueId)
+                put("courseId", courseId)
+                put("dayOfWeek", 2)
+                put("startSection", 2)
+                put("endSection", 4)
+            })
+            put(JSONObject().apply {
+                put("id", afternoonTueId)
+                put("courseId", courseId)
+                put("dayOfWeek", 2)
+                put("startSection", 7)
+                put("endSection", 8)
+            })
+        }
+        val peerCourse = JSONObject().apply {
+            put("id", courseId)
+            put("semesterId", "sem_1")
+            put("name", "认证与访问控制")
+            put("schedules", peerScheds)
+        }
+        val peerTombstones = JSONArray().apply {
+            put(JSONObject().apply {
+                put("entityId", morningTueId.uppercase())
+                put("entityType", "schedule")
+                put("deletedAt", System.currentTimeMillis())
+            })
+        }
+        val peerSnapJson = JSONObject().apply {
+            put("courses", JSONArray().put(peerCourse))
+            put("tombstones", peerTombstones)
+        }
+
+        FullSyncManager.mergePeerSnapshot(
+            peerSnapJson = peerSnapJson,
+            localCourses = localCourses,
+            localSchedules = mutableListOf(),
+            localExceptions = mutableListOf(),
+            localSemesters = mutableListOf(Semester(id = "sem_1", name = "大四上学期", startDate = "2026-09-01", endDate = "2027-01-20", totalWeeks = 25)),
+            localFocusRecords = mutableListOf(),
+            localStudyTasks = mutableListOf(),
+            localTombstones = localTombstones
+        )
+
+        assertEquals(1, localCourses.size)
+        assertEquals(listOf(afternoonTueId), localCourses[0].schedules.map { it.id })
+    }
+
+    @Test
+    fun testSelectBestPeerSnapshotPrefersMostRecentNonEmptySnapshot() {
+        val staleSnap = JSONObject().apply {
+            put("sequence", 10)
+            put("courses", JSONArray().put(JSONObject().put("id", "c1")).put(JSONObject().put("id", "c2")))
+        }
+        val freshSnap = JSONObject().apply {
+            put("sequence", 12)
+            put("courses", JSONArray().put(JSONObject().put("id", "c1")))
+        }
+        val emptyFreshSnap = JSONObject().apply {
+            put("sequence", 20)
+            put("courses", JSONArray())
+        }
+
+        val chosen = FullSyncManager.selectBestPeerSnapshot(
+            listOf(
+                FullSyncManager.PeerSnapshotCandidate(
+                    peerId = "stale_mac",
+                    snapshot = staleSnap,
+                    lastUpdatedMillis = FullSyncManager.parseManifestUpdatedMillis("2026-11-01T10:00:00Z"),
+                    sequence = 10
+                ),
+                FullSyncManager.PeerSnapshotCandidate(
+                    peerId = "fresh_mac",
+                    snapshot = freshSnap,
+                    lastUpdatedMillis = FullSyncManager.parseManifestUpdatedMillis("2026-12-03T10:00:00Z"),
+                    sequence = 12
+                ),
+                FullSyncManager.PeerSnapshotCandidate(
+                    peerId = "fresh_empty_device",
+                    snapshot = emptyFreshSnap,
+                    lastUpdatedMillis = FullSyncManager.parseManifestUpdatedMillis("2026-12-03T11:00:00Z"),
+                    sequence = 20
+                )
+            )
+        )
+
+        assertEquals(12, chosen?.optInt("sequence"))
+    }
 }

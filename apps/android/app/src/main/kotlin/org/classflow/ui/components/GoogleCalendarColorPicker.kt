@@ -271,6 +271,9 @@ fun parseHexColor(hex: String, fallback: Color = Color(0xFF4F46E5)): Color {
     } catch (_: Throwable) {
         fallback
     }
+    if (colorHexCache.size >= 512) {
+        colorHexCache.clear()
+    }
     colorHexCache[hex] = parsed
     return parsed
 }

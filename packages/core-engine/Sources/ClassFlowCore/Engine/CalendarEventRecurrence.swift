@@ -19,6 +19,8 @@ extension CalendarEventProjector {
         return occurrenceDates(source, semester: semester, through: through, formatter: formatter, calendar: calendar)
     }
 
+    private static let dayFilteredFrequencies: Set<String> = ["daily", "workdays", "weekends"]
+
     // A projection batch owns its formatter; no shared mutable formatter or global lock.
     func occurrenceDates(
         _ event: CalendarEvent, semester: Semester, through: String,
@@ -31,26 +33,45 @@ extension CalendarEventProjector {
         let frequency = Self.normalizedFrequency(event.frequency)
         if frequency == "none" { return event.excludedDates.contains(start) ? [] : [start] }
         let calculator = WeekCalculator(timeZoneId: timeZone.identifier)
-        let baseWeek = calculator.weekIndex(for: start, semesterStartDate: semester.startDate) ?? 1
+        let firstMonday = calculator.mondayOfFirstWeek(semesterStartDate: semester.startDate)
+        @inline(__always)
+        func fastWeekIndex(for date: Date) -> Int {
+            let weekday = (calendar.component(.weekday, from: date) + 5) % 7 + 1
+            let monday = calendar.date(byAdding: .day, value: -(weekday - 1), to: date) ?? date
+            let days = calendar.dateComponents([.day], from: firstMonday, to: monday).day ?? 0
+            return (days / 7) + 1
+        }
+        let baseWeek = fastWeekIndex(for: first)
         let baseDay = (calendar.component(.weekday, from: first) + 5) % 7 + 1
         let interval = frequency == "biweekly" ? 2 : max(1, event.intervalWeeks ?? 1)
         let monthlyDay = calendar.component(.day, from: first)
+        let endCapDate = event.endDate.flatMap { dateFormatter.date(from: $0) }
+        let untilCapDate = event.endRepeatType == "untilDate" ? event.endRepeatUntil.flatMap { dateFormatter.date(from: $0) } : nil
+        let effectiveLast: Date = {
+            var bound = last
+            if let endCapDate, endCapDate < bound { bound = endCapDate }
+            if let untilCapDate, untilCapDate < bound { bound = untilCapDate }
+            return bound
+        }()
+        guard first <= effectiveLast else { return [] }
+        let isCountLimited = event.endRepeatType == "count"
+        let maxCount = event.endRepeatCount ?? 0
+        let customDaysSet = event.customDaysOfWeek.flatMap { $0.isEmpty ? nil : Set($0) }
+        let customWeeksSet = event.customWeeks.flatMap { $0.isEmpty ? nil : Set($0) }
+        let applyCustomDaysFilter = Self.dayFilteredFrequencies.contains(frequency)
+
         var result: [String] = []
         var date = first
-        while date <= last {
-            let key = dateFormatter.string(from: date)
-            if let cap = event.endDate, key > cap { break }
-            if event.endRepeatType == "untilDate", let cap = event.endRepeatUntil, key > cap { break }
-            if event.endRepeatType == "count", result.count >= (event.endRepeatCount ?? 0) { break }
+        while date <= effectiveLast {
+            if isCountLimited && result.count >= maxCount { break }
             let day = (calendar.component(.weekday, from: date) + 5) % 7 + 1
-            let week = calculator.weekIndex(for: key, semesterStartDate: semester.startDate) ?? 0
             var matches: Bool
             switch frequency {
             case "daily": matches = true
             case "workdays": matches = day <= 5
             case "weekends": matches = day >= 6
             case "weekly", "biweekly", "customDays", "customWeeks":
-                if let days = event.customDaysOfWeek, !days.isEmpty {
+                if let days = customDaysSet {
                     matches = days.contains(day)
                 } else {
                     matches = day == baseDay
@@ -60,17 +81,25 @@ extension CalendarEventProjector {
             }
             // Android/legacy payloads encode unused filters as [] rather than null.
             // Empty filters add no restriction; nonempty filters retain their original semantics.
-            if ["daily", "workdays", "weekends"].contains(frequency),
-                let days = event.customDaysOfWeek, !days.isEmpty
-            {
+            if applyCustomDaysFilter, let days = customDaysSet {
                 matches = days.contains(day)
             }
-            if let weeks = event.customWeeks, !weeks.isEmpty { matches = matches && weeks.contains(week) }
-            if interval > 1 { matches = matches && (week - baseWeek) % interval == 0 }
-            if matches { result.append(key) }
+            if matches && (customWeeksSet != nil || interval > 1) {
+                let week = fastWeekIndex(for: date)
+                if let weeks = customWeeksSet {
+                    matches = weeks.contains(week)
+                }
+                if interval > 1 {
+                    matches = matches && (week - baseWeek) % interval == 0
+                }
+            }
+            if matches {
+                result.append(dateFormatter.string(from: date))
+            }
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
             date = next
         }
+        if event.excludedDates.isEmpty { return result }
         let excluded = Set(event.excludedDates)
         return result.filter { !excluded.contains($0) }
     }

@@ -176,18 +176,20 @@ object CourseDataManager {
 
     fun loadCourses(context: Context): List<Course> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val tombstones = loadTombstones(context).map { it.entityId.lowercase() }.toSet()
+        fun filterByTombstones(items: List<Course>): List<Course> {
+            if (tombstones.isEmpty()) return items
+            return items.filterNot { it.id.lowercase() in tombstones }.map { course ->
+                course.copy(schedules = course.schedules.filterNot { it.id.lowercase() in tombstones })
+            }
+        }
         if (!prefs.contains(KEY_COURSES)) {
-            val defaults = defaultCourses()
-            val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-            val filtered = defaults.filterNot { it.id in tombstones }
+            val filtered = filterByTombstones(defaultCourses())
             saveCourses(context, filtered)
             return filtered
         }
         val jsonStr = prefs.getString(KEY_COURSES, "[]") ?: "[]"
-        val courses = deserializeCourses(jsonStr)
-        val consolidated = courses
-        val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-        return if (tombstones.isEmpty()) consolidated else consolidated.filterNot { it.id in tombstones }
+        return filterByTombstones(deserializeCourses(jsonStr))
     }
 
     fun saveCourses(context: Context, courses: List<Course>) {
@@ -329,6 +331,12 @@ object CourseDataManager {
         val local = deserializeSchedules(prefs.getString(KEY_SCHEDULES, "[]") ?: "[]").associateBy { it.id.lowercase() }
         val preserved = schedules.map { incoming -> incoming.copy(excludedDates = (incoming.excludedDates + (local[incoming.id.lowercase()]?.excludedDates ?: emptyList())).distinct().sorted()) }
         prefs.edit().putString(KEY_SCHEDULES, serializeSchedules(preserved)).apply()
+    }
+
+    @Synchronized
+    fun replaceSchedules(context: Context, schedules: List<CalendarEvent>) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_SCHEDULES, serializeSchedules(schedules)).apply()
     }
 
     // MARK: - Section Times Persistence & Serialization

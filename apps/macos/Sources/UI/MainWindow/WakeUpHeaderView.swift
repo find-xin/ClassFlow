@@ -19,6 +19,12 @@ public struct WakeUpHeaderView: View {
         self.appState = appState
     }
 
+    private static let slashDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy/MM/dd"
+        return df
+    }()
+
     private var todayWeekdayShort: String {
         let weekday = Calendar.current.component(.weekday, from: Date())
         let dayNames = ["日", "一", "二", "三", "四", "五", "六"]
@@ -26,9 +32,7 @@ public struct WakeUpHeaderView: View {
     }
 
     private var currentDateSlashFormat: String {
-        let df = DateFormatter()
-        df.dateFormat = "yyyy/MM/dd"
-        return df.string(from: Date())
+        Self.slashDateFormatter.string(from: Date())
     }
 
     public var body: some View {
