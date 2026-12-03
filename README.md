@@ -135,15 +135,15 @@ ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式�
 
 ## 5. 下载与安装
 
-### v1.2.0 最新修订（2026-11-09）
+### v1.2.0 最新修订（2026-12-03）
 
-macOS 更新至 **build 20**，Android 最新预览版为 **build 23**。本次包括后台资源优化、Android 2×2 小组件随时间刷新，以及 Antigravity 接入配置。具体范围见 [发布说明](RELEASE_NOTES_v1.2.0.md)。
+macOS 更新至 **build 22**，Android 最新预览版为 **build 25**。本次新增课表“有课程时自动隐藏重叠日程、无课程时自动显示日程”规则，并在双端日程编辑器增加已跳过单日展示与恢复。具体范围见 [发布说明](RELEASE_NOTES_v1.2.0.md)。
 
 | 下载 | 版本与用途 |
 | --- | --- |
-| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 20，Apple Silicon，macOS 15.8+ |
-| [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build23-preview.apk) | 1.2.0 build 23，包含本轮 Android 修复，API 26+ |
-| [Android 历史正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 原 1.2.0 附件，最新修复请下载上方预览包 |
+| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 22，Apple Silicon，macOS 15.8+ |
+| [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build25-preview.apk) | 1.2.0 build 25，包含本轮 Android 修复，API 26+ |
+| [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 1.2.0 build 25，沿用已有开发签名 |
 | [本地 Work / Codex 插件](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Local-Plugin-1.2.0.zip) | 插件 1.2.0，工具由已安装 App 提供 |
 | [小米手环 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.0.0-xiaomi-band.rpk) | 1.0.0，硬件功能待验收 |
 

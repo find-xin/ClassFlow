@@ -13,7 +13,7 @@ android {
         applicationId = "org.classflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
+        versionCode = 25
         versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

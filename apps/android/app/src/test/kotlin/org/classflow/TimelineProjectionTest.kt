@@ -627,6 +627,63 @@ class TimelineProjectionTest {
     }
 
     @Test
+    fun testClusterDayCoursesHidesCalendarEventWhenActiveCoursePresent() {
+        val activeCourse = TimelineItem(
+            id = "course_busy",
+            courseId = "c_busy",
+            title = "程序分析与安全",
+            date = "2026-11-26",
+            dayOfWeek = 4,
+            startSection = 2,
+            endSection = 4,
+            startTime = "08:55",
+            endTime = "11:40",
+            isCurrentWeek = true,
+            status = OccurrenceStatus.NORMAL
+        )
+        val eventOverlappingCourse = TimelineItem(
+            id = "event_busy",
+            calendarEventId = "ev_1",
+            scheduleId = "ev_1",
+            title = "科研深度工作 A",
+            date = "2026-11-26",
+            dayOfWeek = 4,
+            startSection = 2,
+            endSection = 4,
+            startTime = "09:00",
+            endTime = "11:30",
+            isCurrentWeek = true
+        )
+        val eventInFreeSlot = TimelineItem(
+            id = "event_free",
+            calendarEventId = "ev_2",
+            scheduleId = "ev_2",
+            title = "技术学习与实践",
+            date = "2026-11-26",
+            dayOfWeek = 4,
+            startSection = 5,
+            endSection = 6,
+            startTime = "14:00",
+            endTime = "15:40",
+            isCurrentWeek = true
+        )
+
+        val clusters = org.classflow.ui.timetable.clusterDayCourses(
+            listOf(activeCourse, eventOverlappingCourse, eventInFreeSlot),
+            dayOfWeek = 4
+        )
+
+        val busyCluster = clusters.find { c -> c.items.any { it.id == "course_busy" } }
+        assertNotNull(busyCluster)
+        assertEquals(1, busyCluster!!.items.size)
+        assertNull(clusters.find { c -> c.items.any { it.id == "event_busy" } })
+
+        val freeCluster = clusters.find { c -> c.items.any { it.id == "event_free" } }
+        assertNotNull(freeCluster)
+        assertEquals(1, freeCluster!!.items.size)
+    }
+
+    @Test
     fun testClusterDayCoursesTrulyConflictingActiveCoursesFormMultiItemCluster() {
         // Two courses BOTH active in the current week at the same time
         val item1 = TimelineItem(

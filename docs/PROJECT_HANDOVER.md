@@ -554,3 +554,12 @@ Android MCP 清理预览仅保留令牌、摘要及选项，不长期持有完�
 [VERIFIED] 本轮重新运行核心 77 项、macOS 114 项、Android app 87 项 + adapter 2 项，基础 5 组与插件打包 4 项均通过。现有 build20 安装包完整性、签名及 30 工具 stdio 测试通过；Android assembleRelease 通过，其输出与 dist/build23 APK 一致。包内容对应已提交源码。
 
 线上完成状态以本次 GitHub CI、Release 工作流和附件摘要核验为准。历史 v1.2.0 标签保留，后续 AI 应读取发布说明中的源码提交链接，不能仅按标签判断修订版本。
+
+### 2026-12-03 课表日程动态避让与跳过日期恢复（macOS build22、Android build25）
+
+macOS (`TimetableGridView.computeDayLayout`) 与 Android (`TimetableScreen.clusterDayCourses`) 课表网格改为：当时间段内存在本周有效且未停课的课程（`isCurrentWeek && status != cancelled`）时，自动隐藏同时间段重叠的日程（`calendarEvent`）；当课程被删除、本次停课或为非本周课程时，日程自动显示。
+
+macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程弹窗新增「已单独跳过 N 个日期」状态提示与「恢复全部」操作，保存清除排除日期时自动轮换事件 UUID 并写入 `calendarEvent` 墓碑，确保 BYOC 云同步中不会因旧快照合并而复活已清除的排除日期；旧版仅保留 `excludedDates` 的调用路径（`preserveExclusions: true`）保持兼容。
+
+[VERIFIED] 核心 77 项、macOS 116 项、Android app 88 项 + hyperos-adapter 2 项、基础 5 组、插件打包 4 项通过；macOS build22 DMG/ZIP 与 30 项 MCP stdio 传输检查通过，Android build25 assembleRelease 编译与 SHA-256 校验通过。
+[UNVERIFIED] Android 真机 build25 渲染与跨设备 S3 云同步防复活端到端验收需实机确认。

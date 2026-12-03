@@ -1275,7 +1275,14 @@ fun MainScreenHost(
                     val scheduleWithSem = savedSchedule.copy(semesterId = activeSemesterId)
                     val idx = sampleSchedules.indexOfFirst { it.id == scheduleWithSem.id }
                     if (idx >= 0) {
-                        sampleSchedules[idx] = scheduleWithSem
+                        val oldSchedule = sampleSchedules[idx]
+                        val removedExclusions = oldSchedule.excludedDates.filterNot { it in scheduleWithSem.excludedDates }
+                        if (removedExclusions.isNotEmpty()) {
+                            org.classflow.data.local.CourseDataManager.addTombstone(context, oldSchedule.id, "calendarEvent")
+                            sampleSchedules[idx] = scheduleWithSem.copy(id = UUID.randomUUID().toString())
+                        } else {
+                            sampleSchedules[idx] = scheduleWithSem
+                        }
                     } else {
                         sampleSchedules.add(0, scheduleWithSem)
                     }

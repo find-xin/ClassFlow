@@ -551,8 +551,16 @@ fun clusterDayCourses(
         CourseDataManager.defaultSectionTimes()
     }
 
-    // 1. Separate current-week active items from non-current-week items
-    val activeItems = courses.filter { it.isCurrentWeek }
+    // 1. Active courses (current-week, non-cancelled) suppress overlapping calendar events.
+    //    If a course occupies a time slot, calendar events in that slot are hidden; if no course is present, they appear.
+    val activeCourses = courses.filter { it.calendarEventId == null && it.isCurrentWeek && it.status != org.classflow.data.model.OccurrenceStatus.CANCELLED }
+    val activeItems = courses.filter { item ->
+        if (!item.isCurrentWeek) return@filter false
+        if (item.calendarEventId != null && activeCourses.any { course -> itemsOverlap(item, course, effectiveSections) }) {
+            return@filter false
+        }
+        true
+    }
     val nonCurrentItems = courses.filter { !it.isCurrentWeek }
 
     // 2. Active items take absolute precedence for the current week view.

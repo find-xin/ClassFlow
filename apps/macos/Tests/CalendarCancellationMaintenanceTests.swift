@@ -143,4 +143,42 @@ extension CalendarCancellationMaintenanceTests {
         #expect(db.load().exceptions.isEmpty)
         #expect(db.load().calendarEvents[0].excludedDates == ["2026-10-20"])
     }
+
+    @Test @MainActor func clearingExcludedDatesWithEditorOptionRotatesIdAndPreventsPeerResurrection() async throws {
+        let (_, db, root) = try MCPCompleteEditingTests().fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var payload = db.load()
+        let originalEvent = CalendarEvent(
+            semesterId: payload.semesters[0].id,
+            title: "Daily Series",
+            startTime: "2026-10-19T09:00:00",
+            endTime: "2026-10-19T10:00:00",
+            frequency: "daily",
+            endRepeatType: "count",
+            endRepeatCount: 3,
+            excludedDates: ["2026-10-20"]
+        )
+        payload.calendarEvents = [originalEvent]
+        try db.save(payload)
+        let app = AppState(database: db, notificationService: MockNotificationService(), widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")))
+
+        let storage = MockStorageProvider()
+        let peer = SyncEngine(deviceId: "peer-with-exclusions", deviceName: "Peer", initialSequence: 1)
+        var peerEvents = [originalEvent], peerCourses: [Course] = [], peerExceptions: [ScheduleException] = [], peerSemesters = payload.semesters
+        _ = try await peer.executeSync(storage: storage, courses: &peerCourses, exceptions: &peerExceptions, semesters: &peerSemesters, calendarEvents: &peerEvents)
+
+        var draft = originalEvent
+        draft.excludedDates = []
+        app.updateCalendarEvent(CalendarEditorPreservation.apply(original: originalEvent, draft: draft, preserveExclusions: false), preserveExclusions: false)
+
+        let updated = db.load().calendarEvents
+        #expect(updated.count == 1)
+        #expect(updated[0].id != originalEvent.id)
+        #expect(updated[0].excludedDates.isEmpty)
+        #expect(db.load().tombstones.contains { $0.entityId == originalEvent.id.uuidString && $0.entityType == "calendarEvent" })
+
+        _ = try await app.executeCloudSync(storage: storage)
+        #expect(db.load().calendarEvents.count == 1)
+        #expect(db.load().calendarEvents[0].excludedDates.isEmpty)
+    }
 }

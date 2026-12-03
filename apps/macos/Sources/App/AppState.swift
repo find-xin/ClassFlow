@@ -851,9 +851,29 @@ public final class AppState {
         save()
     }
 
-    public func updateCalendarEvent(_ event: CalendarEvent) {
+    public func updateCalendarEvent(_ event: CalendarEvent, preserveExclusions: Bool = true) {
         if let idx = calendarEvents.firstIndex(where: { $0.id == event.id }) {
-            let preserved = event.preservingExclusions(from: calendarEvents[idx])
+            let previous = calendarEvents[idx]
+            if !preserveExclusions && !Set(previous.excludedDates).isSubset(of: event.excludedDates) {
+                var replacement = event
+                replacement.id = UUID()
+                calendarEvents.remove(at: idx)
+                exceptions = exceptions.map { ex in
+                    guard ex.scheduleId == previous.id else { return ex }
+                    var migrated = ex
+                    migrated.scheduleId = replacement.id
+                    return migrated
+                }
+                tombstones.append(SyncTombstone(entityId: previous.id.uuidString, entityType: "calendarEvent"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "calendarEvent", entityId: previous.id)
+                calendarEvents.append(replacement)
+                if let data = try? JSONEncoder().encode(replacement) {
+                    _ = syncEngine.recordOperation(action: "INSERT", entityType: "calendarEvent", entityId: replacement.id, payload: data)
+                }
+                save()
+                return
+            }
+            let preserved = preserveExclusions ? event.preservingExclusions(from: previous) : event
             calendarEvents[idx] = preserved
             if let data = try? JSONEncoder().encode(preserved) {
                 _ = syncEngine.recordOperation(action: "UPDATE", entityType: "calendarEvent", entityId: event.id, payload: data)

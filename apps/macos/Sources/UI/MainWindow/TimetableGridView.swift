@@ -648,9 +648,21 @@ public struct TimetableGridView: View {
     ) -> [CardLayoutInfo] {
         guard !items.isEmpty else { return [] }
 
-        // Filter items: Active courses and arrangements for the current week always take absolute precedence.
-        // A non-current week course should only appear in an empty time slot where no active current-week arrangement runs.
-        let activeItems = items.filter { $0.isCurrentWeek }
+        // Filter items:
+        // 1. Active courses (current-week, non-cancelled) suppress overlapping calendar events.
+        //    If a course occupies a time slot, calendar events in that slot are hidden; if no course is present, they appear.
+        // 2. Surviving active items take absolute precedence over non-current week courses.
+        let activeCourses = items.filter { $0.sourceType == .course && $0.isCurrentWeek && $0.status != .cancelled }
+        let activeItems = items.filter { item in
+            guard item.isCurrentWeek else { return false }
+            if item.sourceType == .calendarEvent {
+                let overlapsActiveCourse = activeCourses.contains { course in
+                    itemsOverlap(item, course, sections: sections)
+                }
+                if overlapsActiveCourse { return false }
+            }
+            return true
+        }
         let nonCurrentItems = items.filter { !$0.isCurrentWeek }
 
         var displayItems = activeItems

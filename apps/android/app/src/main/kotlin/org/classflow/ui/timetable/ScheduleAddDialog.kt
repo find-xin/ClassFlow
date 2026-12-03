@@ -134,6 +134,7 @@ fun ScheduleAddDialog(
     var endRepeatType by remember { mutableStateOf(initialEvent?.endRepeatType ?: "never") }
     var endRepeatUntil by remember { mutableStateOf(initialEvent?.endRepeatUntil ?: initialDate) }
     var endRepeatCount by remember { mutableIntStateOf(initialEvent?.endRepeatCount ?: 10) }
+    var excludedDates by remember { mutableStateOf(initialEvent?.excludedDates ?: emptyList()) }
 
     var alertOption by remember {
         mutableStateOf(
@@ -374,6 +375,7 @@ fun ScheduleAddDialog(
                                         endRepeatType = endRepeatType,
                                         endRepeatUntil = endRepeatUntil,
                                         endRepeatCount = endRepeatCount,
+                                        excludedDates = excludedDates,
                                         alertMinutes = alertMins,
                                         reminderConfigured = if (initialEvent == null || initialEvent.alertMinutes != alertMins) true else initialEvent.reminderConfigured,
                                         isTask = false
@@ -397,6 +399,7 @@ fun ScheduleAddDialog(
                                         endRepeatType = endRepeatType,
                                         endRepeatUntil = endRepeatUntil,
                                         endRepeatCount = endRepeatCount,
+                                        excludedDates = excludedDates,
                                         alertMinutes = alertMins,
                                         reminderConfigured = if (initialEvent == null || initialEvent.alertMinutes != alertMins) true else initialEvent.reminderConfigured,
                                         isTask = false
@@ -1077,6 +1080,48 @@ fun ScheduleAddDialog(
                                                     Text("次后停止重复", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+
+                                if (initialEvent != null && excludedDates.isNotEmpty()) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text(
+                                                text = "已单独跳过 ${excludedDates.size} 个日期",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            val preview = excludedDates.take(3).joinToString("、")
+                                            val suffix = if (excludedDates.size > 3) " 等" else ""
+                                            Text(
+                                                text = preview + suffix,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                            modifier = Modifier.clickable { excludedDates = emptyList() }
+                                        ) {
+                                            Text(
+                                                text = "恢复全部",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
                                         }
                                     }
                                 }

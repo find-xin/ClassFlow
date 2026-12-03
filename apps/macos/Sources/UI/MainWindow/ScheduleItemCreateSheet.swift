@@ -129,6 +129,7 @@ public struct ScheduleItemCreateSheet: View {
     @State private var endRepeatType: String = "never" // "never", "untilDate", "count"
     @State private var endRepeatUntil: Date = Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()
     @State private var endRepeatCount: Int = 10
+    @State private var excludedDates: [String] = []
     @State private var location: String = ""
     @State private var alertOption: AlertOption = .min15
     @State private var eventColor: String = "#FF5A5F"
@@ -187,6 +188,7 @@ public struct ScheduleItemCreateSheet: View {
             self._customWeeks = State(initialValue: ev.customWeeks ?? Set(1...maxWeeks))
             self._endRepeatType = State(initialValue: ev.endRepeatType ?? "never")
             self._alertOption = State(initialValue: AlertOption(minutesBefore: ev.alertMinutesBefore))
+            self._excludedDates = State(initialValue: ev.excludedDates)
 
             let df = DateFormatter()
             df.dateFormat = "yyyy-MM-dd"
@@ -580,6 +582,32 @@ public struct ScheduleItemCreateSheet: View {
                     .padding(12)
                 }
 
+                if editingEvent != nil && !excludedDates.isEmpty {
+                    Divider()
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("已单独跳过 \(excludedDates.count) 个日期")
+                                .font(.system(size: 12, weight: .medium))
+                            let preview = excludedDates.prefix(3).joined(separator: "、")
+                            let suffix = excludedDates.count > 3 ? " 等" : ""
+                            Text(preview + suffix)
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button("恢复全部") {
+                            withAnimation {
+                                excludedDates = []
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+
                 Divider()
 
                 // Alert Reminder
@@ -950,7 +978,11 @@ public struct ScheduleItemCreateSheet: View {
             updated.endRepeatType = endRepeatType
             updated.endRepeatUntil = df.string(from: endRepeatUntil)
             updated.endRepeatCount = endRepeatCount
-            appState.updateCalendarEvent(CalendarEditorPreservation.apply(original: existing, draft: updated))
+            updated.excludedDates = excludedDates
+            appState.updateCalendarEvent(
+                CalendarEditorPreservation.apply(original: existing, draft: updated, preserveExclusions: false),
+                preserveExclusions: false
+            )
         } else {
             let newEvent = CalendarEvent(
                 id: UUID(),

@@ -932,6 +932,94 @@ struct MacOSViewModelTests {
         // 4. Exactly 2 items rendered
         #expect(layout.count == 2)
     }
+
+    @Test("Calendar events are hidden when an active course occupies the slot, and shown when no active course is present")
+    @MainActor
+    func calendarEventsHiddenWhenCoursePresentAndShownWhenFree() {
+        let sections = [
+            SectionTime(section: 1, startTime: "08:00", endTime: "08:45"),
+            SectionTime(section: 2, startTime: "08:55", endTime: "09:40"),
+            SectionTime(section: 3, startTime: "10:00", endTime: "10:45"),
+            SectionTime(section: 4, startTime: "10:55", endTime: "11:40"),
+            SectionTime(section: 5, startTime: "14:00", endTime: "14:45"),
+            SectionTime(section: 6, startTime: "14:55", endTime: "15:40"),
+        ]
+
+        let activeCourse = TimelineItem(
+            id: "course_busy",
+            sourceType: .course,
+            title: "程序分析与安全",
+            date: "2026-11-26",
+            dayOfWeek: 4,
+            startSection: 2,
+            endSection: 4,
+            startTime: "08:55",
+            endTime: "11:40",
+            weekNumber: 13,
+            isCurrentWeek: true,
+            status: .normal
+        )
+
+        let eventInBusySlot = TimelineItem(
+            id: "event_busy",
+            sourceType: .calendarEvent,
+            calendarEventId: UUID(),
+            title: "科研深度工作 A",
+            date: "2026-11-26",
+            dayOfWeek: 4,
+            startSection: 2,
+            endSection: 4,
+            startTime: "09:00",
+            endTime: "11:30",
+            weekNumber: 13,
+            isCurrentWeek: true,
+            status: .normal
+        )
+
+        let cancelledCourse = TimelineItem(
+            id: "course_cancelled",
+            sourceType: .course,
+            title: "已停课课程",
+            date: "2026-11-26",
+            dayOfWeek: 4,
+            startSection: 5,
+            endSection: 6,
+            startTime: "14:00",
+            endTime: "15:40",
+            weekNumber: 13,
+            isCurrentWeek: true,
+            status: .cancelled
+        )
+
+        let eventInCancelledSlot = TimelineItem(
+            id: "event_free_after_cancel",
+            sourceType: .calendarEvent,
+            calendarEventId: UUID(),
+            title: "技术学习与实践",
+            date: "2026-11-26",
+            dayOfWeek: 4,
+            startSection: 5,
+            endSection: 6,
+            startTime: "14:00",
+            endTime: "15:40",
+            weekNumber: 13,
+            isCurrentWeek: true,
+            status: .normal
+        )
+
+        let layout = TimetableGridView.computeDayLayout(
+            items: [activeCourse, eventInBusySlot, cancelledCourse, eventInCancelledSlot],
+            sections: sections,
+            columnWidth: 100,
+            periodHeight: 60,
+            periodSpacing: 4
+        )
+        let renderedIds = Set(layout.map { $0.id })
+        #expect(renderedIds.contains("course_busy"))
+        #expect(!renderedIds.contains("event_busy"))
+        #expect(renderedIds.contains("course_cancelled"))
+        #expect(renderedIds.contains("event_free_after_cancel"))
+    }
 }
 
 
