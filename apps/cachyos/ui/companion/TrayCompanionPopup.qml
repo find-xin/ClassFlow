@@ -15,19 +15,24 @@ Window {
     height: Math.min(568, Math.max(188, (contentLoader.item ? contentLoader.item.implicitHeight : 160) + 28))
     minimumWidth: 300
     maximumWidth: 300
+    transientParent: null
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
 
     property bool showCompleted: false
     property bool showLater: false
     property bool contentLoaded: false
+    property double openedAtMs: 0
 
     onActiveChanged: {
-        if (!active && visible) visible = false
+        if (!active && visible && (Date.now() - openedAtMs > 350)) {
+            visible = false
+        }
     }
 
     onVisibleChanged: {
         if (visible) {
+            openedAtMs = Date.now()
             contentLoaded = true
         } else {
             showCompleted = false
@@ -846,6 +851,7 @@ Window {
     Window {
         id: companionDismissLayer
         objectName: "companionDismissLayer"
+        transientParent: null
         visible: popupWin.visible && Qt.platform.pluginName.indexOf("wayland") >= 0
         flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         color: "transparent"

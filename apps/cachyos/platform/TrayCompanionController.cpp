@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QDBusConnection>
 #include <QMenu>
+#include <QTimer>
 
 namespace classflow {
 
@@ -39,13 +40,15 @@ void TrayCompanionController::initializeIfAvailable() {
     sni_->setToolTipIconByName(QStringLiteral("org.classflow.ClassFlow"));
     sni_->setTitle(QStringLiteral("ClassFlow"));
     sni_->setToolTipTitle(QStringLiteral("ClassFlow 课表伴侣"));
-    sni_->setToolTipSubTitle(QStringLiteral("点击切换今日日程浮窗"));
+    sni_->setToolTipSubTitle(QStringLiteral("点击托盘图标切换右上角课表伴侣；右键打开菜单"));
     sni_->setStandardActionsEnabled(false);
 
     menu_ = new QMenu();
-    auto* toggleAction = menu_->addAction(QStringLiteral("显示/隐藏伴侣浮窗"));
+    auto* toggleAction = menu_->addAction(QStringLiteral("显示/隐藏课表伴侣"));
     connect(toggleAction, &QAction::triggered, this, [this]() {
-        emit toggleCompanionRequested(QPoint());
+        // Defer past Plasma DBusMenu teardown so Wayland focus handoff does
+        // not immediately dismiss the newly opened companion popup.
+        QTimer::singleShot(80, this, [this]() { emit toggleCompanionRequested(QPoint()); });
     });
     auto* showMainAction = menu_->addAction(QStringLiteral("打开主课表"));
     connect(showMainAction, &QAction::triggered, this, &TrayCompanionController::showMainWindowRequested);

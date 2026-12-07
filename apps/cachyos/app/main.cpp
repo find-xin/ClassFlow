@@ -248,7 +248,8 @@ int main(int argc, char* argv[]) {
                          QMetaObject::invokeMethod(rootObj, "toggleCompanionWindow", Q_ARG(QVariant, QVariant::fromValue(pos)));
                      });
     QObject::connect(&tray, &classflow::TrayCompanionController::showMainWindowRequested, &appState,
-                     [mainWin]() {
+                     [mainWin, companionWin]() {
+                         if (companionWin) companionWin->setVisible(false);
                          if (mainWin) {
                              mainWin->show();
                              mainWin->raise();
@@ -256,7 +257,10 @@ int main(int argc, char* argv[]) {
                          }
                      });
     QObject::connect(&tray, &classflow::TrayCompanionController::openSettingsRequested, &appState,
-                     [&appState]() { emit appState.openSettingsRequested(); });
+                     [&appState, companionWin]() {
+                         if (companionWin) companionWin->setVisible(false);
+                         emit appState.openSettingsRequested();
+                     });
     QObject::connect(&tray, &classflow::TrayCompanionController::quitRequested, &app, &QCoreApplication::quit);
 
     return app.exec();

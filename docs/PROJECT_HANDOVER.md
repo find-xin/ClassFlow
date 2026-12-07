@@ -572,6 +572,12 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **本地 MCP 服务（`apps/cachyos/mcp/`）**：独立无 GUI 二进制 `classflow-mcp` 与 `classflow --mcp` 暴露完整 30 项 MCP 工具、Linux `inotify` `0700` 本地 mailbox、`batch_edit_items` 私有事务与 10 分钟单次清理预览令牌；同步新增 `examples/antigravity/mcp_config_linux.json`。
 - **原生 UI 与系统打包（`apps/cachyos/ui/`, `apps/cachyos/packaging/`, `scripts/package_cachyos.sh`）**：7 列课表画布、今日日程、学习专注（3 模式时钟 + 热力图统计）、课程非模态 Popover 三级删除、完整日程/课程编辑与取消维护设置；`makepkg -f` 构建生成 `dist/classflow-1.2.0-2-x86_64.pkg.tar.zst`（SHA-256: `5489c2133a572ddef7a4fd0b0e77e25b4e159d02fc387714137df140396ff70b`），包含 `org.classflow.ClassFlow.desktop`、SVG 图标、`classflow-notify.service` 与 Waybar 片段（未擅自安装至系统目录）。
 
+#### 2026-12-07 托盘伴侣独立弹出与菜单交互修复（build 47）
+
+- **解耦主窗口与右上角伴侣浮窗**：`TrayCompanionPopup.qml` 为 `companionWindow` 与 `companionDismissLayer` 显式设置 `transientParent: null`，不再隐式挂载为 `MainWindow` 的瞬态子窗口；`main.cpp` 与 `MainWindow.qml` 在触发 `showMainWindowRequested` / `openSettingsRequested`（包括托盘右键点击「打开主课表」/「偏好设置」）时显式隐藏 `companionWin`，彻底消除选择「打开主课表」时伴侣浮窗同时出现或互相拉起的问题；直接左键点击顶部系统托盘图标仅独立切换右上角课表伴侣。
+- **修复托盘右键「显示/隐藏课表伴侣」无响应**：将右键菜单文案统一为「显示/隐藏课表伴侣」，并在 `TrayCompanionController.cpp` 中对该菜单项的 `triggered` 通过 `QTimer::singleShot(80ms)` 延迟发出 `toggleCompanionRequested`，避开 KDE Plasma DBusMenu 关闭瞬间的 Wayland 焦点回退抢占；同步在 `TrayCompanionPopup.qml` 的 `onActiveChanged` 增加 `350ms` 激活稳定期保护（`openedAtMs`），防止刚弹出即被焦点切换误关，外部点击与 `Esc` 仍可即时关闭。
+- **验证与交付**：GUI CTest 37/38 通过（在 `DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngineLoad` 中补充验证 `companionWindow` 初始隐藏、`transientParent == nullptr`、`toggleCompanionWindow` 独立切换及 `showMainWindowRequested` 互斥隐藏；仅 `#29 M4SecretStoreTest` 因无 `$DISPLAY`/D-Bus session 失败）、Headless CTest 25/25 通过、`qmllint` 通过、`package_cachyos.sh` 生成并校验 `dist/classflow-1.2.0-47-x86_64.pkg.tar.zst`（SHA-256 `2b982fe753911ebaeb1a54dcc5ada98581980328613e701487f97f7c771853d7`）。
+
 #### 2026-12-07 全链路渲染、内存与交互精修（build 46）
 
 - **GPU 着色器与 Canvas FBO 消除**：`CourseCard.qml` 移除每张课程卡片的 `QtQuick.Effects.RectangularShadow` 离屏高斯模糊节点，改用轻量化双层柔和边缘投影与即按即缩（`110ms OutCubic`）；`StudyFocusView.qml` 专注倒计时圆环由每 1 秒重绘的 `Canvas`（220×220 FBO + 软件栅格）替换为原生矢量 GPU `QtQuick.Shapes`（`Shape` + `ShapePath` + `PathAngleArc`，`Shape.CurveRenderer`），消除专注计时每秒图像重传。

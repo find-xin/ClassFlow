@@ -13,6 +13,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QTimer>
+#include <QWindow>
 #include <filesystem>
 #include <gtest/gtest.h>
 
@@ -384,7 +385,16 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         engine.addImageProvider(QStringLiteral("wallpaper"), new classflow::WallpaperImageProvider(&wpCache));
         engine.rootContext()->setContextProperty(QStringLiteral("appState"), &state);
         engine.loadFromModule(QStringLiteral("ClassFlow"), QStringLiteral("MainWindow"));
-        EXPECT_FALSE(engine.rootObjects().isEmpty());
+        ASSERT_FALSE(engine.rootObjects().isEmpty());
+        QObject* rootObj = engine.rootObjects().first();
+        auto* companion = rootObj->findChild<QWindow*>(QStringLiteral("companionWindow"));
+        ASSERT_NE(companion, nullptr);
+        EXPECT_FALSE(companion->isVisible());
+        EXPECT_EQ(companion->transientParent(), nullptr);
+        QMetaObject::invokeMethod(rootObj, "toggleCompanionWindow", Q_ARG(QVariant, QVariant::fromValue(QPoint())));
+        EXPECT_TRUE(companion->isVisible());
+        emit state.showMainWindowRequested(QStringLiteral("timetable"));
+        EXPECT_FALSE(companion->isVisible());
     }
 }
 

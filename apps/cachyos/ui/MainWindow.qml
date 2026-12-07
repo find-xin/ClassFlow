@@ -308,11 +308,13 @@ ApplicationWindow {
             }
         }
         function onShowMainWindowRequested(tab) {
+            companionWin.visible = false
             mainWin.show()
             mainWin.raise()
             mainWin.requestActivate()
         }
         function onOpenSettingsRequested() {
+            companionWin.visible = false
             mainWin.show()
             mainWin.raise()
             mainWin.requestActivate()

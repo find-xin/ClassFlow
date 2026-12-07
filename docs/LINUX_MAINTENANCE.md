@@ -206,9 +206,9 @@ echo "CPU% = $(( (u2+s2)-(u1+s1) )) / 5"
 # 查看
 ls dist/classflow-1.2.0-*.pkg.tar.zst | sort -V
 
-# 示例：保留 build 45 和 46（先确认最新 build）
+# 示例：保留 build 46 和 47（先确认最新 build）
 find dist -maxdepth 1 -name 'classflow-1.2.0-*.pkg.tar.zst*' \
-  ! -name 'classflow-1.2.0-45-*' ! -name 'classflow-1.2.0-46-*' -delete
+  ! -name 'classflow-1.2.0-46-*' ! -name 'classflow-1.2.0-47-*' -delete
 ```
 
 清理构建目录（需要重新构建）：
