@@ -563,3 +563,120 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 [VERIFIED] 核心 77 项、macOS 116 项、Android app 88 项 + hyperos-adapter 2 项、基础 5 组、插件打包 4 项通过；macOS build22 DMG/ZIP 与 30 项 MCP stdio 传输检查通过，Android build25 assembleRelease 编译与 SHA-256 校验通过。
 [UNVERIFIED] Android 真机 build25 渲染与跨设备 S3 云同步防复活端到端验收需实机确认。
+
+### 2026-12-03 CachyOS x86_64 原生桌面客户端（M0-M5 build 2 / `classflow 1.2.0-2`）
+
+在 `apps/cachyos/` 完成方案 A（C++20 + Qt 6 Quick / Kirigami 6 + CMake/Ninja）全量客户端开发与打包：
+- **核心引擎与持久化（`apps/cachyos/core/`）**：完整移植 16 字段 `DatabasePayload`、`LocalDatabase`（原子写 + `flock` + `0700`/`0600` 备份与 fail-closed 自动化读取）、课程优先避让重叠日程布局（`TimetableLayout`）、`excludedDates` 永久单日排除及 UUID 轮换墓碑防复活、`.classflow` v1/v2 校验和备份、`ICS` 原系列往返、WakeUp/AISchedule 解析、以及 S3（AWS/R2/MinIO/七牛 SigV4）与 WebDAV（RFC 4918）BYOC 双向增量同步与 3-way `LocalSyncRebase`。
+- **安全与桌面服务（`apps/cachyos/platform/`）**：`SecretStore`（`qtkeychain-qt6` 访问 `org.freedesktop.secrets`）、`WallpaperCache`（最长边 ≤4096px 异步降采样）、`NotificationService`（`org.freedesktop.Notifications` + 27/27/7 队列上限 + `--notify-daemon`）、`TrayCompanionController`（`KStatusNotifierItem` 托盘 + 300px 紧凑伴侣浮窗）及 `WaybarStatusFormatter`（`classflow --waybar-status`）。
+- **本地 MCP 服务（`apps/cachyos/mcp/`）**：独立无 GUI 二进制 `classflow-mcp` 与 `classflow --mcp` 暴露完整 30 项 MCP 工具、Linux `inotify` `0700` 本地 mailbox、`batch_edit_items` 私有事务与 10 分钟单次清理预览令牌；同步新增 `examples/antigravity/mcp_config_linux.json`。
+- **原生 UI 与系统打包（`apps/cachyos/ui/`, `apps/cachyos/packaging/`, `scripts/package_cachyos.sh`）**：7 列课表画布、今日日程、学习专注（3 模式时钟 + 热力图统计）、课程非模态 Popover 三级删除、完整日程/课程编辑与取消维护设置；`makepkg -f` 构建生成 `dist/classflow-1.2.0-2-x86_64.pkg.tar.zst`（SHA-256: `5489c2133a572ddef7a4fd0b0e77e25b4e159d02fc387714137df140396ff70b`），包含 `org.classflow.ClassFlow.desktop`、SVG 图标、`classflow-notify.service` 与 Waybar 片段（未擅自安装至系统目录）。
+
+#### 2026-12-07 全链路渲染、内存与交互精修（build 46）
+
+- **GPU 着色器与 Canvas FBO 消除**：`CourseCard.qml` 移除每张课程卡片的 `QtQuick.Effects.RectangularShadow` 离屏高斯模糊节点，改用轻量化双层柔和边缘投影与即按即缩（`110ms OutCubic`）；`StudyFocusView.qml` 专注倒计时圆环由每 1 秒重绘的 `Canvas`（220×220 FBO + 软件栅格）替换为原生矢量 GPU `QtQuick.Shapes`（`Shape` + `ShapePath` + `PathAngleArc`，`Shape.CurveRenderer`），消除专注计时每秒图像重传。
+- **课表网格、弹窗懒加载与错误修复**：`TimetableGridView.qml` 修复日列 `MouseArea.onEntered` 引用未定义 `mouseY` 的 QML 运行期隐患（改为 `colMouse.mouseY`），未开启参考线且非今日列时不再实例化隐藏网格框 `Rectangle`（`model: ... ? sections.length : 0`），并将空槽位弹出菜单 `slotPopup` 内容改由 `Loader` 在 `onAboutToShow` 时按需实例化。
+- **C++ 读取、排序与统计零冗余分配**：`LocalDatabase.cpp` 的 `readWholeFile()` 改用 `ate` + `seekg` 一次性预分配精准缓冲区，消除 `ostringstream` 二次拷贝；`AppStateModels.cpp` 将专注记录前 20 条排序改为索引下标 `std::partial_sort`（零 `PomodoroRecord` 字符串深拷贝），对各类模型 `QVariantList` 预 `reserve`，并将 `recomputeAnalyticsCache()` 中每日打卡统计读查询由插入式 `operator[]` 替换为 `find()`（消除 ~550 个多余 `std::map` 节点分配）。
+- **交互、快捷键与关闭一致性精修**：`MainWindow.qml` 新增 `Ctrl+1/2/3`（课表/日程/学习标签切换）与 `Ctrl+R`/`F5`（云同步或定位本周）快捷键及视图切换渐变过渡；`WallpaperBackground.qml` 为自定义壁纸增加平滑淡入；`TodayAgendaView.qml` 列表项增加悬停高亮反馈；非破坏性弹层与确认窗（`SettingsDialog`、`AppearanceDialog`、`WidgetDialog`、`TimetableProfilesDialog`、`EntityManagerDialog`、`SemesterManagerDialog`、`ImportPreviewDialog`、`ConfirmDialog`）统一支持 Esc 与点击外部遮罩关闭。
+- **实测与验证**：offscreen 空载常驻内存降至 `VmRSS 137,428 kB / RssAnon 49,852 kB`（首次将 `RssAnon` 压至 50MB 以下），3 秒静置 `/proc/<pid>/stat` CPU ticks `user=0 sys=0`；GUI CTest 37/38 通过（新增 `Top20FocusHistorySortedNewestFirstAndAnalyticsValid`；第 29 项 `M4SecretStoreTest.AsyncReadReturnsStoredValue` 仍仅因无头沙箱缺 `$DISPLAY` / D-Bus session 失败）、headless CTest 25/25 与 Foundation 5/5 通过；`qmllint`、`git diff --check`、offscreen QML 加载与包内 30 工具 MCP 传输检查通过。
+- **交付包**：`dist/classflow-1.2.0-46-x86_64.pkg.tar.zst`（SHA-256 `eb5b5d832f26cb0a2ec10a48a4479bc6b9817042b43737f28c8ea0236be73d83`），未安装、未发布。
+
+#### 2026-12-07 交互流畅度、异步落盘与轻量弹窗（build 45）
+
+- **异步合并本地写盘**：`AppState` 新增专用单工作线程写盘队列（`DbWriteState`），将 `enqueueDbSave()` 放入后台执行 `db_.save(snapshot)`；快速连击专注按钮、完成待办或调整滑杆时自动合并最新快照，点击按钮不再在 GUI 线程同步执行 `nlohmann::json::dump(2)` + `fsync(fd)` / `fsync(dirFd)` 阻塞主线程；析构、`reloadFromDatabase()`、MCP 邮箱调用前、清理维护和云同步前自动 `flushPendingWrites()`（单元测试内存工作区保持同步语义）。
+- **消除 D-Bus 阻塞与卡顿**：移除 `NotificationService` 中同步构造 `QDBusInterface` 的 XML introspection 阻塞；`isDBusDaemonAvailable()` 改为读取异步 `NameHasOwner` 探测缓存并附 `daemonAvailabilityChanged` 信号（`SettingsDialog` 打开时触发 `refreshNotificationsAvailability()` 非阻塞刷新）；`dispatchViaDBus()` 改为 `QDBusMessage::createMethodCall` + `bus.asyncCall()`，避免桌面通知发送卡住界面线程 5 秒超时。
+- **弹窗内部按需懒加载**：`DatePickerField.qml` 的日历弹层与 `CourseEditDialog.qml` / `ScheduleItemDialog.qml` 的 `ColorPickerDialog`（含 HSV `Canvas` 与 `RectangularShadow`）改为点击时由 `Loader` 创建（`ScheduleItemDialog` 打开时少实例化 6 个隐藏模态日历弹窗）；`MenuPopup.qml` 与 `SelectField.qml` 在未打开时不再创建行项目与菜单项；课程/日程/待办编辑器的历史建议列表改为打开时缓存，不再反复全表扫描。
+- **列表虚拟化与触控响应细节**：`EntityManagerDialog.qml` 从 `ScrollView + Column + Repeater` 改为按当前标签虚拟化的 `ListView` 并仅对激活页执行搜索过滤；`PillButton.qml`、`GhostIconButton.qml` 与 `SelectField.qml` 增加即时按压缩放与悬停反馈。
+- **实测与验证**：offscreen 空载常驻内存进一步降至 `VmRSS 137,456 kB / RssAnon 50,536 kB`，3 秒静置 `/proc/<pid>/stat` CPU ticks `user=0 sys=0`；GUI CTest 36/37 通过（新增 `AsyncDbCoalescingFlushesCleanlyToDisk` 验证异步合并落盘；第 29 项 `M4SecretStoreTest.AsyncReadReturnsStoredValue` 因无头沙箱缺 `$DISPLAY` / D-Bus session 失败，与前一致）、headless CTest 25/25 通过；`qmllint`、`git diff --check`、offscreen QML 加载、`--version`、`--waybar-status` 与包内 30 工具 MCP 传输检查通过。
+- **交付包**：`dist/classflow-1.2.0-45-x86_64.pkg.tar.zst`（SHA-256 `73c1a14ce92207410953eecf8075af887c28e161f51152f5acff0f30c73addd1`），未安装、未发布。
+
+#### 2026-12-07 内存/CPU 深度优化与 UI 精修（build 44）
+
+- **专注与待办快路径**：新增 `AppState::saveFocusStateOnly()` 与 `AppState::saveTasksOnly()`，番茄钟启停/暂停/重置与待办打卡不再触发全量周课表重算、D-Bus 通知重建或课表网格 `revision` 刷新；`recomputeLiveClockCaches()` 增加 `lastCompanionKey_`，切周或切换选中星期时不再重复调用 `MenuBarTimelinePolicy::build()` 和刷新 D-Bus 托盘摘要。
+- **零分配布局与 SVG 遮罩缓存**：`TimetableLayout::computeDayLayout()` 预计算节次与时间区间后以纯整数比较重叠，消除嵌套循环内的临时 vector 分配、排序与重复时钟解析；`TintedIconProvider` 新增 `std::mutex` 保护、按字节上限管理的 `QCache`（2MB 染色缓存 + 1MB SVG 遮罩缓存），换色或切换深浅模式不再重解析 XML；`AppIcon.qml` 固定 `sourceSize` 为 `iconSize * 2` 并在不可见时跳过加载，消除 `1×1` 首帧误解码。
+- **弹窗与伴侣浮窗懒加载**：`MainToolbar.qml` 周次弹层/快捷菜单、`TodayAgendaView.qml` 周次弹层、`CoursePopover.qml` 以及 `TrayCompanionPopup.qml` 内部 750 行视图树均改用按需 `Loader`，同时将 `weekPopup` 与 `TrayCompanionPopup` 的顶部三角形由 `Canvas` 替换为旋转 `Rectangle`（消除 FBO 分配并修复周次弹层暗色模式三角颜色）。
+- **UI 精修与 Toast 修复**：修复 `MainWindow.qml` 未连接 `appState.onToastChanged()` 导致保存/同步/复制提示不显示的问题，移除冗余背景矩形防止暗色模式首帧闪白；`Theme.qml` 优化色彩计算避免重复字符串解析；`CourseCard.qml` 为冲突警告角标增加半透明底衬提升橙/黄卡片可读性；`CoursePopover.qml` 与 `TodayAgendaView.qml` 替换硬编码宽度占位为响应式锚点，并统一日程页 Hero 圆角与左右分组卡片材质；`BottomTabBar.qml` 为选中指示条增加平滑动画。
+- **实测与验证**：offscreen 空载常驻内存由 build 43 基线 `VmRSS 144,040 kB / RssAnon 55,220 kB` 降至 `VmRSS 138,096 kB / RssAnon 50,920 kB`（`VmSize` 降约 23.6 MB），3 秒静置 `/proc/<pid>/stat` CPU ticks `user=0 sys=0`；GUI CTest 35/36 通过（新增 `TaskAndFocusMutationsKeepTimetableRevisionUnchanged` 与 `RendersAndCachesTintedSvgIcons`；第 29 项 `M4SecretStoreTest` 因无 `$DISPLAY` / D-Bus session 失败，与前一致）、headless CTest 25/25 通过；`qmllint`、`git diff --check` 与包内 30 工具 MCP 传输检查通过。
+- **交付包**：`dist/classflow-1.2.0-44-x86_64.pkg.tar.zst`（SHA-256 `e0d15564e2a392e92777a5252bd09bbcdbdd41d337dd3efeae7d6565e9ae2bf5`），未安装、未发布。
+
+#### 2026-12-06 结构化与性能优化（build 43）
+
+- **C++ 状态层模块拆分**：将原 2850 行的 `AppState.cpp` 按职责拆分为 `AppState.cpp`（生命周期/导航/设置/学期作息）、`AppStateModels.cpp`（缓存投影与布局）、`AppStateMutations.cpp`（课程/日程/待办/专注变更）与 `AppStateSyncIO.cpp`（云同步/导入导出/清理维护/系统集成），并抽取公共 `app/VariantHelpers.h` 消除 `AppState` 与 `CloudSyncTasks` 间的重复解析代码。
+- **增量缓存失效与布局优化**：拆分 `recomputeWeekCaches()` 与 `recomputeEntityCaches()`，切周/回到本周仅重算周投影与有效节次，不再重建全部课程/日程/待办/历史模型；缓存 `cachedEffectiveSections_` 避免窗口缩放与布局计算重复调用 `expandSections()`；`computeTimetableLayout()` 改为单次遍历按星期分桶；`recomputeAnalyticsCache()` 仅在待办或专注记录变化时执行，并使用 `std::partial_sort` 取最近 20 条记录；30 秒时钟在分钟与修订未变化时跳过重复投影。
+- **设置持久化防抖与时区缓存**：`AppState::updateSettings()` 对外立即刷新 `settingsMap` 保证滑杆 60fps 响应，磁盘落盘通过 250ms 防抖合并并在析构/保存/同步/导出前自动 flush；`DateUtils::resolveTimeZone` 增加 `thread_local` 最近时区缓存；`app/main.cpp` 补齐 `--version` / `-v` 与 `--help` / `-h` 处理。
+- **QML 启动懒加载与组件复用**：`MainWindow.qml` 全部 11 个弹窗/设置页改由 `Loader` 按需实例化；`SettingsDialog.qml` 拆分 `SettingsSyncTab.qml` 并懒加载非通用分类；`StudyFocusView.qml` 拆分并懒加载 `StudyStatsPanel.qml`；抽取 `WeekMatrixPicker.qml` 与 `WeekdayChipPicker.qml` 消除课程/日程/待办编辑器中的重复周次与星期矩阵代码。
+- **Canvas 与课表网格渲染优化**：`WallpaperBackground.qml` 的渐变背景改为固定 `128×128` `Canvas` 缩放渲染，消除窗口缩放时的全屏重绘与大尺寸 FBO 分配；`TimetableGridView.qml` 将 7×14 个空槽位 `AppIcon` + `MouseArea` 合并为每列 1 个共享悬停指示器与 `MouseArea`。
+- **验证**：GUI CTest 33/34 通过（新增切周布局与设置防抖落盘 2 项回归测试；`M4SecretStoreTest.AsyncReadReturnsStoredValue` 因无头沙箱环境无 `$DISPLAY` / D-Bus session 失败，与交接前一致）、headless CTest 25/25 通过；`qmllint`、`git diff --check`、offscreen QML 加载、`--version`、`--help`、`--waybar-status`、`--widget-data` 与包内 30 工具 MCP 传输检查通过。
+- **交付包**：`dist/classflow-1.2.0-43-x86_64.pkg.tar.zst`（SHA-256 `93fda9be623efa63e122daf1b83d33f23e5ea7addd385bd3b30cdba604e1d4a3`），未安装、未发布。
+
+#### 2026-12-06 性能与响应性（build 42）
+
+- **云同步彻底移出 UI 线程**：新增 `apps/cachyos/app/CloudSyncTasks.h/.cpp`，把 WebDAV/S3 网络请求、同步/强拉/连接测试统一放进工作线程；`AppState` 只负责状态切换和结果合并。同步进行时拖动窗口、切换页面不再卡死。
+- **修复 QtKeychain 工作线程崩溃**：实际复现了在 `std::thread` 里创建 QtKeychain Job、再在主线程删除凭据时的 `QObject::disconnect` SIGSEGV；改为新增 `CloudCredentialStore`，在 GUI 线程用异步 `SecretStore::readSecretAsync()` 读取并仅在内存缓存，工作线程只接收临时 `_secret` 副本，不再访问钥匙串。这修复了“同步一段时间后 classflow 突然退出/重启”。
+- **同步看门狗与代际号**：读取凭据 30 秒、连接测试 45 秒、完整同步 120 秒超时；超时后清空「同步中」状态并提示，迟到的旧结果按 `syncGeneration_` 丢弃，不会永远卡在「云同步」。
+- **curl 全局初始化**：在第一个网络任务前用 `std::call_once` 执行 `curl_global_init`，避免多线程下懒初始化与 OpenSSL 状态竞争。
+- **启动不再读钥匙串**：`loadCloudSyncConfig()` 只读取非敏感元数据，KWallet/Secret Service 只在后台同步任务里访问；钥匙串响应慢时不会再阻塞首屏。
+- **同步结果安全合并**：后台同步期间如果本地修改了课程/日程，`finishCloudSyncSuccess()` 会保留较新的本地 payload 并提示再次同步；设置、专注会话、日历映射、当前课表配置、导入回执等设备本地字段不会被云端快照覆盖。
+- **修复 MCP 云同步自锁**：`MCPMailboxReceiver::drain()` 本身运行在 UI 线程，旧的 `Qt::BlockingQueuedConnection` 会让 `trigger_cloud_sync` 永久等待；改为直接启动后台同步并立即返回。
+- **设置更新快路径**：`updateSettings()` 只保存设置并刷新 `settingsMap`，不再每次主题/透明度/选中标签变化都重建时间线、统计和通知计划；仅周末显示等影响布局的设置会额外触发 `dataChanged`。
+- **主界面懒加载**：日程页和统计页改由 `Loader` 首次切换时创建，避免启动时实例化全部 Canvas/图表；实测常驻 RSS 从约 397MB 降到约 354MB。
+- **设置页结构整理**：多端同步卡片拆分为独立 `ui/settings/SyncStatusCard.qml`，状态、按钮和提示各自布局，并新增同步中禁用按钮；`SettingsDialog.qml` 只保留页面结构。
+- **重复代码清理**：上一周/下一周统一走 `selectWeek()`；MCP 数据库变更统一走 `reloadFromDatabase()`，避免两套缓存刷新逻辑漂移。
+- **性能文档**：`docs/LINUX_MAINTENANCE.md` 增加线程约定、同步流程、MCP 回调注意事项、设置快路径、懒加载和 `/proc` CPU 测量方法。
+- **验证**：GUI CTest 32/32、headless CTest 25/25；新增云同步任务配置失败、后台执行、异步钥匙串读取和凭据缓存测试；`qmllint`、`git diff --check` 通过；包内 `--widget-data` 与 offscreen QML 加载通过。
+- **交付包**：`dist/classflow-1.2.0-42-x86_64.pkg.tar.zst`（SHA-256 `15b8e83fdbce0b20c205fda48911d8734df3431e624bd27aadf1f1f5e0c42967`），未安装、未发布。
+
+#### 2026-12-04 UI detail pass（build 37）
+
+- **对照 `截图2` 继续逐页收口**：课表每节固定 `gridHeight` 并滚动；今日日期改为深色圆角徽标；课程卡片中间色自动白字；日程页放大标题/星期条/课程卡/待办卡，Hero 卡时间右对齐、查看详情改为红字。
+- **修复周次弹层明显透底/悬浮按钮**：弹层改为不透明粉蓝材质，底层课表文字不再穿透；移除标题背后的灰色悬停矩形；弹层放大到 396×490，周次格 34px、学期改回大号方牌，并补上指向标题的三角箭头。
+- **继续收口编辑页**：课程学分不再贴右边缘，回到标签后的自然位置；色板选中圆点增加可见外环；所有 Sheet 打开时压暗主视图。
+- **补齐编辑功能**：新增 macOS 风格日历日期选择器（月切换、今天、日期网格、步进），替换日程/待办/学期中的手输日期；课程名称、教师、教室、日程标题/地点、待办标题增加历史建议下拉，并在底部字段自动向上展开；日程和待办支持「自定义每周某几天 / 按周次重复」、周次矩阵与重复终止条件；任务自定义重复字段已接入 C++ 持久化并增加回归测试。
+- **学习页与输入体验**：专注页名言按 macOS 行为在计时中轮换；任务自定义分钟输入框修正宽度；“25 m”不再被挤压。
+- **学习统计页功能化**：趋势图「近7天 / 按周趋势 / 按月趋势」与学科分布「近7天 / 近30天 / 按年查看 / 全部」不再是空控件；学科环形图补齐总投入小时、学科图例、百分比与分钟数。
+- **课表“上课时间”落位**：新增 520×480 `SemesterSectionsDialog`，从课表管理直接编辑当前学期节次时间并立即应用；后端增加时间格式/结束晚于开始的校验与测试。
+- **状态栏伴侣改造**：通过 LayerShellQt 将托盘伴侣固定到 Wayland 屏幕右上角、位于系统栏下方，加入顶部箭头与阴影；新增全屏透明 dismiss 层，点击外部或 Esc 即关闭，不再出现“独立窗口飘在屏幕中间/关不掉”。
+- **菜单与弹层交互**：工具栏添加/导入/导出菜单自动限制在窗口内；新增窗口级点击遮罩，点击空白处会关闭工具栏菜单、周次弹层、课程详情、空槽位菜单和专注目标菜单。
+- **细节补丁**：日期选择器增加年份快速前后跳转（« / »）、月份选择面板和十年年份网格（点击年份标题进入）；暗色模式下今日日期徽标自动使用珊瑚色，避免黑底黑徽标。
+- **暗色模式核对**：实机截图检查暗色课表、日程页、云同步设置、日程编辑 Sheet；卡片、分段控件、Toggle、文本输入和颜色面板对比度正常。
+- **状态栏伴侣细节**：已结束/稍后列表限制最大高度并支持滚动条；未启用学习模块时隐藏“专注”入口；伴侣内容随分钟刷新，位置固定在状态栏下方。空态改为 macOS 横向图标+双行文案卡片；底栏改为“打开主课表”主按钮 + 添加/设置 + 退出；进行中卡片标题最多两行、专注胶囊使用事项色。
+- **页头左边距**：主课表、日程、学习页左边距从 24 调整为 40，标题/日期副标题不再贴窗口左沿；日程与学习的卡片内容同步对齐，课表周标题与 chevron 间距放大。
+- **点击空白与工具栏**：课程/日程编辑 Sheet 增加空白点击失焦，历史建议下拉自动收起；日期/取色弹层支持点击外部关闭；工具栏图标放大到 17px、间距增加，周/日分段略微增大。
+- **状态栏伴侣跳转**：点击进行中/下一项/已结束/稍后/全天条目时，不只打开主窗口，而是切到对应周与星期并定位打开该事项详情 Popover，和 macOS `jumpToOccurrence` 行为一致。
+- **Plasma 6 小部件**：新增真实 KPackage Applet `org.classflow.ClassFlow`，随包安装到 `/usr/share/plasma/plasmoids/`；新增 `classflow --widget-data` 丰富 JSON 数据源，小部件每 60 秒刷新，支持桌面/面板紧凑表示、进行中/下一项卡片、稍后/已结束计数和打开主程序。KDE 中称「小部件（Plasmoid）」，macOS 中称「小组件」，应用内已统一说明。详见 [`docs/PLASMA_WIDGET.md`](PLASMA_WIDGET.md)。
+- **Plasma 小部件修复**：`toolTipMainText` / `toolTipSubText` 改为直接设置在 `PlasmoidItem` 上，修复 Plasma 6 报 “Cannot assign to non-existent property toolTipSubText”。
+- **Plasma 小部件视觉重做**：放弃 Plasma 默认灰色面板，改为 macOS 小组件式渐变圆角卡片；空态使用图标+标题+副标题，去掉整宽“打开 ClassFlow”大按钮；课程卡使用事项色、地点/教师胶囊、节次与时间底栏；大尺寸不再出现整块空白灰面板。按尺寸自适应 S/M/L：S 下一节卡片、M 左侧日期+今日课程列表、L/XL 学期周课表网格；`--widget-data` 增加 `weekSchedule` 与 `today`。
+- **课程编辑模式修复**：时段编辑改为每次克隆并重新赋值 schedule 数组，修复“按节次”选中但下方仍显示时间字段；保存时 `timeMode=section` 会清除 customStartTime/customEndTime，后端解析同步尊重 timeMode，并增加回归断言。
+- **Plasma 运行时修复**：将 Plasma 小部件中的 `font.pixelSize` 小数改为整数，修复 “Invalid property assignment: int expected”（main.qml 310/512 行）。
+- **课程时间输入焦点修复**：`updateSchedule` 对教室/教师/自定义时间等文本字段改为原地更新，避免每输入一个字符就重建 delegate 导致焦点丢失；节次/周次/模式切换仍走克隆重排。Plasma 小部件补 `implicitWidth/implicitHeight`，避免首次添加时缩成过小卡片；S/M/L 按尺寸切换。
+- **Plasma 外壳清理**：设置 `Plasmoid.backgroundHints: NoBackground`，去掉 Plasma 默认灰色外框；内部按 S/M/L 使用 360×260 / 620×320 / 660×410 的固定卡片并居中，背景改为更接近 macOS 小组件的深灰蓝渐变，不再铺满整个容器。
+- **Plasma M/L 布局修复**：M 的左侧日期列固定 86px，不再被 RowLayout 拉宽；L/XL 的 7 天列改为显式等宽 `Row`，课程块不再横跨整周；去掉空列的虚线小方块。课程时间输入改为文本字段原地更新，连续输入不再掉焦点。
+- **同步设置 UI 修复**：多端同步卡片改为 RowLayout 单行状态 + 右对齐操作按钮 + 提示行，移除固定 92px 高度和固定 spacer；按钮不再被挤出卡片。
+- **顶部栏**：新增云同步状态图标，错误时红色、同步中半透明，点击直接打开云同步设置。
+- **Plasma 刷新性能**：小部件轮询从 60 秒改为 15 秒，展开面板时立即刷新；云同步后最多 15 秒内更新。同步后如仍未更新，可移除重加小部件或等待下一次轮询。
+- **维护文档**：新增 `docs/LINUX_MAINTENANCE.md`，覆盖构建、测试、打包、Plasma 小部件、数据路径、性能排查、清理旧包和提交前检查。
+- **编辑弹层按 macOS frame 收紧**：课程 500×600、日程/待办 480×580、课表管理 600×440、新建课表 440×340、学期编辑 420×280、上课时间设置 520×480；课程/日程字段改为 plain 无边框输入，选择器、日期步进、教室/教师图标字段与截图一致。
+- **新增系统级交互细节**：macOS 风格确认弹窗（停课/删除分级按钮）、HSV 自定义取色面板（色域、色相条、HEX、蓝色保存）、日程/待办页头内嵌分段、专注页“新建专注待办”独立标题、来源日历行；所有 Sheet 增加 18% 背景遮罩，嵌套取色/编辑面板再加深一层。
+- **构建验证**：GUI CTest 28/28、headless CTest 25/25 通过；`--preview` 临时钩子与调试输出已移除；`git diff --check` 通过。
+- **交付包**：`dist/classflow-1.2.0-37-x86_64.pkg.tar.zst`（SHA-256 `779ffb8b096526daa793707c48a0af7b19045b39669c59aaa8b563d314b75b51`）。
+
+#### 2026-12-03 UI parity rebuild（对照 macOS 截图 1:1 重构）
+
+原 M4 的通用 Qt Controls 界面已整体替换为与 macOS SwiftUI 客户端一致的 WakeUp 视觉系统：
+- **设计令牌与外壳**：`Theme.qml` 统一色板、字体、卡片对比度与 12 色语义色板；主窗口采用 CachyOS/KDE 原生窗口装饰与系统关闭/最小化/最大化按钮，内容区保留 macOS 排版密度；`WallpaperBackground` 使用与 macOS 相同的 `#B7D2EC → #CFE1F6 → #B9CCE6` 对角渐变、纯色与异步壁纸。
+- **课表画布**：`MainToolbar` + `TimetableGridView` + `CourseCard` 对齐 macOS `WakeUpHeaderView` / `TimetableGridView` / `CourseCardView`；支持动态节次扩展、真实时间纵向定位、重叠分栏、课程优先避让日程、当前时间线、全天行、周/日双视图、空槽位添加 Popover、周次滑块/矩阵与学期卡片切换。
+- **日程 / 学习 / 伴侣**：今日日程（日期翻页、今日/本周徽标、未来/进行中 Hero、当日课程与待办双栏）、专注时钟（番茄钟/正向计时、目标待办、动态圆环、结算重置）、统计热力图（26 周、趋势图、学科环形分布）与 300px SNI 托盘伴侣均按 macOS 信息层级与尺寸重写。
+- **设置与编辑器**：偏好设置六个分类（通用/AI-MCP/日历/通知/云同步/关于）、外观皮肤轮播与完整格子参数、时间表预设、事项管理（课程/日程/待办搜索与增删改）、课程/日程/待办编辑 Sheet、导入预览与学期管理全部使用一致的圆角分组、胶囊按钮、分段控件和开关。课程编辑器重做为 macOS FormRow 行式布局，含「全课程与所有时段 / 仅临时调课本次」双标签、多上课时段（独立教师/教室/按节次或具体时间）、周次矩阵快捷操作（全选/单周/双周/前八周/后八周/清空）与自定义颜色；日程/待办使用同一 Sheet 的「日程 / 待办」切换，含按作息节次或具体时间、重复终止、生效星期、提醒、专注时长快捷胶囊；时间表预设可逐节编辑并应用模板；学期创建支持作息模板。
+- **图标、字体与系统集成**：内置 Lucide 单色 SVG 图标与 Inter 字体（OFL，QML 资源内加载，中文回退 Noto Sans CJK），通过 C++ `TintedIconProvider` 在运行时按主题色渲染图标；自动同步定时器、启动时同步、托盘启用/关闭、重建通知计划与清空专注历史均接入真实 AppState 逻辑，未引入假实现。所有长内容 Sheet、日程、学习统计、课表网格和编辑器均提供右侧可拖动细滚动条（`SlimScrollBar`），同时保留滚轮/触控板滚动。
+- **验证**：完整 GUI 构建 28 项 CTest 全部通过（含 GUI QML Engine 加载）；新增 `TimetableLayout::expandSections` 与“相邻课程/日程不误分栏”回归测试；无头构建 25 项通过；在 CachyOS Wayland 桌面完成暗色/亮色、周/日视图、日程、学习、设置、外观、事项管理、预设、伴侣与小组件的实际截图冒烟检查。
+- **交付包**：`dist/classflow-1.2.0-11-x86_64.pkg.tar.zst`（SHA-256 `75ed1b1a4bb3803670a8a8e8a016551f45208df1dd99cb1d11875caf8920a301`），已解包验证 desktop 文件、图标、systemd 服务及包内 `classflow` / `classflow-mcp` 的 30 项 MCP 传输。
+- **状态**：界面与交互为 `[VERIFIED]`（本机 CachyOS Wayland）；KWallet/真实 S3/WebDAV 端到端、Hyprland 托盘点击与 SNI 宿主差异仍为 `[UNVERIFIED]`。逐项对照表见 [`docs/CACHYOS_MACOS_PARITY.md`](CACHYOS_MACOS_PARITY.md)。
+
+[VERIFIED]
+- 完整 GUI 构建 `apps/cachyos/build` CTest 32/32 通过（含 6 个黄金夹具、`TimetableLayout`、`LocalDatabase`、1000 系列/2000 CANCEL 性能、AWS SigV4 官方向量、BYOC 同步、全部 30 项 MCP 工具、跨线程 `inotify` 通信、`WallpaperCache` 4096px 降采样、`NotificationPlanner` 队列上限、`AppState` 领域变异，以及 `QT_QPA_PLATFORM=offscreen` 下 `QQmlApplicationEngine` 加载 `MainWindow.qml`）。
+- 无头核心/MCP 构建（`-DCLASSFLOW_BUILD_GUI=OFF`）`apps/cachyos/build-headless` CTest 25/25 通过。
+- 真实七牛 S3 端点（`s3.cn-south-1.qiniucs.com`）使用系统钥匙串中的凭据完成只读 `listObjects` 连接验证，确认异步凭据读取、S3 SigV4 签名和网络工作线程链路可用。
+- `python3 scripts/test_mcp_transport.py` 对构建产物及打包解包产物内的 `classflow-mcp` 与 `classflow` 均返回 `PASS`，`classflow --waybar-status` 输出合法 JSON，`desktop-file-validate` 无报错，Foundation 5/5 组与 `git diff --check` 通过。
+
+[UNVERIFIED]
+- 真实 S3/WebDAV 的写入、跨设备冲突合并和断网恢复仍未做端到端实测；KDE KWallet / GNOME Keyring 的解锁提示交互、SNI 托盘鼠标点击、Hyprland 宿主差异和 D-Bus 弹窗视觉送达也仍待实机验证。

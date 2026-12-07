@@ -1,0 +1,991 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ClassFlow
+
+/// Preferences sheet, 1:1 mirroring the macOS SettingsView typography and
+/// grouping while wiring the CachyOS core engine and D-Bus integrations.
+Dialog {
+    id: dlg
+
+    width: 620
+    height: 550
+    modal: true
+    padding: 0
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    anchors.centerIn: Overlay.overlay
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.16) }
+
+    property string selectedCategory: "general"
+    property var settings: appState.settingsMap
+    property bool aiLoaded: selectedCategory === "ai"
+    property bool calendarLoaded: selectedCategory === "calendar"
+    property bool notificationsLoaded: selectedCategory === "notifications"
+    property bool syncLoaded: selectedCategory === "sync"
+    property bool aboutLoaded: selectedCategory === "about"
+
+    signal openAppearance()
+    signal openProfiles()
+
+    readonly property int recordCount: appState.focusAnalytics.totalPomodoros || 0
+    readonly property bool notifAvailable: appState.notificationsDaemonAvailable
+
+    onOpened: {
+        appState.refreshNotificationsAvailability()
+        if (selectedCategory === "sync" && syncLoader.item) {
+            syncLoader.item.loadSyncForm()
+        }
+    }
+    onSelectedCategoryChanged: {
+        if (selectedCategory === "ai") aiLoaded = true
+        else if (selectedCategory === "calendar") calendarLoaded = true
+        else if (selectedCategory === "notifications") notificationsLoaded = true
+        else if (selectedCategory === "sync") {
+            syncLoaded = true
+            if (syncLoader.item) syncLoader.item.loadSyncForm()
+        } else if (selectedCategory === "about") aboutLoaded = true
+    }
+
+    function openCategory(category) {
+        selectedCategory = category
+        open()
+    }
+
+    background: SheetBackground {}
+
+    contentItem: Item {
+        implicitWidth: dlg.width
+        implicitHeight: dlg.height
+
+        Column {
+            anchors.fill: parent
+            spacing: 0
+
+            // Header
+            Item {
+                width: parent.width
+                height: 52
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "偏好设置"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    color: Theme.textPrimary
+                }
+
+                PillButton {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "完成"
+                    variant: "coral"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Theme.separator
+                }
+            }
+
+            // Category pills
+            Item {
+                width: parent.width
+                height: 48
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 4
+
+                    Repeater {
+                        model: [
+                            { id: "general", label: "通用", icon: "settings" },
+                            { id: "ai", label: "AI / MCP", icon: "sparkles" },
+                            { id: "calendar", label: "日历", icon: "calendar-days" },
+                            { id: "notifications", label: "通知", icon: "bell" },
+                            { id: "sync", label: "云同步", icon: "cloud-upload" },
+                            { id: "about", label: "关于", icon: "info" }
+                        ]
+
+                        delegate: PillButton {
+                            required property var modelData
+                            text: modelData.label
+                            iconName: modelData.icon
+                            iconSize: 12
+                            variant: dlg.selectedCategory === modelData.id ? "dark" : "plain"
+                            fontSize: 13
+                            horizontalPadding: 12
+                            verticalPadding: 5
+                            onClicked: dlg.selectedCategory = modelData.id
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Theme.separator
+                }
+            }
+
+            // Content
+            ScrollView {
+                id: contentScroll
+                width: parent.width
+                height: parent.height - 100
+                clip: true
+                contentWidth: availableWidth
+                contentHeight: contentColumn.implicitHeight + 40
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical: SlimScrollBar {}
+
+                Item {
+                    implicitWidth: contentScroll.availableWidth
+                    implicitHeight: contentColumn.implicitHeight + 40
+                    width: contentScroll.availableWidth
+                    height: contentColumn.implicitHeight + 40
+
+                    Column {
+                        id: contentColumn
+                        x: 20
+                        y: 18
+                        width: parent.width - 40
+                        spacing: 16
+
+                        // ================= General =================
+                        Column {
+                            visible: dlg.selectedCategory === "general"
+                            width: parent.width
+                            spacing: 10
+
+                            Text {
+                                text: "外观与显示"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: generalAppearanceColumn.implicitHeight
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: generalAppearanceColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "主题色彩"
+
+                                        SegmentedControl {
+                                            options: ["跟随系统", "浅色模式", "深色模式"]
+                                            currentIndex: settings.themeMode === "dark" ? 2
+                                                          : (settings.themeMode === "light" ? 1 : 0)
+                                            segmentWidth: 66
+                                            segmentHeight: 26
+                                            fontSize: 11
+                                            onActivated: function(index) {
+                                                appState.updateSettings({
+                                                    themeMode: index === 2 ? "dark" : (index === 1 ? "light" : "system")
+                                                })
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "系统托盘伴侣常驻"
+                                        subtitle: "通过 StatusNotifierItem 在一日内快速查看进行中与下一项"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableMenuBarExtra
+                                            onToggled: appState.updateSettings({ enableMenuBarExtra: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "显示学习 / 专注模块"
+                                        subtitle: "在底部标签中显示「学习」，并启用课程卡片一键专注"
+                                        ToggleSwitch {
+                                            checked: settings.enableStudyModule !== false
+                                            onToggled: appState.updateSettings({ enableStudyModule: checked })
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "快速定制"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: quickColumn.implicitHeight
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: quickColumn
+                                    width: parent.width
+
+                                    Item {
+                                        width: parent.width
+                                        height: 46
+
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 8
+                                            AppIcon { name: "paintbrush"; iconSize: 15; color: Theme.textPrimary }
+                                            Text {
+                                                text: "课表外观与壁纸皮肤深度设置"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 14
+                                                color: Theme.textPrimary
+                                            }
+                                        }
+
+                                        AppIcon {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: "chevron-right"
+                                            iconSize: 12
+                                            color: Theme.textSecondary
+                                            iconOpacity: 0.6
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                dlg.close()
+                                                dlg.openAppearance()
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    Item {
+                                        width: parent.width
+                                        height: 46
+
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 8
+                                            AppIcon { name: "clock"; iconSize: 15; color: Theme.textPrimary }
+                                            Text {
+                                                text: "作息时间表设置 (节次时长与联动)"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 14
+                                                color: Theme.textPrimary
+                                            }
+                                        }
+
+                                        AppIcon {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: "chevron-right"
+                                            iconSize: 12
+                                            color: Theme.textSecondary
+                                            iconOpacity: 0.6
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                dlg.close()
+                                                dlg.openProfiles()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "数据与历史管理"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 64
+                                radius: 12
+                                color: Theme.groupBg
+
+                                SettingRow {
+                                    anchors.fill: parent
+                                    leftPadding: 16
+                                    rightPadding: 16
+                                    title: "专注成果历史记录"
+                                    subtitle: "当前已累计记录 " + dlg.recordCount + " 条专注成果"
+
+                                    PillButton {
+                                        text: "清空历史"
+                                        variant: "material"
+                                        fontSize: 11
+                                        horizontalPadding: 11
+                                        verticalPadding: 4
+                                        enabled: dlg.recordCount > 0
+                                        onClicked: appState.clearPomodoroRecords()
+                                    }
+                                }
+                            }
+                        }
+
+                        // ================= AI / MCP (lazy-loaded) =================
+                        Loader {
+                            active: dlg.aiLoaded
+                            visible: dlg.selectedCategory === "ai"
+                            width: parent.width
+                            sourceComponent: Column {
+                                width: contentColumn.width
+                                spacing: 10
+
+                            Text {
+                                text: "本地 MCP 服务"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: aiGroupColumn.implicitHeight + 20
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: aiGroupColumn
+                                    x: 16
+                                    y: 14
+                                    width: parent.width - 32
+                                    spacing: 10
+
+                                    Text {
+                                        text: "ClassFlow MCP · stdio JSON-RPC 2.0 · 30 项工具 · inotify 邮箱"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        color: Theme.textSecondary
+                                    }
+
+                                    Item {
+                                        width: parent.width
+                                        height: 30
+
+                                        Text {
+                                            anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 150
+                                            text: "服务器路径"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            color: Theme.textPrimary
+                                        }
+
+                                        ValueField {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 160
+                                            anchors.right: parent.right
+                                            height: 30
+                                            readOnly: true
+                                            text: appState.mcpBinaryPath()
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Antigravity / Claude 桌面配置"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        color: Theme.textPrimary
+                                    }
+
+                                    Rectangle {
+                                        width: parent.width
+                                        height: 116
+                                        radius: 8
+                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.72)
+                                        border.width: 0.5
+                                        border.color: Theme.separator
+
+                                        ScrollView {
+                                            anchors.fill: parent
+                                            anchors.margins: 8
+                                            clip: true
+                                            ScrollBar.vertical: SlimScrollBar {}
+                                            TextArea {
+                                                readOnly: true
+                                                text: appState.generateAntigravityMcpJson()
+                                                font.family: Theme.monoFamily
+                                                font.pixelSize: 10
+                                                color: Theme.textPrimary
+                                                selectByMouse: true
+                                                background: Item {}
+                                            }
+                                        }
+                                    }
+
+                                    Row {
+                                        spacing: 8
+                                        PillButton {
+                                            text: "复制 MCP 配置"
+                                            variant: "material"
+                                            fontSize: 12
+                                            onClicked: appState.copyToClipboard(appState.generateAntigravityMcpJson())
+                                        }
+                                        PillButton {
+                                            text: "复制 Waybar 配置"
+                                            variant: "material"
+                                            fontSize: 12
+                                            onClicked: appState.copyToClipboard(appState.generateWaybarConfigSnippet())
+                                        }
+                                        PillButton {
+                                            text: "发送测试通知"
+                                            variant: "material"
+                                            fontSize: 12
+                                            onClicked: appState.sendDiagnosticNotification()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "Waybar / Hyprpanel 状态模块"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 128
+                                radius: 12
+                                color: Theme.groupBg
+
+                                ScrollView {
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    clip: true
+                                    ScrollBar.vertical: SlimScrollBar {}
+                                    TextArea {
+                                        readOnly: true
+                                        text: appState.generateWaybarConfigSnippet()
+                                        font.family: Theme.monoFamily
+                                        font.pixelSize: 10
+                                        color: Theme.textPrimary
+                                        selectByMouse: true
+                                        background: Item {}
+                                    }
+                                }
+                            }
+                        }
+                        }
+
+                        // ================= Calendar (lazy-loaded) =================
+                        Loader {
+                            active: dlg.calendarLoaded
+                            visible: dlg.selectedCategory === "calendar"
+                            width: parent.width
+                            sourceComponent: Column {
+                                width: contentColumn.width
+                                spacing: 10
+
+                            Text {
+                                text: "重复日程取消记录维护"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: calendarGroup.implicitHeight + 32
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: calendarGroup
+                                    x: 16
+                                    y: 16
+                                    width: parent.width - 32
+                                    spacing: 10
+
+                                    Text {
+                                        width: parent.width
+                                        text: "将历史遗留的重复日程 CANCEL 例外迁移至永久排除字段 excludedDates 并清理冗余记录。预览绝不改写数据库；应用前自动创建 0600 恢复备份，严格保护课程、调课与未知类型例外。"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: Theme.textSecondary
+                                        wrapMode: Text.Wrap
+                                        lineHeight: 1.3
+                                    }
+
+                                    Row {
+                                        spacing: 8
+
+                                        PillButton {
+                                            text: "生成干跑预览"
+                                            variant: "material"
+                                            fontSize: 12
+                                            onClicked: appState.previewCancellationCleanup()
+                                        }
+
+                                        PillButton {
+                                            text: "确认清理并备份应用"
+                                            variant: "primary"
+                                            fontSize: 12
+                                            enabled: !!appState.cleanupPreview.valid
+                                                     && ((appState.cleanupPreview.migratedDates || 0) > 0
+                                                         || (appState.cleanupPreview.removedCount || 0) > 0)
+                                            onClicked: appState.applyCancellationCleanup()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: appState.cleanupPreview.valid !== undefined
+                                        width: parent.width
+                                        height: 66
+                                        radius: 8
+                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.66)
+
+                                        Column {
+                                            x: 10
+                                            y: 8
+                                            spacing: 3
+                                            Text {
+                                                text: "可迁移日期：" + (appState.cleanupPreview.migratedDates || 0)
+                                                      + "   将移除冗余 CANCEL：" + (appState.cleanupPreview.removedCount || 0)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 11
+                                                font.weight: Font.DemiBold
+                                                color: Theme.textPrimary
+                                            }
+                                            Text {
+                                                text: "涉及重复日程系列：" + (appState.cleanupPreview.changedSeries || 0)
+                                                      + "   严格受保护跳过：" + (appState.cleanupPreview.skippedRecords || 0)
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 11
+                                                color: Theme.textSecondary
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "日历设置"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: calendarSettings.implicitHeight
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: calendarSettings
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "系统日历名称"
+                                        ValueField {
+                                            width: 220
+                                            text: settings.calendarName || "ClassFlow 课程表"
+                                            onTextEdited: function(value) {
+                                                appState.updateSettings({ calendarName: value })
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "日程默认提前提醒"
+                                        NumberStepper {
+                                            value: settings.calendarReminderMinutes !== undefined
+                                                   ? settings.calendarReminderMinutes : 15
+                                            from: 0
+                                            to: 120
+                                            stepSize: 5
+                                            suffix: " 分钟"
+                                            onValueModified: function(value) {
+                                                appState.updateSettings({ calendarReminderMinutes: value })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
+
+                        // ================= Notifications (lazy-loaded) =================
+                        Loader {
+                            active: dlg.notificationsLoaded
+                            visible: dlg.selectedCategory === "notifications"
+                            width: parent.width
+                            sourceComponent: Column {
+                                width: contentColumn.width
+                                spacing: 10
+
+                            Text {
+                                text: "系统通知权限"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 54
+                                radius: 12
+                                color: Theme.groupBg
+
+                                SettingRow {
+                                    anchors.fill: parent
+                                    leftPadding: 16
+                                    rightPadding: 16
+                                    title: "通知状态"
+                                    Row {
+                                        spacing: 6
+                                        AppIcon {
+                                            name: "circle-check"
+                                            iconSize: 15
+                                            color: dlg.notifAvailable ? Theme.greenAccent : Theme.redAccent
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            text: dlg.notifAvailable ? "已允许发送通知" : "D-Bus 通知服务不可用"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: dlg.notifAvailable ? Theme.greenAccent : Theme.redAccent
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "即将上课提醒"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: notifyReminderColumn.implicitHeight
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: notifyReminderColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "开启上课前提醒"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableClassAlerts
+                                            onToggled: appState.updateSettings({ enableClassAlerts: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "提前提醒时间"
+                                        NumberStepper {
+                                            value: settings.classAlertMinutes || 15
+                                            from: 1
+                                            to: 120
+                                            stepSize: 5
+                                            suffix: " 分钟"
+                                            onValueModified: function(value) {
+                                                appState.updateSettings({ classAlertMinutes: value })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "每日课表早间摘要"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: dailyBriefingColumn.implicitHeight
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Column {
+                                    id: dailyBriefingColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "推送每日早间课表摘要"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableDailyBriefing
+                                            onToggled: appState.updateSettings({ enableDailyBriefing: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 16
+                                        rightPadding: 16
+                                        title: "推送时间"
+                                        Row {
+                                            spacing: 6
+                                            NumberStepper {
+                                                value: settings.dailyBriefingHour !== undefined ? settings.dailyBriefingHour : 7
+                                                from: 0
+                                                to: 23
+                                                suffix: " 点"
+                                                onValueModified: function(value) {
+                                                    appState.updateSettings({ dailyBriefingHour: value })
+                                                }
+                                            }
+                                            Text {
+                                                text: ":"
+                                                font.family: Theme.monoFamily
+                                                font.pixelSize: 12
+                                                color: Theme.textSecondary
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            NumberStepper {
+                                                value: settings.dailyBriefingMinute !== undefined ? settings.dailyBriefingMinute : 30
+                                                from: 0
+                                                to: 59
+                                                stepSize: 5
+                                                suffix: " 分"
+                                                onValueModified: function(value) {
+                                                    appState.updateSettings({ dailyBriefingMinute: value })
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "提醒调度操作"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: Theme.textSecondary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 56
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Row {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 8
+
+                                    PillButton {
+                                        text: "测试系统通知"
+                                        variant: "material"
+                                        fontSize: 12
+                                        onClicked: appState.sendDiagnosticNotification()
+                                    }
+                                    PillButton {
+                                        text: "立即更新待发送提醒"
+                                        variant: "primary"
+                                        fontSize: 12
+                                        onClicked: appState.refreshNotificationPlan()
+                                    }
+                                    PillButton {
+                                        text: "取消全部提醒"
+                                        variant: "material"
+                                        fontSize: 12
+                                        onClicked: appState.cancelAllScheduledNotifications()
+                                    }
+                                }
+                            }
+                        }
+                        }
+
+                        // ================= Sync (lazy-loaded) =================
+                        Loader {
+                            id: syncLoader
+                            active: dlg.syncLoaded
+                            visible: dlg.selectedCategory === "sync"
+                            width: parent.width
+                            sourceComponent: SettingsSyncTab {
+                                width: contentColumn.width
+                                settings: dlg.settings
+                            }
+                        }
+
+                        // ================= About (lazy-loaded) =================
+                        Loader {
+                            active: dlg.aboutLoaded
+                            visible: dlg.selectedCategory === "about"
+                            width: parent.width
+                            sourceComponent: Column {
+                                width: contentColumn.width
+                                spacing: 16
+
+                            Item {
+                                width: parent.width
+                                height: 92
+
+                                Rectangle {
+                                    width: 64
+                                    height: 64
+                                    radius: 32
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: Theme.coralAccent }
+                                        GradientStop { position: 1.0; color: "#FF8A65" }
+                                    }
+
+                                    AppIcon {
+                                        anchors.centerIn: parent
+                                        name: "calendar-days"
+                                        iconSize: 30
+                                        color: "#FFFFFF"
+                                    }
+                                }
+                            }
+
+                            Column {
+                                width: parent.width
+                                spacing: 4
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: "ClassFlow for CachyOS"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 18
+                                    font.weight: Font.Bold
+                                    color: Theme.textPrimary
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: "版本 1.2.0 · C++20 + Qt 6 Quick / Kirigami 6"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    color: Theme.textSecondary
+                                }
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: aboutText.implicitHeight + 32
+                                radius: 12
+                                color: Theme.groupBg
+
+                                Text {
+                                    id: aboutText
+                                    x: 16
+                                    y: 16
+                                    width: parent.width - 32
+                                    text: "核心设计原则\n\n• Native First：纯 Qt 6 Quick / QML 渲染，无 WebView、无 Electron。\n• Local First：本地原子 JSON 数据库是交互唯一真理源，断网 100% 可用。\n• Bring Your Own Cloud：尊重隐私，用户自主配置 WebDAV / S3 / 七牛云存储。\n• Privacy First：云凭据通过 org.freedesktop.secrets 加密保存，绝不落盘明文。"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    color: Theme.textSecondary
+                                    wrapMode: Text.Wrap
+                                    lineHeight: 1.35
+                                }
+                            }
+                        }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

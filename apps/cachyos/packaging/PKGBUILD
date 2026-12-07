@@ -1,0 +1,87 @@
+# Maintainer: ClassFlow Contributors
+pkgname=classflow
+pkgver=1.2.0
+pkgrel=1
+pkgdesc="Native desktop course timetable, productivity focus timer, BYOC sync & local MCP client for CachyOS/Arch Linux"
+arch=('x86_64')
+url="https://github.com/classflow/ClassFlow"
+license=('MIT')
+depends=(
+  'qt6-base>=6.9'
+  'qt6-declarative>=6.9'
+  'qt6-svg'
+  'qt6-wayland'
+  'kirigami'
+  'kstatusnotifieritem'
+  'kwindowsystem'
+  'layer-shell-qt'
+  'qtkeychain-qt6'
+  'libzip'
+  'openssl'
+  'curl'
+  'libsecret'
+)
+makedepends=(
+  'cmake'
+  'ninja'
+  'pkgconf'
+  'nlohmann-json'
+)
+optdepends=(
+  'waybar: Status bar timetable widget via classflow --waybar-status'
+  'plasma-workspace: Plasma 桌面小组件'
+  'kwallet: KDE Secret Service credential storage'
+  'gnome-keyring: GNOME Secret Service credential storage'
+)
+
+build() {
+  local src_cachyos
+  if [[ -d "${startdir}/../../apps/cachyos" ]]; then
+    src_cachyos="${startdir}/../../apps/cachyos"
+  else
+    src_cachyos="${startdir}/cachyos"
+  fi
+
+  cmake -B "${srcdir}/build" -S "${src_cachyos}" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCLASSFLOW_BUILD_GUI=ON \
+    -DCLASSFLOW_BUILD_TESTS=OFF
+  cmake --build "${srcdir}/build" -j"$(nproc)"
+}
+
+package() {
+  local pkg_files
+  local ui_files
+  if [[ -d "${startdir}/../../apps/cachyos/packaging" ]]; then
+    pkg_files="${startdir}/../../apps/cachyos/packaging"
+    ui_files="${startdir}/../../apps/cachyos/ui"
+    local mcp_example="${startdir}/../../examples/antigravity/mcp_config_linux.json"
+  else
+    pkg_files="${startdir}/cachyos/packaging"
+    ui_files="${startdir}/cachyos/ui"
+    local mcp_example="${startdir}/cachyos/packaging/mcp_config_linux.json"
+  fi
+
+  install -Dm755 "${srcdir}/build/classflow" "${pkgdir}/usr/bin/classflow"
+  install -Dm755 "${srcdir}/build/classflow-mcp" "${pkgdir}/usr/bin/classflow-mcp"
+  install -Dm644 "${pkg_files}/org.classflow.ClassFlow.desktop" \
+    "${pkgdir}/usr/share/applications/org.classflow.ClassFlow.desktop"
+  install -Dm644 "${pkg_files}/icons/org.classflow.ClassFlow.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/org.classflow.ClassFlow.svg"
+  install -Dm644 "${pkg_files}/classflow-notify.service" \
+    "${pkgdir}/usr/lib/systemd/user/classflow-notify.service"
+  install -Dm644 "${pkg_files}/waybar-custom-classflow.jsonc" \
+    "${pkgdir}/usr/share/doc/classflow/waybar-custom-classflow.jsonc"
+  install -Dm644 "${ui_files}/fonts/LICENSE-Inter.txt" \
+    "${pkgdir}/usr/share/licenses/classflow/LICENSE-Inter.txt"
+  install -Dm644 "${ui_files}/icons/LICENSE-lucide" \
+    "${pkgdir}/usr/share/licenses/classflow/LICENSE-lucide"
+  install -d "${pkgdir}/usr/share/plasma/plasmoids"
+  cp -r "${pkg_files}/plasmoids/org.classflow.ClassFlow" \
+    "${pkgdir}/usr/share/plasma/plasmoids/org.classflow.ClassFlow"
+  if [[ -f "${mcp_example}" ]]; then
+    install -Dm644 "${mcp_example}" \
+      "${pkgdir}/usr/share/doc/classflow/mcp_config_linux.json"
+  fi
+}

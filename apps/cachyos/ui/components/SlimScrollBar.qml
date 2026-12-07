@@ -1,0 +1,33 @@
+import QtQuick
+import QtQuick.Controls
+import ClassFlow
+
+/// Slim, always-discoverable scrollbar for long settings and content sheets.
+ScrollBar {
+    id: root
+
+    policy: ScrollBar.AsNeeded
+    width: 12
+    padding: 3
+    minimumSize: 0.08
+    orientation: Qt.Vertical
+    z: 100
+    x: parent ? parent.width - width : 0
+    y: parent && parent.topPadding !== undefined ? parent.topPadding : 0
+    height: parent && parent.availableHeight !== undefined
+            ? parent.availableHeight
+            : (parent ? parent.height : implicitHeight)
+
+    contentItem: Rectangle {
+        implicitWidth: 6
+        implicitHeight: 6
+        radius: 3
+        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.38)
+        opacity: root.pressed ? 1.0 : (root.active ? 0.95 : 0.80)
+    }
+
+    background: Rectangle {
+        implicitWidth: 12
+        color: "transparent"
+    }
+}

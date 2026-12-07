@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "ClassFlow Contributors"
+            }
+        ],
+        "Category": "Date and Time",
+        "Description": "今日课程、进行中安排与下一节课",
+        "Description[en]": "Today's timetable, ongoing class and next class",
+        "Icon": "org.classflow.ClassFlow",
+        "Id": "org.classflow.ClassFlow",
+        "License": "MIT",
+        "Name": "ClassFlow 课表",
+        "Name[en]": "ClassFlow Timetable",
+        "Version": "1.2.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

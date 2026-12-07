@@ -1,10 +1,11 @@
 # ClassFlow
 
 > **Native First, Local First, Bring Your Own Cloud.**  
-> 一款专为 macOS 与 Android 打造的高颜值、本地离线优先、原生跨平台课程表与时间规划应用，内置 **AI 管理接口（macOS 30 项 MCP 工具，支持 ChatGPT、Codex 与 Antigravity）** 与小米手环腕上快应用。
+> 一款专为 **macOS、Android 与 CachyOS / Arch Linux** 打造的高颜值、本地离线优先、原生跨平台课程表与时间规划应用，内置 **AI 管理接口（30 项 MCP 工具，支持 ChatGPT、Codex、Claude 与 Google Antigravity）**、Waybar 状态集成与小米手环腕上快应用。
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![macOS 15.8+](https://img.shields.io/badge/macOS-15.8%2B%20%28Apple%20Silicon%29-black?logo=apple)](#target-platforms)
+[![CachyOS / Arch Linux](https://img.shields.io/badge/Linux-CachyOS%20%2F%20Arch%20%28Qt6%20%2B%20Kirigami%206%29-1793D1?logo=archlinux)](#cachyos--arch-linux-客户端构建与打包)
 [![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B%20%2F%20HyperOS-green?logo=android)](#target-platforms)
 [![MCP Server: 30 Tools](https://img.shields.io/badge/MCP%20Server-30%20Tools%20Ready-purple?logo=openai)](#chatgpt--ai-全功能接管套件)
 [![Release: v1.2.0](https://img.shields.io/badge/Release-v1.2.0-orange)](https://github.com/find-xin/ClassFlow/releases/tag/v1.2.0)
@@ -59,6 +60,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Core Engine** | Swift 6 Package | 77 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
 | **macOS Client** | SwiftUI + AppKit | 114 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行，支持深色模式、键盘导航、联想输入与多学期管理 |
+| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | 与 macOS 1:1 对齐的 WakeUp 原生界面、周/日课表、日程/专注/统计、完整设置与事项管理、`classflow-mcp`（30 工具/`inotify`）、`--waybar-status`、Plasma 6 小组件、SNI 托盘伴侣与异步 D-Bus 通知 |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
 | **ChatGPT 安全隧道** | Swift Native Subprocess | 进程与钥匙串测试通过 | `[VERIFIED]` | 管理 `tunnel-client` 进程，同时检查本地健康与云端控制平面，密钥存入 Keychain |
@@ -78,6 +80,7 @@ ClassFlow Repository
 │   └── fixtures/            # 跨端兼容性与导入测试用例
 ├── apps/
 │   ├── macos/               # macOS 原生客户端 (SwiftUI 6 + AppKit + WidgetKit .appex)
+│   ├── cachyos/             # CachyOS / Arch Linux 原生客户端 (C++20 + Qt 6 / QML + Kirigami 6)
 │   └── android/             # Android 原生客户端 (Jetpack Compose + Room + Glance)
 ├── plugins/
 │   └── classflow/           # 本地 Work/Codex 插件、MCP 入口与技能说明
@@ -165,6 +168,26 @@ swift test --package-path apps/macos
 CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh
 ```
 
+### CachyOS / Arch Linux 客户端构建、打包与 Waybar / MCP 集成
+```bash
+# 1. 配置并编译（完整桌面端 + 无头核心/MCP）
+cmake -B apps/cachyos/build -S apps/cachyos -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build apps/cachyos/build -j
+ctest --test-dir apps/cachyos/build --output-on-failure
+
+# 2. 验证本地 MCP 传输（30 项工具 / stdio JSON-RPC 2.0）
+python3 scripts/test_mcp_transport.py apps/cachyos/build/classflow-mcp
+
+# 3. Waybar 状态输出测试
+apps/cachyos/build/classflow --waybar-status
+
+# 4. 生成 Arch / CachyOS pacman 安装包（输出 .pkg.tar.zst 与 .sha256 至 dist/）
+bash scripts/package_cachyos.sh
+```
+- **Antigravity Linux MCP 配置**：参见 [examples/antigravity/mcp_config_linux.json](examples/antigravity/mcp_config_linux.json)（指向 `/usr/bin/classflow-mcp`）。
+- **Waybar 自定义模块片段**：参见 [apps/cachyos/packaging/waybar-custom-classflow.jsonc](apps/cachyos/packaging/waybar-custom-classflow.jsonc)。
+- **可选后台提醒服务**：安装包附带 `classflow-notify.service`，可通过 `systemctl --user enable --now classflow-notify.service` 在主窗口关闭后维持提醒。
+
 ### 接入 ChatGPT / Work / Codex / Antigravity (MCP)
 
 | 入口 | Release 下载 | 安装方式 |
@@ -194,3 +217,11 @@ CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh
 
 ClassFlow 遵循 [Apache License 2.0](LICENSE) 开源协议。
 Copyright © 2026 ClassFlow Contributors. All rights reserved.
+
+## Plasma 6 桌面小组件
+
+安装包会同时安装 `org.classflow.ClassFlow` Plasma Applet。右键桌面 →「添加小组件」→ 搜索 `ClassFlow` 即可添加；面板中显示紧凑表示。详细步骤见 [`docs/PLASMA_WIDGET.md`](docs/PLASMA_WIDGET.md)。
+
+## Linux 维护
+
+构建、测试、打包、Plasma 小部件和清理流程见 [`docs/LINUX_MAINTENANCE.md`](docs/LINUX_MAINTENANCE.md)。

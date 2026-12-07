@@ -24,6 +24,7 @@ DerivedData/
 .gradle/
 .kotlin/
 build/
+build-headless/
 app/build/
 *.iml
 .idea/

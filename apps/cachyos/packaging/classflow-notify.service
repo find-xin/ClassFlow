@@ -1,0 +1,14 @@
+[Unit]
+Description=ClassFlow Desktop Notification Scheduler
+Documentation=https://github.com/classflow/ClassFlow
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/classflow --notify-daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

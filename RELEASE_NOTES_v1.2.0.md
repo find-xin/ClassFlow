@@ -1,3 +1,14 @@
+## 2026-12-07 修订（CachyOS / Arch Linux build 46）
+
+- [CachyOS / Arch Linux 安装包 (`classflow-1.2.0-46-x86_64.pkg.tar.zst`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-46-x86_64.pkg.tar.zst) · [SHA-256](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-46-x86_64.pkg.tar.zst.sha256)
+- **新增 CachyOS / Arch Linux 原生 Qt 6 + Kirigami 6 客户端**：与 macOS WakeUp 风格 1:1 对齐的 7 列课表画布、今日日程、专注时钟与统计热力图、`classflow-mcp`（30 项 MCP 工具 + `inotify` 邮箱）、Waybar 状态集成、Plasma 6 小组件、SNI 托盘伴侣及 S3 / WebDAV BYOC 双向增量同步。
+- **高性能与低功耗架构**：`AppState` 异步合并本地写盘队列消除主线程 `fsync` 阻塞；`NotificationService` 全异步 `QDBusMessage` 通知与 `NameHasOwner` 缓存消除 D-Bus introspection 卡顿；`CourseCard` 轻量矢量阴影、`StudyFocusView` GPU `QtQuick.Shapes` 专注环、`EntityManagerDialog` 虚拟化 `ListView`、`DatePickerField`/`ColorPickerDialog`/`MenuPopup` 按需 `Loader` 懒加载，offscreen 实测常驻 `VmRSS 137,428 kB`（`RssAnon 49,852 kB`）、静置 3 秒空闲 CPU 增量为 0 ticks。
+- **交互与键盘体验**：支持 `Ctrl+1/2/3` 快速切换视图、`Ctrl+R` / `F5` 云同步、全菜单/弹层/确认弹窗 Esc 及点击外部关闭，修复周网格悬浮空引用隐患。
+
+`[VERIFIED]` GUI CTest 37/38 通过（无头沙箱缺 `$DISPLAY`/D-Bus 导致 `#29 M4SecretStoreTest` 失败）、Headless CTest 25/25 通过、Foundation 5/5 通过、`qmllint` 无警告及包内 30 项 MCP 工具校验通过。`[UNVERIFIED]` 真实 KDE Plasma 会话下的 KWallet 解锁提示、物理通知送达及完整 S3/WebDAV 跨设备冲突合并待实机复核。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-03 修订（macOS build26、Android build27 预览）
 
 - [macOS build26 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)

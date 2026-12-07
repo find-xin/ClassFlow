@@ -143,6 +143,20 @@ Every item returned is a concrete `TimelineItem`:
     - Guarded by explicit runtime permission and registered App ID check.
     - Graceful fallback to standard `NotificationCompat` when permissions are ungranted or platform is non-Xiaomi.
 
+### 4.3 CachyOS / Arch Linux Architecture
+- **Language & Build**: C++20 compiled with CMake + Ninja (`apps/cachyos/`), cleanly divided into pure core (`classflow_core`), standalone headless MCP/CLI (`classflow-mcp` via `classflow_mcp_lib`), and native desktop client (`classflow`).
+- **UI Engine**: Qt 6 Quick / QML + KF6 Kirigami 6 (`MainWindow.qml`, full-width 7-column grid, course-over-calendarEvent layout suppression, Pomodoro/CountUp/Countdown focus timer + heatmap, non-modal popover 3-level deletion, unified editor with `excludedDates` UUID rotation).
+  - **macOS parity design system**: shared `Theme.qml` tokens + `AppIcon`/`PillButton`/`SegmentedControl`/`ToggleSwitch`/`SheetBackground` primitives reproduce the SwiftUI WakeUp typography, gradients, frosted cards and sheet chrome; bundled Lucide SVGs are tinted at runtime by the C++ `TintedIconProvider` (`image://icon/<hex>/<name>.svg`).
+  - **Timetable projection**: `TimetableLayout::expandSections` mirrors macOS early/late section expansion; display cards use a minimum visual height while overlap lanes are decided on true time ranges, preventing touching events from being needlessly split.
+  - **Sheets**: preferences, appearance, timetable profiles, semester manager, unified entity manager, editors, import preview and widget preview all use a consistent frameless sheet surface with real AppState mutation handlers (no fake controls).
+- **Persistence & Security**:
+  - Atomic 16-field `LocalDatabase` JSON persistence under `$XDG_DATA_HOME/classflow/database.json` with `flock` locking, fail-closed automation reads, and `0700`/`0600` cleanup recovery backups.
+  - BYOC cloud secrets isolated via `qtkeychain-qt6` (`org.freedesktop.secrets`, service `org.classflow.credentials`) backing KDE KWallet 6 and GNOME Keyring.
+- **Linux Desktop Integration**:
+  - `KStatusNotifierItem` tray integration toggling a 300px compact companion popup (`TrayCompanionPopup.qml`).
+  - `org.freedesktop.Notifications` D-Bus dispatcher (27 course + 27 event + 7 briefing queue limits) plus `--notify-daemon` systemd user unit (`classflow-notify.service`).
+  - Local `$XDG_RUNTIME_DIR/classflow-mcp/` (`0700`) IPC mailbox watched non-polling via Linux `inotify` + `QSocketNotifier`, exposing all 30 MCP stdio JSON-RPC tools (`protocolVersion: "2025-06-18"`), alongside `--waybar-status` JSON output for Waybar / Hyprpanel.
+
 ---
 
 ## 5. Security Architecture

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ClassFlow
+Name[zh_CN]=ClassFlow 课程表
+Comment=Native Desktop Course Timetable & Productivity Workspace
+Comment[zh_CN]=原生桌面课程表与学习效率工作区
+Exec=/usr/bin/classflow
+Icon=org.classflow.ClassFlow
+Terminal=false
+Categories=Office;Calendar;Qt;
+Keywords=timetable;schedule;course;university;pomodoro;mcp;
+StartupNotify=true
+StartupWMClass=org.classflow.ClassFlow

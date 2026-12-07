@@ -1,0 +1,55 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "debug",
+      "displayName": "Debug (Full GUI + Core + MCP + Tests)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CLASSFLOW_BUILD_GUI": "ON",
+        "CLASSFLOW_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (Full GUI + Core + MCP)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CLASSFLOW_BUILD_GUI": "ON",
+        "CLASSFLOW_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "headless-test",
+      "displayName": "Headless Core & MCP Test",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-headless",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CLASSFLOW_BUILD_GUI": "OFF",
+        "CLASSFLOW_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "headless-test", "configurePreset": "headless-test" }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "headless-test",
+      "configurePreset": "headless-test",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

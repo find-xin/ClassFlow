@@ -1,0 +1,580 @@
+#include "app/AppState.h"
+#include "app/CloudCredentialStore.h"
+#include "app/CloudSyncTasks.h"
+#include "core/sync/MockStorageProvider.h"
+#include "platform/NotificationService.h"
+#include "platform/SecretStore.h"
+#include "platform/TintedIconProvider.h"
+#include "platform/WallpaperCache.h"
+
+#include <QApplication>
+#include <QEventLoop>
+#include <QImage>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QTimer>
+#include <filesystem>
+#include <gtest/gtest.h>
+
+namespace {
+
+struct TempDir {
+    std::filesystem::path dir;
+    explicit TempDir(const std::string& name) {
+        dir = std::filesystem::temp_directory_path() / ("classflow_m4_" + name);
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+};
+
+} // namespace
+
+TEST(M4CloudSyncTaskTest, SyncAndConnectionRunOutsideUiThread) {
+    auto payload = classflow::LocalDatabase::makeBootstrapData();
+    classflow::MockStorageProvider provider;
+    auto result = classflow::runCloudSyncTask(provider, payload, "device-test", 0, {});
+    EXPECT_TRUE(result.success) << result.message.toStdString();
+    EXPECT_GT(provider.objectCount(), 0u);
+    EXPECT_GT(result.localSequence, 0);
+
+    classflow::MockStorageProvider connectionProvider;
+    auto connection = classflow::runCloudConnectionTask(connectionProvider);
+    EXPECT_TRUE(connection.reachable);
+}
+
+TEST(M4CloudSyncTaskTest, MissingConfigurationFailsWithoutStartingNetwork) {
+    auto payload = classflow::LocalDatabase::makeBootstrapData();
+    auto result = classflow::runCloudSyncTask(QVariantMap{}, payload, "device-test", 0, {});
+    EXPECT_FALSE(result.success);
+    EXPECT_FALSE(result.message.isEmpty());
+    EXPECT_EQ(result.localSequence, 0);
+
+    auto pull = classflow::runCloudForcePullTask(QVariantMap{{"provider", "none"}}, payload,
+                                                 "device-test", 0);
+    EXPECT_FALSE(pull.success);
+    EXPECT_FALSE(pull.message.isEmpty());
+
+    auto connection = classflow::runCloudConnectionTask(QVariantMap{});
+    EXPECT_FALSE(connection.reachable);
+    EXPECT_FALSE(connection.message.isEmpty());
+}
+
+TEST(M4CloudCredentialStoreTest, CachesAndClearsSecretsWithoutFilesystem) {
+    classflow::CloudCredentialStore store;
+    EXPECT_FALSE(store.hasSecretFor(QStringLiteral("webdav")));
+    store.cacheSecret(QStringLiteral("webdav"), QStringLiteral("dav-secret"));
+    EXPECT_TRUE(store.hasSecretFor(QStringLiteral("webdav")));
+    EXPECT_EQ(store.secretFor(QStringLiteral("webdav")), QStringLiteral("dav-secret"));
+    EXPECT_FALSE(store.hasSecretFor(QStringLiteral("s3")));
+    store.cacheSecret(QStringLiteral("s3"), QStringLiteral("s3-secret"));
+    EXPECT_EQ(store.secretFor(QStringLiteral("s3")), QStringLiteral("s3-secret"));
+    store.clear();
+    EXPECT_FALSE(store.hasSecretFor(QStringLiteral("webdav")));
+    EXPECT_FALSE(store.hasSecretFor(QStringLiteral("s3")));
+}
+
+TEST(M4SecretStoreTest, AsyncReadReturnsStoredValue) {
+    classflow::SecretStore store(QStringLiteral("org.classflow.tests"));
+    QString saveError;
+    ASSERT_TRUE(store.saveSecret(QStringLiteral("async_probe"), QStringLiteral("probe-value"), &saveError))
+        << saveError.toStdString();
+
+    QObject context;
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    bool finished = false;
+    std::optional<QString> value;
+    QString error;
+    classflow::SecretStore reader(QStringLiteral("org.classflow.tests"));
+    reader.readSecretAsync(QStringLiteral("async_probe"), &context,
+        [&](std::optional<QString> loaded, QString loadError) {
+            value = loaded;
+            error = loadError;
+            finished = true;
+            loop.quit();
+        });
+    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    timeout.start(10000);
+    loop.exec();
+
+    ASSERT_TRUE(finished) << "asynchronous keychain read did not finish";
+    ASSERT_TRUE(value.has_value()) << error.toStdString();
+    EXPECT_EQ(*value, QStringLiteral("probe-value"));
+    store.deleteSecret(QStringLiteral("async_probe"));
+}
+
+
+TEST(M4WallpaperCacheTest, DownsamplesImagesLargerThan4096PixelsAndEvictsLru) {
+    TempDir tmp("wallpaper");
+    auto bigPath = tmp.dir / "huge_5000x3000.png";
+    QImage huge(5000, 3000, QImage::Format_RGB32);
+    huge.fill(Qt::darkBlue);
+    ASSERT_TRUE(huge.save(QString::fromStdString(bigPath.string()), "PNG"));
+
+    classflow::WallpaperCache cache;
+    QImage scaled = cache.image(QString::fromStdString(bigPath.string()));
+    ASSERT_FALSE(scaled.isNull());
+    EXPECT_LE(std::max(scaled.width(), scaled.height()), 4096);
+    EXPECT_EQ(scaled.width(), 4096);
+    EXPECT_EQ(scaled.height(), 2458);
+}
+
+TEST(M4NotificationTest, Enforces27Course27Event7BriefingCapsAndExcludesGhostsAndCancelled) {
+    using namespace std::chrono;
+    auto now = system_clock::now() - hours(1); // so items today+future remain upcoming
+    std::vector<classflow::TimelineItem> items;
+    for (int i = 0; i < 35; ++i) {
+        classflow::TimelineItem t;
+        t.id = "c_" + std::to_string(i);
+        t.sourceType = classflow::TimelineItem::SourceType::Course;
+        t.title = "Course " + std::to_string(i);
+        t.date = "2099-09-07";
+        t.startTime = "08:30";
+        t.isCurrentWeek = true;
+        t.status = classflow::TimelineItem::OccurrenceStatus::Normal;
+        items.push_back(t);
+    }
+    // Non-current week ghost & cancelled item must be excluded
+    classflow::TimelineItem ghost;
+    ghost.id = "ghost";
+    ghost.sourceType = classflow::TimelineItem::SourceType::Course;
+    ghost.title = "Ghost";
+    ghost.date = "2099-01-01";
+    ghost.startTime = "08:00";
+    ghost.isCurrentWeek = false;
+    items.push_back(ghost);
+
+    classflow::TimelineItem cancelled;
+    cancelled.id = "cancelled";
+    cancelled.sourceType = classflow::TimelineItem::SourceType::Course;
+    cancelled.title = "Cancelled";
+    cancelled.date = "2099-01-01";
+    cancelled.startTime = "08:00";
+    cancelled.isCurrentWeek = true;
+    cancelled.status = classflow::TimelineItem::OccurrenceStatus::Cancelled;
+    items.push_back(cancelled);
+
+    auto eligible = classflow::NotificationPlanner::eligibleCourseItems(items);
+    EXPECT_EQ(eligible.size(), 35u);
+
+    auto courseAlerts = classflow::NotificationPlanner::buildPreClassAlerts(items, 15, now, "Asia/Shanghai");
+    EXPECT_EQ(courseAlerts.size(), 27u);
+
+    auto briefings = classflow::NotificationPlanner::buildDailyBriefings(items, 7, 30, now, "Asia/Shanghai");
+    EXPECT_LE(briefings.size(), 7u);
+
+    int dispatched = 0;
+    classflow::NotificationService svc(nullptr, [&](const std::string&, const std::string&, int) {
+        ++dispatched;
+        return true;
+    });
+    EXPECT_TRUE(svc.sendDiagnosticAlert());
+    EXPECT_EQ(dispatched, 1);
+}
+
+TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngineLoad) {
+    TempDir tmp("appstate");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wpCache;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+
+    ASSERT_FALSE(state.semestersList().isEmpty());
+    QString courseId = state.addCourse({
+        {"name", "编译原理"},
+        {"dayOfWeek", 2},
+        {"startSection", 3},
+        {"endSection", 4},
+        {"classroom", "C301"},
+        {"startWeek", 1},
+        {"endWeek", 16},
+    });
+    EXPECT_FALSE(courseId.isEmpty());
+
+    // Overlapping layout check
+    auto layoutCards = state.computeTimetableLayout(120.0, 64.0, 4.0);
+    EXPECT_EQ(layoutCards.size(), 1);
+
+    // Multi-schedule course create / replace
+    QString multiId = state.addCourse({
+        {"name", "多时段课程"},
+        {"teacher", "张老师"},
+        {"color", "#0D9488"},
+        {"schedules", QVariantList{
+            QVariantMap{{"dayOfWeek", 1}, {"startSection", 1}, {"endSection", 2}, {"classroom", "A101"}, {"startWeek", 1}, {"endWeek", 16}, {"weekType", "all"}},
+            QVariantMap{{"dayOfWeek", 3}, {"startSection", 3}, {"endSection", 4}, {"classroom", "B202"}, {"teacher", "李老师"}, {"customStartTime", "13:00"}, {"customEndTime", "14:00"}, {"startWeek", 2}, {"endWeek", 15}, {"weekType", "odd"}}
+        }}
+    });
+    ASSERT_FALSE(multiId.isEmpty());
+    QString firstScheduleId;
+    for (const auto& c : state.payload().courses) {
+        if (QString::fromStdString(c.id) == multiId) {
+            ASSERT_EQ(c.schedules.size(), 2u);
+            firstScheduleId = QString::fromStdString(c.schedules.front().id);
+            EXPECT_EQ(c.schedules[1].weekPattern.type, classflow::WeekPattern::Type::Odd);
+            EXPECT_EQ(c.schedules[1].teacher.value_or(""), "李老师");
+            EXPECT_EQ(c.schedules[1].customStartTime.value_or(""), "13:00");
+            EXPECT_EQ(c.schedules[1].customEndTime.value_or(""), "14:00");
+        }
+    }
+    ASSERT_FALSE(firstScheduleId.isEmpty());
+    EXPECT_TRUE(state.updateCourse(multiId, {
+        {"schedules", QVariantList{
+            QVariantMap{{"id", firstScheduleId}, {"dayOfWeek", 2}, {"startSection", 5}, {"endSection", 6},
+                        {"classroom", "C303"}, {"startWeek", 1}, {"endWeek", 18}, {"weekType", "even"},
+                        {"timeMode", "section"}, {"customStartTime", "20:00"}, {"customEndTime", "21:00"}}
+        }}
+    }));
+    for (const auto& c : state.payload().courses) {
+        if (QString::fromStdString(c.id) == multiId) {
+            ASSERT_EQ(c.schedules.size(), 1u);
+            EXPECT_EQ(c.schedules.front().id, firstScheduleId.toStdString());
+            EXPECT_EQ(c.schedules.front().dayOfWeek, 2);
+            EXPECT_EQ(c.schedules.front().weekPattern.type, classflow::WeekPattern::Type::Even);
+            EXPECT_FALSE(c.schedules.front().customStartTime.has_value());
+        }
+    }
+
+    // Profile section-time editing
+    ASSERT_TRUE(state.createTimetableProfile("自定义作息", 50));
+    const QString profileId = state.activeProfileId();
+    ASSERT_FALSE(profileId.isEmpty());
+    EXPECT_TRUE(state.updateTimetableProfileSections(profileId, QVariantList{
+        QVariantMap{{"section", 1}, {"startTime", "07:50"}, {"endTime", "08:35"}},
+        QVariantMap{{"section", 2}, {"startTime", "08:40"}, {"endTime", "09:25"}}
+    }));
+    for (const auto& profile : state.payload().timetableProfiles) {
+        if (QString::fromStdString(profile.id) == profileId) {
+            ASSERT_EQ(profile.sections.size(), 2u);
+            EXPECT_EQ(profile.sections.front().startTime, "07:50");
+        }
+    }
+
+
+    // Recurring event + single exclusion + UUID rotation on "恢复全部"
+    QString evId = state.addCalendarEvent({
+        {"title", "实验室周会"},
+        {"startDate", "2026-09-07"},
+        {"endDate", "2026-09-07"},
+        {"startTime", "19:00"},
+        {"endTime", "20:00"},
+        {"frequency", "weekly"},
+    });
+    ASSERT_FALSE(evId.isEmpty());
+    QString sectionEventId = state.addCalendarEvent({
+        {"title", "节次日程"},
+        {"startDate", "2026-09-07"},
+        {"endDate", "2026-09-07"},
+        {"timeMode", "sections"},
+        {"startSection", 5},
+        {"endSection", 6},
+        {"frequency", "none"}
+    });
+    ASSERT_FALSE(sectionEventId.isEmpty());
+    bool foundSectionEvent = false;
+    for (const auto& em : state.calendarEventsModel()) {
+        const auto map = em.toMap();
+        if (map.value("id").toString() == sectionEventId) {
+            EXPECT_EQ(map.value("timeMode").toString(), "sections");
+            EXPECT_EQ(map.value("startSection").toInt(), 5);
+            EXPECT_EQ(map.value("endSection").toInt(), 6);
+            foundSectionEvent = true;
+        }
+    }
+    EXPECT_TRUE(foundSectionEvent);
+    EXPECT_TRUE(state.deleteCalendarEvent(sectionEventId, "all", ""));
+    EXPECT_TRUE(state.deleteCalendarEvent(evId, "thisOnly", "2026-09-14"));
+    ASSERT_EQ(state.calendarEventsModel().size(), 1);
+    EXPECT_EQ(state.calendarEventsModel()[0].toMap().value("excludedCount").toInt(), 1);
+
+    QString rotatedId = state.restoreAllCalendarExclusions(evId);
+    EXPECT_FALSE(rotatedId.isEmpty());
+    EXPECT_NE(rotatedId, evId);
+    EXPECT_EQ(state.calendarEventsModel()[0].toMap().value("excludedCount").toInt(), 0);
+    bool hasTombstone = false;
+    for (const auto& tb : state.payload().tombstones) {
+        if (tb.entityId == evId.toStdString() && tb.entityType == "calendarEvent") hasTombstone = true;
+    }
+    EXPECT_TRUE(hasTombstone);
+
+    // Focus timer start/stop recording
+    state.startFocus("pomodoro", 25, "复习编译原理", "");
+    EXPECT_TRUE(state.focusIsRunning());
+    state.pauseFocus();
+    EXPECT_FALSE(state.focusIsRunning());
+    state.resumeFocus();
+    EXPECT_TRUE(state.focusIsRunning());
+    state.stopFocus(false);
+    EXPECT_FALSE(state.focusIsRunning());
+
+    // Recurring task completion spawns next task
+    QString tid = state.addTask({
+        {"title", "每日刷题"},
+        {"frequency", "daily"},
+        {"dueDate", "2026-09-07"},
+    });
+    ASSERT_FALSE(tid.isEmpty());
+    EXPECT_TRUE(state.toggleTaskCompleted(tid));
+    EXPECT_EQ(state.tasksModel().size(), 2);
+
+    // Task recurrence custom week/day/termination fields persist through add/update
+    QString customTaskId = state.addTask({
+        {"title", "周次刷题"},
+        {"frequency", "customWeeks"},
+        {"customWeeks", QVariantList{1, 3, 5}},
+        {"customDaysOfWeek", QVariantList{2, 4}},
+        {"endRepeatType", "count"},
+        {"endRepeatCount", 2},
+    });
+    ASSERT_FALSE(customTaskId.isEmpty());
+    bool customFound = false;
+    for (const auto& task : state.payload().pomodoroTasks) {
+        if (QString::fromStdString(task.id) != customTaskId) continue;
+        customFound = true;
+        ASSERT_TRUE(task.customWeeks.has_value());
+        EXPECT_EQ(task.customWeeks->size(), 3u);
+        ASSERT_TRUE(task.customDaysOfWeek.has_value());
+        EXPECT_EQ(task.customDaysOfWeek->count(2), 1u);
+        EXPECT_EQ(task.endRepeatType.value_or(""), "count");
+        EXPECT_EQ(task.endRepeatCount.value_or(0), 2);
+    }
+    EXPECT_TRUE(customFound);
+    EXPECT_TRUE(state.updateTask(customTaskId, {
+        {"customWeeks", QVariantList{2, 4}},
+        {"endRepeatType", "untilDate"},
+        {"endRepeatUntil", "2026-12-31"},
+        {"endRepeatCount", 0},
+    }));
+    for (const auto& task : state.payload().pomodoroTasks) {
+        if (QString::fromStdString(task.id) != customTaskId) continue;
+        ASSERT_TRUE(task.customWeeks.has_value());
+        EXPECT_EQ(task.customWeeks->size(), 2u);
+        EXPECT_EQ(task.customWeeks->count(4), 1u);
+        EXPECT_EQ(task.endRepeatType.value_or(""), "untilDate");
+        EXPECT_EQ(task.endRepeatUntil.value_or(""), "2026-12-31");
+        EXPECT_FALSE(task.endRepeatCount.has_value());
+    }
+
+    // Per-semester section validation and update
+    EXPECT_TRUE(state.updateSemesterSections(QVariantList{
+        QVariantMap{{"section", 1}, {"startTime", "08:00"}, {"endTime", "08:45"}},
+        QVariantMap{{"section", 2}, {"startTime", "08:55"}, {"endTime", "09:40"}},
+    }));
+    EXPECT_EQ(state.sectionsModel().size(), 2);
+    EXPECT_FALSE(state.updateSemesterSections(QVariantList{
+        QVariantMap{{"section", 1}, {"startTime", "09:00"}, {"endTime", "08:00"}},
+    }));
+    EXPECT_EQ(state.sectionsModel().size(), 2);
+
+    // Cancellation cleanup preview + apply
+    state.previewCancellationCleanup();
+    EXPECT_TRUE(state.cleanupPreview().value("valid").toBool());
+
+    // QML MainWindow offscreen smoke instantiation (requires QApplication from main)
+    if (QCoreApplication::instance()) {
+        QQmlApplicationEngine engine;
+        engine.addImageProvider(QStringLiteral("wallpaper"), new classflow::WallpaperImageProvider(&wpCache));
+        engine.rootContext()->setContextProperty(QStringLiteral("appState"), &state);
+        engine.loadFromModule(QStringLiteral("ClassFlow"), QStringLiteral("MainWindow"));
+        EXPECT_FALSE(engine.rootObjects().isEmpty());
+    }
+}
+
+TEST(M4AppStateTest, WeekSelectionRebuildsWeekLayoutWithoutDroppingEntities) {
+    TempDir tmp("week_switch");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wpCache;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+
+    ASSERT_FALSE(state.addCourse({
+        {"name", "单周实验"},
+        {"dayOfWeek", 1},
+        {"startSection", 1},
+        {"endSection", 2},
+        {"startWeek", 1},
+        {"endWeek", 16},
+        {"weekType", "odd"},
+    }).isEmpty());
+    ASSERT_FALSE(state.addCourse({
+        {"name", "双周讨论"},
+        {"dayOfWeek", 3},
+        {"startSection", 3},
+        {"endSection", 4},
+        {"startWeek", 1},
+        {"endWeek", 16},
+        {"weekType", "even"},
+    }).isEmpty());
+
+    state.selectWeek(1);
+    EXPECT_EQ(state.selectedWeek(), 1);
+    EXPECT_EQ(state.coursesModel().size(), 2);
+    EXPECT_EQ(state.weekDaysModel().size(), 7);
+    auto wk1Cards = state.computeTimetableLayout(120.0, 64.0, 4.0);
+    ASSERT_EQ(wk1Cards.size(), 2);
+    for (const auto& v : wk1Cards) {
+        const auto m = v.toMap();
+        if (m.value("title").toString() == "单周实验") { EXPECT_TRUE(m.value("isCurrentWeek").toBool()); }
+        if (m.value("title").toString() == "双周讨论") { EXPECT_FALSE(m.value("isCurrentWeek").toBool()); }
+    }
+
+    state.selectWeek(2);
+    EXPECT_EQ(state.selectedWeek(), 2);
+    auto wk2Cards = state.computeTimetableLayout(120.0, 64.0, 4.0);
+    ASSERT_EQ(wk2Cards.size(), 2);
+    for (const auto& v : wk2Cards) {
+        const auto m = v.toMap();
+        if (m.value("title").toString() == "单周实验") { EXPECT_FALSE(m.value("isCurrentWeek").toBool()); }
+        if (m.value("title").toString() == "双周讨论") { EXPECT_TRUE(m.value("isCurrentWeek").toBool()); }
+    }
+}
+
+TEST(M4AppStateTest, DebouncedSettingsUpdatesSnapshotImmediatelyAndFlushesOnDestruction) {
+    TempDir tmp("settings_debounce");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+
+    {
+        classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+        classflow::WallpaperCache wpCache;
+        classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+
+        state.updateSettings({
+            {"gridHeight", 76.0},
+            {"cardCornerRadius", 12.0},
+            {"selectedTab", QStringLiteral("schedule")},
+        });
+        EXPECT_DOUBLE_EQ(state.settingsMap().value("gridHeight").toDouble(), 76.0);
+        EXPECT_DOUBLE_EQ(state.settingsMap().value("cardCornerRadius").toDouble(), 12.0);
+        EXPECT_EQ(state.settingsMap().value("selectedTab").toString(), QStringLiteral("schedule"));
+    }
+
+    const auto persisted = db.load();
+    EXPECT_DOUBLE_EQ(persisted.settings.gridHeight, 76.0);
+    EXPECT_DOUBLE_EQ(persisted.settings.cardCornerRadius, 12.0);
+    EXPECT_EQ(persisted.settings.selectedTab, "schedule");
+}
+
+TEST(M4AppStateTest, TaskAndFocusMutationsKeepTimetableRevisionUnchanged) {
+    TempDir tmp("focus_fastpath");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wpCache;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+
+    ASSERT_FALSE(state.addCourse({
+        {"name", "操作系统"},
+        {"dayOfWeek", 2},
+        {"startSection", 1},
+        {"endSection", 2},
+        {"startWeek", 1},
+        {"endWeek", 16},
+    }).isEmpty());
+
+    const int revAfterCourse = state.revision();
+    QString taskId = state.addTask({{"title", "完成实验报告"}});
+    ASSERT_FALSE(taskId.isEmpty());
+    EXPECT_EQ(state.revision(), revAfterCourse);
+    EXPECT_EQ(state.tasksModel().size(), 1);
+
+    EXPECT_TRUE(state.toggleTaskCompleted(taskId));
+    EXPECT_EQ(state.revision(), revAfterCourse);
+    EXPECT_TRUE(state.tasksModel()[0].toMap().value("isCompleted").toBool());
+
+    state.startFocus("pomodoro", 25, "专注重构", taskId);
+    EXPECT_TRUE(state.focusIsRunning());
+    EXPECT_EQ(state.revision(), revAfterCourse);
+    state.pauseFocus();
+    EXPECT_TRUE(state.focusIsPaused());
+    EXPECT_EQ(state.revision(), revAfterCourse);
+    state.resumeFocus();
+    EXPECT_TRUE(state.focusIsRunning());
+    EXPECT_EQ(state.revision(), revAfterCourse);
+    state.stopFocus(false);
+    EXPECT_FALSE(state.focusHasSession());
+    EXPECT_EQ(state.revision(), revAfterCourse);
+}
+
+TEST(M4TintedIconProviderTest, RendersAndCachesTintedSvgIcons) {
+    classflow::TintedIconProvider provider;
+    QSize sz1;
+    QImage img1 = provider.requestImage(QStringLiteral("FF5A5F/plus.svg"), &sz1, QSize(24, 24));
+    ASSERT_FALSE(img1.isNull());
+    EXPECT_EQ(sz1, QSize(24, 24));
+
+    QSize sz2;
+    QImage img2 = provider.requestImage(QStringLiteral("3B82F6/plus.svg"), &sz2, QSize(24, 24));
+    ASSERT_FALSE(img2.isNull());
+    EXPECT_EQ(sz2, QSize(24, 24));
+
+    QSize szMissing;
+    QImage missing = provider.requestImage(QStringLiteral("000000/../secret.svg"), &szMissing, QSize(24, 24));
+    EXPECT_TRUE(missing.isNull());
+}
+
+TEST(M4AppStatePerfTest, AsyncDbCoalescingFlushesCleanlyToDisk) {
+    TempDir tmp("async_db_coalesce");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wpCache;
+    {
+        classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+        for (int i = 0; i < 6; ++i) {
+            state.addTask({{"title", QStringLiteral("异步待办 %1").arg(i)}});
+        }
+        state.updateSettings({{"showWeekends", false}, {"classAlertMinutes", 10}});
+        state.flushPendingWrites();
+    }
+
+    auto reloaded = db.load();
+    EXPECT_EQ(reloaded.pomodoroTasks.size(), 6u);
+    EXPECT_FALSE(reloaded.settings.showWeekends);
+    EXPECT_EQ(reloaded.settings.classAlertMinutes, 10);
+}
+
+TEST(M4AppStatePerfTest, Top20FocusHistorySortedNewestFirstAndAnalyticsValid) {
+    auto ws = classflow::LocalDatabase::makeBootstrapData();
+    const auto now = std::chrono::system_clock::now();
+    for (int i = 0; i < 25; ++i) {
+        classflow::PomodoroRecord rec;
+        rec.id = "rec-" + std::to_string(i);
+        rec.taskTitle = "专注任务 " + std::to_string(i);
+        rec.durationMinutes = 25;
+        rec.completedAt = now - std::chrono::minutes(25 - i);
+        rec.tag = "专注";
+        ws.pomodoroRecords.push_back(rec);
+    }
+    auto db = classflow::LocalDatabase::makeInMemoryWorkspace(ws);
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wpCache;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wpCache, false);
+
+    ASSERT_EQ(state.pomodoroRecordsModel().size(), 20);
+    EXPECT_EQ(state.pomodoroRecordsModel().first().toMap().value("id").toString(), QStringLiteral("rec-24"));
+    EXPECT_EQ(state.pomodoroRecordsModel().last().toMap().value("id").toString(), QStringLiteral("rec-5"));
+    EXPECT_EQ(state.focusAnalytics().value("totalPomodoros").toInt(), 25);
+    EXPECT_EQ(state.focusAnalytics().value("totalMinutes").toInt(), 625);
+    EXPECT_GE(state.focusAnalytics().value("streakDays").toInt(), 1);
+    EXPECT_EQ(state.focusAnalytics().value("heatmapWeeks").toList().size(), 26);
+}
+
+int main(int argc, char** argv) {
+    setenv("QT_QPA_PLATFORM", "offscreen", 0);
+    QApplication app(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

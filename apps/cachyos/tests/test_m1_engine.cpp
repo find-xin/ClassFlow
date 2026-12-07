@@ -1,0 +1,269 @@
+#include "core/engine/AgendaTimelinePolicy.h"
+#include "core/engine/CalendarEventProjector.h"
+#include "core/engine/ConflictDetector.h"
+#include "core/engine/MenuBarTimelinePolicy.h"
+#include "core/engine/ScheduleMutationCoordinator.h"
+#include "core/engine/TaskRecurrence.h"
+#include "core/engine/TimelineEngine.h"
+#include "core/engine/TimetableLayout.h"
+#include "core/engine/WeekCalculator.h"
+#include "core/utils/DateUtils.h"
+#include "core/utils/Uuid.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+classflow::Semester makeSemester(const std::string& start = "2026-10-19", int totalWeeks = 16) {
+    classflow::Semester s;
+    s.id = classflow::generateUuid();
+    s.name = "Test";
+    s.startDate = start;
+    s.endDate = "2027-02-07";
+    s.totalWeeks = totalWeeks;
+    s.isCurrent = true;
+    s.timeZone = "Asia/Shanghai";
+    s.sections = classflow::Semester::standardDefaultSections();
+    return s;
+}
+
+classflow::CalendarEvent makeEvent(const std::string& freq, int count = 3) {
+    classflow::CalendarEvent e;
+    e.title = "Event";
+    e.startTime = "2026-10-19T09:00:00";
+    e.endTime = "2026-10-19T10:00:00";
+    e.frequency = freq;
+    e.startDate = "2026-10-19";
+    e.endRepeatType = "count";
+    e.endRepeatCount = count;
+    return e;
+}
+
+} // namespace
+
+TEST(M1WeekCalculatorTest, CalculatesWeeksAndDatesAccurately) {
+    classflow::WeekCalculator calc("Asia/Shanghai");
+    EXPECT_EQ(calc.weekIndex("2026-09-07", "2026-09-07"), 1);
+    EXPECT_EQ(calc.weekIndex("2026-09-14", "2026-09-07"), 2);
+    EXPECT_EQ(calc.dateString(2, 3, "2026-09-07"), "2026-09-16");
+    auto dates = calc.dateStringsInWeek(1, "2026-09-07");
+    ASSERT_EQ(dates.size(), 7u);
+    EXPECT_EQ(dates.front(), "2026-09-07");
+    EXPECT_EQ(dates.back(), "2026-09-13");
+}
+
+TEST(M1RecurrenceTest, AllFrequenciesAndLegacyEmptyFiltersMatchSwift) {
+    auto sem = makeSemester();
+    classflow::CalendarEventProjector projector("Asia/Shanghai");
+
+    std::vector<std::pair<std::string, std::vector<std::string>>> cases = {
+        {"daily", {"2026-10-19", "2026-10-20", "2026-10-21"}},
+        {"workdays", {"2026-10-19", "2026-10-20", "2026-10-21"}},
+        {"weekends", {"2026-10-24", "2026-10-25", "2026-10-31"}},
+        {"weekly", {"2026-10-19", "2026-10-26", "2026-11-02"}},
+        {"biweekly", {"2026-10-19", "2026-11-02", "2026-11-16"}},
+        {"monthly", {"2026-10-19", "2026-11-19", "2026-12-19"}},
+    };
+    for (const auto& [freq, expected] : cases) {
+        EXPECT_EQ(projector.occurrenceDates(makeEvent(freq), sem, "2027-01-31"), expected) << freq;
+
+        auto legacy = makeEvent(freq);
+        legacy.customWeeks = std::set<int>{};
+        legacy.customDaysOfWeek = std::set<int>{};
+        EXPECT_EQ(projector.occurrenceDates(legacy, sem, "2027-01-31"), expected) << freq;
+    }
+
+    auto custom = makeEvent("customDays");
+    custom.customDaysOfWeek = std::set<int>{2, 4};
+    EXPECT_EQ(projector.occurrenceDates(custom, sem, "2027-01-31"),
+              (std::vector<std::string>{"2026-10-20", "2026-10-22", "2026-10-27"}));
+
+    custom.frequency = "customWeeks";
+    custom.customWeeks = std::set<int>{1, 3};
+    custom.customDaysOfWeek = std::set<int>{1};
+    EXPECT_EQ(projector.occurrenceDates(custom, sem, "2027-01-31"),
+              (std::vector<std::string>{"2026-10-19", "2026-11-02"}));
+}
+
+TEST(M1RecurrenceTest, ExclusionsPreserveOriginDateAndDoNotExtendCount) {
+    auto sem = makeSemester();
+    classflow::CalendarEventProjector projector("Asia/Shanghai");
+
+    auto trip = makeEvent("daily", 3);
+    trip.startTime = "2026-10-19T19:00:00";
+    trip.endTime = "2026-10-20T10:00:00";
+    trip.excludedDates = {"2026-10-20"};
+
+    auto items = projector.project(trip, sem, 1);
+    // 2026-10-19 (19:00-23:59) + 2026-10-20 (00:00-10:00 from origin 2026-10-19)
+    // + 2026-10-21 (19:00-23:59) + 2026-10-22 (00:00-10:00 from origin 2026-10-21)
+    ASSERT_EQ(items.size(), 4u);
+    EXPECT_EQ(items[0].date, "2026-10-19");
+    EXPECT_EQ(items[0].recurrenceOriginDate, "2026-10-19");
+    EXPECT_EQ(items[1].date, "2026-10-20");
+    EXPECT_EQ(items[1].recurrenceOriginDate, "2026-10-19");
+    EXPECT_EQ(items[2].date, "2026-10-21");
+    EXPECT_EQ(items[2].recurrenceOriginDate, "2026-10-21");
+    EXPECT_EQ(items[3].date, "2026-10-22");
+    EXPECT_EQ(items[3].recurrenceOriginDate, "2026-10-21");
+}
+
+TEST(M1LayoutPolicyTest, CourseSuppressesOverlappingEventAndRestoresWhenCancelledOrNonCurrent) {
+    auto sem = makeSemester("2026-10-19", 16);
+
+    classflow::Course course;
+    course.semesterId = sem.id;
+    course.name = "高等数学";
+    classflow::CourseSchedule sched;
+    sched.courseId = course.id;
+    sched.dayOfWeek = 1;
+    sched.startSection = 1; // 08:00-09:35
+    sched.endSection = 2;
+    sched.weekPattern = classflow::WeekPattern::odd();
+    course.schedules = {sched};
+
+    classflow::CalendarEvent ev;
+    ev.semesterId = sem.id;
+    ev.title = "科研例会";
+    ev.startTime = "2026-10-19T08:30:00";
+    ev.endTime = "2026-10-19T09:15:00";
+    ev.frequency = "weekly";
+    ev.startDate = "2026-10-19";
+
+    classflow::TimelineEngine engine("Asia/Shanghai");
+    classflow::CalendarEventProjector projector("Asia/Shanghai");
+
+    // Case 1: Week 1 (odd week -> active course present) -> event hidden
+    auto w1Items = engine.generateOccurrences(sem, {course}, {}, 1, 1, true);
+    auto w1Events = projector.project(ev, sem, 1);
+    w1Items.insert(w1Items.end(), w1Events.begin(), w1Events.end());
+    auto layout1 = classflow::TimetableLayout::computeDayLayout(w1Items, sem.sections, 150.0, 64.0);
+    ASSERT_EQ(layout1.size(), 1u);
+    EXPECT_EQ(layout1[0].item.sourceType, classflow::TimelineItem::SourceType::Course);
+
+    // Case 2: Week 1 with course cancelled -> event automatically reappears
+    classflow::ScheduleException cancelEx;
+    cancelEx.scheduleId = sched.id;
+    cancelEx.originalDate = "2026-10-19";
+    cancelEx.exceptionType = classflow::ScheduleException::ExceptionType::Cancel;
+    auto w1Cancelled = engine.generateOccurrences(sem, {course}, {cancelEx}, 1, 1, true);
+    w1Cancelled.insert(w1Cancelled.end(), w1Events.begin(), w1Events.end());
+    auto layoutCancelled = classflow::TimetableLayout::computeDayLayout(w1Cancelled, sem.sections, 150.0, 64.0);
+    bool foundEvent = false;
+    for (const auto& card : layoutCancelled) {
+        if (card.item.sourceType == classflow::TimelineItem::SourceType::CalendarEvent) foundEvent = true;
+    }
+    EXPECT_TRUE(foundEvent);
+
+    // Case 3: Week 2 (even week -> non-current-week course) -> event appears (takes precedence over non-current course)
+    auto w2Items = engine.generateOccurrences(sem, {course}, {}, 2, 2, true);
+    auto w2Events = projector.project(ev, sem, 2);
+    w2Items.insert(w2Items.end(), w2Events.begin(), w2Events.end());
+    auto layout2 = classflow::TimetableLayout::computeDayLayout(w2Items, sem.sections, 150.0, 64.0);
+    ASSERT_EQ(layout2.size(), 1u);
+    EXPECT_EQ(layout2[0].item.sourceType, classflow::TimelineItem::SourceType::CalendarEvent);
+
+    // Also verify MenuBarTimelinePolicy hides overlapping event during active course
+    auto mondayMorning = classflow::localDateTimeToTimePoint("2026-10-19", 8 * 60 + 15, "Asia/Shanghai");
+    auto mbSnap = classflow::MenuBarTimelinePolicy::build(sem, {course}, {ev}, {}, {sem}, mondayMorning);
+    ASSERT_TRUE(mbSnap.ongoing.has_value());
+    EXPECT_EQ(mbSnap.ongoing->item.title, "高等数学");
+    EXPECT_TRUE(mbSnap.concurrentOngoing.empty());
+    EXPECT_FALSE(mbSnap.next.has_value());
+}
+
+TEST(M1LayoutPolicyTest, ExpandsSectionsAndKeepsTouchingItemsFullWidth) {
+    auto sem = makeSemester("2026-10-19", 16);
+
+    classflow::TimelineItem early;
+    early.title = "早读";
+    early.dayOfWeek = 1;
+    early.startSection = 1;
+    early.endSection = 1;
+    early.startTime = "07:30";
+    early.endTime = "08:00";
+    early.isCurrentWeek = true;
+
+    classflow::TimelineItem late;
+    late.title = "晚自习";
+    late.dayOfWeek = 1;
+    late.startSection = 16;
+    late.endSection = 16;
+    late.startTime = "23:00";
+    late.endTime = "23:45";
+    late.isCurrentWeek = true;
+
+    auto expanded = classflow::TimetableLayout::expandSections(sem.sections, {early, late});
+    ASSERT_GE(expanded.size(), sem.sections.size() + 2);
+    EXPECT_EQ(expanded.front().section, 0);
+    EXPECT_EQ(expanded.front().startTime, "07:30");
+    EXPECT_EQ(expanded.front().endTime, "08:00");
+    EXPECT_EQ(expanded.back().section, 99);
+    EXPECT_EQ(expanded.back().endTime, "23:45");
+    bool has16 = false;
+    for (const auto& s : expanded) {
+        if (s.section == 16) has16 = true;
+    }
+    EXPECT_TRUE(has16);
+
+    classflow::TimelineItem dinner;
+    dinner.title = "晚餐";
+    dinner.startTime = "17:30";
+    dinner.endTime = "18:00";
+    dinner.isCurrentWeek = true;
+    classflow::TimelineItem english;
+    english.title = "英语";
+    english.startTime = "18:00";
+    english.endTime = "19:00";
+    english.isCurrentWeek = true;
+
+    auto cards = classflow::TimetableLayout::computeDayLayout({dinner, english}, sem.sections, 150.0, 64.0);
+    ASSERT_EQ(cards.size(), 2u);
+    for (const auto& card : cards) {
+        EXPECT_DOUBLE_EQ(card.cardWidth, 150.0);
+        EXPECT_DOUBLE_EQ(card.xOffset, 0.0);
+    }
+}
+
+TEST(M1MutationAndTaskTest, ScheduleMutationAndTaskRecurrenceWorkDeterministically) {
+    auto sem = makeSemester("2026-09-07", 20);
+    classflow::Course c;
+    c.semesterId = sem.id;
+    c.name = "Phys";
+    classflow::CourseSchedule s;
+    s.courseId = c.id;
+    s.dayOfWeek = 1;
+    s.startSection = 1;
+    s.endSection = 2;
+    s.classroom = "A101";
+    s.weekPattern = classflow::WeekPattern::range(1, 16);
+    c.schedules = {s};
+
+    classflow::ScheduleMutationCoordinator coord;
+    auto splitRes = coord.applyScheduleMutation(c, s.id, classflow::EditingScope::ThisAndFuture,
+                                                5, 20, "2026-10-05", 3, 3, 4, "B202");
+    ASSERT_EQ(splitRes.updatedCourse.schedules.size(), 2u);
+    EXPECT_TRUE(splitRes.updatedCourse.schedules[0].weekPattern.isActive(4, 20));
+    EXPECT_FALSE(splitRes.updatedCourse.schedules[0].weekPattern.isActive(5, 20));
+    EXPECT_TRUE(splitRes.updatedCourse.schedules[1].weekPattern.isActive(5, 20));
+    EXPECT_EQ(splitRes.updatedCourse.schedules[1].classroom, "B202");
+
+    classflow::PomodoroTask task;
+    task.title = "Review";
+    task.targetMinutes = 45;
+    task.startDate = "2026-10-19";
+    task.dueDate = "2026-10-19 18:00";
+    task.frequency = "daily";
+    task.endRepeatType = "count";
+    task.endRepeatCount = 2;
+
+    auto next1 = classflow::TaskRecurrence::next(task, sem, "Asia/Shanghai");
+    ASSERT_TRUE(next1.has_value());
+    EXPECT_EQ(next1->startDate, "2026-10-20");
+    EXPECT_EQ(next1->dueDate, "2026-10-20 18:00");
+    EXPECT_EQ(next1->targetMinutes, 45);
+    auto next2 = classflow::TaskRecurrence::next(task, sem, "Asia/Shanghai");
+    ASSERT_TRUE(next2.has_value());
+    EXPECT_EQ(next1->id, next2->id);
+    EXPECT_FALSE(classflow::TaskRecurrence::next(*next1, sem, "Asia/Shanghai").has_value());
+}

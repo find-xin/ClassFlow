@@ -1,0 +1,10 @@
+{
+  "custom/classflow": {
+    "exec": "/usr/bin/classflow --waybar-status",
+    "return-type": "json",
+    "interval": 30,
+    "format": "{text}",
+    "tooltip": true,
+    "on-click": "/usr/bin/classflow"
+  }
+}
