@@ -7,6 +7,7 @@ import ClassFlowCore
 /// (Pomodoro & Count-up), ambient white noise, and focus analytics without clutter.
 public struct StudyFocusView: View {
     @Bindable public var appState: AppState
+    public var isTabActive: Bool = true
 
     // 1. Focus Engine State (番茄钟 & 正向计时)
     @State private var focusMode: FocusMode = .pomodoro
@@ -55,8 +56,10 @@ public struct StudyFocusView: View {
     }
     @State private var selectedSubTab: StudySubTab = .focusTimer
 
-    public init(appState: AppState) {
+    public init(appState: AppState, isTabActive: Bool = true, initialSubTab: StudySubTab = .focusTimer) {
         self.appState = appState
+        self.isTabActive = isTabActive
+        self._selectedSubTab = State(initialValue: initialSubTab)
     }
 
     // MARK: - Computed Properties
@@ -512,7 +515,7 @@ public struct StudyFocusView: View {
             breakEndDate: breakEndDate,
             breakPausedRemainingSeconds: breakPausedRemainingSeconds,
             activeTask: activeTask,
-            isVisible: selectedSubTab == .focusTimer && appState.isMainWindowVisible,
+            isVisible: selectedSubTab == .focusTimer && appState.isMainWindowVisible && isTabActive,
             subtitleText: clockSubtitleText,
             onPomodoroExpired: { handleTimerCompletion() },
             onBreakExpired: { handleBreakCompletion() }

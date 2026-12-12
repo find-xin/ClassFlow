@@ -172,6 +172,12 @@ final class ClassFlowAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        // Keep background reminder coordinator, focus timer/floating pill, menu bar companion,
+        // MCP receiver, auto-sync, and ChatGPT tunnel alive after the main window is closed.
+        false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         Self.sharedAppState?.flushPendingSaves()
         Self.sharedAppState?.stopReminderServices()

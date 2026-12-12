@@ -48,6 +48,8 @@ jobs:
             "dist/ClassFlow-${APP_VERSION}-macOS-arm64.dmg.sha256"
             "dist/ClassFlow-${APP_VERSION}-macOS-arm64.zip"
             "dist/ClassFlow-${APP_VERSION}-macOS-arm64.zip.sha256"
+            "dist/ClassFlow-${APP_VERSION}-macOS-Showcase.zip"
+            "dist/ClassFlow-${APP_VERSION}-macOS-Showcase.zip.sha256"
             "dist/ClassFlow-${APP_VERSION}-android.apk"
             "dist/ClassFlow-${APP_VERSION}-android.apk.sha256"
             "dist/ClassFlow-Android-${APP_VERSION}-build27-preview.apk"

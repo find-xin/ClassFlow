@@ -183,6 +183,23 @@ public final class FocusFloatingHUDController {
         self.panel = newPanel
     }
 
+    public static func makeShowcaseView(session: FocusSession, targetMinutes: Int?) -> AnyView {
+        let localStore = Store()
+        localStore.session = session
+        localStore.targetMinutes = targetMinutes
+        return AnyView(
+            FocusMiniPillView(
+                store: localStore,
+                onTogglePause: {},
+                onFinish: {},
+                onOpenStudy: {},
+                onHide: {},
+                onDragChanged: {},
+                onDragEnded: {}
+            )
+        )
+    }
+
     private func installScreenObserverIfNeeded() {
         guard screenObserver == nil else { return }
         screenObserver = NotificationCenter.default.addObserver(

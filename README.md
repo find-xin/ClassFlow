@@ -59,7 +59,7 @@
 | 模块 / 特性 | 实现栈 | 测试覆盖 | 验证状态 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Core Engine** | Swift 6 Package | 79 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
-| **macOS Client** | SwiftUI + AppKit | 150 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 39），含单实例防重窗与无条悬浮胶囊导航、Canvas 空槽热区、惰性保活页签、App 级专注引擎、遮挡感知零重绘与异步合并落盘 |
+| **macOS Client** | SwiftUI + AppKit | 152 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 40），支持关窗后台服务常驻、单实例防重窗、直浮胶囊、Canvas 空槽、惰性页签与 [45 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
 | **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 47 已合并至 `main`；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2737-迭代变更总览与-cachyos-双端对齐清单) |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
@@ -205,6 +205,7 @@ bash scripts/package_cachyos.sh
 
 新开 AI 对话时，复制 [项目接手提示词](docs/AI_HANDOFF_PROMPT.md)，并填写最后一行的具体任务。
 
+- **桌面展示与双端对照图库**：[macOS Build 40 完整 45 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-1.2.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
 - 📘 [系统架构设计 (ARCHITECTURE.md)](docs/ARCHITECTURE.md)
 - 🧠 [ChatGPT 与 AI 接管集成指南 (CHATGPT_INTEGRATION.md)](docs/CHATGPT_INTEGRATION.md)
 - 📋 [跨平台测试计划与验收报告 (TEST_PLAN.md)](docs/TEST_PLAN.md)

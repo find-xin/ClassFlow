@@ -62,8 +62,9 @@ final class TunnelManager {
         self.readiness = readiness
         self.pollInterval = pollInterval
         self.readyPollInterval = readyPollInterval
+        let allowExternalProfile = !ProcessInfo.processInfo.arguments.contains("--export-showcase")
         self.configuration = TunnelConfiguration(
-            tunnelID: defaults.string(forKey: "chatgpt_tunnel_id") ?? existingProfile.flatMap { TunnelConfiguration.existingTunnelID(profile: $0) } ?? "",
+            tunnelID: defaults.string(forKey: "chatgpt_tunnel_id") ?? (allowExternalProfile ? existingProfile.flatMap { TunnelConfiguration.existingTunnelID(profile: $0) } : nil) ?? "",
             clientPath: defaults.string(forKey: "chatgpt_tunnel_client_path") ?? TunnelConfiguration.detectedClientPath(),
             startWithApp: defaults.bool(forKey: "chatgpt_tunnel_start_with_app"))
         self.hasSavedKey = defaults.bool(forKey: "chatgpt_tunnel_key_saved")

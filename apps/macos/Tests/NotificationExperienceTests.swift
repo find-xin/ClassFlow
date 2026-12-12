@@ -942,7 +942,7 @@ struct NotificationExperienceTests {
 
         #expect(AppState.computeMenuBarSleepSeconds(
             hasActiveUnpausedFocus: true,
-            enableMenuBarExtra: false,
+            enableMenuBarExtra: true,
             showMenuBarCountdown: false,
             snapshot: nil,
             now: now,
@@ -1118,5 +1118,79 @@ struct NotificationExperienceTests {
         #expect(TimetableGridView.slotIndex(forY: 715.5, periodHeight: h, periodSpacing: gap, sectionCount: count) == 11)
         #expect(TimetableGridView.slotIndex(forY: 716, periodHeight: h, periodSpacing: gap, sectionCount: count) == nil)
         #expect(TimetableGridView.slotIndex(forY: 10, periodHeight: h, periodSpacing: gap, sectionCount: 0) == nil)
+    }
+
+    @Test("Closing/hiding the main window and trimming caches preserves active focus session and scheduled HUD reminders")
+    @MainActor
+    func backgroundServicesSurviveMainWindowCloseAndCacheTrim() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-bg-persist-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let coordinator = ReminderCoordinator(hudPresenter: SpyReminderHUDPresenter())
+        let app = AppState(
+            database: LocalDatabase(customURL: root.appendingPathComponent("db.json")),
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")),
+            reminderCoordinator: coordinator
+        )
+
+        let future = Date().addingTimeInterval(900)
+        let upcomingReminder = ScheduledReminder(
+            id: "persist-reminder-1",
+            category: .course,
+            title: "编译原理",
+            body: "15 分钟后开始",
+            fireDate: future,
+            eventStartDate: future
+        )
+        coordinator.updateSchedule(reminders: [upcomingReminder], options: NotificationScheduleOptions())
+        app.startFocusSession(taskId: nil, title: "背景专注", mode: .pomodoro, durationMinutes: 25, courseId: nil, courseName: nil)
+
+        app.isMainWindowVisible = false
+        app.trimTransientCachesOnBackground()
+
+        #expect(app.focusSession != nil)
+        #expect(app.focusSession?.title == "背景专注")
+        #expect(coordinator.pendingHUDReminders.map(\.id).contains("persist-reminder-1"))
+    }
+
+    @Test("Focus sleep skips 1Hz polling when MenuBarExtra is disabled and stops for count-up mode")
+    @MainActor
+    func focusSleepSkipsOneSecondPollingWhenMenuBarExtraDisabled() {
+        let now = Date()
+
+        // Menu bar visible + active focus -> 1s live clock tick
+        let visibleTick = AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: true,
+            enableMenuBarExtra: true,
+            showMenuBarCountdown: true,
+            snapshot: nil,
+            now: now,
+            focusRemainingSeconds: 600
+        )
+        #expect(visibleTick == 1.0)
+
+        // Menu bar disabled + timed focus -> sleeps straight to completion (zero 1Hz polling)
+        let timedHiddenSleep = AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: true,
+            enableMenuBarExtra: false,
+            showMenuBarCountdown: false,
+            snapshot: nil,
+            now: now,
+            focusRemainingSeconds: 742
+        )
+        #expect(timedHiddenSleep == 742.0)
+
+        // Menu bar disabled + count-up focus -> nil (0 wakeups)
+        let countUpHiddenSleep = AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: true,
+            enableMenuBarExtra: false,
+            showMenuBarCountdown: false,
+            snapshot: nil,
+            now: now,
+            focusRemainingSeconds: nil
+        )
+        #expect(countUpHiddenSleep == nil)
     }
 }

@@ -45,7 +45,7 @@ public struct MainWindowView: View {
                         .zIndex(tab == "schedule" ? 1 : 0)
                 }
                 if appState.settings.enableStudyModule && (visitedTabs.contains("study") || tab == "study") {
-                    StudyFocusView(appState: appState)
+                    StudyFocusView(appState: appState, isTabActive: tab == "study")
                         .opacity(tab == "study" ? 1 : 0)
                         .allowsHitTesting(tab == "study")
                         .accessibilityHidden(tab != "study")

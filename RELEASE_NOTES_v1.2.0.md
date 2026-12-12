@@ -1,3 +1,17 @@
+## 2026-12-12 修订（macOS build 40，含 45 屏完整 UI 展示包与后台常驻升级）
+
+- [macOS build 40 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 45 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含内置 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）
+- **关窗后台服务常驻与更低后台醒频（build 40）**：
+  - `ClassFlowAppDelegate` 显式实现 `applicationShouldTerminateAfterLastWindowClosed -> false`，关闭主窗口后即使关闭菜单栏图标，课前/日程提醒协调器、悬浮提醒卡、App 级专注引擎、桌面悬浮专注胶囊、MCP 服务、ChatGPT 隧道及云同步依然完整运行；再次点击 Dock / 菜单栏图标或通知「查看」瞬间唤起唯一主窗口。
+  - 无头后台运行（`primaryMainWindow() == nil`）时自动释放自定义壁纸位图解码缓存（`WallpaperImageCache.shared.clearCache()`）；隐藏菜单栏倒计时期间聚焦番茄钟直接按精确剩余时间一次性休眠至结束（正向计时停用后台轮询，0 唤醒）；切换离开「学习」Tab 时立即停表其 1Hz 专注圆环重绘。
+- **全量 45 屏 macOS 高清视觉展示图库（`docs/showcase/macos/` & `ClassFlow-1.2.0-macOS-Showcase.zip`）**：
+  - 新增 `--export-showcase` 离线高分导出器（全隔离沙箱演示数据，不触碰用户本地库与 Keychain），覆盖全部 **5 大类 45 屏** 真实界面：主窗口周/日视图、今日日程、专注时钟/统计热力图（浅/深色）、菜单栏伴侣、贴卡详情 Popover、周次与六宫格弹层、非抢焦点悬浮提醒卡、悬浮专注胶囊、6 分类偏好设置、17 张功能弹窗及 Small/Medium/Large 桌面小组件，配套 [`docs/showcase/macos/README.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/showcase/macos/README.md) 索引供效果展示与 CachyOS 双端对齐参考。
+- **CachyOS 双端对齐说明**：CachyOS / Arch Linux 端仍保留下方 2026-12-07 的 **build 47** 安装包，macOS Build 27–40 完整改动对照清单及截图索引详见 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md) 第 13 节。
+
+`[VERIFIED]` 核心引擎 79 项、macOS 152 项单元测试全部通过（Release 105.98s，0 警告）；`codesign --verify --deep --strict`、DMG `hdiutil verify`（`VALID`）、30 项 MCP stdio 工具、45/45 展示 PNG 生成校验及实机 LaunchServices 启动采样（`0.0% CPU / 18.2 MB RSS`，`SIGTERM` 干净退出）通过。`[UNVERIFIED]` macOS build 40 关窗后长时间后台提醒与跨窗口重开交互、真实多设备云同步及长时续航仍待桌面真机验收；CachyOS 端尚未追平 macOS build 27–40 改动。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-12 修订（macOS build 39，涵盖 build 38–39 累计升级）
 
 - [macOS build 39 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)（亦提供 `ClassFlow-1.2.0-macOS-arm64-build39.dmg` / `.zip` 归档包；含内置 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）

@@ -134,9 +134,9 @@
 
 ---
 
-## 13. macOS Build 27–39 迭代变更总览与 CachyOS 双端对齐清单
+## 13. macOS Build 27–40 迭代变更总览与 CachyOS 双端对齐清单
 
-> 2026-12-11 至 2026-12-12 期间，macOS 端围绕 **通知系统、App 级专注体验、性能/内存/耗电、稳定性 Bug 与全应用 UI 统一** 连续完成了 Build 27–39 迭代；本节系统梳理所有改动及对应的 CachyOS 后续完善方向，供下阶段实现双端体验一致。
+> 2026-12-11 至 2026-12-12 期间，macOS 端围绕 **通知系统、App 级专注体验、性能/内存/耗电、稳定性 Bug 与全应用 UI 统一** 连续完成了 Build 27–40 迭代；全部 45 屏最新界面视觉参考见 [`docs/showcase/macos/README.md`](showcase/macos/README.md)（同步提供 Release 附件 `ClassFlow-1.2.0-macOS-Showcase.zip`），供 CachyOS 端逐项对齐双端体验。
 
 | 模块 | macOS Build 27–37 核心改动 | 对应 CachyOS 待同步文件 / 模块 |
 | :--- | :--- | :--- |
@@ -149,3 +149,4 @@
 | **7. 数据安全与编辑保真** | `SyncEngine` 修复单双周/分教室时段被误合并并停止保存期破坏性合并；`LocalDatabase` 解码失败自动隔离备份（`database.corrupted.<ts>.json`）；修复待办重复规则丢失、编辑日程重置重复次数/非重复日程污染截止日期、单双周课程回显覆盖、删除重复日程/清空专注历史写墓碑防复活，以及 `WeekCalculator` 非法开学日防崩 | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/storage/LocalDatabase.cpp`、`apps/cachyos/ui/dialogs/CourseEditDialog.qml`、`apps/cachyos/ui/dialogs/ScheduleItemDialog.qml`、`apps/cachyos/ui/dialogs/EntityManagerDialog.qml` |
 | **8. 极低功耗与零冗余重绘（Build 38）** | ① `AppState` 窗口遮挡/隐藏监听并在不可见时停表 60s/1s `TimelineView` 且释放瞬态周缓存；② 禁用菜单栏倒计时即停 ticker（0 唤醒）、夜间/空闲休眠至 6 小时、滚动通知刷新放宽至 4 小时；③ 菜单栏弹窗关闭态零计时唤醒；④ `CoalescingDatabaseWriter.flushAsync()` 消除异步读盘竞态；⑤ `FocusLiveClockView` 与统计图三子视图/悬停局部隔离、`LazyVStack` 全量懒加载、`CourseCardView` `Equatable` 窄切片、去除通用卡片阴影；⑥ 修复专注模式切换未落盘与休息阶段挂钟对齐 | `apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/companion/TrayCompanionPopup.qml`、`apps/cachyos/ui/study/StudyFocusView.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml`、`apps/cachyos/ui/timetable/TimetableGridView.qml` |
 | **9. 单实例防重窗、Canvas 空槽、惰性页签与直浮胶囊（Build 39）** | ① 主场景改为单实例 `Window` + 禁用窗口恢复、Dock 重开单窗门禁、严格过滤已关闭僵尸窗并在主窗激活时回收重复窗，偏好设置统一走原生设置窗（非模态 sheet）防无法关闭；② 课表每列改用单 `Canvas` + 单 `.onContinuousHover` / 点按定位替代 84+ 独立空槽 Button/Popover；③ 主页三标签与设置六分类改为首次访问惰性创建 + 隐藏保活 `ZStack`（切换零卡顿且隐匿页零 `TimelineView` 唤醒）；④ 消除通知/日历设置双次 `usernoted` IPC 与冗余落盘，统计热力图改用 `FastISODate` 纯整数运算；⑤ 移除底部全宽占位条，直接将「日程 / 课程 / 学习」`.regularMaterial` 胶囊悬浮在内容底端（留出 72–76pt 滚动余量） | `apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/components/BottomTabBar.qml`、`apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/settings/SettingsDialog.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml` |
+| **10. 关窗后台服务常驻、进一步降醒与 45 屏完整视觉基准库（Build 40）** | ① `applicationShouldTerminateAfterLastWindowClosed -> false` 保障关闭主窗口后通知/浮窗/专注计时/悬浮胶囊/托盘/MCP/隧道与云同步全程后台保活；② 无头后台自动释放壁纸解码位图，隐藏菜单栏时有期限专注直接睡眠到完成时刻、正向计时零轮询，离开「学习」页停表 1Hz 专注圆环；③ 新增 `--export-showcase` 导出全 app 5 大类 **45 屏** 真实视觉截图与对照索引 (`docs/showcase/macos/README.md`) | `apps/cachyos/app/ClassFlowApplication` / `MainWindow.qml`（关窗最小化托盘与 `classflow-notify.service` 对齐）、`apps/cachyos/platform/WallpaperCache.cpp`、`apps/cachyos/ui/study/StudyFocusView.qml`、`docs/showcase/macos/README.md` |

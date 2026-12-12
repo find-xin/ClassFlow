@@ -1956,6 +1956,9 @@ public final class AppState {
         reminderCoordinator.nextMenuBarSleepSeconds = { [weak self] now in
             guard let self else { return nil }
             let hasUnpausedFocus = (self.focusSession != nil && self.focusSession?.pausedAt == nil)
+            let focusRemaining: TimeInterval? = hasUnpausedFocus
+                ? self.focusSession.flatMap { $0.mode == .countUp ? nil : TimeInterval($0.remainingSeconds(at: now)) }
+                : nil
             let snapshot: MenuBarScheduleSnapshot? = (self.settings.enableMenuBarExtra && self.settings.showMenuBarCountdown && !hasUnpausedFocus)
                 ? self.menuBarSnapshot(at: now)
                 : nil
@@ -1964,7 +1967,8 @@ public final class AppState {
                 enableMenuBarExtra: self.settings.enableMenuBarExtra,
                 showMenuBarCountdown: self.settings.showMenuBarCountdown,
                 snapshot: snapshot,
-                now: now
+                now: now,
+                focusRemainingSeconds: focusRemaining
             )
         }
         // Only register delegate eagerly outside a bundled GUI app (e.g. unit tests);
@@ -2015,10 +2019,15 @@ public final class AppState {
         showMenuBarCountdown: Bool,
         snapshot: MenuBarScheduleSnapshot?,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        focusRemainingSeconds: TimeInterval? = nil
     ) -> TimeInterval? {
         if hasActiveUnpausedFocus {
-            return 1.0
+            if enableMenuBarExtra {
+                return 1.0
+            }
+            guard let remaining = focusRemainingSeconds else { return nil }
+            return max(1.0, min(21600.0, remaining))
         }
         guard enableMenuBarExtra, showMenuBarCountdown else {
             return nil
@@ -2119,6 +2128,9 @@ public final class AppState {
         _cachedDatesSemesterId = nil
         _cachedWeekNumber = nil
         _cachedSemesterId = nil
+        if Bundle.main.bundleIdentifier != nil && primaryMainWindow() == nil {
+            WallpaperImageCache.shared.clearCache()
+        }
     }
 
     /// Prompts for macOS notification authorization once on launch when reminders are enabled and status is notDetermined.

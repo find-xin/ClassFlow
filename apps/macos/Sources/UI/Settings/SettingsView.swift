@@ -14,9 +14,11 @@ public struct SettingsView: View {
     @State private var copiedDiagnostics: Bool = false
     @State private var isConfirmingClearHistory: Bool = false
 
-    public init(appState: AppState, onDismiss: (() -> Void)? = nil) {
+    public init(appState: AppState, initialCategory: String = "general", onDismiss: (() -> Void)? = nil) {
         self.appState = appState
         self.onDismiss = onDismiss
+        self._selectedCategory = State(initialValue: initialCategory)
+        self._visitedCategories = State(initialValue: [initialCategory])
     }
 
     private let categories: [(id: String, name: String, icon: String)] = [

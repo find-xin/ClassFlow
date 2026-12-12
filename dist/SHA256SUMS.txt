@@ -1,10 +1,12 @@
 8a3b4c6cbcfd3d6ec4e4a7580b13ea6dc98c6b543bca3735de98aae926938602  ClassFlow-1.0.0-xiaomi-band.rpk
 8a3b4c6cbcfd3d6ec4e4a7580b13ea6dc98c6b543bca3735de98aae926938602  ClassFlow-1.0.0-xiaomi-band.zip
 4db6489c8aeb9de51703737831954887d40e81d1c4c730774d241b7cbe56e992  ClassFlow-1.2.0-android.apk
-9f6888e1eef7085bf22b7bf9caef7abe764cad8b21225dee8880d40bc79b41d8  ClassFlow-1.2.0-macOS-arm64.dmg
-36f8fd6a2d7160ad799bae596cdddf8491d2b850b0a4ebb7b2cbe2a55630fcb0  ClassFlow-1.2.0-macOS-arm64.zip
-9f6888e1eef7085bf22b7bf9caef7abe764cad8b21225dee8880d40bc79b41d8  ClassFlow-1.2.0-macOS-arm64-build39.dmg
-36f8fd6a2d7160ad799bae596cdddf8491d2b850b0a4ebb7b2cbe2a55630fcb0  ClassFlow-1.2.0-macOS-arm64-build39.zip
+0add754d211bd9008f49fc943c698b4ed117da3c8216a5d2b232658d6a62ecaf  ClassFlow-1.2.0-macOS-arm64.dmg
+b639a7732c3a2d4101c6222c9742f2938a0a81d869a78f5fe252a0e5cced336b  ClassFlow-1.2.0-macOS-arm64.zip
+0add754d211bd9008f49fc943c698b4ed117da3c8216a5d2b232658d6a62ecaf  ClassFlow-1.2.0-macOS-arm64-build40.dmg
+b639a7732c3a2d4101c6222c9742f2938a0a81d869a78f5fe252a0e5cced336b  ClassFlow-1.2.0-macOS-arm64-build40.zip
+f07b034efe2a01a1d8ddf7288879a3905bd49d1fe7446f81d17562cc21a4d89f  ClassFlow-1.2.0-macOS-Showcase.zip
+f07b034efe2a01a1d8ddf7288879a3905bd49d1fe7446f81d17562cc21a4d89f  ClassFlow-1.2.0-macOS-Showcase-build40.zip
 4db6489c8aeb9de51703737831954887d40e81d1c4c730774d241b7cbe56e992  ClassFlow-Android-1.2.0-build27-preview.apk
 9b9a874d4ea5b125ff1c2d5c08529441ac71f625c637565b8574cbda2c09787a  ClassFlow-ChatGPT-Setup.md
 12691a852889cfb80ee7252617228cff2c33b2e9de4db05425b0b808abc7f5c1  ClassFlow-Local-Plugin-1.2.0.zip

@@ -972,3 +972,24 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 [UNVERIFIED]
 - Build 39 单窗口关闭行为、底部胶囊悬浮视效、Canvas 空槽点按/右键与悬浮、设置/主界面各页切换体感需用户安装 Build 39 后桌面 GUI 实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`。
+
+### 2026-12-12 补充：macOS 关窗后台常驻、功耗继续打磨与全应用 45 屏视觉展示包（Build 40）
+
+- **关窗后台服务保活与更细粒度省电（`ClassFlowApp.swift`、`AppState.swift`、`StudyFocusView.swift`、`MainWindowView.swift`）**：
+  - `ClassFlowAppDelegate.applicationShouldTerminateAfterLastWindowClosed` 显式返回 `false`，即使关闭唯一主窗口且未开启菜单栏图标，系统提醒协调器、悬浮提醒卡、App 级专注倒计时、桌面悬浮专注胶囊、MCP 本地桥接、ChatGPT 隧道及云同步仍全部常驻运行。
+  - `AppState.trimTransientCachesOnBackground()` 在主窗口真正关闭（`primaryMainWindow() == nil`）时释放自定义壁纸解码位图；`computeMenuBarSleepSeconds` 支持在菜单栏图标隐藏时按番茄专注剩余秒数单次休眠至完成（正向计时 `nil` 零唤醒）；`StudyFocusView` 增加 `isTabActive` 门禁，切换离开「学习」页立即停表 1Hz 专注环。
+- **全套 45 屏 macOS 界面展示包（`ShowcaseExporter.swift`、`MainEntry.swift`、`docs/showcase/macos/`）**：
+  - 新增 `--export-showcase <dir>` 隔离沙箱离屏高分渲染器（屏蔽真实用户库、Keychain 与 `~/.config` 配置文件），导出 **5 大类共 45 张** PNG（主窗口周/日/日程/专注/统计浅深色、菜单栏伴侣、贴卡 Popover、周次与六宫格、悬浮提醒 HUD、悬浮专注胶囊、6 分类偏好设置、17 张管理/编辑弹窗及桌面小组件全家桶）与索引 [`docs/showcase/macos/README.md`](file:///Users/xin/Desktop/Schedule/docs/showcase/macos/README.md)，并打包至 `dist/ClassFlow-1.2.0-macOS-Showcase.zip` 纳入 GitHub Release `v1.2.0`。
+
+[VERIFIED]
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path packages/core-engine`：79/79 通过（0 警告）。
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path apps/macos`：152/152 通过（1.656s，0 警告，含新增后台保活与免轮询聚焦测试）。
+- `CLASSFLOW_SKIP_INSTALL=1 ./scripts/package_macos.sh` 构建 v1.2.0 (40) 通过（Release 105.98s，0 警告）；`codesign --verify --deep --strict dist/ClassFlow.app`、`plutil`（`CFBundleShortVersionString=1.2.0`, `CFBundleVersion=40`）、`hdiutil verify`（`VALID`）、`python3 scripts/test_mcp_transport.py`（30 工具）及 SHA-256 校验通过。
+- 实机 LaunchServices 启动采样（`open -n -g dist/ClassFlow.app`）：`t=3s: 0.0% CPU / 18.2 MB RSS`（18608 KB），`t=8s: 0.0% CPU / 18.2 MB RSS`，`SIGTERM` 后干净退出（`Cleanly exited`）。
+- `--export-showcase docs/showcase/macos`：19s 完整生成 45/45 有效 PNG，经 `file` 校验及多类截图人工视觉抽检无空白/截断；打包 `ClassFlow-1.2.0-macOS-Showcase.zip`（SHA-256 `f07b034efe2a01a1d8ddf7288879a3905bd49d1fe7446f81d17562cc21a4d89f`）。
+- 产物：
+  - Release 规范包：`dist/ClassFlow-1.2.0-macOS-arm64.dmg`（`0add754d211bd9008f49fc943c698b4ed117da3c8216a5d2b232658d6a62ecaf`）与 `dist/ClassFlow-1.2.0-macOS-arm64.zip`（`b639a7732c3a2d4101c6222c9742f2938a0a81d869a78f5fe252a0e5cced336b`）
+  - 独立归档包：`dist/ClassFlow-1.2.0-macOS-arm64-build40.dmg`、`dist/ClassFlow-1.2.0-macOS-arm64-build40.zip`、`dist/ClassFlow-1.2.0-macOS-Showcase.zip`
+
+[UNVERIFIED]
+- Build 40 关窗后长时间后台提醒送达与唤醒重开、多设备真实云同步合并及实机续航尚待用户安装 Build 40 后桌面实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`。

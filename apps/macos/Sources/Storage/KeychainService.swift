@@ -12,6 +12,7 @@ public struct KeychainService: Sendable {
     /// Saves or updates a secret in macOS Keychain.
     @discardableResult
     public func saveSecret(account: String, secret: String) -> Bool {
+        if ProcessInfo.processInfo.arguments.contains("--export-showcase") { return false }
         guard let data = secret.data(using: .utf8) else { return false }
 
         let query: [String: Any] = [
@@ -34,6 +35,7 @@ public struct KeychainService: Sendable {
 
     /// Reads a secret string from macOS Keychain.
     public func readSecret(account: String) -> String? {
+        if ProcessInfo.processInfo.arguments.contains("--export-showcase") { return nil }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,

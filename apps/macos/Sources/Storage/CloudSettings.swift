@@ -7,12 +7,18 @@ enum CloudSettings {
 
     static var defaults: UserDefaults { preferences() }
 
+    private static let showcaseSuiteName = "org.classflow.ClassFlow.showcase.\(ProcessInfo.processInfo.processIdentifier)"
+
     /// Foundation can return nil when the suite is the running application's own domain.
     /// The GUI already owns that domain through .standard; other entrypoints open it as a suite.
     static func preferences(
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         makeSuite: (String) -> UserDefaults? = { UserDefaults(suiteName: $0) }
     ) -> UserDefaults {
+        if ProcessInfo.processInfo.arguments.contains("--export-showcase"),
+           let isolated = makeSuite(showcaseSuiteName) {
+            return isolated
+        }
         if bundleIdentifier == applicationDomain { return .standard }
         return makeSuite(applicationDomain) ?? .standard
     }

@@ -164,6 +164,28 @@ public final class FloatingReminderHUDController: ReminderHUDPresenting {
         }
     }
 
+    public static func makeShowcaseView(reminders: [ScheduledReminder]) -> AnyView {
+        let localStore = Store()
+        localStore.cards = reminders.map { reminder in
+            ActiveCard(
+                id: reminder.id,
+                reminder: reminder,
+                onOpen: {},
+                onSnooze: { _ in },
+                onDismiss: {}
+            )
+        }
+        return AnyView(
+            FloatingReminderStackView(
+                store: localStore,
+                onOpen: { _ in },
+                onSnooze: { _, _ in },
+                onDismiss: { _ in }
+            )
+            .frame(width: 376)
+        )
+    }
+
     private func makePanel() -> NSPanel {
         let panel = NonActivatingReminderPanel(
             contentRect: NSRect(x: 0, y: 0, width: 376, height: 170),
