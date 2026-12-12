@@ -10,6 +10,7 @@ public struct CalendarSettingsTab: View {
     @State private var isExecuting: Bool = false
     @State private var statusMessage: String? = nil
     @State private var isShowingClearAlert: Bool = false
+    @State private var lastSavedCalendarName: String = ""
 
     public init(appState: AppState) {
         self.appState = appState
@@ -79,6 +80,7 @@ public struct CalendarSettingsTab: View {
             Section("同步选项") {
                 TextField("目标日历名称", text: $appState.settings.calendarName)
                     .onSubmit {
+                        lastSavedCalendarName = appState.settings.calendarName
                         appState.save()
                     }
 
@@ -155,11 +157,17 @@ public struct CalendarSettingsTab: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            lastSavedCalendarName = appState.settings.calendarName
+        }
         .task {
             await refreshStatus()
         }
         .onDisappear {
-            appState.save()
+            if appState.settings.calendarName != lastSavedCalendarName {
+                lastSavedCalendarName = appState.settings.calendarName
+                appState.save()
+            }
         }
         .alert("确认清空已同步日历？", isPresented: $isShowingClearAlert) {
             Button("取消", role: .cancel) {}
@@ -203,8 +211,17 @@ public struct CalendarSettingsTab: View {
         return df
     }()
 
+    private static let isoParserLock = NSLock()
+    nonisolated(unsafe) private static let isoParser: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        return f
+    }()
+
     private static func formattedSyncTime(_ iso: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        let parsed: Date? = isoParserLock.withLock {
+            isoParser.date(from: iso)
+        }
+        guard let date = parsed else { return iso }
         return syncDisplayFormatter.string(from: date)
     }
 

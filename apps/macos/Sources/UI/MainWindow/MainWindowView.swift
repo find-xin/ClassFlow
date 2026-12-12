@@ -7,6 +7,8 @@ import ClassFlowCore
 public struct MainWindowView: View {
     @Bindable public var appState: AppState
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @State private var visitedTabs: Set<String> = []
 
     public init(appState: AppState) {
         self.appState = appState
@@ -24,25 +26,35 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            // Dynamic Content Canvas based on selectedTab
-            Group {
-                switch appState.settings.selectedTab {
-                case "schedule":
-                    TodayAgendaTimelineView(appState: appState)
-                case "study":
-                    if appState.settings.enableStudyModule {
-                        StudyFocusView(appState: appState)
-                    } else {
-                        timetableContent
-                    }
-                default:
-                    timetableContent
+        let tab = activeTab
+        ZStack(alignment: .bottom) {
+            // Lazy keep-alive ZStack preserves visited tab hierarchies full-bleed behind the floating capsule
+            ZStack {
+                if visitedTabs.contains("timetable") || tab == "timetable" {
+                    timetableContent(isActive: tab == "timetable")
+                        .opacity(tab == "timetable" ? 1 : 0)
+                        .allowsHitTesting(tab == "timetable")
+                        .accessibilityHidden(tab != "timetable")
+                        .zIndex(tab == "timetable" ? 1 : 0)
+                }
+                if visitedTabs.contains("schedule") || tab == "schedule" {
+                    TodayAgendaTimelineView(appState: appState, isTabActive: tab == "schedule")
+                        .opacity(tab == "schedule" ? 1 : 0)
+                        .allowsHitTesting(tab == "schedule")
+                        .accessibilityHidden(tab != "schedule")
+                        .zIndex(tab == "schedule" ? 1 : 0)
+                }
+                if appState.settings.enableStudyModule && (visitedTabs.contains("study") || tab == "study") {
+                    StudyFocusView(appState: appState)
+                        .opacity(tab == "study" ? 1 : 0)
+                        .allowsHitTesting(tab == "study")
+                        .accessibilityHidden(tab != "study")
+                        .zIndex(tab == "study" ? 1 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Bottom Navigation Bar (日程, 课程, [学习])
+            // Floating Bottom Navigation Capsule (日程, 课程, [学习])
             WakeUpTabBar(
                 selectedTab: $appState.settings.selectedTab,
                 showStudyTab: appState.settings.enableStudyModule,
@@ -50,12 +62,21 @@ public struct MainWindowView: View {
                     handleTabSelection(tab)
                 }
             )
-            .padding(.top, 4)
-            .padding(.bottom, 8)
+            .padding(.bottom, 12)
         }
         .frame(minWidth: 780, minHeight: 560)
         .onAppear {
+            visitedTabs.insert(tab)
             appState.openMainWindowAction = { openWindow(id: "main") }
+            appState.openSettingsAction = { openSettings() }
+        }
+        .onChange(of: appState.settings.selectedTab) { _, _ in
+            visitedTabs.insert(activeTab)
+        }
+        .onChange(of: appState.settings.enableStudyModule) { _, enabled in
+            if !enabled {
+                visitedTabs.remove("study")
+            }
         }
         .background {
             WallpaperBackgroundView(settings: appState.settings)
@@ -253,6 +274,18 @@ public struct MainWindowView: View {
                         appState.stagedImportPreview = nil
                     }
                 )
+            } else {
+                VStack(spacing: 12) {
+                    Text("导入预览已失效")
+                        .font(.system(size: 14, weight: .medium))
+                    Button("关闭") {
+                        appState.isShowingImportPreview = false
+                        appState.stagedImportPackage = nil
+                        appState.stagedImportPreview = nil
+                    }
+                    .keyboardShortcut(.cancelAction)
+                }
+                .padding(24)
             }
         }
         .alert("导入失败", isPresented: .init(
@@ -265,8 +298,19 @@ public struct MainWindowView: View {
         }
     }
 
+    private var activeTab: String {
+        let selected = appState.settings.selectedTab
+        if selected == "study" && !appState.settings.enableStudyModule {
+            return "timetable"
+        }
+        if selected == "schedule" || selected == "study" {
+            return selected
+        }
+        return "timetable"
+    }
+
     @ViewBuilder
-    private var timetableContent: some View {
+    private func timetableContent(isActive: Bool) -> some View {
         VStack(spacing: 0) {
             WakeUpHeaderView(appState: appState)
                 .padding(.leading, ClassFlowDesign.topBarLeading)
@@ -287,6 +331,7 @@ public struct MainWindowView: View {
                     settings: appState.settings,
                     hasAnyCoursesInSemester: appState.courses.contains(where: { $0.semesterId == semester.id }) || !appState.calendarEvents.isEmpty,
                     isViewingCurrentWeek: appState.isViewingCurrentWeek,
+                    isWindowVisible: appState.isMainWindowVisible && isActive,
                     onSelectOccurrence: { item in
                         appState.selectedOccurrence = item
                     },
@@ -345,17 +390,23 @@ public struct MainWindowView: View {
                 .foregroundColor(.primary.opacity(0.8))
 
             HStack(spacing: 12) {
-                Button("一键导入") {
+                Button {
                     openImportDialog()
+                } label: {
+                    Text("一键导入")
+                        .font(.system(size: 13, weight: .semibold))
+                        .classFlowPill(.material, horizontalPadding: 16, verticalPadding: 8)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(.ultraThinMaterial))
+                .buttonStyle(.plain)
 
-                Button("新建课表") {
+                Button {
                     appState.isShowingCreateSemester = true
+                } label: {
+                    Text("新建课表")
+                        .font(.system(size: 13, weight: .semibold))
+                        .classFlowPill(.primary, horizontalPadding: 16, verticalPadding: 8)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -412,6 +463,6 @@ public struct MainWindowView: View {
 // MARK: - Extension for Helper Access
 extension AppState {
     public var timelineEngineWeekCalculator: WeekCalculator {
-        WeekCalculator()
+        timelineEngine.weekCalculator
     }
 }

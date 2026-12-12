@@ -12,16 +12,29 @@ public struct MenuBarCompanionView: View {
 
     @State private var showCompleted: Bool = false
     @State private var showLater: Bool = false
+    @State private var isPopoverVisible: Bool = false
 
     public init(appState: AppState) {
         self.appState = appState
     }
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            content(now: context.date)
+        Group {
+            if isPopoverVisible {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    content(now: context.date)
+                }
+            } else {
+                content(now: Date())
+            }
         }
         .frame(width: 300)
+        .onAppear {
+            isPopoverVisible = true
+            appState.openMainWindowAction = { openWindow(id: "main") }
+            appState.openSettingsAction = { openSettings() }
+        }
+        .onDisappear { isPopoverVisible = false }
     }
 
     @ViewBuilder
@@ -39,6 +52,7 @@ public struct MenuBarCompanionView: View {
                     session: session,
                     targetMinutes: targetMinutes,
                     isPillVisible: pillActive,
+                    isVisible: isPopoverVisible,
                     onTap: {
                         openMainWindow()
                         appState.settings.selectedTab = "study"
@@ -484,21 +498,24 @@ public struct MenuBarCompanionView: View {
     // MARK: - Window & Selection Actions
 
     private func openPreferencesWindow() {
+        appState.openSettingsAction = { openSettings() }
         let openNativeSettings = openSettings
         NSApp.activate(ignoringOtherApps: true)
         openNativeSettings()
         dismiss()
 
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
+            try? await Task.sleep(for: .milliseconds(180))
             NSApp.activate(ignoringOtherApps: true)
             if let settingsWin = NSApp.windows.first(where: {
-                $0.isVisible && (
-                    $0.identifier?.rawValue.contains("Settings") == true ||
+                ($0.isVisible || $0.isMiniaturized) && (
+                    $0.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true ||
                     $0.title == "设置" ||
+                    $0.title == "偏好设置" ||
                     $0.title == "Settings"
                 )
             }) {
+                if settingsWin.isMiniaturized { settingsWin.deminiaturize(nil) }
                 settingsWin.makeKeyAndOrderFront(nil)
             } else {
                 openMainWindow()
@@ -509,11 +526,13 @@ public struct MenuBarCompanionView: View {
 
     private func openMainWindow() {
         appState.openMainWindowAction = { openWindow(id: "main") }
+        appState.openSettingsAction = { openSettings() }
         appState.bringMainWindowToFront()
     }
 
     private func jumpToOccurrence(_ item: TimelineItem) {
         appState.openMainWindowAction = { openWindow(id: "main") }
+        appState.openSettingsAction = { openSettings() }
         appState.openOccurrenceInTimetable(item)
         dismiss()
     }
@@ -524,13 +543,14 @@ private struct MenuBarFocusBannerView: View {
     let session: FocusSession
     let targetMinutes: Int?
     let isPillVisible: Bool
+    let isVisible: Bool
     let onTap: () -> Void
     let onTogglePause: () -> Void
     let onFinish: () -> Void
     let onTogglePill: () -> Void
 
     var body: some View {
-        if session.pausedAt == nil {
+        if session.pausedAt == nil && isVisible {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 bannerCard(now: context.date)
             }

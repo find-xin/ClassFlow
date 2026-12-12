@@ -42,22 +42,13 @@ public final class ReminderCoordinator {
 
         periodicRefreshTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1800), tolerance: .seconds(60))
+                try? await Task.sleep(for: .seconds(14400), tolerance: .seconds(600))
                 guard !Task.isCancelled else { break }
                 await self?.onRefreshRequested?()
             }
         }
 
-        menuBarTickTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                let sleepDuration = self?.nextMenuBarSleepSeconds?(Date()) ?? 60.0
-                let clamped = max(1.0, min(1800.0, sleepDuration))
-                let tolerance = clamped >= 300 ? 30.0 : (clamped >= 55 ? 2.0 : (clamped <= 2.0 ? 0.1 : 0.5))
-                try? await Task.sleep(for: .seconds(clamped), tolerance: .seconds(tolerance))
-                guard !Task.isCancelled else { break }
-                self?.onMenuBarTick?()
-            }
-        }
+        startMenuBarLoop()
 
         guard Bundle.main.bundleIdentifier != nil else { return }
 
@@ -138,14 +129,20 @@ public final class ReminderCoordinator {
     public func restartMenuBarTicker() {
         guard periodicRefreshTask != nil else { return }
         menuBarTickTask?.cancel()
+        startMenuBarLoop()
+    }
+
+    private func startMenuBarLoop() {
         menuBarTickTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                let sleepDuration = self?.nextMenuBarSleepSeconds?(Date()) ?? 60.0
-                let clamped = max(1.0, min(1800.0, sleepDuration))
-                let tolerance = clamped >= 300 ? 30.0 : (clamped >= 55 ? 2.0 : (clamped <= 2.0 ? 0.1 : 0.5))
+                guard let self, let sleepDuration = self.nextMenuBarSleepSeconds?(Date()) else {
+                    break
+                }
+                let clamped = max(1.0, min(21600.0, sleepDuration))
+                let tolerance = clamped >= 300 ? min(300.0, clamped * 0.05) : (clamped >= 55 ? 2.0 : (clamped <= 2.0 ? 0.1 : 0.5))
                 try? await Task.sleep(for: .seconds(clamped), tolerance: .seconds(tolerance))
                 guard !Task.isCancelled else { break }
-                self?.onMenuBarTick?()
+                self.onMenuBarTick?()
             }
         }
     }

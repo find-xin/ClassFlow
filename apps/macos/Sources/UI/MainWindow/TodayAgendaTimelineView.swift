@@ -6,6 +6,7 @@ import ClassFlowCore
 /// and daily study tasks/todos with instant one-click focus linkage.
 public struct TodayAgendaTimelineView: View {
     @Bindable public var appState: AppState
+    public var isTabActive: Bool = true
 
     @State private var selectedDayOfWeek: Int = Calendar.current.component(.weekday, from: Date()) == 1 ? 7 : (Calendar.current.component(.weekday, from: Date()) - 1)
     @State private var isShowingCreateTaskSheet: Bool = false
@@ -25,8 +26,9 @@ public struct TodayAgendaTimelineView: View {
 
     private let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
-    public init(appState: AppState) {
+    public init(appState: AppState, isTabActive: Bool = true) {
         self.appState = appState
+        self.isTabActive = isTabActive
     }
 
     // MARK: - Computed Properties
@@ -102,10 +104,18 @@ public struct TodayAgendaTimelineView: View {
             // 2. Scrollable Agenda Content
             ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 20) {
-                    // Reuse AppState's per-minute cached menuBarSnapshot so the hero card
-                    // never triggers redundant weekly re-projections on every tick.
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        let snapshot = appState.menuBarSnapshot(at: context.date)
+                    // Reuse AppState's per-minute cached menuBarSnapshot and stop 60s ticks when hidden/occluded.
+                    if appState.isMainWindowVisible && isTabActive {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            let snapshot = appState.menuBarSnapshot(at: context.date)
+                            if let hero = snapshot.ongoing?.item ?? snapshot.next?.item {
+                                nextClassHeroCard(hero)
+                            } else {
+                                noUpcomingHeroCard
+                            }
+                        }
+                    } else {
+                        let snapshot = appState.menuBarSnapshot(at: Date())
                         if let hero = snapshot.ongoing?.item ?? snapshot.next?.item {
                             nextClassHeroCard(hero)
                         } else {
@@ -126,7 +136,7 @@ public struct TodayAgendaTimelineView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.bottom, 76)
             }
         }
         .sheet(isPresented: $isShowingCreateTaskSheet) {
@@ -507,7 +517,7 @@ public struct TodayAgendaTimelineView: View {
                         .fill(Color(nsColor: .controlBackgroundColor).opacity(0.5))
                 )
             } else {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(selectedDayItems) { item in
                         agendaClassCard(item)
                     }
@@ -690,7 +700,7 @@ public struct TodayAgendaTimelineView: View {
                         .fill(Color(nsColor: .controlBackgroundColor).opacity(0.5))
                 )
             } else {
-                VStack(spacing: 9) {
+                LazyVStack(spacing: 9) {
                     ForEach(filteredTasks) { task in
                         agendaTaskRow(task: task)
                     }

@@ -237,7 +237,7 @@ public struct UnifiedEntityManagerSheet: View {
             )
         } else {
             ScrollView {
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12) {
                     ForEach(currentCourses) { c in
                         courseCardRow(c)
                     }
@@ -376,7 +376,7 @@ public struct UnifiedEntityManagerSheet: View {
             )
         } else {
             ScrollView {
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12) {
                     ForEach(currentSchedules) { ev in
                         scheduleCardRow(ev)
                     }
@@ -522,7 +522,7 @@ public struct UnifiedEntityManagerSheet: View {
             )
         } else {
             ScrollView {
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12) {
                     ForEach(currentTasks) { t in
                         taskCardRow(t)
                     }

@@ -911,4 +911,212 @@ struct NotificationExperienceTests {
         let loaded = db.load()
         #expect(loaded.settings.classAlertMinutes == 12)
     }
+
+    @Test("Coalescing database writer flushAsync guarantees fresh disk state before async reads")
+    func coalescingDatabaseWriterFlushAsyncGuaranteesFreshDiskRead() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-coalesce-async-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("database.json")
+        let db = LocalDatabase(customURL: dbURL)
+        let writer = CoalescingDatabaseWriter()
+
+        for step in 1...8 {
+            var settings = AppSettings()
+            settings.classAlertMinutes = step * 5
+            writer.enqueue(LocalDatabase.DatabasePayload(settings: settings), to: db)
+        }
+        await writer.flushAsync()
+
+        let loaded = db.load()
+        #expect(loaded.settings.classAlertMinutes == 40)
+    }
+
+    @Test("Menu bar countdown ticker stops when disabled and sleeps long when idle")
+    @MainActor
+    func menuBarSleepIntervalDropsToZeroWhenDisabledAndSleepsLongWhenIdle() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let now = cal.date(from: DateComponents(year: 2026, month: 10, day: 19, hour: 10, minute: 0, second: 10))!
+
+        #expect(AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: true,
+            enableMenuBarExtra: false,
+            showMenuBarCountdown: false,
+            snapshot: nil,
+            now: now,
+            calendar: cal
+        ) == 1.0)
+
+        #expect(AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: false,
+            enableMenuBarExtra: false,
+            showMenuBarCountdown: true,
+            snapshot: nil,
+            now: now,
+            calendar: cal
+        ) == nil)
+
+        #expect(AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: false,
+            enableMenuBarExtra: true,
+            showMenuBarCountdown: false,
+            snapshot: nil,
+            now: now,
+            calendar: cal
+        ) == nil)
+
+        let emptySnapshot = MenuBarScheduleSnapshot(
+            todayDateString: "2026-10-19",
+            currentWeek: 1,
+            allDayItems: [],
+            completed: [],
+            ongoing: nil,
+            concurrentOngoing: [],
+            next: nil,
+            later: []
+        )
+        let idleSleep = try #require(AppState.computeMenuBarSleepSeconds(
+            hasActiveUnpausedFocus: false,
+            enableMenuBarExtra: true,
+            showMenuBarCountdown: true,
+            snapshot: emptySnapshot,
+            now: now,
+            calendar: cal
+        ))
+        #expect(idleSleep >= 3600.0 && idleSleep <= 21600.0)
+    }
+
+    @Test("Background cache trim releases transient week caches without mutating dataVersion or breaking queries")
+    @MainActor
+    func backgroundCacheTrimReleasesTransientWeekCachesWithoutBreakingQueries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-bg-trim-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let db = LocalDatabase(customURL: root.appendingPathComponent("db.json"))
+        let app = AppState(
+            database: db,
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")),
+            reminderCoordinator: ReminderCoordinator(hudPresenter: SpyReminderHUDPresenter())
+        )
+        let semester = try #require(app.currentSemester)
+        let course = Course(
+            semesterId: semester.id,
+            name: "编译原理",
+            schedules: [CourseSchedule(courseId: UUID(), dayOfWeek: 1, startSection: 1, endSection: 2, classroom: "主楼", weekPattern: .all)]
+        )
+        app.addCourse(course)
+
+        let beforeDates = app.currentWeekDates
+        let beforeItems = app.currentWeekOccurrences
+        let versionBefore = app.dataVersion
+
+        app.trimTransientCachesOnBackground()
+        #expect(app.dataVersion == versionBefore)
+
+        #expect(app.currentWeekDates == beforeDates)
+        #expect(app.currentWeekOccurrences.map(\.id) == beforeItems.map(\.id))
+    }
+
+    @Test("MainWindowSelectionPolicy excludes closed zombie windows, panels, and settings while identifying duplicates")
+    func mainWindowSelectionPolicyExcludesZombiePanelSettingsAndFindsDuplicates() {
+        let zombieClosed = MainWindowCandidate(
+            id: "main",
+            title: "ClassFlow",
+            canBecomeMain: true,
+            isPanel: false,
+            isSettings: false,
+            isVisible: false,
+            isMiniaturized: false,
+            isKeyWindow: false
+        )
+        let floatingPanel = MainWindowCandidate(
+            id: nil,
+            title: "",
+            canBecomeMain: false,
+            isPanel: true,
+            isSettings: false,
+            isVisible: true,
+            isMiniaturized: false,
+            isKeyWindow: false
+        )
+        let settingsWin = MainWindowCandidate(
+            id: "com_apple_SwiftUI_Settings_window",
+            title: "偏好设置",
+            canBecomeMain: true,
+            isPanel: false,
+            isSettings: true,
+            isVisible: true,
+            isMiniaturized: false,
+            isKeyWindow: false
+        )
+        let liveFirst = MainWindowCandidate(
+            id: "main-1",
+            title: "ClassFlow",
+            canBecomeMain: true,
+            isPanel: false,
+            isSettings: false,
+            isVisible: true,
+            isMiniaturized: false,
+            isKeyWindow: false
+        )
+        let liveKey = MainWindowCandidate(
+            id: "main-2",
+            title: "ClassFlow",
+            canBecomeMain: true,
+            isPanel: false,
+            isSettings: false,
+            isVisible: true,
+            isMiniaturized: false,
+            isKeyWindow: true
+        )
+        let minimized = MainWindowCandidate(
+            id: "main-mini",
+            title: "ClassFlow",
+            canBecomeMain: true,
+            isPanel: false,
+            isSettings: false,
+            isVisible: false,
+            isMiniaturized: true,
+            isKeyWindow: false
+        )
+
+        #expect(!MainWindowSelectionPolicy.isLiveMainWindow(zombieClosed))
+        #expect(!MainWindowSelectionPolicy.isLiveMainWindow(floatingPanel))
+        #expect(!MainWindowSelectionPolicy.isLiveMainWindow(settingsWin))
+        #expect(MainWindowSelectionPolicy.isLiveMainWindow(minimized))
+
+        let onlyNonLive = [zombieClosed, floatingPanel, settingsWin]
+        #expect(MainWindowSelectionPolicy.primaryIndex(in: onlyNonLive) == nil)
+        #expect(MainWindowSelectionPolicy.duplicateIndices(in: onlyNonLive).isEmpty)
+
+        let mixed = [zombieClosed, floatingPanel, settingsWin, liveFirst, liveKey, minimized]
+        #expect(MainWindowSelectionPolicy.primaryIndex(in: mixed) == 4)
+        #expect(MainWindowSelectionPolicy.duplicateIndices(in: mixed) == [3, 5])
+
+        let onlyMini = [zombieClosed, minimized]
+        #expect(MainWindowSelectionPolicy.primaryIndex(in: onlyMini) == 1)
+        #expect(MainWindowSelectionPolicy.duplicateIndices(in: onlyMini).isEmpty)
+    }
+
+    @Test("TimetableGridView.slotIndex maps top, middle, inter-slot gaps, and out-of-bounds Y coordinates accurately")
+    func timetableGridSlotIndexMapping() {
+        let h: CGFloat = 56
+        let gap: CGFloat = 4
+        let count = 12
+
+        #expect(TimetableGridView.slotIndex(forY: -1, periodHeight: h, periodSpacing: gap, sectionCount: count) == nil)
+        #expect(TimetableGridView.slotIndex(forY: 0, periodHeight: h, periodSpacing: gap, sectionCount: count) == 0)
+        #expect(TimetableGridView.slotIndex(forY: 28, periodHeight: h, periodSpacing: gap, sectionCount: count) == 0)
+        // Gap between slot 0 [0,56) and slot 1 [60,116)
+        #expect(TimetableGridView.slotIndex(forY: 58, periodHeight: h, periodSpacing: gap, sectionCount: count) == 0)
+        #expect(TimetableGridView.slotIndex(forY: 60, periodHeight: h, periodSpacing: gap, sectionCount: count) == 1)
+        // Last slot starts at 11 * 60 = 660, ends at 716
+        #expect(TimetableGridView.slotIndex(forY: 715.5, periodHeight: h, periodSpacing: gap, sectionCount: count) == 11)
+        #expect(TimetableGridView.slotIndex(forY: 716, periodHeight: h, periodSpacing: gap, sectionCount: count) == nil)
+        #expect(TimetableGridView.slotIndex(forY: 10, periodHeight: h, periodSpacing: gap, sectionCount: 0) == nil)
+    }
 }

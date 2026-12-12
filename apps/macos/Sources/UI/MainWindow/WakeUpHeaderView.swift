@@ -317,7 +317,7 @@ public struct WakeUpQuickGridPopover: View {
 
                 QuickGridItemButton(icon: "slider.horizontal.3", label: "偏好设置") {
                     isPresented = false
-                    appState.isShowingSettings = true
+                    appState.openSettingsWindow()
                 }
 
                 QuickGridItemButton(icon: "archivebox", label: "事项管理") {

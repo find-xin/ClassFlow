@@ -25,12 +25,12 @@ public struct TimetableGridView: View {
     public let onNextDay: (() -> Void)?
     public let onToday: (() -> Void)?
     public let selectedOccurrenceId: String?
+    public let isWindowVisible: Bool
     public let onDismissSelection: (() -> Void)?
     public let popoverContent: ((TimelineItem) -> AnyView)?
 
     private let periodSpacing: CGFloat = 4
     private let dayNames = ["一", "二", "三", "四", "五", "六", "日"]
-    @State private var hoveredHeaderDay: Int? = nil
 
     public init(
         semester: Semester,
@@ -42,6 +42,7 @@ public struct TimetableGridView: View {
         settings: AppSettings = AppSettings(),
         hasAnyCoursesInSemester: Bool = false,
         isViewingCurrentWeek: Bool = true,
+        isWindowVisible: Bool = true,
         onSelectOccurrence: @escaping (TimelineItem) -> Void = { _ in },
         onSelectDayOfWeek: ((Int) -> Void)? = nil,
         onAddCourseAt: ((Int, Int) -> Void)? = nil,
@@ -65,6 +66,7 @@ public struct TimetableGridView: View {
         self.settings = settings
         self.hasAnyCoursesInSemester = hasAnyCoursesInSemester
         self.isViewingCurrentWeek = isViewingCurrentWeek
+        self.isWindowVisible = isWindowVisible
         self.onSelectOccurrence = onSelectOccurrence
         self.onSelectDayOfWeek = onSelectDayOfWeek
         self.onAddCourseAt = onAddCourseAt
@@ -272,6 +274,20 @@ public struct TimetableGridView: View {
         Self.yOffset(forMinutes: minutes, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
     }
 
+    public nonisolated static func slotIndex(
+        forY y: CGFloat,
+        periodHeight: CGFloat,
+        periodSpacing: CGFloat,
+        sectionCount: Int
+    ) -> Int? {
+        guard sectionCount > 0, periodHeight > 0 else { return nil }
+        let stride = periodHeight + max(0, periodSpacing)
+        guard stride > 0 else { return nil }
+        let totalHeight = CGFloat(sectionCount) * periodHeight + CGFloat(max(0, sectionCount - 1)) * max(0, periodSpacing)
+        guard y >= 0, y < totalHeight else { return nil }
+        return min(sectionCount - 1, max(0, Int(floor(y / stride))))
+    }
+
     public var body: some View {
         GeometryReader { proxy in
             let availableWidth = proxy.size.width
@@ -387,7 +403,7 @@ public struct TimetableGridView: View {
                                 .frame(width: max(availableWidth, totalContentWidth), height: min(360, CGFloat(sections.count) * (dynamicPeriodHeight + periodSpacing)))
                             }
                         }
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 72)
                     }
                     .onChange(of: selectedOccurrenceId) { _, targetId in
                         if let targetId {
@@ -440,81 +456,26 @@ public struct TimetableGridView: View {
             .frame(width: axisWidth)
 
             ForEach(visibleDays, id: \.self) { dayOfWeek in
-                let cell = timetableDayHeaderCell(
-                    dayOfWeek: dayOfWeek,
+                let index = dayOfWeek - 1
+                let dateStr = index < dateStrings.count ? dateStrings[index] : ""
+                let isToday = (dateStr == todayDateString)
+                let isSelected = isDayMode && (dayOfWeek == selectedDayOfWeek)
+
+                TimetableDayHeaderCellView(
+                    dayName: dayNames[index],
+                    dayNumber: formatDayNumber(dateStr),
+                    isToday: isToday,
+                    isHighlighted: isDayMode ? isSelected : isToday,
+                    isDayMode: isDayMode,
+                    columnWidth: columnWidth,
                     headerColor: headerColor,
                     badgeTextColor: badgeTextColor,
-                    isDayMode: isDayMode
+                    onTap: { onSelectDayOfWeek?(dayOfWeek) }
                 )
-
-                if isDayMode {
-                    Button(action: { onSelectDayOfWeek?(dayOfWeek) }) {
-                        cell
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous)
-                                    .fill(hoveredHeaderDay == dayOfWeek ? Color.primary.opacity(0.06) : Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in
-                        hoveredHeaderDay = hovering ? dayOfWeek : (hoveredHeaderDay == dayOfWeek ? nil : hoveredHeaderDay)
-                    }
-                } else {
-                    cell
-                        .frame(width: columnWidth)
-                }
             }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
-    }
-
-    @ViewBuilder
-    private func timetableDayHeaderCell(
-        dayOfWeek: Int,
-        headerColor: Color,
-        badgeTextColor: Color,
-        isDayMode: Bool
-    ) -> some View {
-        let index = dayOfWeek - 1
-        let dateStr = index < dateStrings.count ? dateStrings[index] : ""
-        let isToday = (dateStr == todayDateString)
-        let isSelected = isDayMode && (dayOfWeek == selectedDayOfWeek)
-        let isHighlighted = isDayMode ? isSelected : isToday
-        let dayNumber = formatDayNumber(dateStr)
-
-        VStack(spacing: 4) {
-            Text(dayNames[index])
-                .font(.system(size: 12.5, weight: (isHighlighted || isToday) ? .bold : .medium))
-                .foregroundColor((isHighlighted || isToday) ? .primary : .secondary.opacity(0.85))
-
-            if isHighlighted {
-                Text(dayNumber)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(badgeTextColor)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
-                            .fill(headerColor)
-                    )
-            } else if isToday {
-                Text(dayNumber)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(.primary)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
-                            .strokeBorder(headerColor.opacity(0.65), lineWidth: 1.2)
-                    )
-            } else {
-                Text(dayNumber)
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundColor(.secondary.opacity(0.8))
-                    .frame(width: 22, height: 22)
-            }
-        }
     }
 
     // MARK: - All-Day Banner Row (Native Mac / Google Calendar style)
@@ -840,26 +801,22 @@ public struct TimetableGridView: View {
                     .allowsHitTesting(false)
             }
 
-            // Subtle slot tracks so wallpaper shines through cleanly
-            VStack(spacing: periodSpacing) {
-                ForEach(sections) { sec in
-                    EmptySlotButton(
-                        dayOfWeek: dayOfWeek,
-                        section: sec.section,
-                        isToday: isToday,
-                        cornerRadius: CGFloat(settings.cardCornerRadius),
-                        showGridLines: settings.showGridGuideLines,
-                        height: periodHeight,
-                        dayName: dayNames[dayOfWeek - 1],
-                        onAddCourse: {
-                            onAddCourseAt?(dayOfWeek, sec.section)
-                        },
-                        onAddCalendarEvent: {
-                            onAddCalendarEventAt?(dayOfWeek, sec.section)
-                        }
-                    )
+            // Single Canvas-backed slot track per column so empty slots never allocate 84+ SwiftUI buttons/popovers
+            DayEmptySlotTrackView(
+                sections: sections,
+                isToday: isToday,
+                cornerRadius: CGFloat(settings.cardCornerRadius),
+                showGridLines: settings.showGridGuideLines,
+                periodHeight: periodHeight,
+                periodSpacing: periodSpacing,
+                columnWidth: columnWidth,
+                onAddCourse: { section in
+                    onAddCourseAt?(dayOfWeek, section)
+                },
+                onAddCalendarEvent: { section in
+                    onAddCalendarEventAt?(dayOfWeek, section)
                 }
-            }
+            )
 
             // Overlay Course & Calendar Event Cards (Side-by-side without collision)
             ForEach(layoutItems) { layout in
@@ -871,6 +828,7 @@ public struct TimetableGridView: View {
                     isSelected: selectedOccurrenceId == layout.item.id,
                     onTap: { onSelectOccurrence(layout.item) }
                 )
+                .equatable()
                 .frame(width: layout.cardWidth)
                 .id(layout.item.id)
                 .popover(isPresented: occurrencePopoverBinding(for: layout.item), arrowEdge: edge) {
@@ -894,135 +852,294 @@ public struct TimetableGridView: View {
         let firstStart = sections.first.flatMap { parseTimeToMinutes($0.startTime) } ?? 480
         let lastEnd = sections.last.flatMap { parseTimeToMinutes($0.endTime) } ?? 1290
 
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let cal = Calendar.current
-            let currentMinutes = cal.component(.hour, from: context.date) * 60 + cal.component(.minute, from: context.date)
-            if currentMinutes >= firstStart && currentMinutes <= lastEnd {
-                let yPos = yOffset(forMinutes: currentMinutes, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
-                HStack(spacing: 0) {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 7, height: 7)
-                        .offset(x: -3.5)
-
-                    Rectangle()
-                        .fill(Color.accentColor.opacity(0.85))
-                        .frame(height: 1.5)
-                }
-                .frame(width: totalWidth)
-                .offset(y: yPos - 3.5)
-                .allowsHitTesting(false)
+        if isWindowVisible {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                currentTimeIndicatorLine(
+                    date: context.date,
+                    firstStart: firstStart,
+                    lastEnd: lastEnd,
+                    sections: sections,
+                    periodHeight: periodHeight,
+                    totalWidth: totalWidth
+                )
             }
+        } else {
+            currentTimeIndicatorLine(
+                date: Date(),
+                firstStart: firstStart,
+                lastEnd: lastEnd,
+                sections: sections,
+                periodHeight: periodHeight,
+                totalWidth: totalWidth
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func currentTimeIndicatorLine(
+        date: Date,
+        firstStart: Int,
+        lastEnd: Int,
+        sections: [SectionTime],
+        periodHeight: CGFloat,
+        totalWidth: CGFloat
+    ) -> some View {
+        let cal = Calendar.current
+        let currentMinutes = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
+        if currentMinutes >= firstStart && currentMinutes <= lastEnd {
+            let yPos = yOffset(forMinutes: currentMinutes, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
+            HStack(spacing: 0) {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 7, height: 7)
+                    .offset(x: -3.5)
+
+                Rectangle()
+                    .fill(Color.accentColor.opacity(0.85))
+                    .frame(height: 1.5)
+            }
+            .frame(width: totalWidth)
+            .offset(y: yPos - 3.5)
+            .allowsHitTesting(false)
         }
     }
 }
 
-/// Interactive empty timetable slot that allows the wallpaper to shine through cleanly without opaque boxes,
-/// providing subtle hover feedback and a compact popover to add either a course or calendar event/task.
-private struct EmptySlotButton: View {
-    let dayOfWeek: Int
-    let section: Int
+/// Isolated header day cell so hover highlights in Day View never invalidate the grid body.
+private struct TimetableDayHeaderCellView: View {
+    let dayName: String
+    let dayNumber: String
+    let isToday: Bool
+    let isHighlighted: Bool
+    let isDayMode: Bool
+    let columnWidth: CGFloat
+    let headerColor: Color
+    let badgeTextColor: Color
+    let onTap: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        let cell = VStack(spacing: 4) {
+            Text(dayName)
+                .font(.system(size: 12.5, weight: (isHighlighted || isToday) ? .bold : .medium))
+                .foregroundColor((isHighlighted || isToday) ? .primary : .secondary.opacity(0.85))
+
+            if isHighlighted {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(badgeTextColor)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
+                            .fill(headerColor)
+                    )
+            } else if isToday {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(.primary)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
+                            .strokeBorder(headerColor.opacity(0.65), lineWidth: 1.2)
+                    )
+            } else {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundColor(.secondary.opacity(0.8))
+                    .frame(width: 22, height: 22)
+            }
+        }
+
+        if isDayMode {
+            Button(action: onTap) {
+                cell
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous)
+                            .fill(isHovered ? Color.primary.opacity(0.06) : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+        } else {
+            cell
+                .frame(width: columnWidth)
+        }
+    }
+}
+
+/// Single-Canvas interactive track for all empty slots in a day column.
+/// Replaces per-section SwiftUI Button/Popover instances (up to 84+ views per week) with one GPU Canvas + hit handler.
+private struct DayEmptySlotTrackView: View {
+    let sections: [SectionTime]
     let isToday: Bool
     let cornerRadius: CGFloat
     let showGridLines: Bool
-    let height: CGFloat
-    let dayName: String
-    let onAddCourse: () -> Void
-    let onAddCalendarEvent: () -> Void
+    let periodHeight: CGFloat
+    let periodSpacing: CGFloat
+    let columnWidth: CGFloat
+    let onAddCourse: (Int) -> Void
+    let onAddCalendarEvent: (Int) -> Void
 
-    @State private var isHovered: Bool = false
+    @State private var hoveredIndex: Int? = nil
+    @State private var popoverIndex: Int? = nil
     @State private var isShowingPopover: Bool = false
 
-    var body: some View {
-        Button {
-            isShowingPopover = true
-        } label: {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(isHovered ? Color.white.opacity(0.18) : (isToday ? Color.white.opacity(0.04) : Color.white.opacity(0.001)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            isHovered ? Color.white.opacity(0.35) : (showGridLines ? Color.white.opacity(0.12) : Color.clear),
-                            lineWidth: isHovered ? 1.0 : 0.5
-                        )
-                )
-                .overlay {
-                    if isHovered {
-                        Image(systemName: "plus")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.primary.opacity(0.6))
-                    }
-                }
-                .frame(height: height)
-                .contentShape(Rectangle())
+    private var totalHeight: CGFloat {
+        CGFloat(sections.count) * periodHeight + CGFloat(max(0, sections.count - 1)) * periodSpacing
+    }
+
+    private func yOrigin(forIndex index: Int) -> CGFloat {
+        CGFloat(index) * (periodHeight + periodSpacing)
+    }
+
+    private func targetSection(forIndex index: Int?) -> Int {
+        guard !sections.isEmpty else { return 1 }
+        if let index, index >= 0, index < sections.count {
+            return sections[index].section
         }
-        .buttonStyle(.plain)
-        .popover(isPresented: $isShowingPopover, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Button {
-                    isShowingPopover = false
-                    onAddCourse()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "book.pages")
-                            .font(.system(size: 13))
-                            .foregroundColor(.accentColor)
-                            .frame(width: 18)
-                        Text("添加课程")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundColor(.primary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        return sections[0].section
+    }
 
-                Divider()
-                    .padding(.vertical, 1)
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Canvas(rendersAsynchronously: false) { context, size in
+                let strideY = periodHeight + periodSpacing
+                for idx in 0..<sections.count {
+                    let y = CGFloat(idx) * strideY
+                    let rect = CGRect(x: 0, y: y, width: size.width, height: periodHeight)
+                    let isHovered = (hoveredIndex == idx) || (isShowingPopover && popoverIndex == idx)
+                    let path = Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
 
-                Button {
-                    isShowingPopover = false
-                    onAddCalendarEvent()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "calendar.badge.plus")
-                            .font(.system(size: 13))
-                            .foregroundColor(.accentColor)
-                            .frame(width: 18)
-                        Text("添加日程")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundColor(.primary)
-                        Spacer()
+                    if isHovered {
+                        context.fill(path, with: .color(.white.opacity(0.18)))
+                    } else if isToday {
+                        context.fill(path, with: .color(.white.opacity(0.04)))
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
-                    .contentShape(Rectangle())
+
+                    if isHovered {
+                        let strokePath = Path(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: max(0, cornerRadius - 0.5), style: .continuous)
+                        context.stroke(strokePath, with: .color(.white.opacity(0.35)), lineWidth: 1.0)
+                    } else if showGridLines {
+                        let strokePath = Path(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), cornerRadius: max(0, cornerRadius - 0.25), style: .continuous)
+                        context.stroke(strokePath, with: .color(.white.opacity(0.12)), lineWidth: 0.5)
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            .padding(6)
-            .frame(width: 130)
+            .allowsHitTesting(false)
+
+            if let hoverIdx = hoveredIndex, hoverIdx >= 0, hoverIdx < sections.count {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary.opacity(0.6))
+                    .frame(width: columnWidth, height: periodHeight)
+                    .offset(y: yOrigin(forIndex: hoverIdx))
+                    .allowsHitTesting(false)
+            }
+
+            let anchorIdx = max(0, min(max(0, sections.count - 1), popoverIndex ?? 0))
+            Color.clear
+                .frame(width: columnWidth, height: max(1, periodHeight))
+                .offset(y: yOrigin(forIndex: anchorIdx))
+                .allowsHitTesting(false)
+                .popover(isPresented: $isShowingPopover, arrowEdge: .top) {
+                    let secNumber = targetSection(forIndex: popoverIndex)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button {
+                            isShowingPopover = false
+                            onAddCourse(secNumber)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "book.pages")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.accentColor)
+                                    .frame(width: 18)
+                                Text("添加课程")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(.primary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider()
+                            .padding(.vertical, 1)
+
+                        Button {
+                            isShowingPopover = false
+                            onAddCalendarEvent(secNumber)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "calendar.badge.plus")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.accentColor)
+                                    .frame(width: 18)
+                                Text("添加日程")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundColor(.primary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(6)
+                    .frame(width: 130)
+                }
+        }
+        .frame(width: columnWidth, height: totalHeight)
+        .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let location):
+                let idx = TimetableGridView.slotIndex(
+                    forY: location.y,
+                    periodHeight: periodHeight,
+                    periodSpacing: periodSpacing,
+                    sectionCount: sections.count
+                )
+                if hoveredIndex != idx {
+                    hoveredIndex = idx
+                }
+            case .ended:
+                if hoveredIndex != nil {
+                    hoveredIndex = nil
+                }
+            }
+        }
+        .onTapGesture(coordinateSpace: .local) { location in
+            guard let idx = TimetableGridView.slotIndex(
+                forY: location.y,
+                periodHeight: periodHeight,
+                periodSpacing: periodSpacing,
+                sectionCount: sections.count
+            ) else { return }
+            popoverIndex = idx
+            isShowingPopover = true
         }
         .contextMenu {
+            let secNumber = targetSection(forIndex: hoveredIndex ?? popoverIndex)
             Button {
-                onAddCourse()
+                onAddCourse(secNumber)
             } label: {
                 Label("添加课程", systemImage: "book.pages")
             }
 
             Button {
-                onAddCalendarEvent()
+                onAddCalendarEvent(secNumber)
             } label: {
                 Label("添加日程", systemImage: "calendar.badge.plus")
-            }
-        }
-        .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
-                isHovered = hovering
             }
         }
         .help("点击添加课程或日程")

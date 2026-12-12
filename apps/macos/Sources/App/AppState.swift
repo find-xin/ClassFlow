@@ -6,6 +6,62 @@ import Observation
 import UserNotifications
 import ClassFlowCore
 
+public struct MainWindowCandidate: Sendable, Equatable {
+    public let id: String?
+    public let title: String
+    public let canBecomeMain: Bool
+    public let isPanel: Bool
+    public let isSettings: Bool
+    public let isVisible: Bool
+    public let isMiniaturized: Bool
+    public let isKeyWindow: Bool
+
+    public init(
+        id: String?,
+        title: String,
+        canBecomeMain: Bool,
+        isPanel: Bool,
+        isSettings: Bool,
+        isVisible: Bool,
+        isMiniaturized: Bool,
+        isKeyWindow: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.canBecomeMain = canBecomeMain
+        self.isPanel = isPanel
+        self.isSettings = isSettings
+        self.isVisible = isVisible
+        self.isMiniaturized = isMiniaturized
+        self.isKeyWindow = isKeyWindow
+    }
+}
+
+public enum MainWindowSelectionPolicy {
+    public static func isLiveMainWindow(_ candidate: MainWindowCandidate) -> Bool {
+        candidate.canBecomeMain &&
+        !candidate.isPanel &&
+        !candidate.isSettings &&
+        (candidate.isVisible || candidate.isMiniaturized)
+    }
+
+    public static func primaryIndex(in candidates: [MainWindowCandidate]) -> Int? {
+        let liveIndices = candidates.indices.filter { isLiveMainWindow(candidates[$0]) }
+        if let keyMatch = liveIndices.first(where: { candidates[$0].isKeyWindow }) {
+            return keyMatch
+        }
+        if let mainIdMatch = liveIndices.first(where: { candidates[$0].id == "main" }) {
+            return mainIdMatch
+        }
+        return liveIndices.first
+    }
+
+    public static func duplicateIndices(in candidates: [MainWindowCandidate]) -> [Int] {
+        guard let primary = primaryIndex(in: candidates) else { return [] }
+        return candidates.indices.filter { $0 != primary && isLiveMainWindow(candidates[$0]) }
+    }
+}
+
 @Observable
 @MainActor
 public final class AppState {
@@ -72,6 +128,7 @@ public final class AppState {
     public var focusSession: FocusSession?
     public var isFloatingPillHiddenForSession: Bool = false
     public var menuBarCountdownText: String? = nil
+    public var isMainWindowVisible: Bool = true
 
     // Timetable Display Mode (Week vs Day View)
     public enum TimetableDisplayMode: String, CaseIterable, Identifiable {
@@ -121,6 +178,7 @@ public final class AppState {
     private var autoSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) private var distributedObservers: [NSObjectProtocol] = []
     @ObservationIgnored public var openMainWindowAction: (() -> Void)? = nil
+    @ObservationIgnored public var openSettingsAction: (() -> Void)? = nil
 
     deinit {
         for observer in distributedObservers {
@@ -237,8 +295,10 @@ public final class AppState {
         if name == "open_app" {
             // Navigation must run in the main actor, with an acknowledgement to the caller.
             let tab = arguments["tab"] as? String ?? "timetable"
-            if tab == "settings" { isShowingSettings = true }
-            else {
+            if tab == "settings" {
+                openSettingsWindow()
+                return result
+            } else {
                 settings.selectedTab = ["timetable": "timetable", "courses": "timetable", "focus": "study", "calendar": "schedule"][tab] ?? tab
                 if settings.selectedTab == "study" { settings.enableStudyModule = true }
             }
@@ -357,6 +417,8 @@ public final class AppState {
     @ObservationIgnored private var lastScheduledNotificationFingerprint: Int? = nil
     @ObservationIgnored private var debouncedNotificationTask: Task<Void, Never>? = nil
     @ObservationIgnored private var notifiedFocusSessionIds: Set<UUID> = []
+    @ObservationIgnored private var lastMenuBarTickerEnabled: Bool? = nil
+    @ObservationIgnored private var windowVisibilityObservers: [NSObjectProtocol] = []
 
     private func computeScheduleDomainFingerprint() -> Int {
         var hasher = Hasher()
@@ -417,6 +479,11 @@ public final class AppState {
             updateWidgetData()
         }
         refreshMenuBarCountdown()
+        let tickerEnabled = settings.enableMenuBarExtra && settings.showMenuBarCountdown
+        if lastMenuBarTickerEnabled != nil && lastMenuBarTickerEnabled != tickerEnabled {
+            reminderCoordinator.restartMenuBarTicker()
+        }
+        lastMenuBarTickerEnabled = tickerEnabled
         scheduleNotificationsIfNeeded(for: payload)
     }
 
@@ -1881,33 +1948,24 @@ public final class AppState {
                 self.selectedDayOfWeek = weekday == 1 ? 7 : (weekday - 1)
             }
             self.updateWidgetData()
+            self.reminderCoordinator.restartMenuBarTicker()
         }
         reminderCoordinator.onMenuBarTick = { [weak self] in
             self?.refreshMenuBarCountdown()
         }
         reminderCoordinator.nextMenuBarSleepSeconds = { [weak self] now in
             guard let self else { return nil }
-            if let session = self.focusSession, session.pausedAt == nil {
-                return 1.0
-            }
-            guard self.settings.showMenuBarCountdown else { return 1800 }
-            let snapshot = self.menuBarSnapshot(at: now)
-            let cal = Calendar.current
-            let nowMinutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
-            let secondsIntoMinute = cal.component(.second, from: now)
-            let toNextMinute = max(5.0, Double(60 - secondsIntoMinute) + 0.5)
-            if snapshot.ongoing != nil {
-                return toNextMinute
-            }
-            if let next = snapshot.next {
-                let startsIn = next.startsInMinutes(at: nowMinutes)
-                if startsIn <= 62 {
-                    return toNextMinute
-                }
-                // Sleep until ~61 minutes before the next item (capped at 15 minutes).
-                return min(900.0, Double(max(1, startsIn - 61)) * 60.0)
-            }
-            return 900.0
+            let hasUnpausedFocus = (self.focusSession != nil && self.focusSession?.pausedAt == nil)
+            let snapshot: MenuBarScheduleSnapshot? = (self.settings.enableMenuBarExtra && self.settings.showMenuBarCountdown && !hasUnpausedFocus)
+                ? self.menuBarSnapshot(at: now)
+                : nil
+            return Self.computeMenuBarSleepSeconds(
+                hasActiveUnpausedFocus: hasUnpausedFocus,
+                enableMenuBarExtra: self.settings.enableMenuBarExtra,
+                showMenuBarCountdown: self.settings.showMenuBarCountdown,
+                snapshot: snapshot,
+                now: now
+            )
         }
         // Only register delegate eagerly outside a bundled GUI app (e.g. unit tests);
         // bundled GUI launches register inside `startReminderServices()` after AppKit finishes launching.
@@ -1950,12 +2008,53 @@ public final class AppState {
         }
     }
 
+    /// Pure calculation returning optimal background sleep seconds (or `nil` to stop waking entirely).
+    public static func computeMenuBarSleepSeconds(
+        hasActiveUnpausedFocus: Bool,
+        enableMenuBarExtra: Bool,
+        showMenuBarCountdown: Bool,
+        snapshot: MenuBarScheduleSnapshot?,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> TimeInterval? {
+        if hasActiveUnpausedFocus {
+            return 1.0
+        }
+        guard enableMenuBarExtra, showMenuBarCountdown else {
+            return nil
+        }
+        let nowMinutes = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let secondsIntoMinute = calendar.component(.second, from: now)
+        let toNextMinute = max(5.0, Double(60 - secondsIntoMinute) + 0.5)
+        if snapshot?.ongoing != nil {
+            return toNextMinute
+        }
+        if let next = snapshot?.next {
+            let startsIn = next.startsInMinutes(at: nowMinutes)
+            if startsIn <= 62 {
+                return toNextMinute
+            }
+            return min(7200.0, Double(max(1, startsIn - 61)) * 60.0)
+        }
+        if let tomorrowStart = calendar.nextDate(
+            after: now,
+            matching: DateComponents(hour: 0, minute: 0, second: 5),
+            matchingPolicy: .nextTime
+        ) {
+            return min(21600.0, max(60.0, tomorrowStart.timeIntervalSince(now)))
+        }
+        return 3600.0
+    }
+
     /// Starts app-level notification lifecycle monitoring (persists even when the main window is closed).
     public func startReminderServices() {
         installNotificationDelegate()
+        installWindowVisibilityObservers()
         bindFocusFloatingHUD()
+        lastMenuBarTickerEnabled = settings.enableMenuBarExtra && settings.showMenuBarCountdown
         refreshMenuBarCountdown()
         syncFloatingFocusPill()
+        updateMainWindowVisibility()
         reminderCoordinator.startLifecycleMonitoring()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1965,8 +2064,61 @@ public final class AppState {
     }
 
     public func stopReminderServices() {
+        for observer in windowVisibilityObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowVisibilityObservers.removeAll()
         reminderCoordinator.stop()
         FocusFloatingHUDController.shared.hide()
+    }
+
+    private func installWindowVisibilityObservers() {
+        guard Bundle.main.bundleIdentifier != nil, windowVisibilityObservers.isEmpty else { return }
+        let names: [Notification.Name] = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.willMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification,
+            NSWindow.willCloseNotification,
+            NSWindow.didBecomeMainNotification,
+            NSApplication.didHideNotification,
+            NSApplication.didUnhideNotification,
+            NSApplication.didBecomeActiveNotification
+        ]
+        windowVisibilityObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    if name == NSWindow.didBecomeMainNotification {
+                        self?.closeDuplicateMainWindowsIfNeeded()
+                    }
+                    self?.updateMainWindowVisibility()
+                }
+            }
+        }
+    }
+
+    public func updateMainWindowVisibility() {
+        guard Bundle.main.bundleIdentifier != nil else {
+            isMainWindowVisible = true
+            return
+        }
+        let visible = !NSApp.isHidden && (primaryMainWindow().map {
+            $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+        } ?? false)
+        guard isMainWindowVisible != visible else { return }
+        isMainWindowVisible = visible
+        if !visible {
+            trimTransientCachesOnBackground()
+        }
+    }
+
+    /// Frees materialized weekly timeline caches when the main window is hidden/occluded without invalidating SwiftUI state.
+    public func trimTransientCachesOnBackground() {
+        _cachedOccurrences = nil
+        _cachedWeekDates = nil
+        _cachedDatesWeekNumber = nil
+        _cachedDatesSemesterId = nil
+        _cachedWeekNumber = nil
+        _cachedSemesterId = nil
     }
 
     /// Prompts for macOS notification authorization once on launch when reminders are enabled and status is notDetermined.
@@ -1979,25 +2131,71 @@ public final class AppState {
         }
     }
 
-    private func primaryMainWindow() -> NSWindow? {
-        guard Bundle.main.bundleIdentifier != nil else { return nil }
-        return NSApp.windows.first { win in
-            win.canBecomeMain &&
-            !(win is NSPanel) &&
-            win.identifier?.rawValue.contains("Settings") != true &&
-            win.title != "Settings" &&
-            win.title != "设置"
+    private func isSettingsWindow(_ win: NSWindow) -> Bool {
+        win.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true ||
+        win.title == "Settings" ||
+        win.title == "设置" ||
+        win.title == "偏好设置"
+    }
+
+    private func mainWindowCandidates(in windows: [NSWindow]) -> [MainWindowCandidate] {
+        windows.map { win in
+            MainWindowCandidate(
+                id: win.identifier?.rawValue,
+                title: win.title,
+                canBecomeMain: win.canBecomeMain,
+                isPanel: win is NSPanel,
+                isSettings: isSettingsWindow(win),
+                isVisible: win.isVisible,
+                isMiniaturized: win.isMiniaturized,
+                isKeyWindow: win.isKeyWindow
+            )
         }
     }
 
-    public func bringMainWindowToFront() {
+    private func primaryMainWindow() -> NSWindow? {
+        guard Bundle.main.bundleIdentifier != nil else { return nil }
+        let windows = NSApp.windows
+        let candidates = mainWindowCandidates(in: windows)
+        guard let idx = MainWindowSelectionPolicy.primaryIndex(in: candidates) else { return nil }
+        return windows[idx]
+    }
+
+    public func closeDuplicateMainWindowsIfNeeded() {
         guard Bundle.main.bundleIdentifier != nil else { return }
+        let windows = NSApp.windows
+        let candidates = mainWindowCandidates(in: windows)
+        let dupIndices = MainWindowSelectionPolicy.duplicateIndices(in: candidates)
+        for idx in dupIndices {
+            let win = windows[idx]
+            win.close()
+        }
+    }
+
+    @discardableResult
+    public func bringMainWindowToFront() -> Bool {
+        guard Bundle.main.bundleIdentifier != nil else { return false }
+        closeDuplicateMainWindowsIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         if let mainWin = primaryMainWindow() {
             if mainWin.isMiniaturized { mainWin.deminiaturize(nil) }
             mainWin.makeKeyAndOrderFront(nil)
+            return true
+        } else if let openMainWindowAction {
+            openMainWindowAction()
+            return true
+        }
+        return false
+    }
+
+    public func openSettingsWindow() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if let openSettingsAction {
+            openSettingsAction()
         } else {
-            openMainWindowAction?()
+            bringMainWindowToFront()
+            isShowingSettings = true
         }
     }
 
@@ -2165,6 +2363,8 @@ public final class AppState {
     }
 
     private func rebuildNotifications() async {
+        // Flush queued async saves before reading disk so notifications always reflect the latest edit.
+        await databaseWriter.flushAsync()
         // Persisted business data is authoritative; view caches may lag an IPC/sync commit.
         guard let snapshot = try? database.loadForAutomation() else { return }
         lastScheduledNotificationFingerprint = notificationFingerprint(for: snapshot)
@@ -2475,7 +2675,7 @@ public final class AppState {
             case "timetable", "courses":
                 settings.selectedTab = "timetable"
             case "settings":
-                isShowingSettings = true
+                openSettingsWindow()
             default:
                 settings.selectedTab = "timetable"
             }
@@ -2660,6 +2860,7 @@ extension AppState {
     }
 
     public func applyCalendarCancellationCleanup(_ plan: CalendarCancellationCleanup.Plan) async throws {
+        await databaseWriter.flushAsync()
         let before = try database.loadForAutomation()
         try database.applyCalendarCancellationCleanup(plan)
         // Use the same change journal as the desktop executor, then refresh all local consumers.
@@ -2697,6 +2898,15 @@ internal final class CoalescingDatabaseWriter: @unchecked Sendable {
     func flushSync() {
         queue.sync {
             drainPending()
+        }
+    }
+
+    func flushAsync() async {
+        await withCheckedContinuation { continuation in
+            queue.async { [weak self] in
+                self?.drainPending()
+                continuation.resume()
+            }
         }
     }
 

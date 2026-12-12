@@ -12,6 +12,7 @@ public struct NotificationSettingsTab: View {
     @State private var runtimeStatus: NotificationRuntimeStatus? = nil
     @State private var statusMessage: String? = nil
     @State private var isTestingNotification: Bool = false
+    @State private var statusRefreshTask: Task<Void, Never>? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -322,12 +323,20 @@ public struct NotificationSettingsTab: View {
         .task {
             await refreshStatus()
         }
+        .onDisappear {
+            statusRefreshTask?.cancel()
+            statusRefreshTask = nil
+        }
     }
 
     private func persistAndRefresh() {
+        // `appState.save()` already schedules debounced `scheduleNotificationsIfNeeded`;
+        // avoid firing a redundant second IPC pass and only refresh diagnostics once settled.
         appState.save()
-        Task {
-            await appState.scheduleNotifications()
+        statusRefreshTask?.cancel()
+        statusRefreshTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
             await refreshStatus()
         }
     }

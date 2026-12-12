@@ -1,20 +1,69 @@
 import SwiftUI
 import ClassFlowCore
 
+/// Narrow, Equatable slice of visual settings used by `CourseCardView` so non-card changes
+/// (like study timers or notifications) never re-render timetable grid cards.
+public struct CourseCardStyle: Equatable, Sendable {
+    public let themeMode: String
+    public let cardOpacity: Double
+    public let nonCurrentWeekOpacityRatio: Double
+    public let dimNonCurrentWeekCourses: Bool
+    public let cardCornerRadius: Double
+    public let cardFontSize: Double
+    public let cardTextColorMode: String
+    public let cardTextBlendCardColor: Bool
+    public let cardTextHorizontalCenter: Bool
+    public let cardTextVerticalCenter: Bool
+    public let cardBorderColorMode: String
+    public let cardUseDottedBorder: Bool
+    public let showLocationInCard: Bool
+    public let showAtPrefixForRoom: Bool
+    public let showTeacherInCard: Bool
+    public let showTimeInCard: Bool
+    public let showNotesInCard: Bool
+
+    public init(settings: AppSettings) {
+        self.themeMode = settings.themeMode
+        self.cardOpacity = settings.cardOpacity
+        self.nonCurrentWeekOpacityRatio = settings.nonCurrentWeekOpacityRatio
+        self.dimNonCurrentWeekCourses = settings.dimNonCurrentWeekCourses
+        self.cardCornerRadius = settings.cardCornerRadius
+        self.cardFontSize = settings.cardFontSize
+        self.cardTextColorMode = settings.cardTextColorMode
+        self.cardTextBlendCardColor = settings.cardTextBlendCardColor
+        self.cardTextHorizontalCenter = settings.cardTextHorizontalCenter
+        self.cardTextVerticalCenter = settings.cardTextVerticalCenter
+        self.cardBorderColorMode = settings.cardBorderColorMode
+        self.cardUseDottedBorder = settings.cardUseDottedBorder
+        self.showLocationInCard = settings.showLocationInCard
+        self.showAtPrefixForRoom = settings.showAtPrefixForRoom
+        self.showTeacherInCard = settings.showTeacherInCard
+        self.showTimeInCard = settings.showTimeInCard
+        self.showNotesInCard = settings.showNotesInCard
+    }
+}
+
 /// Visual card component rendering scheduled course occurrences with WakeUp's pastel aesthetics
 /// and deep customization options (Images 3 & 4).
-public struct CourseCardView: View {
+public struct CourseCardView: View, Equatable {
     public let item: TimelineItem
     public let height: CGFloat
-    public let settings: AppSettings
+    public let style: CourseCardStyle
     public let isSelected: Bool
     public let onTap: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
 
+    public nonisolated static func == (lhs: CourseCardView, rhs: CourseCardView) -> Bool {
+        lhs.item == rhs.item &&
+        lhs.height == rhs.height &&
+        lhs.style == rhs.style &&
+        lhs.isSelected == rhs.isSelected
+    }
+
     private var isDarkMode: Bool {
-        settings.themeMode == "dark" || (settings.themeMode == "system" && colorScheme == .dark)
+        style.themeMode == "dark" || (style.themeMode == "system" && colorScheme == .dark)
     }
 
     public init(
@@ -26,19 +75,19 @@ public struct CourseCardView: View {
     ) {
         self.item = item
         self.height = height
-        self.settings = settings
+        self.style = CourseCardStyle(settings: settings)
         self.isSelected = isSelected
         self.onTap = onTap
     }
 
     private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color) -> Color {
-        if settings.cardTextBlendCardColor {
+        if style.cardTextBlendCardColor {
             if isLight {
                 return deepShade
             }
             return Color.white.opacity(0.95)
         }
-        switch settings.cardTextColorMode {
+        switch style.cardTextColorMode {
         case "light":
             return .white
         case "dark":
@@ -53,7 +102,7 @@ public struct CourseCardView: View {
     }
 
     private func borderStrokeColor(themeColor: Color) -> Color {
-        switch settings.cardBorderColorMode {
+        switch style.cardBorderColorMode {
         case "cardColor":
             return isDarkMode ? themeColor.opacity(0.85) : themeColor
         case "subtle":
@@ -75,12 +124,12 @@ public struct CourseCardView: View {
         let borderColor = borderStrokeColor(themeColor: themeColor)
 
         Button(action: onTap) {
-            ZStack(alignment: settings.cardTextVerticalCenter ? .center : .topLeading) {
+            ZStack(alignment: style.cardTextVerticalCenter ? .center : .topLeading) {
                 // Background & Border
-                let radius = CGFloat(settings.cardCornerRadius)
-                let baseOpacity = (item.isCurrentWeek || !settings.dimNonCurrentWeekCourses)
-                    ? settings.cardOpacity
-                    : (settings.cardOpacity * settings.nonCurrentWeekOpacityRatio)
+                let radius = CGFloat(style.cardCornerRadius)
+                let baseOpacity = (item.isCurrentWeek || !style.dimNonCurrentWeekCourses)
+                    ? style.cardOpacity
+                    : (style.cardOpacity * style.nonCurrentWeekOpacityRatio)
 
                 ZStack {
                     // Card background tint
@@ -103,7 +152,7 @@ public struct CourseCardView: View {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(
                             borderColor,
-                            style: settings.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
+                            style: style.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
                         )
                 }
                 .overlay(
@@ -119,21 +168,21 @@ public struct CourseCardView: View {
 
                 // Content Layout
                 VStack(
-                    alignment: settings.cardTextHorizontalCenter ? .center : .leading,
+                    alignment: style.cardTextHorizontalCenter ? .center : .leading,
                     spacing: 3
                 ) {
                     // Course Title & Status Pill
                     HStack(alignment: .top, spacing: 3) {
                         Text(item.title)
-                            .font(.system(size: CGFloat(settings.cardFontSize), weight: .bold))
+                            .font(.system(size: CGFloat(style.cardFontSize), weight: .bold))
                             .foregroundColor(textColor)
-                            .multilineTextAlignment(settings.cardTextHorizontalCenter ? .center : .leading)
+                            .multilineTextAlignment(style.cardTextHorizontalCenter ? .center : .leading)
                             // Taller cards let SwiftUI wrap the title into the available height.
                             // Compact cards retain one line so their content stays inside the time slot.
                             .lineLimit(height < 55 ? 1 : nil)
                             .strikethrough(item.status == .cancelled, color: textColor.opacity(0.8))
 
-                        if !settings.cardTextHorizontalCenter {
+                        if !style.cardTextHorizontalCenter {
                             Spacer(minLength: 0)
                         }
 
@@ -151,24 +200,24 @@ public struct CourseCardView: View {
                     }
 
                     // Location
-                    if settings.showLocationInCard, let location = item.location, !location.isEmpty {
-                        let prefix = settings.showAtPrefixForRoom ? "@" : ""
+                    if style.showLocationInCard, let location = item.location, !location.isEmpty {
+                        let prefix = style.showAtPrefixForRoom ? "@" : ""
                         Text("\(prefix)\(location)")
-                            .font(.system(size: max(9, CGFloat(settings.cardFontSize) - 2.5), weight: .medium))
+                            .font(.system(size: max(9, CGFloat(style.cardFontSize) - 2.5), weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
                     }
 
                     // Teacher
-                    if settings.showTeacherInCard, height >= 75, let teacher = item.teacher, !teacher.isEmpty {
+                    if style.showTeacherInCard, height >= 75, let teacher = item.teacher, !teacher.isEmpty {
                         Text(teacher)
-                            .font(.system(size: max(8.5, CGFloat(settings.cardFontSize) - 3.5), weight: .regular))
+                            .font(.system(size: max(8.5, CGFloat(style.cardFontSize) - 3.5), weight: .regular))
                             .foregroundColor(secondaryTextColor.opacity(0.9))
                             .lineLimit(1)
                     }
 
                     // Time in card
-                    if settings.showTimeInCard, height >= 85, let sTime = item.startTime, let eTime = item.endTime {
+                    if style.showTimeInCard, height >= 85, let sTime = item.startTime, let eTime = item.endTime {
                         Text("\(sTime)-\(eTime)")
                             .font(.system(size: 8.5, weight: .medium, design: .monospaced))
                             .foregroundColor(secondaryTextColor.opacity(0.85))
@@ -176,14 +225,14 @@ public struct CourseCardView: View {
                     }
 
                     // Notes
-                    if settings.showNotesInCard, height >= 95, let notes = item.notes, !notes.isEmpty {
+                    if style.showNotesInCard, height >= 95, let notes = item.notes, !notes.isEmpty {
                         Text(notes)
                             .font(.system(size: 8.5))
                             .foregroundColor(secondaryTextColor.opacity(0.75))
                             .lineLimit(1)
                     }
 
-                    if !settings.cardTextVerticalCenter {
+                    if !style.cardTextVerticalCenter {
                         Spacer(minLength: 0)
                     }
                 }
@@ -191,8 +240,8 @@ public struct CourseCardView: View {
                 .padding(.vertical, 6)
             }
             .frame(height: max(28, height))
-            .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: CGFloat(style.cardCornerRadius), style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: CGFloat(style.cardCornerRadius), style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in

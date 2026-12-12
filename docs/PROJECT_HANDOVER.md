@@ -920,3 +920,55 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 [UNVERIFIED]
 - Build 27–37 全部 macOS GUI 实机交互（表单弹窗、桌面悬浮专注胶囊、通知悬浮卡片及“查看”直达课表详情、触控板滑周与深浅色主题切换视觉效果）尚需用户安装 Build 37 后桌面实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`。CachyOS 端尚未同步 macOS Build 27–37 新增交互特性，需在 CachyOS 实机继续迭代。
+
+### 2026-12-12 补充：macOS 极低功耗后台引擎、窗口遮挡感知与全视图零冗余重绘架构升级（Build 38，本地未安装/未发布）
+
+- **P0 并发竞态与状态持久化 Bug 修复**：
+  - `AppState.swift`：`CoalescingDatabaseWriter` 新增 `flushAsync()`；`rebuildNotifications()` 与 `applyCalendarCancellationCleanup()` 读取磁盘前先异步排空待写队列，彻底消除快速编辑紧接通知重建或清理时读到旧盘数据的竞态。
+  - `StudyFocusView.swift`：修复在空闲态点击切换“番茄钟 / 正向计时”模式仅改内存未调用 `appState.save()` 导致重启或切标签丢失偏好的隐藏 Bug；休息阶段改为基于真实挂钟截止时刻（`breakEndDate`）与暂停剩余秒数计时，切换标签页或休眠恢复后不再停滞或漂移。
+- **大幅降低耗电、后台唤醒、内存占用与 GPU 离屏合成**：
+  - **窗口遮挡/最小化/隐藏自动感知与后台省电（`AppState.swift`）**：监听 `NSWindow.didChangeOcclusionStateNotification`、最小化、关闭与 App 隐藏事件，动态维护 `isMainWindowVisible`；窗口不可见时自动调用 `trimTransientCachesOnBackground()` 释放每周瞬态投影数组缓存（不破坏 `dataVersion`），并将主界面全部 60s/1s `TimelineView`（`TimetableGridView` 当前时间线、`TodayAgendaTimelineView` 英雄卡、`StudyFocusView` 专注钟）立即停表挂起，后台不可见状态实现近零主动 UI 重绘。
+  - **后台定时唤醒大幅削减（`AppState.swift` + `ReminderCoordinator.swift`）**：新增 `AppState.computeMenuBarSleepSeconds(...)`——关闭菜单栏图标或关闭菜单栏倒计时时直接返回 `nil` 停止后台 tick 任务（0 唤醒）；当日已无剩余安排时最长可一次性对齐次日凌晨并休眠 6 小时；30 分钟滚动刷新放宽至 4 小时（`tolerance: 600s`），大幅减少空闲磁盘读取与 `usernoted` IPC。
+  - **菜单栏弹出面板零后台唤醒（`MenuBarExtraController.swift`）**：为 `MenuBarCompanionView` 与 `MenuBarFocusBannerView` 增加 `isPopoverVisible` 门禁，仅在用户实际展开菜单栏弹窗时启动 60s/1s `TimelineView`（关闭期间 0 后台唤醒）。
+  - **Leaf 视图与悬停隔离、惰性列表与去阴影减显存**：
+    - `CourseCardView.swift` 引入窄切片 `CourseCardStyle` + `Equatable` 并在课表网格使用 `.equatable()`，非卡片视觉变化零重绘；`TimetableGridView.swift` 抽出独立 `TimetableDayHeaderCellView` 隔离悬停状态（悬浮星期表头不再整网重算），`MainWindowView.swift` 复用 `timelineEngine.weekCalculator` 并统一空态按钮样式。
+    - `StudyFocusView.swift` 移除根级 `.task` 1Hz 状态重写，抽出独立 `FocusLiveClockView`（仅重绘圆环与数字，待办列表/按钮/统计零失效）与 `StudyTaskRowView`，列表全面改为 `LazyVStack`。
+    - `PomodoroStatisticsView.swift` 拆出独立 `HeatmapCardSection`、`FocusTrendChartSection` 与 `SubjectDonutChartSection` 并缓存图表序列及扇区数组（指针在同日格或同扇区内移动零状态写入，消除双倍记录过滤与跨卡重绘）。
+    - `ClassFlowDesignSystem.swift` 移除 `classFlowCard` 高斯模糊阴影，消除各主标签页多路离屏 Shadow Backing Store 显存开销；`TodayAgendaTimelineView.swift` 与 `UnifiedEntityManagerSheet.swift` 列表容器全部升级为 `LazyVStack`。
+
+[VERIFIED]
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path packages/core-engine`：79 项测试通过（1.123s，0 警告）。
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path apps/macos`：148 项测试全部通过（1.649s，0 警告），含新增 `coalescingDatabaseWriterFlushAsyncGuaranteesFreshDiskRead`、`menuBarSleepIntervalDropsToZeroWhenDisabledAndSleepsLongWhenIdle` 与 `backgroundCacheTrimReleasesTransientWeekCachesWithoutBreakingQueries`。
+- `CLASSFLOW_SKIP_INSTALL=1 ./scripts/package_macos.sh` 构建 v1.2.0 (38) 通过（Release 109.87s，0 警告）；`codesign --verify --deep --strict dist/ClassFlow.app`、`plutil`（`CFBundleShortVersionString=1.2.0`, `CFBundleVersion=38`, `NSUserNotificationAlertStyle=alert`）、`hdiutil verify`（`VALID`）、`python3 scripts/test_mcp_transport.py`（30 工具）全部通过。
+- 实机连续 8 秒启动采样（`open -n -g dist/ClassFlow.app`）：`t=2s: 0.0% CPU / 18.7 MB RSS`，`t=5s: 0.0% CPU / 18.7 MB RSS`，`t=8s: 0.0% CPU / 19.7 MB RSS`，`SIGTERM` 干净退出（`after SIGTERM: []`）。
+- 产物：`dist/ClassFlow-1.2.0-macOS-arm64-build38.dmg`（SHA-256 `86b58324561f8936b9c452df2ae85bae333cdb1aafa14b98c6de5cb8e7a3cd98`）与 `dist/ClassFlow-1.2.0-macOS-arm64-build38.zip`（SHA-256 `1cb75360739ed6d4eaa4d2679662e992c2bd6f11cfb7b0e538b3e42f67c7b213`）。
+
+[UNVERIFIED]
+- 长时间后台最小化/遮挡休眠功耗曲线、专注计时与休息挂钟恢复精度、统计图表与热力图实机顺滑度及菜单栏弹窗开合响应需安装 Build 38 后在桌面 GUI 实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`，未推送至 GitHub。
+
+### 2026-12-12 补充：macOS 单窗口治理、Canvas 空槽、惰性页签与直接悬浮胶囊（Build 39，已打包验证）
+
+- **单窗口实例与防卡死关闭修复（`ClassFlowApp.swift`、`AppState.swift`、`MainWindowView.swift`、`WakeUpHeaderView.swift`、`MenuBarExtraController.swift`）**：
+  - 将主窗口从 `WindowGroup(id: "main")` 迁移为单实例 `Window("ClassFlow", id: "main")` 并禁用 `.restorationBehavior(.disabled)` 与外链兜底 `.handlesExternalEvents(matching: ["*"])`。
+  - 修复 `applicationShouldHandleReopen` 返回值与 `primaryMainWindow()` 误选已关闭僵尸窗口的问题，新增可测试纯逻辑 `MainWindowSelectionPolicy`（剔除 `!isVisible && !isMiniaturized` 僵尸窗、`NSPanel` 浮窗及 `Settings` 窗）及 `closeDuplicateMainWindowsIfNeeded()`。
+  - 将快捷网格、MCP `open_app(tab: "settings")` 及深链接的设置入口统一路由至 `AppState.openSettingsWindow()`（原生独立 Settings 窗，延长菜单栏 `180ms` 检测防竞态回退模态 sheet），并为导入预览空态兜底关闭按钮。
+- **渲染重绘、切页卡顿与冗余 IPC/IO 消除**：
+  - `TimetableGridView.swift`：以每列单个 `DayEmptySlotTrackView`（1 个 `Canvas` + 单 `.onContinuousHover` + 单 `.onTapGesture` 经 `nonisolated static func slotIndex` 精确定位）替换全网格 84+ 独立空槽 Button/Popover 实例。
+  - `MainWindowView.swift` & `TodayAgendaTimelineView.swift` & `SettingsView.swift`：主界面三标签与设置六分类升级为首次访问惰性创建 + 隐藏保活 `ZStack`，非激活标签挂起 `TimelineView`，切页/切设置零 `Form`/`NSScrollView` 销毁重建卡顿。
+  - `NotificationSettingsTab.swift`：去掉触发双次 `usernoted` IPC 的 `appState.scheduleNotifications()` 重复调用，仅依赖 `appState.save()` 防抖管线并延迟刷新诊断状态。
+  - `CalendarSettingsTab.swift`：记录 `lastSavedCalendarName`，仅当名称实际变更时才在 `.onDisappear` 写盘；用 `NSLock` 缓存 `ISO8601DateFormatter`。
+  - `PomodoroStatisticsView.swift`：连续打卡计算与 24 周（168 格）热力图全面改用 `FastISODate.daysFromCivil` / `formatDayNumber` / `weekdayISO` 纯整数运算，零 `DateFormatter` 及循环 `Calendar.date(byAdding:)` 分配。
+- **底部全宽条拆除与直浮胶囊导航（`WakeUpTabBar.swift`、`MainWindowView.swift`、`TimetableGridView.swift`、`TodayAgendaTimelineView.swift`、`StudyFocusView.swift`）**：
+  - `MainWindowView` 改用 `ZStack(alignment: .bottom)` 满屏承托内容，`WakeUpTabBar` 去除外层全宽透明包装并使用 `.regularMaterial` 直接悬浮在窗口底端（左右区域点击/滚轮完全穿透），三主页面滚动底部留白扩展至 `72pt` / `76pt`。
+
+[VERIFIED]
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path packages/core-engine`：79 项测试通过（1.177s，0 警告）。
+- `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache TMPDIR=/tmp swift test --disable-sandbox --package-path apps/macos`：150 项测试全部通过（1.635s，0 警告），含新增 `mainWindowSelectionPolicyExcludesZombiePanelSettingsAndFindsDuplicates` 与 `timetableGridSlotIndexMapping` 回归测试。
+- `CLASSFLOW_SKIP_INSTALL=1 ./scripts/package_macos.sh` 构建 v1.2.0 (39) 通过（Release 103.69s，0 警告）；`codesign --verify --deep --strict dist/ClassFlow.app`、`plutil`（`CFBundleShortVersionString=1.2.0`, `CFBundleVersion=39`）、`hdiutil verify`（`VALID`）、`python3 scripts/test_mcp_transport.py`（30 工具）及 SHA-256 校验通过。
+- 实机 LaunchServices 启动采样（`open -n -g dist/ClassFlow.app`）：轻量主进程采样 `0.0% CPU / 18.5 MB RSS`（18896 KB），`SIGTERM` 后干净退出（`Cleanly exited`）。
+- 产物：
+  - Release 规范包：`dist/ClassFlow-1.2.0-macOS-arm64.dmg` 与 `dist/ClassFlow-1.2.0-macOS-arm64.zip`
+  - 独立归档包：`dist/ClassFlow-1.2.0-macOS-arm64-build39.dmg`（SHA-256 `9f6888e1eef7085bf22b7bf9caef7abe764cad8b21225dee8880d40bc79b41d8`）与 `dist/ClassFlow-1.2.0-macOS-arm64-build39.zip`（SHA-256 `36f8fd6a2d7160ad799bae596cdddf8491d2b850b0a4ebb7b2cbe2a55630fcb0`）
+
+[UNVERIFIED]
+- Build 39 单窗口关闭行为、底部胶囊悬浮视效、Canvas 空槽点按/右键与悬浮、设置/主界面各页切换体感需用户安装 Build 39 后桌面 GUI 实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`。

@@ -13,8 +13,8 @@ struct ClassFlowApp: App {
     }
 
     var body: some Scene {
-        // 1. Primary Application Window
-        WindowGroup(id: "main") {
+        // 1. Primary Single-Instance Application Window
+        Window("ClassFlow", id: "main") {
             MainWindowView(appState: appState)
                 .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
                 .onOpenURL { url in
@@ -23,6 +23,8 @@ struct ClassFlowApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1020, height: 720)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: ["*"])
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("新建课程...") {
@@ -157,13 +159,16 @@ final class ClassFlowAppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             TunnelManager.shared.startOnAppLaunch()
             Self.sharedAppState?.startReminderServices()
+            Self.sharedAppState?.closeDuplicateMainWindowsIfNeeded()
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            Self.sharedAppState?.bringMainWindowToFront()
+            let handled = Self.sharedAppState?.bringMainWindowToFront() ?? false
+            return !handled
         }
+        Self.sharedAppState?.closeDuplicateMainWindowsIfNeeded()
         return true
     }
 

@@ -134,9 +134,9 @@
 
 ---
 
-## 13. macOS Build 27–37 迭代变更总览与 CachyOS 双端对齐清单
+## 13. macOS Build 27–39 迭代变更总览与 CachyOS 双端对齐清单
 
-> 2026-12-11 至 2026-12-12 期间，macOS 端围绕 **通知系统、App 级专注体验、性能/内存/耗电、稳定性 Bug 与全应用 UI 统一** 连续完成了 Build 27–37 迭代；本节系统梳理所有改动及对应的 CachyOS 后续完善方向，供下阶段实现双端体验一致。
+> 2026-12-11 至 2026-12-12 期间，macOS 端围绕 **通知系统、App 级专注体验、性能/内存/耗电、稳定性 Bug 与全应用 UI 统一** 连续完成了 Build 27–39 迭代；本节系统梳理所有改动及对应的 CachyOS 后续完善方向，供下阶段实现双端体验一致。
 
 | 模块 | macOS Build 27–37 核心改动 | 对应 CachyOS 待同步文件 / 模块 |
 | :--- | :--- | :--- |
@@ -147,3 +147,5 @@
 | **5. 课表日/周视图与日程顶栏统一** | 课表日视图与周视图彻底复用同一套顶部表头（`timetableHeaderRow` + `timetableDayHeaderCell`，同左轴双行月份与圆角日期徽章，删除日视图冗余 `<` `>`）；主工具栏移除 `<` `>` 步进按钮，保留「本周 / 今天」胶囊于分段右侧；日程页将「回到今日」与 7 日星期栏同置顶部右侧单行排版；详情 Popover 智能分边贴卡弹出 + `2pt` 选中描边；空待办按钮直开待办模式、日程/待办行悬停反馈 | `apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/timetable/CoursePopover.qml`、`apps/cachyos/ui/toolbar/MainToolbar.qml`、`apps/cachyos/ui/agenda/TodayAgendaView.qml` |
 | **6. 设计系统统一与冗余清理** | 新增 `ClassFlowDesignSystem.swift`（`ClassFlowDesign`、`.classFlowPill`、`.classFlowCard`、`.classFlowInnerRow`、`.classFlowFormCard`、`ClassFlowSheetHeader`、`ClassFlowFormHeader`）；底部悬浮磨砂胶囊导航栏；全主 Tab、弹窗表单、偏好设置与桌面小组件收敛至系统强调色替代局部硬编码 `#FF5A5F`；重做「关于」页动态读版本号；移除 4 个未引用的历史遗留视图并补齐触控板滑动复位与 `.contentShape` 热区 | `apps/cachyos/ui/Theme.qml`、`apps/cachyos/ui/components/*`、`apps/cachyos/ui/dialogs/*`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
 | **7. 数据安全与编辑保真** | `SyncEngine` 修复单双周/分教室时段被误合并并停止保存期破坏性合并；`LocalDatabase` 解码失败自动隔离备份（`database.corrupted.<ts>.json`）；修复待办重复规则丢失、编辑日程重置重复次数/非重复日程污染截止日期、单双周课程回显覆盖、删除重复日程/清空专注历史写墓碑防复活，以及 `WeekCalculator` 非法开学日防崩 | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/storage/LocalDatabase.cpp`、`apps/cachyos/ui/dialogs/CourseEditDialog.qml`、`apps/cachyos/ui/dialogs/ScheduleItemDialog.qml`、`apps/cachyos/ui/dialogs/EntityManagerDialog.qml` |
+| **8. 极低功耗与零冗余重绘（Build 38）** | ① `AppState` 窗口遮挡/隐藏监听并在不可见时停表 60s/1s `TimelineView` 且释放瞬态周缓存；② 禁用菜单栏倒计时即停 ticker（0 唤醒）、夜间/空闲休眠至 6 小时、滚动通知刷新放宽至 4 小时；③ 菜单栏弹窗关闭态零计时唤醒；④ `CoalescingDatabaseWriter.flushAsync()` 消除异步读盘竞态；⑤ `FocusLiveClockView` 与统计图三子视图/悬停局部隔离、`LazyVStack` 全量懒加载、`CourseCardView` `Equatable` 窄切片、去除通用卡片阴影；⑥ 修复专注模式切换未落盘与休息阶段挂钟对齐 | `apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/companion/TrayCompanionPopup.qml`、`apps/cachyos/ui/study/StudyFocusView.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml`、`apps/cachyos/ui/timetable/TimetableGridView.qml` |
+| **9. 单实例防重窗、Canvas 空槽、惰性页签与直浮胶囊（Build 39）** | ① 主场景改为单实例 `Window` + 禁用窗口恢复、Dock 重开单窗门禁、严格过滤已关闭僵尸窗并在主窗激活时回收重复窗，偏好设置统一走原生设置窗（非模态 sheet）防无法关闭；② 课表每列改用单 `Canvas` + 单 `.onContinuousHover` / 点按定位替代 84+ 独立空槽 Button/Popover；③ 主页三标签与设置六分类改为首次访问惰性创建 + 隐藏保活 `ZStack`（切换零卡顿且隐匿页零 `TimelineView` 唤醒）；④ 消除通知/日历设置双次 `usernoted` IPC 与冗余落盘，统计热力图改用 `FastISODate` 纯整数运算；⑤ 移除底部全宽占位条，直接将「日程 / 课程 / 学习」`.regularMaterial` 胶囊悬浮在内容底端（留出 72–76pt 滚动余量） | `apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/components/BottomTabBar.qml`、`apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/settings/SettingsDialog.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml` |

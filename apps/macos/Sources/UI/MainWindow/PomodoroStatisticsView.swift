@@ -24,17 +24,12 @@ public struct PomodoroStatisticsView: View {
         public var id: String { rawValue }
     }
 
-    @State private var selectedTrendPeriod: TrendPeriod = .past7Days
-    @State private var selectedDonutRange: DonutTimeRange = .month
-    @State private var hoveredDayInfo: (dateStr: String, minutes: Int, count: Int)? = nil
-    @State private var hoveredDonutIndex: Int? = nil
-
     public init(appState: AppState) {
         self.appState = appState
     }
 
     // MARK: - Thread-Safe Cached DateFormatters
-    private enum DateFormatters {
+    fileprivate enum DateFormatters {
         static let yyyyMMdd: DateFormatter = {
             let df = DateFormatter()
             df.dateFormat = "yyyy-MM-dd"
@@ -58,10 +53,6 @@ public struct PomodoroStatisticsView: View {
 
     private var calendar: Calendar {
         Calendar.current
-    }
-
-    private var todayDateString: String {
-        DateFormatters.yyyyMMdd.string(from: Date())
     }
 
     // MARK: - Pre-Calculated Analytics Snapshot for 120Hz Fluid Scrolling
@@ -107,45 +98,49 @@ public struct PomodoroStatisticsView: View {
     private func computeAnalytics() -> AnalyticsSnapshot {
         let records = appState.pomodoroRecords
         let tasks = appState.currentSemesterPomodoroTasks
-        let df = DateFormatters.yyyyMMdd
+        let calendar = Calendar.current
         let now = Date()
-        let todayKey = df.string(from: now)
+        let todayComps = calendar.dateComponents([.year, .month, .day], from: now)
+        let todayDayNumber = FastISODate.daysFromCivil(
+            year: todayComps.year ?? 1970,
+            month: todayComps.month ?? 1,
+            day: todayComps.day ?? 1
+        )
 
+        var minutesByDay: [Int: Int] = [:]
         var minutesMap: [String: Int] = [:]
         var countsMap: [String: Int] = [:]
+        minutesByDay.reserveCapacity(records.count)
         minutesMap.reserveCapacity(records.count)
         countsMap.reserveCapacity(records.count)
 
         for rec in records {
-            let key = df.string(from: rec.completedAt)
+            let comps = calendar.dateComponents([.year, .month, .day], from: rec.completedAt)
+            let dayNum = FastISODate.daysFromCivil(
+                year: comps.year ?? 1970,
+                month: comps.month ?? 1,
+                day: comps.day ?? 1
+            )
+            minutesByDay[dayNum, default: 0] += rec.durationMinutes
+            let key = FastISODate.formatDayNumber(dayNum)
             minutesMap[key, default: 0] += rec.durationMinutes
             countsMap[key, default: 0] += 1
         }
 
-        // Streak
+        // Streak using O(1) civil day-number arithmetic
         var streak = 0
-        var checkDate = now
-        let todayMinutes = minutesMap[todayKey] ?? 0
-        if todayMinutes > 0 {
-            streak += 1
-            checkDate = calendar.date(byAdding: .day, value: -1, to: checkDate) ?? checkDate
-        } else {
-            let yesterday = calendar.date(byAdding: .day, value: -1, to: checkDate) ?? checkDate
-            let yKey = df.string(from: yesterday)
-            if (minutesMap[yKey] ?? 0) > 0 {
-                streak += 1
-                checkDate = calendar.date(byAdding: .day, value: -2, to: checkDate) ?? checkDate
-            }
+        var checkDayNumber = todayDayNumber
+        if (minutesByDay[todayDayNumber] ?? 0) > 0 {
+            streak = 1
+            checkDayNumber = todayDayNumber - 1
+        } else if (minutesByDay[todayDayNumber - 1] ?? 0) > 0 {
+            streak = 1
+            checkDayNumber = todayDayNumber - 2
         }
         if streak > 0 {
-            while true {
-                let key = df.string(from: checkDate)
-                if (minutesMap[key] ?? 0) > 0 {
-                    streak += 1
-                    checkDate = calendar.date(byAdding: .day, value: -1, to: checkDate) ?? checkDate
-                } else {
-                    break
-                }
+            while (minutesByDay[checkDayNumber] ?? 0) > 0 {
+                streak += 1
+                checkDayNumber -= 1
             }
         }
 
@@ -158,27 +153,26 @@ public struct PomodoroStatisticsView: View {
         let totTasks = tasks.count
         let pct = totTasks > 0 ? Int(Double(completed) / Double(totTasks) * 100.0) : 0
 
-        // Precompute 24 weeks of Heatmap cells
+        // Precompute 24 weeks of Heatmap cells via FastISODate without per-day DateFormatter/Calendar allocations
         let totalWeeks = 24
-        let currentDayOfWeek = calendar.component(.weekday, from: now)
-        let mondayOffset = (currentDayOfWeek == 1 ? -6 : 2 - currentDayOfWeek)
-        let thisMonday = calendar.date(byAdding: .day, value: mondayOffset, to: now) ?? now
-        let startMonday = calendar.date(byAdding: .weekOfYear, value: -(totalWeeks - 1), to: thisMonday) ?? thisMonday
+        let weekdayISO = FastISODate.weekdayISO(dayNumber: todayDayNumber) // 1 = Mon ... 7 = Sun
+        let thisMondayDayNumber = todayDayNumber - (weekdayISO - 1)
+        let startMondayDayNumber = thisMondayDayNumber - (totalWeeks - 1) * 7
 
         var weeks: [HeatmapWeekItem] = []
         weeks.reserveCapacity(totalWeeks)
 
         for weekOffset in 0..<totalWeeks {
-            guard let weekStartDate = calendar.date(byAdding: .weekOfYear, value: weekOffset, to: startMonday) else { continue }
+            let weekStartDayNumber = startMondayDayNumber + weekOffset * 7
             var days: [HeatmapDayItem] = []
             days.reserveCapacity(7)
             for dayOffset in 0..<7 {
-                guard let date = calendar.date(byAdding: .day, value: dayOffset, to: weekStartDate) else { continue }
-                let key = df.string(from: date)
+                let dayNumber = weekStartDayNumber + dayOffset
+                let key = FastISODate.formatDayNumber(dayNumber)
                 let mins = minutesMap[key] ?? 0
                 let count = countsMap[key] ?? 0
-                let isFuture = date > now
-                let isToday = (key == todayKey)
+                let isFuture = dayNumber > todayDayNumber
+                let isToday = (dayNumber == todayDayNumber)
                 days.append(HeatmapDayItem(
                     dateKey: key,
                     minutes: mins,
@@ -243,77 +237,19 @@ public struct PomodoroStatisticsView: View {
                 )
             }
 
-            // 2. Full-Width Heatmap Card (专注热力图谱)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Text("🧱")
-                        Text("专注热力图谱")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.primary)
-                    }
-
-                    Spacer()
-
-                    // Legend: 少 -> 多
-                    HStack(spacing: 5) {
-                        Text("少")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-
-                        heatCell(level: 0)
-                        heatCell(level: 1)
-                        heatCell(level: 2)
-                        heatCell(level: 3)
-                        heatCell(level: 4)
-
-                        Text("多")
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                // Balanced Heatmap Grid spanning full available container width
-                heatmapGrid
-
-                // Fixed-height Hovered Day Tooltip Bar (prevents vertical layout jumps on hover)
-                HStack(spacing: 8) {
-                    if let info = hoveredDayInfo {
-                        Circle()
-                            .fill(heatColor(for: info.minutes))
-                            .frame(width: 8, height: 8)
-                        Text(info.dateStr)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.primary)
-                        Text("•")
-                            .foregroundColor(.secondary)
-                        Text("专注 \(info.minutes) 分钟（\(info.count) 次专注）")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    } else {
-                        Text("悬停任意方格查看当日专注详情")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary.opacity(0.75))
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.04))
-                )
-            }
-            .classFlowCard()
+            // 2. Full-Width Heatmap Card (专注热力图谱) - Isolated hover scope
+            HeatmapCardSection(weeks: stats.heatmapWeeks)
 
             // 3. Multi-Period Trend (Bar + Line Chart) & Subject Distribution (Donut Chart)
             HStack(alignment: .top, spacing: 16) {
-                // Left Column: Combined Bar + Line Chart
-                focusTrendChartCard
-                    .frame(maxWidth: .infinity)
+                FocusTrendChartSection(
+                    dailyMinutes: stats.dailyMinutes,
+                    dailyCounts: stats.dailyCounts,
+                    dataSignature: stats.totalPomodoros ^ (stats.totalMinutes << 16)
+                )
+                .frame(maxWidth: .infinity)
 
-                // Right Column: Circular Donut Chart
-                subjectDonutChartCard
+                SubjectDonutChartSection(records: appState.pomodoroRecords)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -359,18 +295,79 @@ public struct PomodoroStatisticsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .classFlowCard(cornerRadius: 14, padding: 15)
     }
+}
 
-    // MARK: - Heatmap Grid (Extended 24 Weeks with Month Headers)
+private struct HeatmapCardSection: View {
+    let weeks: [PomodoroStatisticsView.HeatmapWeekItem]
+    @State private var hoveredDayInfo: (dateStr: String, minutes: Int, count: Int)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                HStack(spacing: 6) {
+                    Text("🧱")
+                    Text("专注热力图谱")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.primary)
+                }
+
+                Spacer()
+
+                HStack(spacing: 5) {
+                    Text("少")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+
+                    heatCell(level: 0)
+                    heatCell(level: 1)
+                    heatCell(level: 2)
+                    heatCell(level: 3)
+                    heatCell(level: 4)
+
+                    Text("多")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            heatmapGrid
+
+            HStack(spacing: 8) {
+                if let info = hoveredDayInfo {
+                    Circle()
+                        .fill(heatColor(for: info.minutes))
+                        .frame(width: 8, height: 8)
+                    Text(info.dateStr)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.primary)
+                    Text("•")
+                        .foregroundColor(.secondary)
+                    Text("专注 \(info.minutes) 分钟（\(info.count) 次专注）")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                } else {
+                    Text("悬停任意方格查看当日专注详情")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary.opacity(0.75))
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
+        }
+        .classFlowCard()
+    }
 
     private var heatmapGrid: some View {
-        let daysPerWeek = 7
         let weekDaysLabels = ["一", "二", "三", "四", "五", "六", "日"]
-        let weeks = currentAnalytics.heatmapWeeks
 
         return HStack(alignment: .top, spacing: 8) {
-            // Y-Axis Weekday Labels
             VStack(spacing: 5) {
-                ForEach(0..<daysPerWeek, id: \.self) { dayIndex in
+                ForEach(0..<7, id: \.self) { dayIndex in
                     Text(weekDaysLabels[dayIndex])
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundColor(.secondary.opacity(0.75))
@@ -379,7 +376,6 @@ public struct PomodoroStatisticsView: View {
             }
             .padding(.top, 2)
 
-            // Grid of Columns (24 Weeks)
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
@@ -395,7 +391,9 @@ public struct PomodoroStatisticsView: View {
                                         )
                                         .onHover { isHovered in
                                             if isHovered && !day.isFuture {
-                                                hoveredDayInfo = (day.dateKey, day.minutes, day.count)
+                                                if hoveredDayInfo?.dateStr != day.dateKey {
+                                                    hoveredDayInfo = (day.dateKey, day.minutes, day.count)
+                                                }
                                             } else if !isHovered && hoveredDayInfo?.dateStr == day.dateKey {
                                                 hoveredDayInfo = nil
                                             }
@@ -420,16 +418,11 @@ public struct PomodoroStatisticsView: View {
 
     private func heatColor(for minutes: Int) -> Color {
         switch heatLevel(for: minutes) {
-        case 0:
-            return Color.primary.opacity(0.05)
-        case 1:
-            return Color.accentColor.opacity(0.32)
-        case 2:
-            return Color.accentColor.opacity(0.58)
-        case 3:
-            return Color.accentColor.opacity(0.82)
-        default:
-            return Color.accentColor
+        case 0: return Color.primary.opacity(0.05)
+        case 1: return Color.accentColor.opacity(0.32)
+        case 2: return Color.accentColor.opacity(0.58)
+        case 3: return Color.accentColor.opacity(0.82)
+        default: return Color.accentColor
         }
     }
 
@@ -438,8 +431,15 @@ public struct PomodoroStatisticsView: View {
             .fill(heatColor(for: level == 0 ? 0 : (level == 1 ? 20 : (level == 2 ? 40 : (level == 3 ? 80 : 150)))))
             .frame(width: 10, height: 10)
     }
+}
 
-    // MARK: - Combined Bar + Line Trend Chart Card
+private struct FocusTrendChartSection: View {
+    let dailyMinutes: [String: Int]
+    let dailyCounts: [String: Int]
+    let dataSignature: Int
+
+    @State private var selectedTrendPeriod: PomodoroStatisticsView.TrendPeriod = .past7Days
+    @State private var cachedPoints: [TrendDataPoint] = []
 
     private struct TrendDataPoint: Identifiable {
         let id: String
@@ -449,9 +449,12 @@ public struct PomodoroStatisticsView: View {
         let isCurrent: Bool
     }
 
-    private var focusTrendChartCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header with Period Picker
+    var body: some View {
+        let dataPoints = cachedPoints
+        let maxMinutes = max(60, dataPoints.map { $0.minutes }.max() ?? 60)
+        let maxCount = max(4, dataPoints.map { $0.count }.max() ?? 4)
+
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("专注趋势洞察")
                     .font(.system(size: 15, weight: .bold))
@@ -460,7 +463,7 @@ public struct PomodoroStatisticsView: View {
                 Spacer()
 
                 Picker("", selection: $selectedTrendPeriod) {
-                    ForEach(TrendPeriod.allCases) { period in
+                    ForEach(PomodoroStatisticsView.TrendPeriod.allCases) { period in
                         Text(period.rawValue).tag(period)
                     }
                 }
@@ -469,23 +472,15 @@ public struct PomodoroStatisticsView: View {
                 .frame(width: 210)
             }
 
-            let dataPoints = getTrendPoints(for: selectedTrendPeriod)
-            let maxMinutes = max(60, dataPoints.map { $0.minutes }.max() ?? 60)
-            let maxCount = max(4, dataPoints.map { $0.count }.max() ?? 4)
-
-            // Combined Bar + Line Chart Canvas
             ZStack(alignment: .bottom) {
-                // 1. Bars Canvas
                 HStack(alignment: .bottom, spacing: selectedTrendPeriod == .past7Days ? 14 : 8) {
                     ForEach(dataPoints) { point in
                         VStack(spacing: 5) {
-                            // Value top label
                             Text(point.minutes > 0 ? "\(point.minutes)m" : "")
                                 .font(.system(size: 9, weight: .bold, design: .rounded))
                                 .foregroundColor(point.isCurrent ? .accentColor : .secondary)
                                 .frame(height: 12)
 
-                            // Bar
                             GeometryReader { barProxy in
                                 let barHeight = CGFloat(point.minutes) / CGFloat(maxMinutes) * (barProxy.size.height - 4)
                                 VStack {
@@ -501,7 +496,6 @@ public struct PomodoroStatisticsView: View {
                             }
                             .frame(height: 110)
 
-                            // X-axis label
                             Text(point.label)
                                 .font(.system(size: 10, weight: point.isCurrent ? .bold : .medium))
                                 .foregroundColor(point.isCurrent ? .accentColor : .secondary)
@@ -511,7 +505,6 @@ public struct PomodoroStatisticsView: View {
                     }
                 }
 
-                // 2. Trend Line Overlay (Overlaying session count trend)
                 GeometryReader { lineProxy in
                     let w = lineProxy.size.width
                     let h = lineProxy.size.height - 20
@@ -537,7 +530,6 @@ public struct PomodoroStatisticsView: View {
                             style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round, dash: [4, 3])
                         )
 
-                        // Data dots on line
                         ForEach(Array(dataPoints.enumerated()), id: \.offset) { index, point in
                             let x = stepX * CGFloat(index) + stepX / 2
                             let ratio = CGFloat(point.count) / CGFloat(maxCount)
@@ -554,7 +546,6 @@ public struct PomodoroStatisticsView: View {
             }
             .frame(height: 155)
 
-            // Legend Footer
             HStack(spacing: 16) {
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 2)
@@ -579,24 +570,31 @@ public struct PomodoroStatisticsView: View {
             .padding(.top, 4)
         }
         .classFlowCard()
+        .onAppear { rebuildPoints() }
+        .onChange(of: selectedTrendPeriod) { _, _ in rebuildPoints() }
+        .onChange(of: dataSignature) { _, _ in rebuildPoints() }
     }
 
-    private func getTrendPoints(for period: TrendPeriod) -> [TrendDataPoint] {
-        let dfDay = DateFormatters.yyyyMMdd
+    private func rebuildPoints() {
+        cachedPoints = computeTrendPoints(for: selectedTrendPeriod)
+    }
+
+    private func computeTrendPoints(for period: PomodoroStatisticsView.TrendPeriod) -> [TrendDataPoint] {
+        let cal = Calendar.current
+        let dfDay = PomodoroStatisticsView.DateFormatters.yyyyMMdd
         let now = Date()
-        let todayKey = todayDateString
-        let data = currentAnalytics
+        let todayKey = dfDay.string(from: now)
 
         switch period {
         case .past7Days:
             var points: [TrendDataPoint] = []
-            let dfLabel = DateFormatters.weekdayShort
+            let dfLabel = PomodoroStatisticsView.DateFormatters.weekdayShort
 
             for i in (0..<7).reversed() {
-                if let d = calendar.date(byAdding: .day, value: -i, to: now) {
+                if let d = cal.date(byAdding: .day, value: -i, to: now) {
                     let key = dfDay.string(from: d)
-                    let mins = data.dailyMinutes[key] ?? 0
-                    let count = data.dailyCounts[key] ?? 0
+                    let mins = dailyMinutes[key] ?? 0
+                    let count = dailyCounts[key] ?? 0
                     let label = dfLabel.string(from: d).replacingOccurrences(of: "周", with: "")
                     points.append(TrendDataPoint(
                         id: key,
@@ -611,22 +609,20 @@ public struct PomodoroStatisticsView: View {
 
         case .weekly:
             var points: [TrendDataPoint] = []
-            // Past 8 Calendar Weeks (strict Monday–Sunday buckets)
-            let todayWeekday = calendar.component(.weekday, from: now)
+            let todayWeekday = cal.component(.weekday, from: now)
             let mondayOffset = (todayWeekday == 1 ? -6 : 2 - todayWeekday)
-            let thisMonday = calendar.date(byAdding: .day, value: mondayOffset, to: now) ?? now
+            let thisMonday = cal.date(byAdding: .day, value: mondayOffset, to: now) ?? now
             for w in (0..<8).reversed() {
-                if let weekStart = calendar.date(byAdding: .weekOfYear, value: -w, to: thisMonday) {
-                    let weekNum = calendar.component(.weekOfYear, from: weekStart)
+                if let weekStart = cal.date(byAdding: .weekOfYear, value: -w, to: thisMonday) {
+                    let weekNum = cal.component(.weekOfYear, from: weekStart)
                     var totalMins = 0
                     var totalSessions = 0
 
-                    // Sum Monday through Sunday of this calendar week
                     for dayOffset in 0..<7 {
-                        if let d = calendar.date(byAdding: .day, value: dayOffset, to: weekStart) {
+                        if let d = cal.date(byAdding: .day, value: dayOffset, to: weekStart) {
                             let key = dfDay.string(from: d)
-                            totalMins += data.dailyMinutes[key] ?? 0
-                            totalSessions += data.dailyCounts[key] ?? 0
+                            totalMins += dailyMinutes[key] ?? 0
+                            totalSessions += dailyCounts[key] ?? 0
                         }
                     }
 
@@ -643,24 +639,21 @@ public struct PomodoroStatisticsView: View {
 
         case .monthly:
             var points: [TrendDataPoint] = []
-            let dfMonth = DateFormatters.monthOnly
+            let dfMonth = PomodoroStatisticsView.DateFormatters.monthOnly
 
-            // Past 6 Months
             for m in (0..<6).reversed() {
-                if let monthDate = calendar.date(byAdding: .month, value: -m, to: now) {
+                if let monthDate = cal.date(byAdding: .month, value: -m, to: now) {
                     let mLabel = dfMonth.string(from: monthDate)
-                    let year = calendar.component(.year, from: monthDate)
-                    let month = calendar.component(.month, from: monthDate)
+                    let year = cal.component(.year, from: monthDate)
+                    let month = cal.component(.month, from: monthDate)
                     let prefix = String(format: "%04d-%02d", year, month)
 
                     var totalMins = 0
                     var totalSessions = 0
 
-                    for (dateStr, mins) in data.dailyMinutes {
-                        if dateStr.hasPrefix(prefix) {
-                            totalMins += mins
-                            totalSessions += data.dailyCounts[dateStr] ?? 0
-                        }
+                    for (dateStr, mins) in dailyMinutes where dateStr.hasPrefix(prefix) {
+                        totalMins += mins
+                        totalSessions += dailyCounts[dateStr] ?? 0
                     }
 
                     points.append(TrendDataPoint(
@@ -675,8 +668,15 @@ public struct PomodoroStatisticsView: View {
             return points
         }
     }
+}
 
-    // MARK: - Circular Donut Chart Card (圆形环状饼图)
+private struct SubjectDonutChartSection: View {
+    let records: [PomodoroRecord]
+
+    @State private var selectedDonutRange: PomodoroStatisticsView.DonutTimeRange = .month
+    @State private var hoveredDonutIndex: Int? = nil
+    @State private var cachedSlices: [CourseSliceItem] = []
+    @State private var cachedTotalMinutes: Int = 0
 
     private struct CourseSliceItem: Identifiable {
         let id: String
@@ -688,7 +688,7 @@ public struct PomodoroStatisticsView: View {
         let endAngle: Angle
     }
 
-    private var subjectDonutChartCard: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("学科投入环形分布")
@@ -697,7 +697,7 @@ public struct PomodoroStatisticsView: View {
                 Spacer()
 
                 Picker("", selection: $selectedDonutRange) {
-                    ForEach(DonutTimeRange.allCases) { r in
+                    ForEach(PomodoroStatisticsView.DonutTimeRange.allCases) { r in
                         Text(r.rawValue).tag(r)
                     }
                 }
@@ -706,11 +706,7 @@ public struct PomodoroStatisticsView: View {
                 .frame(width: 230)
             }
 
-            let slices = courseDonutSlices()
-            let filteredRecords = filteredRecordsForDonut()
-            let filteredTotalMinutes = filteredRecords.reduce(0) { $0 + $1.durationMinutes }
-
-            if slices.isEmpty {
+            if cachedSlices.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.pie.fill")
                         .font(.system(size: 32))
@@ -725,9 +721,8 @@ public struct PomodoroStatisticsView: View {
                 .frame(maxWidth: .infinity, minHeight: 180)
             } else {
                 HStack(spacing: 18) {
-                    // 1. Donut Ring View
                     ZStack {
-                        ForEach(Array(slices.enumerated()), id: \.element.id) { index, slice in
+                        ForEach(Array(cachedSlices.enumerated()), id: \.element.id) { index, slice in
                             DonutSlice(
                                 startAngle: slice.startAngle,
                                 endAngle: slice.endAngle,
@@ -735,13 +730,12 @@ public struct PomodoroStatisticsView: View {
                             )
                             .fill(slice.color)
                             .scaleEffect(hoveredDonutIndex == index ? 1.05 : 1.0)
-                            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hoveredDonutIndex)
+                            .animation(.easeOut(duration: 0.12), value: hoveredDonutIndex)
                         }
 
-                        // Center Hole Information
                         VStack(spacing: 2) {
-                            if let hIdx = hoveredDonutIndex, hIdx < slices.count {
-                                let item = slices[hIdx]
+                            if let hIdx = hoveredDonutIndex, hIdx < cachedSlices.count {
+                                let item = cachedSlices[hIdx]
                                 Text(item.name)
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundColor(.primary)
@@ -756,7 +750,7 @@ public struct PomodoroStatisticsView: View {
                                 Text("总投入")
                                     .font(.system(size: 10, weight: .medium))
                                     .foregroundColor(.secondary)
-                                Text(String(format: "%.1f", Double(filteredTotalMinutes) / 60.0))
+                                Text(String(format: "%.1f", Double(cachedTotalMinutes) / 60.0))
                                     .font(.system(size: 18, weight: .bold, design: .rounded))
                                     .foregroundColor(.primary)
                                 Text("小时")
@@ -771,15 +765,16 @@ public struct PomodoroStatisticsView: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let loc):
-                            updateHoveredSlice(at: loc, size: CGSize(width: 140, height: 140), slices: slices)
+                            updateHoveredSlice(at: loc, size: CGSize(width: 140, height: 140))
                         case .ended:
-                            hoveredDonutIndex = nil
+                            if hoveredDonutIndex != nil {
+                                hoveredDonutIndex = nil
+                            }
                         }
                     }
 
-                    // 2. Legend List
                     VStack(alignment: .leading, spacing: 7) {
-                        ForEach(Array(slices.prefix(5).enumerated()), id: \.element.id) { index, slice in
+                        ForEach(Array(cachedSlices.prefix(5).enumerated()), id: \.element.id) { index, slice in
                             HStack(spacing: 7) {
                                 Circle()
                                     .fill(slice.color)
@@ -803,7 +798,10 @@ public struct PomodoroStatisticsView: View {
                             .padding(.vertical, 2)
                             .contentShape(Rectangle())
                             .onHover { isHovered in
-                                hoveredDonutIndex = isHovered ? index : nil
+                                let target = isHovered ? index : nil
+                                if hoveredDonutIndex != target {
+                                    hoveredDonutIndex = target
+                                }
                             }
                         }
                     }
@@ -813,9 +811,12 @@ public struct PomodoroStatisticsView: View {
             }
         }
         .classFlowCard()
+        .onAppear { rebuildDonut() }
+        .onChange(of: selectedDonutRange) { _, _ in rebuildDonut() }
+        .onChange(of: records) { _, _ in rebuildDonut() }
     }
 
-    private func updateHoveredSlice(at location: CGPoint, size: CGSize, slices: [CourseSliceItem]) {
+    private func updateHoveredSlice(at location: CGPoint, size: CGSize) {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         let dx = location.x - center.x
         let dy = location.y - center.y
@@ -823,57 +824,52 @@ public struct PomodoroStatisticsView: View {
         let innerRadius = (min(size.width, size.height) / 2) * 0.62
         let outerRadius = (min(size.width, size.height) / 2) + 6
 
-        // Must be within the donut ring
         guard radius >= innerRadius && radius <= outerRadius else {
-            hoveredDonutIndex = nil
+            if hoveredDonutIndex != nil { hoveredDonutIndex = nil }
             return
         }
 
-        // Angle in degrees (-180 to 180)
         let rad = atan2(dy, dx)
         var deg = rad * 180.0 / .pi
-        // Normalize: top (12 o'clock) is -90 degrees
         if deg < -90.0 {
             deg += 360.0
         }
 
-        for (index, slice) in slices.enumerated() {
-            let s = slice.startAngle.degrees
-            let e = slice.endAngle.degrees
-            if deg >= s && deg < e {
-                hoveredDonutIndex = index
-                return
+        var matchIndex: Int? = nil
+        for (index, slice) in cachedSlices.enumerated() {
+            if deg >= slice.startAngle.degrees && deg < slice.endAngle.degrees {
+                matchIndex = index
+                break
             }
         }
-        hoveredDonutIndex = nil
+        if hoveredDonutIndex != matchIndex {
+            hoveredDonutIndex = matchIndex
+        }
     }
 
-    private func filteredRecordsForDonut() -> [PomodoroRecord] {
+    private func rebuildDonut() {
+        hoveredDonutIndex = nil
         let now = Date()
-        return appState.pomodoroRecords.filter { rec in
+        let filtered = records.filter { rec in
             let elapsed = now.timeIntervalSince(rec.completedAt)
             switch selectedDonutRange {
-            case .week:
-                return elapsed >= 0 && elapsed < 7 * 86400
-            case .month:
-                return elapsed >= 0 && elapsed < 30 * 86400
-            case .year:
-                return elapsed >= 0 && elapsed < 365 * 86400
-            case .all:
-                return true
+            case .week: return elapsed >= 0 && elapsed < 7 * 86400
+            case .month: return elapsed >= 0 && elapsed < 30 * 86400
+            case .year: return elapsed >= 0 && elapsed < 365 * 86400
+            case .all: return true
             }
         }
-    }
 
-    private func courseDonutSlices() -> [CourseSliceItem] {
-        let records = filteredRecordsForDonut()
         var map: [String: Int] = [:]
-        for rec in records {
+        var totalMins = 0
+        for rec in filtered {
             let name = rec.courseName ?? rec.tag
             map[name, default: 0] += rec.durationMinutes
+            totalMins += rec.durationMinutes
         }
-        let total = max(1, records.reduce(0) { $0 + $1.durationMinutes })
+        cachedTotalMinutes = totalMins
 
+        let total = max(1, totalMins)
         let colors: [Color] = [
             .accentColor,
             Color(hex: "#5B7FB5"),
@@ -885,27 +881,24 @@ public struct PomodoroStatisticsView: View {
 
         var slices: [CourseSliceItem] = []
         var currentAngle: Double = -90.0
-        var idx = 0
-
-        for (name, mins) in map.sorted(by: { $0.value > $1.value }) {
-            let pct = Double(mins) / Double(total)
+        for (idx, entry) in map.sorted(by: { $0.value > $1.value }).enumerated() {
+            let pct = Double(entry.value) / Double(total)
             let angleDelta = pct * 360.0
             let start = Angle(degrees: currentAngle)
             let end = Angle(degrees: currentAngle + angleDelta)
             currentAngle += angleDelta
 
             slices.append(CourseSliceItem(
-                id: name,
-                name: name,
-                minutes: mins,
+                id: entry.key,
+                name: entry.key,
+                minutes: entry.value,
                 percentage: pct,
                 color: colors[idx % colors.count],
                 startAngle: start,
                 endAngle: end
             ))
-            idx += 1
         }
-        return slices
+        cachedSlices = slices
     }
 }
 

@@ -10,6 +10,7 @@ public struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedCategory: String = "general"
+    @State private var visitedCategories: Set<String> = ["general"]
     @State private var copiedDiagnostics: Bool = false
     @State private var isConfirmingClearHistory: Bool = false
 
@@ -38,6 +39,7 @@ public struct SettingsView: View {
                     let isSelected = (selectedCategory == cat.id)
 
                     Button(action: {
+                        visitedCategories.insert(cat.id)
                         selectedCategory = cat.id
                     }) {
                         HStack(spacing: 5) {
@@ -64,24 +66,27 @@ public struct SettingsView: View {
 
             Divider()
 
-            // 3. Tab Content — Form-based tabs own their own native scroll container directly
-            //    to avoid nested NSScrollView layout thrashing on macOS.
-            Group {
-                switch selectedCategory {
-                case "general":
+            // 3. Lazy keep-alive tab host — avoids destroying/rebuilding Form NSScrollView hierarchies on switch
+            ZStack {
+                lazyCategory("general") {
                     ScrollView {
                         generalCategoryView
                             .padding(20)
                     }
-                case "ai":
+                }
+                lazyCategory("ai") {
                     AISettingsTab(appState: appState)
-                case "calendar":
+                }
+                lazyCategory("calendar") {
                     CalendarSettingsTab(appState: appState)
-                case "notifications":
+                }
+                lazyCategory("notifications") {
                     NotificationSettingsTab(appState: appState)
-                case "sync":
+                }
+                lazyCategory("sync") {
                     SyncSettingsTab(appState: appState)
-                default:
+                }
+                lazyCategory("about") {
                     ScrollView {
                         aboutCategoryView
                             .padding(20)
@@ -98,6 +103,18 @@ public struct SettingsView: View {
             }
         } message: {
             Text("将清空全部 \(appState.pomodoroRecords.count) 条专注记录并同步至云端，此操作无法撤销。")
+        }
+    }
+
+    @ViewBuilder
+    private func lazyCategory<Content: View>(_ id: String, @ViewBuilder content: () -> Content) -> some View {
+        let isActive = (selectedCategory == id)
+        if visitedCategories.contains(id) || isActive {
+            content()
+                .opacity(isActive ? 1 : 0)
+                .allowsHitTesting(isActive)
+                .accessibilityHidden(!isActive)
+                .zIndex(isActive ? 1 : 0)
         }
     }
 

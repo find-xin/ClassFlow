@@ -34,55 +34,51 @@ public struct WakeUpTabBar: View {
     }
 
     public var body: some View {
-        HStack {
-            HStack(spacing: 6) {
-                ForEach(tabs, id: \.id) { tab in
-                    let isSelected = (selectedTab == tab.id)
-                    let isHovered = (hoveredTabId == tab.id)
+        HStack(spacing: 6) {
+            ForEach(tabs, id: \.id) { tab in
+                let isSelected = (selectedTab == tab.id)
+                let isHovered = (hoveredTabId == tab.id)
 
-                    Button(action: {
-                        selectedTab = tab.id
-                        onTabSelected(tab.id)
-                    }) {
-                        VStack(spacing: 3) {
-                            Text(tab.name)
-                                .font(.system(size: 13, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(isSelected ? .accentColor : (isHovered ? .primary : .secondary))
+                Button(action: {
+                    selectedTab = tab.id
+                    onTabSelected(tab.id)
+                }) {
+                    VStack(spacing: 3) {
+                        Text(tab.name)
+                            .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                            .foregroundColor(isSelected ? .accentColor : (isHovered ? .primary : .secondary))
 
-                            Capsule()
-                                .fill(isSelected ? Color.accentColor : Color.clear)
-                                .frame(width: 16, height: 2.5)
-                        }
-                        .padding(.horizontal, 18)
-                        .frame(height: 32)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    isSelected
-                                        ? Color.accentColor.opacity(0.14)
-                                        : (isHovered ? Color.primary.opacity(0.06) : Color.clear)
-                                )
-                        )
-                        .contentShape(Capsule())
+                        Capsule()
+                            .fill(isSelected ? Color.accentColor : Color.clear)
+                            .frame(width: 16, height: 2.5)
                     }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in
-                        hoveredTabId = hovering ? tab.id : (hoveredTabId == tab.id ? nil : hoveredTabId)
-                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 32)
+                    .background(
+                        Capsule()
+                            .fill(
+                                isSelected
+                                    ? Color.accentColor.opacity(0.14)
+                                    : (isHovered ? Color.primary.opacity(0.06) : Color.clear)
+                            )
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredTabId = hovering ? tab.id : (hoveredTabId == tab.id ? nil : hoveredTabId)
                 }
             }
-            .padding(4)
-            .background(
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-                    )
-                    .shadow(color: Color.black.opacity(0.10), radius: 10, y: 3)
-            )
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 2)
+        .padding(4)
+        .background(
+            Capsule()
+                .fill(.regularMaterial)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+                )
+                .shadow(color: Color.black.opacity(0.14), radius: 12, y: 4)
+        )
     }
 }

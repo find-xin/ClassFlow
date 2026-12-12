@@ -99,7 +99,6 @@ public extension View {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
                     )
-                    .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
             )
     }
 
