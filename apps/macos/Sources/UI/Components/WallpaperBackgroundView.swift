@@ -9,8 +9,9 @@ final class WallpaperImageCache {
 
     init() { cache.countLimit = 1 }
 
-    func image(for path: String) -> NSImage? {
-        let key = path as NSString
+    func image(for path: String, maxPixelSize: Int = 4096) -> NSImage? {
+        let clampedMax = max(512, min(4096, maxPixelSize))
+        let key = "\(path)#\(clampedMax)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
@@ -19,7 +20,7 @@ final class WallpaperImageCache {
         let thumbnailOptions = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4096,
+            kCGImageSourceThumbnailMaxPixelSize: clampedMax,
             kCGImageSourceShouldCacheImmediately: true
         ] as CFDictionary
         let img: NSImage
@@ -43,51 +44,74 @@ final class WallpaperImageCache {
 /// Renders seamless, aesthetic wallpapers inspired by WakeUp's signature palettes (Image 3).
 /// Uses strict GeometryReader clipping to guarantee that custom wallpaper images never expand
 /// the window's layout size or distort columns in small window mode.
-public struct WallpaperBackgroundView: View {
-    public let settings: AppSettings
+public struct WallpaperBackgroundView: View, Equatable {
+    private let usePureColorBackground: Bool
+    private let customBackgroundPath: String?
+    private let wallpaperPreset: String
+    private let themeMode: String
 
     @Environment(\.colorScheme) private var colorScheme
 
     public init(settings: AppSettings) {
-        self.settings = settings
+        self.usePureColorBackground = settings.usePureColorBackground
+        self.customBackgroundPath = settings.customBackgroundPath
+        self.wallpaperPreset = settings.wallpaperPreset
+        self.themeMode = settings.themeMode
+    }
+
+    public nonisolated static func == (lhs: WallpaperBackgroundView, rhs: WallpaperBackgroundView) -> Bool {
+        lhs.usePureColorBackground == rhs.usePureColorBackground &&
+        lhs.customBackgroundPath == rhs.customBackgroundPath &&
+        lhs.wallpaperPreset == rhs.wallpaperPreset &&
+        lhs.themeMode == rhs.themeMode
     }
 
     private var isDarkMode: Bool {
-        settings.themeMode == "dark" || (settings.themeMode == "system" && colorScheme == .dark)
+        themeMode == "dark" || (themeMode == "system" && colorScheme == .dark)
+    }
+
+    private static var displayMaxPixelSize: Int {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return 1920 }
+        let scale = max(1.0, screen.backingScaleFactor)
+        let longest = Int(max(screen.frame.width, screen.frame.height) * scale)
+        // Cap at 2048px to halve decoded RGBA bitmap memory (~16MB vs ~33MB) behind frosted surfaces.
+        return max(1280, min(2048, longest))
     }
 
     public var body: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width
-            let h = proxy.size.height
-
-            ZStack {
-                if settings.usePureColorBackground {
-                    (isDarkMode ? Color(hex: "#0E1117") : Color(nsColor: .windowBackgroundColor))
-                } else if let customPath = settings.customBackgroundPath,
-                          let nsImage = WallpaperImageCache.shared.image(for: customPath) {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: w, height: h)
-                        .clipped()
-                        .overlay(Color.black.opacity(isDarkMode ? 0.55 : 0.12))
-                } else {
-                    presetGradient(for: settings.wallpaperPreset)
-                        .frame(width: w, height: h)
-                }
-
-                // Safety baseboard: only applied for custom photo wallpapers to preserve text contrast
-                if !settings.usePureColorBackground && settings.customBackgroundPath != nil {
-                    Rectangle()
-                        .fill(Color.black.opacity(isDarkMode ? 0.35 : 0.08))
-                        .frame(width: w, height: h)
-                }
+        Group {
+            if usePureColorBackground {
+                isDarkMode ? Color(hex: "#0E1117") : Color(nsColor: .windowBackgroundColor)
+            } else if let customPath = customBackgroundPath,
+                      let nsImage = WallpaperImageCache.shared.image(for: customPath, maxPixelSize: Self.displayMaxPixelSize) {
+                Color.clear
+                    .overlay(
+                        Image(nsImage: nsImage)
+                            .resizable()
+                            .scaledToFill()
+                    )
+                    .clipped()
+                    .overlay(Color.black.opacity(isDarkMode ? 0.50 : 0.14))
+            } else {
+                presetGradient(for: wallpaperPreset)
             }
-            .frame(width: w, height: h)
-            .clipped()
         }
         .ignoresSafeArea()
+        .onAppear {
+            clearWallpaperCacheIfUnused()
+        }
+        .onChange(of: customBackgroundPath) { _, _ in
+            clearWallpaperCacheIfUnused()
+        }
+        .onChange(of: usePureColorBackground) { _, _ in
+            clearWallpaperCacheIfUnused()
+        }
+    }
+
+    private func clearWallpaperCacheIfUnused() {
+        if usePureColorBackground || customBackgroundPath == nil {
+            WallpaperImageCache.shared.clearCache()
+        }
     }
 
     @ViewBuilder
@@ -152,7 +176,7 @@ public struct WallpaperBackgroundView: View {
         switch preset {
         case "aurora":
             LinearGradient(
-                colors: [Color(hex: "#1A2238"), Color(hex: "#283C63"), Color(hex: "#1B998B")],
+                colors: [Color(hex: "#C5D7F2"), Color(hex: "#D5E6F5"), Color(hex: "#BFEAE2")],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -176,7 +200,7 @@ public struct WallpaperBackgroundView: View {
             )
         case "midnight":
             LinearGradient(
-                colors: [Color(hex: "#151821"), Color(hex: "#1E2433"), Color(hex: "#11141B")],
+                colors: [Color(hex: "#D0D7E5"), Color(hex: "#E1E6F0"), Color(hex: "#C7D0E0")],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )

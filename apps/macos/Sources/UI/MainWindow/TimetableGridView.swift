@@ -12,6 +12,8 @@ public struct TimetableGridView: View {
     public let displayMode: AppState.TimetableDisplayMode
     public let selectedDayOfWeek: Int
     public let settings: AppSettings
+    public let hasAnyCoursesInSemester: Bool
+    public let isViewingCurrentWeek: Bool
     public let onSelectOccurrence: (TimelineItem) -> Void
     public let onSelectDayOfWeek: ((Int) -> Void)?
     public let onAddCourseAt: ((Int, Int) -> Void)?
@@ -22,9 +24,13 @@ public struct TimetableGridView: View {
     public let onPreviousDay: (() -> Void)?
     public let onNextDay: (() -> Void)?
     public let onToday: (() -> Void)?
+    public let selectedOccurrenceId: String?
+    public let onDismissSelection: (() -> Void)?
+    public let popoverContent: ((TimelineItem) -> AnyView)?
 
     private let periodSpacing: CGFloat = 4
     private let dayNames = ["一", "二", "三", "四", "五", "六", "日"]
+    @State private var hoveredHeaderDay: Int? = nil
 
     public init(
         semester: Semester,
@@ -34,6 +40,8 @@ public struct TimetableGridView: View {
         displayMode: AppState.TimetableDisplayMode = .week,
         selectedDayOfWeek: Int = 1,
         settings: AppSettings = AppSettings(),
+        hasAnyCoursesInSemester: Bool = false,
+        isViewingCurrentWeek: Bool = true,
         onSelectOccurrence: @escaping (TimelineItem) -> Void = { _ in },
         onSelectDayOfWeek: ((Int) -> Void)? = nil,
         onAddCourseAt: ((Int, Int) -> Void)? = nil,
@@ -43,7 +51,10 @@ public struct TimetableGridView: View {
         onNextWeek: (() -> Void)? = nil,
         onPreviousDay: (() -> Void)? = nil,
         onNextDay: (() -> Void)? = nil,
-        onToday: (() -> Void)? = nil
+        onToday: (() -> Void)? = nil,
+        selectedOccurrenceId: String? = nil,
+        onDismissSelection: (() -> Void)? = nil,
+        popoverContent: ((TimelineItem) -> AnyView)? = nil
     ) {
         self.semester = semester
         self.occurrences = occurrences
@@ -52,6 +63,8 @@ public struct TimetableGridView: View {
         self.displayMode = displayMode
         self.selectedDayOfWeek = selectedDayOfWeek
         self.settings = settings
+        self.hasAnyCoursesInSemester = hasAnyCoursesInSemester
+        self.isViewingCurrentWeek = isViewingCurrentWeek
         self.onSelectOccurrence = onSelectOccurrence
         self.onSelectDayOfWeek = onSelectDayOfWeek
         self.onAddCourseAt = onAddCourseAt
@@ -62,6 +75,9 @@ public struct TimetableGridView: View {
         self.onPreviousDay = onPreviousDay
         self.onNextDay = onNextDay
         self.onToday = onToday
+        self.selectedOccurrenceId = selectedOccurrenceId
+        self.onDismissSelection = onDismissSelection
+        self.popoverContent = popoverContent
     }
 
     public var visibleDays: [Int] {
@@ -85,10 +101,12 @@ public struct TimetableGridView: View {
     }
 
     private var currentMonthComponents: (String, String) {
-        guard let first = dateStrings.first, let month = first.split(separator: "-").dropFirst().first else {
+        let sourceDate = (displayMode == .day && !selectedDayDateString.isEmpty)
+            ? selectedDayDateString
+            : (dateStrings.first ?? "")
+        guard let month = sourceDate.split(separator: "-").dropFirst().first, let mInt = Int(month) else {
             return ("\(Calendar.current.component(.month, from: Date()))", "月")
         }
-        let mInt = Int(month) ?? 1
         return ("\(mInt)", "月")
     }
 
@@ -283,92 +301,102 @@ public struct TimetableGridView: View {
             let sections = effectiveSections
             let totalSections = max(1, sections.count)
             let totalSpacingY = CGFloat(max(0, totalSections - 1)) * periodSpacing
-            let headerOverhead: CGFloat = displayMode == .day ? 64 : 58
+            let headerOverhead: CGFloat = 58
             let gridAvailableHeight = max(0, availableHeight - headerOverhead - totalSpacingY)
             let computedPeriodHeight = (availableHeight > 100) ? floor(gridAvailableHeight / CGFloat(totalSections)) : CGFloat(settings.gridHeight)
             let dynamicPeriodHeight = max(CGFloat(settings.gridHeight), computedPeriodHeight)
 
-            ScrollView([.vertical, .horizontal], showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    // 1. Header (Week View: Multi-day Row; Day View: Single-day Navigation Ribbon)
-                    if displayMode == .day {
-                        dayViewHeader(axisWidth: axisWidth, availableWidth: availableWidth)
-                    } else {
-                        dayHeaderRow(axisWidth: axisWidth, columnWidth: columnWidth)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                // 1. Unified Pinned Header shared by both Week View and Day View (zero mode-switch jump)
+                timetableHeaderRow(axisWidth: axisWidth, columnWidth: columnWidth)
 
-                    // 1.5 All-Day Banner Row (Native Mac / Google Calendar style)
-                    allDayRow(axisWidth: axisWidth, columnWidth: columnWidth)
+                // 1.5 Pinned All-Day Banner Row
+                allDayRow(axisWidth: axisWidth, columnWidth: columnWidth)
 
-                    // 2. Main Timetable Canvas
-                    let itemsByDay: [Int: [TimelineItem]] = {
-                        var grouped: [Int: [TimelineItem]] = [:]
-                        for item in occurrences where !item.isAllDay {
-                            grouped[item.dayOfWeek, default: []].append(item)
-                        }
-                        return grouped
-                    }()
+                // 2. Vertically Scrollable Timetable Canvas with native macOS scroll indicator
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: true) {
+                        let itemsByDay: [Int: [TimelineItem]] = {
+                            var grouped: [Int: [TimelineItem]] = [:]
+                            for item in occurrences where !item.isAllDay {
+                                grouped[item.dayOfWeek, default: []].append(item)
+                            }
+                            return grouped
+                        }()
 
-                    ZStack(alignment: .topLeading) {
-                        HStack(alignment: .top, spacing: 4) {
-                            // Left Section Axis
-                            SectionAxisView(
-                                sections: sections,
-                                periodHeight: dynamicPeriodHeight,
-                                showTime: settings.showSectionTimeInAxis
-                            )
-                            .frame(width: axisWidth)
+                        ZStack(alignment: .topLeading) {
+                            HStack(alignment: .top, spacing: 4) {
+                                // Left Section Axis
+                                SectionAxisView(
+                                    sections: sections,
+                                    periodHeight: dynamicPeriodHeight,
+                                    showTime: settings.showSectionTimeInAxis
+                                )
+                                .frame(width: axisWidth)
 
-                            if displayMode == .day {
-                                // Single Day Column for Day View
-                                let dayOfWeek = selectedDayOfWeek
-                                let dayItems = itemsByDay[dayOfWeek] ?? []
-                                let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
-
-                                dayColumn(dayOfWeek: dayOfWeek, items: dayItems, sections: sections, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
-                                    .frame(width: columnWidth)
-                            } else {
-                                // Multi-day Columns for Week View
-                                ForEach(visibleDays, id: \.self) { dayOfWeek in
+                                if displayMode == .day {
+                                    // Single Day Column for Day View
+                                    let dayOfWeek = selectedDayOfWeek
                                     let dayItems = itemsByDay[dayOfWeek] ?? []
                                     let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
 
                                     dayColumn(dayOfWeek: dayOfWeek, items: dayItems, sections: sections, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
                                         .frame(width: columnWidth)
+                                } else {
+                                    // Multi-day Columns for Week View
+                                    ForEach(visibleDays, id: \.self) { dayOfWeek in
+                                        let dayItems = itemsByDay[dayOfWeek] ?? []
+                                        let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
+
+                                        dayColumn(dayOfWeek: dayOfWeek, items: dayItems, sections: sections, isToday: isToday, columnWidth: columnWidth, periodHeight: dynamicPeriodHeight)
+                                            .frame(width: columnWidth)
+                                    }
                                 }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .frame(width: max(availableWidth, totalContentWidth), alignment: .leading)
+
+                            // 3. Context-aware Empty State (distinguishes empty week vs empty semester)
+                            if occurrences.isEmpty {
+                                VStack(spacing: 12) {
+                                    Text(hasAnyCoursesInSemester ? "本周暂无课程或日程" : "当前学期还没有课程")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(.primary.opacity(0.75))
+
+                                    HStack(spacing: 10) {
+                                        if hasAnyCoursesInSemester && !isViewingCurrentWeek {
+                                            Button(action: { onToday?() }) {
+                                                Text("回到本周")
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+
+                                        if !hasAnyCoursesInSemester {
+                                            Button(action: onQuickImport) {
+                                                Text("一键导入课表")
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                                .frame(width: max(availableWidth, totalContentWidth), height: min(360, CGFloat(sections.count) * (dynamicPeriodHeight + periodSpacing)))
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .frame(width: max(availableWidth, totalContentWidth), alignment: .leading)
-
-                        // 3. Empty State matching WakeUp screenshot ("无课表，通过教务导课")
-                        if occurrences.isEmpty {
-                            VStack(spacing: 12) {
-                                Text("无课表，通过教务导课")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(.primary.opacity(0.75))
-
-                                Button(action: onQuickImport) {
-                                    Text("一键导入")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundColor(.primary)
-                                        .padding(.horizontal, 20)
-                                        .padding(.vertical, 8)
-                                        .background(
-                                            Capsule()
-                                                .fill(.ultraThinMaterial)
-                                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5))
-                                                .shadow(color: Color.black.opacity(0.06), radius: 4, y: 2)
-                                        )
-                                }
-                                .buttonStyle(.plain)
+                        .padding(.bottom, 24)
+                    }
+                    .onChange(of: selectedOccurrenceId) { _, targetId in
+                        if let targetId {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scrollProxy.scrollTo(targetId, anchor: .center)
                             }
-                            .frame(width: max(availableWidth, totalContentWidth), height: CGFloat(effectiveSections.count) * (dynamicPeriodHeight + periodSpacing))
                         }
                     }
                 }
-                .padding(.bottom, 24)
             }
             .background {
                 TrackpadSwipeCaptureView(
@@ -388,132 +416,105 @@ public struct TimetableGridView: View {
                     }
                 )
             }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 35)
-                    .onEnded { value in
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        if abs(dx) > abs(dy) * 1.4 {
-                            if dx < -45 {
-                                if displayMode == .day {
-                                    onNextDay?()
-                                } else {
-                                    onNextWeek?()
-                                }
-                            } else if dx > 45 {
-                                if displayMode == .day {
-                                    onPreviousDay?()
-                                } else {
-                                    onPreviousWeek?()
-                                }
-                            }
-                        }
-                    }
-            )
         }
     }
 
-    // MARK: - Day View Header (Matching Week View Typography & Frosted Glass Aesthetics)
+    // MARK: - Unified Timetable Header (Identical Typography & Badge System for Week & Day Views)
 
-    private func dayViewHeader(axisWidth: CGFloat, availableWidth: CGFloat) -> some View {
-        HStack(alignment: .center, spacing: 4) {
-            // Left Month & Day Navigation aligned with the axis
-            VStack(spacing: 2) {
-                HStack(spacing: 4) {
-                    Button(action: { onPreviousDay?() }) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.primary.opacity(0.8))
-                            .frame(width: 18, height: 18)
-                            .background(Circle().fill(Color.white.opacity(0.12)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("前一天")
+    private func timetableHeaderRow(axisWidth: CGFloat, columnWidth: CGFloat) -> some View {
+        let headerColor = Color(hex: settings.headerColorHex, defaultColor: Color(hex: "#1F1F1F"))
+        let headerAppearance = Color.resolvedAppearance(hex: settings.headerColorHex)
+        let badgeTextColor: Color = headerAppearance.isLight ? Color.black.opacity(0.88) : .white
+        let isDayMode = (displayMode == .day)
 
-                    Button(action: { onNextDay?() }) {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.primary.opacity(0.8))
-                            .frame(width: 18, height: 18)
-                            .background(Circle().fill(Color.white.opacity(0.12)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("后一天")
-                }
-
-                if selectedDayDateString != todayDateString {
-                    Button(action: { onToday?() }) {
-                        Text("今")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.primary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.white.opacity(0.18)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("回到今天")
-                } else {
-                    Text("\(currentMonthComponents.0)\(currentMonthComponents.1)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.secondary)
-                }
+        return HStack(alignment: .center, spacing: 4) {
+            // Month indicator shared identically across Week View and Day View
+            VStack(spacing: 0) {
+                Text(currentMonthComponents.0)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.primary)
+                Text(currentMonthComponents.1)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
             }
             .frame(width: axisWidth)
 
-            // Visible days selector strip using identical stacked typography
-            HStack(spacing: 4) {
-                ForEach(visibleDays, id: \.self) { day in
-                    let idx = day - 1
-                    let dateStr = idx < dateStrings.count ? dateStrings[idx] : ""
-                    let isSelected = (day == selectedDayOfWeek)
-                    let isToday = (dateStr == todayDateString)
-                    let dayNumber = formatDayNumber(dateStr)
+            ForEach(visibleDays, id: \.self) { dayOfWeek in
+                let cell = timetableDayHeaderCell(
+                    dayOfWeek: dayOfWeek,
+                    headerColor: headerColor,
+                    badgeTextColor: badgeTextColor,
+                    isDayMode: isDayMode
+                )
 
-                    Button(action: {
-                        onSelectDayOfWeek?(day)
-                    }) {
-                        VStack(spacing: 2) {
-                            Text(dayNames[idx])
-                                .font(.system(size: 12, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(isSelected ? .primary : (isToday ? .primary : .secondary.opacity(0.8)))
-
-                            Text(dayNumber)
-                                .font(.system(size: 11, weight: isSelected || isToday ? .bold : .regular))
-                                .foregroundColor(isSelected ? .primary : .secondary)
-                                .frame(width: 22, height: 22)
-                                .background(
-                                    Group {
-                                        if isSelected {
-                                            Circle()
-                                                .fill(Color.white.opacity(0.24))
-                                                .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
-                                        } else if isToday {
-                                            Circle()
-                                                .strokeBorder(Color.white.opacity(0.4), lineWidth: 1)
-                                        } else {
-                                            Color.clear
-                                        }
-                                    }
-                                )
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? Color.white.opacity(0.12) : Color.clear)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(isSelected ? Color.white.opacity(0.25) : Color.clear, lineWidth: 0.5)
-                                )
-                        )
+                if isDayMode {
+                    Button(action: { onSelectDayOfWeek?(dayOfWeek) }) {
+                        cell
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous)
+                                    .fill(hoveredHeaderDay == dayOfWeek ? Color.primary.opacity(0.06) : Color.clear)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: ClassFlowDesign.controlRadius, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hoveredHeaderDay = hovering ? dayOfWeek : (hoveredHeaderDay == dayOfWeek ? nil : hoveredHeaderDay)
+                    }
+                } else {
+                    cell
+                        .frame(width: columnWidth)
                 }
             }
-            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
+    }
+
+    @ViewBuilder
+    private func timetableDayHeaderCell(
+        dayOfWeek: Int,
+        headerColor: Color,
+        badgeTextColor: Color,
+        isDayMode: Bool
+    ) -> some View {
+        let index = dayOfWeek - 1
+        let dateStr = index < dateStrings.count ? dateStrings[index] : ""
+        let isToday = (dateStr == todayDateString)
+        let isSelected = isDayMode && (dayOfWeek == selectedDayOfWeek)
+        let isHighlighted = isDayMode ? isSelected : isToday
+        let dayNumber = formatDayNumber(dateStr)
+
+        VStack(spacing: 4) {
+            Text(dayNames[index])
+                .font(.system(size: 12.5, weight: (isHighlighted || isToday) ? .bold : .medium))
+                .foregroundColor((isHighlighted || isToday) ? .primary : .secondary.opacity(0.85))
+
+            if isHighlighted {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(badgeTextColor)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
+                            .fill(headerColor)
+                    )
+            } else if isToday {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundColor(.primary)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: ClassFlowDesign.dayBadgeRadius, style: .continuous)
+                            .strokeBorder(headerColor.opacity(0.65), lineWidth: 1.2)
+                    )
+            } else {
+                Text(dayNumber)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundColor(.secondary.opacity(0.8))
+                    .frame(width: 22, height: 22)
+            }
+        }
     }
 
     // MARK: - All-Day Banner Row (Native Mac / Google Calendar style)
@@ -551,6 +552,7 @@ public struct TimetableGridView: View {
                 Color.clear.frame(height: 14)
             } else {
                 ForEach(items) { it in
+                    let isSel = (selectedOccurrenceId == it.id)
                     Button(action: { onSelectOccurrence(it) }) {
                         Text(it.title)
                             .font(.system(size: 10.5, weight: .semibold))
@@ -562,63 +564,23 @@ public struct TimetableGridView: View {
                             .background(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .fill(Color(hex: it.color, defaultColor: Color.accentColor))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(Color.accentColor, lineWidth: isSel ? 1.8 : 0)
+                                    )
                             )
+                            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .popover(isPresented: occurrencePopoverBinding(for: it), arrowEdge: .bottom) {
+                        if let builder = popoverContent {
+                            builder(it)
+                        }
+                    }
                 }
             }
         }
         .frame(width: width)
-    }
-
-    // MARK: - Day Header Row (for Week View Mode)
-
-    private func dayHeaderRow(axisWidth: CGFloat, columnWidth: CGFloat) -> some View {
-        HStack(alignment: .center, spacing: 4) {
-            // Month indicator (WakeUp stacked layout)
-            VStack(spacing: 0) {
-                Text(currentMonthComponents.0)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.primary)
-                Text(currentMonthComponents.1)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
-            .frame(width: axisWidth)
-
-            // Day columns
-            ForEach(visibleDays, id: \.self) { dayOfWeek in
-                let index = dayOfWeek - 1
-                let dateStr = index < dateStrings.count ? dateStrings[index] : ""
-                let isToday = (dateStr == todayDateString)
-                let dayNumber = formatDayNumber(dateStr)
-
-                VStack(spacing: 4) {
-                    Text(dayNames[index])
-                        .font(.system(size: 12.5, weight: isToday ? .bold : .medium))
-                        .foregroundColor(isToday ? .primary : .secondary.opacity(0.85))
-
-                    if isToday {
-                        Text(dayNumber)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 22, height: 22)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color(hex: settings.headerColorHex, defaultColor: Color(hex: "#1F1F1F")))
-                            )
-                    } else {
-                        Text(dayNumber)
-                            .font(.system(size: 11.5, weight: .regular))
-                            .foregroundColor(.secondary.opacity(0.8))
-                            .frame(width: 22, height: 22)
-                    }
-                }
-                .frame(width: columnWidth)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 4)
     }
 
     struct CardLayoutInfo: Identifiable {
@@ -675,18 +637,19 @@ public struct TimetableGridView: View {
         sections: [SectionTime],
         columnWidth: CGFloat,
         periodHeight: CGFloat,
-        periodSpacing: CGFloat
+        periodSpacing: CGFloat,
+        selectedOccurrenceId: String? = nil
     ) -> [CardLayoutInfo] {
         guard !items.isEmpty else { return [] }
 
         // Filter items:
-        // 1. Active courses (current-week, non-cancelled) suppress overlapping calendar events.
-        //    If a course occupies a time slot, calendar events in that slot are hidden; if no course is present, they appear.
+        // 1. Active courses (current-week, non-cancelled) suppress overlapping calendar events
+        //    UNLESS that event is explicitly selected (e.g., opened from a reminder notification).
         // 2. Surviving active items take absolute precedence over non-current week courses.
         let activeCourses = items.filter { $0.sourceType == .course && $0.isCurrentWeek && $0.status != .cancelled }
         let activeItems = items.filter { item in
             guard item.isCurrentWeek else { return false }
-            if item.sourceType == .calendarEvent {
+            if item.sourceType == .calendarEvent && item.id != selectedOccurrenceId {
                 let overlapsActiveCourse = activeCourses.contains { course in
                     itemsOverlap(item, course, sections: sections)
                 }
@@ -827,13 +790,34 @@ public struct TimetableGridView: View {
         return result
     }
 
+    private func occurrencePopoverBinding(for item: TimelineItem) -> Binding<Bool> {
+        Binding(
+            get: { selectedOccurrenceId == item.id && popoverContent != nil },
+            set: { isPresented in
+                if !isPresented && selectedOccurrenceId == item.id {
+                    onDismissSelection?()
+                }
+            }
+        )
+    }
+
+    private func preferredPopoverEdge(forDayOfWeek dayOfWeek: Int, topOffset: CGFloat, totalHeight: CGFloat) -> Edge {
+        if displayMode == .day {
+            return topOffset > totalHeight * 0.52 ? .top : .bottom
+        }
+        let colIdx = visibleDays.firstIndex(of: dayOfWeek) ?? 0
+        let splitPoint = max(1, visibleDays.count / 2)
+        return colIdx < splitPoint ? .trailing : .leading
+    }
+
     private func computeDayLayout(items: [TimelineItem], sections: [SectionTime], columnWidth: CGFloat, periodHeight: CGFloat) -> [CardLayoutInfo] {
         Self.computeDayLayout(
             items: items,
             sections: sections,
             columnWidth: columnWidth,
             periodHeight: periodHeight,
-            periodSpacing: periodSpacing
+            periodSpacing: periodSpacing,
+            selectedOccurrenceId: selectedOccurrenceId
         )
     }
 
@@ -844,13 +828,13 @@ public struct TimetableGridView: View {
         let layoutItems = computeDayLayout(items: items, sections: sections, columnWidth: columnWidth, periodHeight: periodHeight)
 
         ZStack(alignment: .topLeading) {
-            // Distinct Today vertical column wash/highlight (WakeUp & Google Calendar style)
+            // Distinct Today vertical column wash/highlight (adaptive Light/Dark contrast)
             if isToday {
                 RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous)
-                    .fill(Color.white.opacity(0.06))
+                    .fill(Color.accentColor.opacity(0.045))
                     .overlay(
                         RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                            .strokeBorder(Color.accentColor.opacity(0.16), lineWidth: 0.8)
                     )
                     .frame(width: columnWidth, height: totalHeight)
                     .allowsHitTesting(false)
@@ -879,47 +863,57 @@ public struct TimetableGridView: View {
 
             // Overlay Course & Calendar Event Cards (Side-by-side without collision)
             ForEach(layoutItems) { layout in
+                let edge = preferredPopoverEdge(forDayOfWeek: dayOfWeek, topOffset: layout.topOffset, totalHeight: totalHeight)
                 CourseCardView(
                     item: layout.item,
                     height: layout.cardHeight,
                     settings: settings,
+                    isSelected: selectedOccurrenceId == layout.item.id,
                     onTap: { onSelectOccurrence(layout.item) }
                 )
                 .frame(width: layout.cardWidth)
+                .id(layout.item.id)
+                .popover(isPresented: occurrencePopoverBinding(for: layout.item), arrowEdge: edge) {
+                    if let builder = popoverContent {
+                        builder(layout.item)
+                    }
+                }
                 .offset(x: layout.xOffset, y: layout.topOffset)
             }
 
             // Current Time Indicator (Accent line like Google Calendar if today)
             if isToday {
-                currentTimeIndicator(periodHeight: periodHeight, totalWidth: columnWidth)
+                currentTimeIndicator(sections: sections, periodHeight: periodHeight, totalWidth: columnWidth)
             }
         }
         .frame(width: columnWidth, height: totalHeight)
     }
 
     @ViewBuilder
-    private func currentTimeIndicator(periodHeight: CGFloat, totalWidth: CGFloat) -> some View {
-        let cal = Calendar.current
-        let now = Date()
-        let hour = cal.component(.hour, from: now)
-        let min = cal.component(.minute, from: now)
-        let currentMinutes = hour * 60 + min
+    private func currentTimeIndicator(sections: [SectionTime], periodHeight: CGFloat, totalWidth: CGFloat) -> some View {
+        let firstStart = sections.first.flatMap { parseTimeToMinutes($0.startTime) } ?? 480
+        let lastEnd = sections.last.flatMap { parseTimeToMinutes($0.endTime) } ?? 1290
 
-        let yPos = yOffset(forMinutes: currentMinutes, sections: effectiveSections, periodHeight: periodHeight, periodSpacing: periodSpacing)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let cal = Calendar.current
+            let currentMinutes = cal.component(.hour, from: context.date) * 60 + cal.component(.minute, from: context.date)
+            if currentMinutes >= firstStart && currentMinutes <= lastEnd {
+                let yPos = yOffset(forMinutes: currentMinutes, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
+                HStack(spacing: 0) {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 7, height: 7)
+                        .offset(x: -3.5)
 
-        HStack(spacing: 0) {
-            Circle()
-                .fill(Color.accentColor)
-                .frame(width: 7, height: 7)
-                .offset(x: -3.5)
-
-            Rectangle()
-                .fill(Color.accentColor.opacity(0.8))
-                .frame(height: 1.5)
+                    Rectangle()
+                        .fill(Color.accentColor.opacity(0.85))
+                        .frame(height: 1.5)
+                }
+                .frame(width: totalWidth)
+                .offset(y: yPos - 3.5)
+                .allowsHitTesting(false)
+            }
         }
-        .frame(width: totalWidth)
-        .offset(y: yPos - 3.5)
-        .allowsHitTesting(false)
     }
 }
 
@@ -982,6 +976,7 @@ private struct EmptySlotButton: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -995,7 +990,7 @@ private struct EmptySlotButton: View {
                     HStack(spacing: 8) {
                         Image(systemName: "calendar.badge.plus")
                             .font(.system(size: 13))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                             .frame(width: 18)
                         Text("添加日程")
                             .font(.system(size: 12.5, weight: .medium))
@@ -1005,6 +1000,7 @@ private struct EmptySlotButton: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.001)))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

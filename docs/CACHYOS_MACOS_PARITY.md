@@ -131,3 +131,19 @@
 - 字体使用 Noto Sans CJK 作为 SF Pro/PingFang 的系统级替代。
 - 托盘弹窗位置受 Wayland 合成器约束，无法精确锚定状态栏图标。
 - KWallet/GNOME Keyring、真实 S3/WebDAV 账号、Hyprland SNI 点击仍为 `[UNVERIFIED]`。
+
+---
+
+## 13. macOS Build 27–37 迭代变更总览与 CachyOS 双端对齐清单
+
+> 2026-12-11 至 2026-12-12 期间，macOS 端围绕 **通知系统、App 级专注体验、性能/内存/耗电、稳定性 Bug 与全应用 UI 统一** 连续完成了 Build 27–37 迭代；本节系统梳理所有改动及对应的 CachyOS 后续完善方向，供下阶段实现双端体验一致。
+
+| 模块 | macOS Build 27–37 核心改动 | 对应 CachyOS 待同步文件 / 模块 |
+| :--- | :--- | :--- |
+| **1. 课前与日程通知升级** | 课前提前 + 准点二次提醒、全天日程指定时间触发、未单独配置的旧日程兜底 vs 显式静音、待办截止与早间每日摘要（课程+日程+待办）、10 项提示音试听与保存、修复开机前日期（`now < semester.startDate`）越界崩溃、通知排期迁移至 App 级生命周期与休眠唤醒/跨日恢复、`Info.plist` alert 样式 | `apps/cachyos/platform/NotificationService.{h,cpp}`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/core/engine/WeekCalculator.cpp`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
+| **2. 通知直达课表与悬浮提醒卡** | 非抢焦点磨砂悬浮提醒卡（支持“查看 / 推迟 5 分钟 / 关闭”首击直达与防重复去重）；点击系统通知或浮窗“查看”后统一路由至 **课程** Tab，自动切换对应教学周并紧邻该卡片弹出详情（即使日程与课程重叠也会在选中态保留展示用于锚定弹窗） | `apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/platform/NotificationService.cpp`、`apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/timetable/TimetableGridView.qml` |
+| **3. App 级专注与桌面/托盘联动** | 专注倒计时升级为 App 级生命周期（切页/关主窗后台自动结算、写记录并严格单次通知，彻底取消离线兜底防双响）；新增桌面悬浮迷你专注胶囊（记忆位置、`✕` 仅本次隐藏不改偏好）；记忆 `preferredFocusMode` / `preferredFocusMinutes`；正向计时暂停后保留「继续 / 结算 / 重置」；计时环与托盘伴侣内展示“已专注 / 剩余”双指标 | `apps/cachyos/core/models/FocusSession.h`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/study/StudyFocusView.qml`、`apps/cachyos/ui/companion/TrayCompanionPopup.qml`、`apps/cachyos/platform/WaybarStatusFormatter.cpp` |
+| **4. 性能、内存与耗电优化** | ① `AppState.save()` 域指纹去重（纯外观修改免重排通知/Widget/投影）+ App 运行期改为串行异步合并落盘（`CoalescingDatabaseWriter`，退场与云同步前 `flushPendingSaves()`）；② 新增纯整数 `FastISODate`（日程周投影 6×–10× 提速），全项目热路径 `DateFormatter` 静态缓存；③ 壁纸限幅 2048px、移除全窗 `.drawingGroup` 离屏纹理与 `GeometryReader`，切回预设/纯色时即时释放壁纸缓存，卡片移除每张阴影改轻量高光；④ 空闲自适应长间隔休眠（带 `tolerance`）、隐藏即停 1Hz 刷新 | `apps/cachyos/core/utils/DateUtils.{h,cpp}`、`apps/cachyos/core/engine/CalendarEventProjector.cpp`、`apps/cachyos/app/AppStateSyncIO.cpp`（已有异步落盘队列，可补齐投影层纯整数快路径与域指纹去重）、`apps/cachyos/platform/WallpaperCache.cpp`、`apps/cachyos/ui/components/WallpaperBackground.qml` |
+| **5. 课表日/周视图与日程顶栏统一** | 课表日视图与周视图彻底复用同一套顶部表头（`timetableHeaderRow` + `timetableDayHeaderCell`，同左轴双行月份与圆角日期徽章，删除日视图冗余 `<` `>`）；主工具栏移除 `<` `>` 步进按钮，保留「本周 / 今天」胶囊于分段右侧；日程页将「回到今日」与 7 日星期栏同置顶部右侧单行排版；详情 Popover 智能分边贴卡弹出 + `2pt` 选中描边；空待办按钮直开待办模式、日程/待办行悬停反馈 | `apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/timetable/CoursePopover.qml`、`apps/cachyos/ui/toolbar/MainToolbar.qml`、`apps/cachyos/ui/agenda/TodayAgendaView.qml` |
+| **6. 设计系统统一与冗余清理** | 新增 `ClassFlowDesignSystem.swift`（`ClassFlowDesign`、`.classFlowPill`、`.classFlowCard`、`.classFlowInnerRow`、`.classFlowFormCard`、`ClassFlowSheetHeader`、`ClassFlowFormHeader`）；底部悬浮磨砂胶囊导航栏；全主 Tab、弹窗表单、偏好设置与桌面小组件收敛至系统强调色替代局部硬编码 `#FF5A5F`；重做「关于」页动态读版本号；移除 4 个未引用的历史遗留视图并补齐触控板滑动复位与 `.contentShape` 热区 | `apps/cachyos/ui/Theme.qml`、`apps/cachyos/ui/components/*`、`apps/cachyos/ui/dialogs/*`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
+| **7. 数据安全与编辑保真** | `SyncEngine` 修复单双周/分教室时段被误合并并停止保存期破坏性合并；`LocalDatabase` 解码失败自动隔离备份（`database.corrupted.<ts>.json`）；修复待办重复规则丢失、编辑日程重置重复次数/非重复日程污染截止日期、单双周课程回显覆盖、删除重复日程/清空专注历史写墓碑防复活，以及 `WeekCalculator` 非法开学日防崩 | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/storage/LocalDatabase.cpp`、`apps/cachyos/ui/dialogs/CourseEditDialog.qml`、`apps/cachyos/ui/dialogs/ScheduleItemDialog.qml`、`apps/cachyos/ui/dialogs/EntityManagerDialog.qml` |

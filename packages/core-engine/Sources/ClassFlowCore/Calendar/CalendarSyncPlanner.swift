@@ -112,6 +112,7 @@ public struct CalendarSyncPlanner: Sendable {
         options: CalendarSyncOptions = CalendarSyncOptions()
     ) -> CalendarSyncPlan {
         let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
         dateFormatter.timeZone = TimeZone.current
 

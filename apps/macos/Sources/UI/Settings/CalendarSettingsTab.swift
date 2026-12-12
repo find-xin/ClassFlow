@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ClassFlowCore
 
 /// Settings tab for macOS EventKit Calendar synchronization.
@@ -52,7 +53,14 @@ public struct CalendarSettingsTab: View {
                     }
                 }
 
-                if accessStatus != .fullAccess {
+                if accessStatus == .denied || accessStatus == .restricted {
+                    Button("打开系统日历隐私设置") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else if accessStatus != .fullAccess {
                     Button("请求系统日历权限") {
                         Task {
                             let granted = (try? await appState.calendarService.requestAccess()) ?? false
@@ -64,15 +72,25 @@ public struct CalendarSettingsTab: View {
                             }
                         }
                     }
+                    .buttonStyle(.borderedProminent)
                 }
             }
 
-            Section("同步配置选项") {
+            Section("同步选项") {
                 TextField("目标日历名称", text: $appState.settings.calendarName)
+                    .onSubmit {
+                        appState.save()
+                    }
 
                 Picker("上课前提醒", selection: Binding(
                     get: { appState.settings.calendarReminderMinutes ?? 0 },
-                    set: { appState.settings.calendarReminderMinutes = $0 == 0 ? nil : $0 }
+                    set: {
+                        let next = $0 == 0 ? nil : $0
+                        if appState.settings.calendarReminderMinutes != next {
+                            appState.settings.calendarReminderMinutes = next
+                            appState.save()
+                        }
+                    }
                 )) {
                     Text("不提醒").tag(0)
                     Text("提前 5 分钟").tag(5)
@@ -81,26 +99,29 @@ public struct CalendarSettingsTab: View {
                     Text("提前 30 分钟").tag(30)
                 }
 
-                Toggle("在日历事件备注中包含教师与节次信息", isOn: $appState.settings.calendarIncludeNotes)
+                Toggle("备注包含教师与节次", isOn: $appState.settings.calendarIncludeNotes)
+                    .onChange(of: appState.settings.calendarIncludeNotes) { _, _ in
+                        appState.save()
+                    }
 
                 if let lastSync = appState.settings.lastCalendarSyncTime {
                     HStack {
-                        Text("上次同步时间")
+                        Text("上次同步")
                         Spacer()
-                        Text(lastSync)
+                        Text(Self.formattedSyncTime(lastSync))
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 HStack {
-                    Text("已映射同步日程数")
+                    Text("已同步日程")
                     Spacer()
                     Text("\(appState.calendarMappings.count) 个")
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("日历同步操作") {
+            Section("同步操作") {
                 HStack(spacing: 12) {
                     Button {
                         performCalendarSync()
@@ -110,7 +131,7 @@ public struct CalendarSettingsTab: View {
                                 ProgressView()
                                     .controlSize(.small)
                             }
-                            Text("同步课程到系统日历")
+                            Text("同步到系统日历")
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -119,7 +140,7 @@ public struct CalendarSettingsTab: View {
                     Button("清空已同步日程", role: .destructive) {
                         isShowingClearAlert = true
                     }
-                    .disabled(isExecuting || appState.calendarMappings.isEmpty)
+                    .disabled(isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty)
                 }
 
                 if let message = statusMessage {
@@ -128,10 +149,17 @@ public struct CalendarSettingsTab: View {
                         .foregroundStyle(message.contains("失败") || message.contains("未能") ? .red : .secondary)
                 }
             }
+
+            Section("历史取消记录维护") {
+                CalendarCancellationMaintenanceView(appState: appState)
+            }
         }
         .formStyle(.grouped)
         .task {
             await refreshStatus()
+        }
+        .onDisappear {
+            appState.save()
         }
         .alert("确认清空已同步日历？", isPresented: $isShowingClearAlert) {
             Button("取消", role: .cancel) {}
@@ -155,12 +183,29 @@ public struct CalendarSettingsTab: View {
                 let result = try await appState.syncToSystemCalendar()
                 await refreshStatus()
                 isExecuting = false
-                statusMessage = "同步成功：新增 \(result.createdCount) 个，更新 \(result.updatedCount) 个，删除 \(result.deletedCount) 个日程。"
+                if result.errors.isEmpty {
+                    statusMessage = "同步成功：新增 \(result.createdCount) 个，更新 \(result.updatedCount) 个，删除 \(result.deletedCount) 个日程。"
+                } else {
+                    statusMessage = "部分同步失败（\(result.errors.count) 项错误）：新增 \(result.createdCount) 个，更新 \(result.updatedCount) 个，删除 \(result.deletedCount) 个。"
+                }
             } catch {
                 isExecuting = false
                 statusMessage = "同步失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    private static let syncDisplayFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return df
+    }()
+
+    private static func formattedSyncTime(_ iso: String) -> String {
+        guard let date = ISO8601DateFormatter().date(from: iso) else { return iso }
+        return syncDisplayFormatter.string(from: date)
     }
 
     private func performClearCalendar() {

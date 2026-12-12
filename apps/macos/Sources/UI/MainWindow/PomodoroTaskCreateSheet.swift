@@ -7,6 +7,20 @@ public struct PomodoroTaskCreateSheet: View {
     @Bindable public var appState: AppState
     public let onDismiss: () -> Void
 
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    private static let isoDateTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return df
+    }()
+
     @State private var title: String = ""
     @State private var selectedCourseId: UUID? = nil
     @State private var targetMinutes: Int = 45
@@ -26,6 +40,14 @@ public struct PomodoroTaskCreateSheet: View {
     public init(appState: AppState, onDismiss: @escaping () -> Void) {
         self.appState = appState
         self.onDismiss = onDismiss
+        let maxW = max(1, appState.currentSemester?.totalWeeks ?? 20)
+        self._customWeeks = State(initialValue: Set(1...maxW))
+    }
+
+    private var canCreate: Bool {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if frequency == .customWeeks && customWeeks.isEmpty { return false }
+        return true
     }
 
     private var currentSemesterCourses: [Course] {
@@ -37,10 +59,16 @@ public struct PomodoroTaskCreateSheet: View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Button("取消", action: onDismiss)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
+                Button(action: onDismiss) {
+                    Text("取消")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -49,13 +77,17 @@ public struct PomodoroTaskCreateSheet: View {
 
                 Spacer()
 
-                Button("创建") {
-                    createTask()
+                Button(action: createTask) {
+                    Text("创建")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(canCreate ? .accentColor : .secondary.opacity(0.5))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary.opacity(0.5) : .accentColor)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!canCreate)
+                .keyboardShortcut("s", modifiers: .command)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -141,9 +173,10 @@ public struct PomodoroTaskCreateSheet: View {
                                         .padding(.vertical, 5)
                                         .background(
                                             Capsule()
-                                                .fill(targetMinutes == mins ? Color.primary : Color(nsColor: .textBackgroundColor).opacity(0.6))
+                                                .fill(targetMinutes == mins ? Color.accentColor : Color(nsColor: .textBackgroundColor).opacity(0.6))
                                         )
-                                        .foregroundColor(targetMinutes == mins ? (appState.settings.themeMode == "dark" ? .black : .white) : .primary)
+                                        .foregroundColor(targetMinutes == mins ? .white : .primary)
+                                        .contentShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -317,13 +350,14 @@ public struct PomodoroTaskCreateSheet: View {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
 
-        let dfDate = DateFormatter()
-        dfDate.dateFormat = "yyyy-MM-dd"
-        let dfDue = DateFormatter()
-        dfDue.dateFormat = "yyyy-MM-dd HH:mm"
+        let dfDate = Self.isoDateFormatter
+        let dfDue = Self.isoDateTimeFormatter
 
+        let clampedMinutes = max(5, min(480, targetMinutes))
         let startStr = hasStartDate ? dfDate.string(from: startDate) : nil
-        let dueStr = hasDueDate ? dfDue.string(from: dueDate) : nil
+        let effectiveDue = hasStartDate ? max(startDate, dueDate) : dueDate
+        let dueStr = hasDueDate ? dfDue.string(from: effectiveDue) : nil
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let matchedCourse = currentSemesterCourses.first(where: { $0.id == selectedCourseId })
         let task = PomodoroTask(
@@ -331,10 +365,10 @@ public struct PomodoroTaskCreateSheet: View {
             title: trimmedTitle,
             courseId: selectedCourseId,
             courseName: matchedCourse?.name,
-            estimatedPomodoros: max(1, (targetMinutes + 24) / 25),
-            targetMinutes: targetMinutes,
+            estimatedPomodoros: max(1, (clampedMinutes + 24) / 25),
+            targetMinutes: clampedMinutes,
             priority: priority,
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
+            notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
             startDate: startStr,
             dueDate: dueStr,
             frequency: frequency.internalCode,
@@ -342,7 +376,7 @@ public struct PomodoroTaskCreateSheet: View {
             customWeeks: (frequency == .customWeeks) ? customWeeks : nil,
             endRepeatType: (frequency != .none) ? endRepeatType : "never",
             endRepeatUntil: (frequency != .none && endRepeatType == "untilDate") ? dfDate.string(from: endRepeatUntil) : nil,
-            endRepeatCount: (frequency != .none && endRepeatType == "count") ? endRepeatCount : nil
+            endRepeatCount: (frequency != .none && endRepeatType == "count") ? max(1, endRepeatCount) : nil
         )
         appState.addPomodoroTask(task)
         appState.activePomodoroTaskId = task.id

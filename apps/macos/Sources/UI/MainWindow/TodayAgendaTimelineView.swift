@@ -9,8 +9,12 @@ public struct TodayAgendaTimelineView: View {
 
     @State private var selectedDayOfWeek: Int = Calendar.current.component(.weekday, from: Date()) == 1 ? 7 : (Calendar.current.component(.weekday, from: Date()) - 1)
     @State private var isShowingCreateTaskSheet: Bool = false
+    @State private var createSheetInitialMode: ScheduleItemCreateSheet.ItemMode = .event
     @State private var isShowingWeekPicker: Bool = false
     @State private var taskFilter: TaskFilter = .inProgress
+    @State private var popoverAnchorSource: String = "list"
+    @State private var hoveredScheduleId: String? = nil
+    @State private var hoveredTaskId: UUID? = nil
 
     public enum TaskFilter: String, CaseIterable, Identifiable {
         case inProgress = "待办中"
@@ -28,11 +32,7 @@ public struct TodayAgendaTimelineView: View {
     // MARK: - Computed Properties
 
     private var weekDates: [String] {
-        guard let current = appState.currentSemester else { return [] }
-        return appState.timelineEngineWeekCalculator.dateStringsInWeek(
-            weekNumber: appState.selectedWeek,
-            semesterStartDate: current.startDate
-        )
+        appState.currentWeekDates
     }
 
     private func dayDateLabel(_ day: Int) -> String {
@@ -56,15 +56,28 @@ public struct TodayAgendaTimelineView: View {
         return weekday == 1 ? 7 : (weekday - 1)
     }
 
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
     private static let titleDateFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "yyyy年M月d日 EEEE"
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "M月d日 EEEE"
         return df
     }()
 
     private var formattedDateTitle: String {
-        Self.titleDateFormatter.string(from: Date())
+        if selectedDayOfWeek >= 1 && selectedDayOfWeek <= weekDates.count,
+           let parsed = Self.isoDateFormatter.date(from: weekDates[selectedDayOfWeek - 1]) {
+            return Self.titleDateFormatter.string(from: parsed)
+        }
+        return Self.titleDateFormatter.string(from: Date())
     }
 
     private var filteredTasks: [PomodoroTask] {
@@ -82,24 +95,22 @@ public struct TodayAgendaTimelineView: View {
     // MARK: - Body
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            agendaContent(now: context.date)
-        }
-    }
-
-    private func agendaContent(now: Date) -> some View {
         VStack(spacing: 0) {
             // 1. Top Bar: Date title, Day Pager & New Task Action (Window Controls Safe)
             topAgendaHeader
 
             // 2. Scrollable Agenda Content
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 20) {
-                    // Next Upcoming Class Hero Card
-                    if let hero = AgendaTimelinePolicy.upcoming(currentWeekItems, now: now) {
-                        nextClassHeroCard(hero)
-                    } else {
-                        noUpcomingHeroCard
+                    // Reuse AppState's per-minute cached menuBarSnapshot so the hero card
+                    // never triggers redundant weekly re-projections on every tick.
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let snapshot = appState.menuBarSnapshot(at: context.date)
+                        if let hero = snapshot.ongoing?.item ?? snapshot.next?.item {
+                            nextClassHeroCard(hero)
+                        } else {
+                            noUpcomingHeroCard
+                        }
                     }
 
                     // Integrated Sections: Schedule Courses & Tasks
@@ -119,27 +130,32 @@ public struct TodayAgendaTimelineView: View {
             }
         }
         .sheet(isPresented: $isShowingCreateTaskSheet) {
-            ScheduleItemCreateSheet(appState: appState) {
+            ScheduleItemCreateSheet(appState: appState, initialMode: createSheetInitialMode) {
                 isShowingCreateTaskSheet = false
+                createSheetInitialMode = .event
             }
         }
     }
 
-    // MARK: - Top Header (macOS Calendar-Style Week & Date Switcher)
+    // MARK: - Top Header (macOS Calendar-Style Single-Row Week & Date Switcher)
 
     private var topAgendaHeader: some View {
-        HStack(alignment: .center, spacing: 14) {
-            // Left: Date Title
+        HStack(alignment: .center, spacing: 5) {
+            // Left: Selected Date Title
             Text(formattedDateTitle)
-                .font(.system(size: 16, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundColor(.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             // Week Switcher with Popover
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 Button(action: { appState.previousWeek() }) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(appState.selectedWeek > 1 ? .primary : .secondary.opacity(0.4))
+                        .frame(width: 20, height: 22)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(appState.selectedWeek <= 1)
@@ -147,18 +163,13 @@ public struct TodayAgendaTimelineView: View {
                 Button(action: { isShowingWeekPicker.toggle() }) {
                     HStack(spacing: 3) {
                         Text("第 \(appState.selectedWeek) 周")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11.5, weight: .bold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .semibold))
                     }
-                    .foregroundColor(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .classFlowPill(.material, horizontalPadding: 7, verticalPadding: 4.5)
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $isShowingWeekPicker) {
@@ -169,15 +180,32 @@ public struct TodayAgendaTimelineView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(appState.selectedWeek < (appState.currentSemester?.totalWeeks ?? 20) ? .primary : .secondary.opacity(0.4))
+                        .frame(width: 20, height: 22)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(appState.selectedWeek >= (appState.currentSemester?.totalWeeks ?? 20))
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            // Center: Day Selector Pills (周一 ~ 周日 with Date badge)
-            HStack(spacing: 3) {
+            // Today Button (positioned immediately to the left of the weekday selector)
+            if selectedDayOfWeek != todayWeekday || !appState.isViewingCurrentWeek {
+                Button(action: {
+                    appState.jumpToCurrentWeek()
+                    selectedDayOfWeek = todayWeekday
+                }) {
+                    Text("回到今日")
+                        .font(.system(size: 11, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .classFlowPill(.tinted, horizontalPadding: 8, verticalPadding: 4.5)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Weekday Selector Strip (周一 ~ 周日 with Date badge) on the right of Week / "回到今日"
+            HStack(spacing: 2) {
                 ForEach(1...7, id: \.self) { day in
                     let isSelected = (day == selectedDayOfWeek)
                     let isToday = (day == todayWeekday && appState.isViewingCurrentWeek)
@@ -188,122 +216,102 @@ public struct TodayAgendaTimelineView: View {
                     }) {
                         VStack(spacing: 1) {
                             Text(dayNames[day - 1])
-                                .font(.system(size: 11.5, weight: isSelected ? .bold : .medium))
+                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                                .lineLimit(1)
 
                             if !dateLabel.isEmpty {
                                 Text(dateLabel)
-                                    .font(.system(size: 9, weight: isSelected ? .semibold : .regular, design: .monospaced))
-                                    .opacity(isSelected ? 0.9 : 0.6)
+                                    .font(.system(size: 8.5, weight: isSelected ? .semibold : .regular, design: .monospaced))
+                                    .lineLimit(1)
+                                    .opacity(isSelected ? 0.92 : 0.65)
                             }
                         }
-                        .foregroundColor(isSelected ? .primary : (isToday ? .primary : .secondary.opacity(0.85)))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(isSelected ? .white : (isToday ? .accentColor : .secondary))
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 3.5)
                         .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isSelected ? Color.white.opacity(0.22) : (isToday ? Color.white.opacity(0.08) : Color.clear))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(isSelected ? Color.white.opacity(0.3) : (isToday ? Color.white.opacity(0.2) : Color.clear), lineWidth: 0.5)
-                                )
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isSelected ? Color.accentColor : (isToday ? Color.accentColor.opacity(0.12) : Color.clear))
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(3)
+            .padding(2.5)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
                     )
             )
-
-            // Today Button
-            if selectedDayOfWeek != todayWeekday || !appState.isViewingCurrentWeek {
-                Button(action: {
-                    appState.jumpToCurrentWeek()
-                    selectedDayOfWeek = todayWeekday
-                }) {
-                    Text("回到今日")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
+            .fixedSize(horizontal: true, vertical: false)
 
             // Right: "+ 新建日程/待办" Button
             Button(action: {
+                createSheetInitialMode = .event
                 isShowingCreateTaskSheet = true
             }) {
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10.5, weight: .bold))
                     Text("新建日程/待办")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
                 }
-                .foregroundColor(.primary)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5))
-                        .shadow(color: Color.black.opacity(0.06), radius: 4, y: 2)
-                )
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .classFlowPill(.material, horizontalPadding: 9, verticalPadding: 5.5)
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, 78)
-        .padding(.trailing, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.leading, ClassFlowDesign.topBarLeading)
+        .padding(.trailing, ClassFlowDesign.topBarTrailing)
+        .padding(.top, ClassFlowDesign.topBarTop)
+        .padding(.bottom, ClassFlowDesign.topBarBottom)
     }
 
     private var weekPickerPopover: some View {
-        let total = appState.currentSemester?.totalWeeks ?? 20
+        let total = max(1, appState.currentSemester?.totalWeeks ?? 20)
         return VStack(alignment: .leading, spacing: 10) {
             Text("跳转至周次")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(.secondary)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
-                ForEach(1...total, id: \.self) { w in
-                    let isSelected = (w == appState.selectedWeek)
-                    let isCurrent = (w == appState.calculatedCurrentWeek)
+            ScrollView(showsIndicators: total > 25) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                    ForEach(1...total, id: \.self) { w in
+                        let isSelected = (w == appState.selectedWeek)
+                        let isCurrent = (w == appState.calculatedCurrentWeek)
 
-                    Button(action: {
-                        appState.selectedWeek = w
-                        isShowingWeekPicker = false
-                    }) {
-                        VStack(spacing: 1) {
-                            Text("\(w)")
-                                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
-                            if isCurrent {
-                                Circle()
-                                    .fill(isSelected ? Color.white : Color.accentColor)
-                                    .frame(width: 3.5, height: 3.5)
+                        Button(action: {
+                            appState.selectedWeek = w
+                            isShowingWeekPicker = false
+                        }) {
+                            VStack(spacing: 1) {
+                                Text("\(w)")
+                                    .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                if isCurrent {
+                                    Circle()
+                                        .fill(isSelected ? Color.white : Color.accentColor)
+                                        .frame(width: 3.5, height: 3.5)
+                                }
                             }
+                            .foregroundColor(isSelected ? .white : .primary)
+                            .frame(width: 36, height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.06))
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
-                        .foregroundColor(isSelected ? .white : .primary)
-                        .frame(width: 36, height: 32)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.06))
-                        )
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+            .frame(maxHeight: 220)
         }
         .padding(14)
         .frame(width: 230)
@@ -312,17 +320,21 @@ public struct TodayAgendaTimelineView: View {
     // MARK: - Upcoming Hero Card
 
     private func nextClassHeroCard(_ item: TimelineItem) -> some View {
-        let themeColor = Color(hex: item.color, defaultColor: Color(hex: "#5B7FB5"))
+        let appearance = Color.resolvedAppearance(hex: item.color)
+        let themeColor = appearance.color
+        let heroFg: Color = appearance.isLight ? appearance.deepShade : .white
+        let heroSubFg: Color = heroFg.opacity(0.86)
+        let sectionLabel = item.startSection == item.endSection ? "第\(item.startSection)节" : "第\(item.startSection)-\(item.endSection)节"
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Color.white)
+                        .fill(heroFg)
                         .frame(width: 8, height: 8)
                     Text("今日即将开始 / 正在进行")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.92))
+                        .foregroundColor(heroFg.opacity(0.92))
                 }
 
                 Spacer()
@@ -330,7 +342,7 @@ public struct TodayAgendaTimelineView: View {
                 if let time = item.startTime {
                     Text("\(item.sourceType == .calendarEvent ? "开始时间" : "开课时间"): \(time)")
                         .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(heroSubFg)
                 }
             }
 
@@ -338,33 +350,34 @@ public struct TodayAgendaTimelineView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(heroFg)
 
                     HStack(spacing: 12) {
                         if let room = item.location, !room.isEmpty {
                             Label(room, systemImage: "mappin.and.ellipse")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(.white.opacity(0.92))
+                                .foregroundColor(heroFg.opacity(0.92))
                         }
 
                         if let teacher = item.teacher, !teacher.isEmpty {
                             Label(teacher, systemImage: "person")
                                 .font(.system(size: 13))
-                                .foregroundColor(.white.opacity(0.85))
+                                .foregroundColor(heroSubFg)
                         }
 
                         if AgendaTimelinePolicy.showsSections(item, events: appState.calendarEvents) {
-                            Text("第\(item.startSection)-\(item.endSection)节")
+                            Text(sectionLabel)
                                 .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.8))
+                                .foregroundColor(heroSubFg)
                         }
                     }
                 }
 
                 Spacer()
 
-                // Inspection button
+                // Inspection button (Popover anchors directly beside the hero card button)
                 Button(action: {
+                    popoverAnchorSource = "hero"
                     appState.selectedOccurrence = item
                 }) {
                     HStack(spacing: 5) {
@@ -373,14 +386,24 @@ public struct TodayAgendaTimelineView: View {
                         Text("查看详情")
                             .font(.system(size: 13, weight: .bold))
                     }
-                    .foregroundColor(themeColor)
+                    .foregroundColor(appearance.isLight ? appearance.deepShade : themeColor)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background(Color.white)
                     .clipShape(Capsule())
                     .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .popover(
+                    isPresented: Binding(
+                        get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "hero" },
+                        set: { if !$0 && appState.selectedOccurrence?.id == item.id { appState.selectedOccurrence = nil } }
+                    ),
+                    arrowEdge: .bottom
+                ) {
+                    CourseDetailPopoverContent(appState: appState, item: item)
+                }
             }
         }
         .padding(18)
@@ -397,6 +420,7 @@ public struct TodayAgendaTimelineView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
+            popoverAnchorSource = "hero"
             appState.selectedOccurrence = item
         }
     }
@@ -422,6 +446,7 @@ public struct TodayAgendaTimelineView: View {
             Spacer()
 
             Button(action: {
+                createSheetInitialMode = .event
                 isShowingCreateTaskSheet = true
             }) {
                 HStack(spacing: 5) {
@@ -430,26 +455,11 @@ public struct TodayAgendaTimelineView: View {
                     Text("添加今日安排")
                         .font(.system(size: 12.5, weight: .bold))
                 }
-                .foregroundColor(.primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                )
+                .classFlowPill(.material, horizontalPadding: 14, verticalPadding: 7)
             }
             .buttonStyle(.plain)
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard()
     }
 
     // MARK: - Left Column: Course Schedule for Day
@@ -466,7 +476,7 @@ public struct TodayAgendaTimelineView: View {
                 Spacer()
 
                 Button(action: {
-                    appState.settings.selectedTab = "courses"
+                    appState.settings.selectedTab = "timetable"
                 }) {
                     HStack(spacing: 3) {
                         Text("全周课表")
@@ -474,6 +484,7 @@ public struct TodayAgendaTimelineView: View {
                     }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.primary.opacity(0.8))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -503,15 +514,7 @@ public struct TodayAgendaTimelineView: View {
                 }
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard()
     }
 
     private func agendaClassCard(_ item: TimelineItem) -> some View {
@@ -520,19 +523,25 @@ public struct TodayAgendaTimelineView: View {
         return HStack(spacing: 12) {
             // Time range column
             VStack(alignment: .trailing, spacing: 2) {
-                Text(item.startTime ?? "--:--")
-                    .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(.primary)
+                if item.isAllDay {
+                    Text("全天")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.accentColor)
+                } else {
+                    Text(item.startTime ?? "--:--")
+                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(.primary)
 
-                Text(item.endTime ?? "--:--")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    Text(item.endTime ?? "--:--")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
             }
             .frame(width: 48)
 
             // Vertical indicator
             RoundedRectangle(cornerRadius: 2.5)
-                .fill(themeColor)
+                .fill(item.status == .cancelled ? Color.secondary.opacity(0.35) : themeColor)
                 .frame(width: 4, height: 42)
 
             // Content
@@ -540,9 +549,26 @@ public struct TodayAgendaTimelineView: View {
                 HStack(spacing: 6) {
                     Text(item.title)
                         .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(.primary)
+                        .foregroundColor(item.status == .cancelled ? .secondary : .primary)
+                        .strikethrough(item.status == .cancelled)
 
-                    if item.sourceType == .calendarEvent {
+                    if item.status == .cancelled {
+                        Text("已停课")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.red)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.red.opacity(0.12))
+                            .clipShape(Capsule())
+                    } else if item.status == .rescheduled {
+                        Text("调课")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.orange.opacity(0.12))
+                            .clipShape(Capsule())
+                    } else if item.sourceType == .calendarEvent {
                         Text("日程")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(Color(hex: "#34C759"))
@@ -575,7 +601,8 @@ public struct TodayAgendaTimelineView: View {
                     }
 
                     if AgendaTimelinePolicy.showsSections(item, events: appState.calendarEvents) {
-                        Text("第\(item.startSection)-\(item.endSection)节")
+                        let secStr = item.startSection == item.endSection ? "第\(item.startSection)节" : "第\(item.startSection)-\(item.endSection)节"
+                        Text(secStr)
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundColor(.secondary.opacity(0.7))
                     }
@@ -590,13 +617,26 @@ public struct TodayAgendaTimelineView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+        .classFlowInnerRow(
+            cornerRadius: 12,
+            isHovered: hoveredScheduleId == item.id,
+            isSelected: appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "list"
         )
-        .contentShape(Rectangle())
+        .onHover { hovering in
+            hoveredScheduleId = hovering ? item.id : (hoveredScheduleId == item.id ? nil : hoveredScheduleId)
+        }
         .onTapGesture {
+            popoverAnchorSource = "list"
             appState.selectedOccurrence = item
+        }
+        .popover(
+            isPresented: Binding(
+                get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "list" },
+                set: { if !$0 && appState.selectedOccurrence?.id == item.id { appState.selectedOccurrence = nil } }
+            ),
+            arrowEdge: .trailing
+        ) {
+            CourseDetailPopoverContent(appState: appState, item: item)
         }
     }
 
@@ -605,7 +645,7 @@ public struct TodayAgendaTimelineView: View {
     private var dayTasksColumn: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("今日待办")
+                Text("学期待办")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.primary)
 
@@ -632,6 +672,7 @@ public struct TodayAgendaTimelineView: View {
                         .foregroundColor(.secondary)
 
                     Button(action: {
+                        createSheetInitialMode = .task
                         isShowingCreateTaskSheet = true
                     }) {
                         HStack(spacing: 4) {
@@ -639,14 +680,7 @@ public struct TodayAgendaTimelineView: View {
                             Text("新建待办目标")
                         }
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                        )
+                        .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
                     }
                     .buttonStyle(.plain)
                 }
@@ -663,15 +697,7 @@ public struct TodayAgendaTimelineView: View {
                 }
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard()
     }
 
     private func agendaTaskRow(task: PomodoroTask) -> some View {
@@ -685,6 +711,8 @@ public struct TodayAgendaTimelineView: View {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18))
                     .foregroundColor(task.isCompleted ? Color(hex: "#56A3A6") : .secondary.opacity(0.6))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
@@ -758,11 +786,17 @@ public struct TodayAgendaTimelineView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor).opacity(0.5))
-        )
+        .classFlowInnerRow(cornerRadius: 10, isHovered: hoveredTaskId == task.id)
+        .onHover { hovering in
+            hoveredTaskId = hovering ? task.id : (hoveredTaskId == task.id ? nil : hoveredTaskId)
+        }
+        .onTapGesture {
+            appState.startEditingPomodoroTask(task)
+        }
         .contextMenu {
+            Button("编辑待办") {
+                appState.startEditingPomodoroTask(task)
+            }
             Button(task.isCompleted ? "标为待办" : "标为已完成") {
                 appState.toggleTaskCompletion(id: task.id)
             }

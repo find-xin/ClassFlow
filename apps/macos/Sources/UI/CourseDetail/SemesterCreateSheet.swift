@@ -11,6 +11,13 @@ public struct SemesterCreateSheet: View {
     @State private var totalWeeks: Int = 20
     @State private var selectedPreset: SectionPreset = .standard
 
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
     public enum SectionPreset: String, CaseIterable, Identifiable {
         case standard = "高校标准作息 (08:30开始)"
         case early = "早八作息 (08:00开始)"
@@ -24,35 +31,13 @@ public struct SemesterCreateSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                Button("取消") {
-                    dismiss()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 15))
-                .foregroundColor(.secondary)
-
-                Spacer()
-
-                Text("新建课表")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("创建并使用") {
-                    createAndApply()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(semesterName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary.opacity(0.5) : Color(hex: "#FF5A5F"))
-                .disabled(semesterName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
+            ClassFlowFormHeader(
+                title: "新建课表",
+                confirmTitle: "创建并使用",
+                confirmEnabled: !semesterName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                onCancel: { dismiss() },
+                onConfirm: createAndApply
+            )
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -107,8 +92,7 @@ public struct SemesterCreateSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                     }
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .cornerRadius(14)
+                    .classFlowFormCard()
 
                     Text("创建后可随时通过「上课时间」进一步自定义每节课的起始与结束时间。")
                         .font(.system(size: 12))
@@ -130,9 +114,7 @@ public struct SemesterCreateSheet: View {
         let trimmed = semesterName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        let dateStr = df.string(from: startDate)
+        let dateStr = Self.isoDateFormatter.string(from: startDate)
 
         let sections: [SectionTime]
         switch selectedPreset {

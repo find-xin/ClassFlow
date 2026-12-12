@@ -9,6 +9,8 @@ public struct SemesterManageSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var editingSemester: Semester? = nil
+    @State private var isShowingNestedCreateSemester: Bool = false
+    @State private var editingSectionTimesSemester: Semester? = nil
     @State private var semesterToDelete: Semester? = nil
     @State private var isShowingDeleteConfirm: Bool = false
 
@@ -18,33 +20,22 @@ public struct SemesterManageSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header Bar
-            HStack {
-                Text("课表管理")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
+            ClassFlowSheetHeader(
+                title: "课表管理",
+                onDismiss: { dismiss() }
+            ) {
                 Button(action: {
-                    appState.isShowingCreateSemester = true
+                    isShowingNestedCreateSemester = true
                 }) {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
                         Text("新建课表")
                     }
                     .font(.system(size: 12, weight: .semibold))
+                    .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4.5)
                 }
-                .buttonStyle(.borderedProminent)
-
-                Button("完成") {
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
-            .padding()
-            .background(.bar)
-
-            Divider()
 
             // List of Semesters
             List {
@@ -55,7 +46,7 @@ public struct SemesterManageSheet: View {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 18))
-                            .foregroundColor(isCurrent ? Color(hex: "#FF5A5F") : .secondary)
+                            .foregroundColor(isCurrent ? .accentColor : .secondary)
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
@@ -65,10 +56,10 @@ public struct SemesterManageSheet: View {
                                 if isCurrent {
                                     Text("当前主课表")
                                         .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(Color(hex: "#FF5A5F"))
+                                        .foregroundColor(.accentColor)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Color(hex: "#FF5A5F").opacity(0.12))
+                                        .background(Color.accentColor.opacity(0.12))
                                         .clipShape(Capsule())
                                 }
                             }
@@ -99,8 +90,7 @@ public struct SemesterManageSheet: View {
                             }
 
                             Button("上课时间") {
-                                appState.editingSemesterForSections = sem
-                                appState.isShowingEditSectionTimes = true
+                                editingSectionTimesSemester = sem
                             }
                             .buttonStyle(.bordered)
                             .font(.system(size: 11))
@@ -138,15 +128,17 @@ public struct SemesterManageSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("关闭") {
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
             }
             .padding()
             .background(.bar)
         }
         .frame(width: 600, height: 440)
+        .sheet(isPresented: $isShowingNestedCreateSemester) {
+            SemesterCreateSheet(appState: appState)
+        }
+        .sheet(item: $editingSectionTimesSemester) { sem in
+            SectionTimeEditSheet(appState: appState, targetSemester: sem)
+        }
         .sheet(item: $editingSemester) { sem in
             SemesterEditInlineSheet(semester: sem, appState: appState)
         }
@@ -177,14 +169,23 @@ private struct SemesterEditInlineSheet: View {
     @State private var startDate: Date
     @State private var totalWeeks: Int
 
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
     init(semester: Semester, appState: AppState) {
         self.appState = appState
         self._semesterId = State(initialValue: semester.id)
         self._name = State(initialValue: semester.name)
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        self._startDate = State(initialValue: df.date(from: semester.startDate) ?? Date())
-        self._totalWeeks = State(initialValue: semester.totalWeeks)
+        self._startDate = State(initialValue: Self.isoDateFormatter.date(from: semester.startDate) ?? Date())
+        self._totalWeeks = State(initialValue: max(1, semester.totalWeeks))
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -193,7 +194,6 @@ private struct SemesterEditInlineSheet: View {
                 Text("编辑课表信息")
                     .font(.headline)
                 Spacer()
-                Button("取消") { dismiss() }
             }
             .padding()
             .background(.bar)
@@ -216,27 +216,30 @@ private struct SemesterEditInlineSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Button("保存修改") {
                     saveChanges()
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!canSave)
+                .keyboardShortcut("s", modifiers: .command)
             }
             .padding()
             .background(.bar)
         }
-        .frame(width: 420, height: 280)
+        .frame(width: 440, height: 310)
     }
 
     private func saveChanges() {
-        guard let idx = appState.semesters.firstIndex(where: { $0.id == semesterId }) else { return }
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        let dateStr = df.string(from: startDate)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = appState.semesters.firstIndex(where: { $0.id == semesterId }) else { return }
+        let dateStr = Self.isoDateFormatter.string(from: startDate)
 
         var sem = appState.semesters[idx]
-        sem.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        sem.name = trimmed
         sem.startDate = dateStr
-        sem.totalWeeks = totalWeeks
+        sem.totalWeeks = max(1, totalWeeks)
         appState.updateSemester(sem)
         dismiss()
     }

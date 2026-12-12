@@ -50,7 +50,7 @@ public struct CompactColorPickerRow: View {
 
     private var currentDraftHex: String {
         let ns = NSColor(
-            calibratedHue: CGFloat(draftHue),
+            hue: CGFloat(draftHue),
             saturation: CGFloat(draftSat),
             brightness: CGFloat(draftBri),
             alpha: 1.0
@@ -85,17 +85,24 @@ public struct CompactColorPickerRow: View {
                     }
             }
 
-            // 2. Custom Color Swatch (visible if a custom color is currently selected)
+            // 2. Custom Color Swatch (clickable to reopen custom color dialog)
             if isCustomColor {
-                Circle()
-                    .fill(Color(hex: selectedHex))
-                    .frame(width: 22, height: 22)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.white, lineWidth: 2.5)
-                    )
-                    .shadow(color: Color.black.opacity(0.25), radius: 2, y: 1)
-                    .help("当前自定义颜色 (\(selectedHex))")
+                Button {
+                    prepareDraftColor()
+                    isShowingCustomDialog = true
+                } label: {
+                    Circle()
+                        .fill(Color(hex: selectedHex))
+                        .frame(width: 22, height: 22)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white, lineWidth: 2.5)
+                        )
+                        .shadow(color: Color.black.opacity(0.25), radius: 2, y: 1)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("修改自定义颜色 (\(selectedHex))")
             }
 
             // 3. Google Calendar "+" Add Custom Color Button
@@ -223,7 +230,7 @@ public struct CompactColorPickerRow: View {
 
     private func syncHexFromHSB() {
         let ns = NSColor(
-            calibratedHue: CGFloat(draftHue),
+            hue: CGFloat(draftHue),
             saturation: CGFloat(draftSat),
             brightness: CGFloat(draftBri),
             alpha: 1.0
@@ -247,13 +254,13 @@ public struct CompactColorPickerRow: View {
         let g = CGFloat((rgb & 0x00FF00) >> 8) / 255.0
         let b = CGFloat(rgb & 0x0000FF) / 255.0
 
-        let nsColor = NSColor(red: r, green: g, blue: b, alpha: 1.0)
+        let nsColor = NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
         var h: CGFloat = 0, s: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
         nsColor.getHue(&h, saturation: &s, brightness: &br, alpha: &a)
 
-        self.draftHue = Double(h)
-        self.draftSat = Double(s)
-        self.draftBri = Double(br)
+        if abs(self.draftHue - Double(h)) > 0.001 { self.draftHue = Double(h) }
+        if abs(self.draftSat - Double(s)) > 0.001 { self.draftSat = Double(s) }
+        if abs(self.draftBri - Double(br)) > 0.001 { self.draftBri = Double(br) }
     }
 }
 

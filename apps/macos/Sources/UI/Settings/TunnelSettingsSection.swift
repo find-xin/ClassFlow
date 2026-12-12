@@ -6,6 +6,7 @@ struct TunnelSettingsSection: View {
     @State private var tunnelID = ""
     @State private var clientPath = ""
     @State private var runtimeKey = ""
+    @State private var isConfirmingForgetKey = false
 
     var body: some View {
         Section("ChatGPT 聊天接管") {
@@ -25,7 +26,7 @@ struct TunnelSettingsSection: View {
                         Label("密钥已保存到钥匙串", systemImage: "lock.fill")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        Button("移除密钥") { manager.forgetKey() }
+                        Button("移除密钥", role: .destructive) { isConfirmingForgetKey = true }
                             .disabled(manager.state.isActive)
                     }
                 }
@@ -40,8 +41,14 @@ struct TunnelSettingsSection: View {
                         Button("停止连接") { manager.stop() }
                             .disabled(manager.state == .stopping)
                     } else {
-                        Button("连接 ChatGPT") { if save() { manager.start() } }
-                            .buttonStyle(.borderedProminent)
+                        Button("连接 ChatGPT") {
+                            guard !tunnelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                                manager.start()
+                                return
+                            }
+                            if save() { manager.start() }
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                 }
                 if !manager.message.isEmpty {
@@ -50,9 +57,6 @@ struct TunnelSettingsSection: View {
                         .foregroundColor(manager.state == .failed ? .red : .secondary)
                         .textSelection(.enabled)
                 }
-                Text("连接在后台运行，无需终端窗口。退出 ClassFlow 时停止；Mac 需保持联网。首次切换时，请在原终端按 Ctrl+C 停止旧连接。")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
                 DisclosureGroup("高级选项") {
                     HStack {
                         TextField("客户端路径", text: $clientPath)
@@ -61,9 +65,7 @@ struct TunnelSettingsSection: View {
                         Button("选择…") { selectClient() }
                             .disabled(manager.state.isActive)
                     }
-                    Text("使用已安装的官方 tunnel-client；密钥不会写入配置文件或同步数据。")
-                        .font(.caption).foregroundColor(.secondary)
-                    Link("下载官方客户端", destination: URL(string: "https://github.com/openai/tunnel-client/releases/latest")!)
+                    Link("下载官方 tunnel-client", destination: URL(string: "https://github.com/openai/tunnel-client/releases/latest")!)
                 }
             }
             .padding(.vertical, 4)
@@ -73,6 +75,12 @@ struct TunnelSettingsSection: View {
             clientPath = manager.configuration.clientPath
         }
         .onDisappear { runtimeKey = "" }
+        .alert("移除已保存的运行密钥？", isPresented: $isConfirmingForgetKey) {
+            Button("取消", role: .cancel) {}
+            Button("移除密钥", role: .destructive) { manager.forgetKey() }
+        } message: {
+            Text("将从系统钥匙串删除 ChatGPT 隧道运行密钥，下次连接需重新粘贴。")
+        }
     }
 
     private var statusColor: Color {

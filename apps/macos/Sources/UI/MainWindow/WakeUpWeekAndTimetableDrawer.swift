@@ -31,7 +31,7 @@ public struct WakeUpWeekAndTimetableDrawer: View {
                     }) {
                         Text("回到本周")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -40,7 +40,7 @@ public struct WakeUpWeekAndTimetableDrawer: View {
                     }) {
                         Text("分享当前课表")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.plain)
                 }
@@ -116,17 +116,23 @@ public struct WakeUpWeekAndTimetableDrawer: View {
                 HStack(spacing: 10) {
                     Button(action: {
                         isPresented = false
-                        appState.isShowingCreateSemester = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(120))
+                            appState.isShowingCreateSemester = true
+                        }
                     }) {
                         Text("新建课表")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.plain)
 
                     Button(action: {
                         isPresented = false
-                        appState.isShowingManageSemesters = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(120))
+                            appState.isShowingManageSemesters = true
+                        }
                     }) {
                         Text("管理")
                             .font(.system(size: 12, weight: .medium))
@@ -192,7 +198,10 @@ public struct WakeUpWeekAndTimetableDrawer: View {
                             }
                             Button("课表管理...") {
                                 isPresented = false
-                                appState.isShowingManageSemesters = true
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(120))
+                                    appState.isShowingManageSemesters = true
+                                }
                             }
                             if appState.semesters.count > 1 {
                                 Button("删除此课表", role: .destructive) {
@@ -286,7 +295,7 @@ public struct WakeUpWeekPopoverView: View {
                             Text("回到本周")
                         }
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Color(hex: "#FF5A5F"))
+                        .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -372,12 +381,12 @@ public struct WakeUpWeekPopoverView: View {
                                 .frame(height: 28)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(isSel ? Color(hex: "#FF5A5F") : Color.primary.opacity(0.05))
+                                        .fill(isSel ? Color.accentColor : Color.primary.opacity(0.05))
                                 )
 
                             if isCur && !isSel {
                                 Circle()
-                                    .fill(Color(hex: "#FF5A5F"))
+                                    .fill(Color.accentColor)
                                     .frame(width: 5, height: 5)
                                     .padding(4)
                             }
@@ -400,17 +409,23 @@ public struct WakeUpWeekPopoverView: View {
                 HStack(spacing: 8) {
                     Button(action: {
                         isPresented = false
-                        appState.isShowingCreateSemester = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(120))
+                            appState.isShowingCreateSemester = true
+                        }
                     }) {
                         Text("新建课表")
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                     }
                     .buttonStyle(.plain)
 
                     Button(action: {
                         isPresented = false
-                        appState.isShowingManageSemesters = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(120))
+                            appState.isShowingManageSemesters = true
+                        }
                     }) {
                         Text("管理")
                             .font(.system(size: 11.5, weight: .medium))
@@ -473,7 +488,10 @@ public struct WakeUpWeekPopoverView: View {
                             }
                             Button("课表管理...") {
                                 isPresented = false
-                                appState.isShowingManageSemesters = true
+                                Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(120))
+                                    appState.isShowingManageSemesters = true
+                                }
                             }
                             if appState.semesters.count > 1 {
                                 Button("删除此课表", role: .destructive) {

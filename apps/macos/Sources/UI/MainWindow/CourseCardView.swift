@@ -7,6 +7,7 @@ public struct CourseCardView: View {
     public let item: TimelineItem
     public let height: CGFloat
     public let settings: AppSettings
+    public let isSelected: Bool
     public let onTap: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -20,17 +21,22 @@ public struct CourseCardView: View {
         item: TimelineItem,
         height: CGFloat,
         settings: AppSettings = AppSettings(),
+        isSelected: Bool = false,
         onTap: @escaping () -> Void
     ) {
         self.item = item
         self.height = height
         self.settings = settings
+        self.isSelected = isSelected
         self.onTap = onTap
     }
 
     private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color) -> Color {
         if settings.cardTextBlendCardColor {
-            return (isLight && !isDarkMode) ? deepShade : themeColor
+            if isLight {
+                return deepShade
+            }
+            return Color.white.opacity(0.95)
         }
         switch settings.cardTextColorMode {
         case "light":
@@ -38,16 +44,11 @@ public struct CourseCardView: View {
         case "dark":
             return Color.black.opacity(0.85)
         default:
-            // Auto contrast mode: dynamically check pastel luminance and dark mode
-            if isDarkMode {
-                return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.78)
-            } else {
-                if isLight {
-                    return item.isCurrentWeek ? deepShade : Color.black.opacity(0.65)
-                } else {
-                    return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
-                }
+            // Auto contrast mode: dynamically check pastel luminance in both Light and Dark Mode
+            if isLight {
+                return item.isCurrentWeek ? deepShade : deepShade.opacity(0.76)
             }
+            return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
         }
     }
 
@@ -56,11 +57,9 @@ public struct CourseCardView: View {
         case "cardColor":
             return isDarkMode ? themeColor.opacity(0.85) : themeColor
         case "subtle":
-            return isDarkMode ? Color.white.opacity(0.20) : Color.white.opacity(0.35)
+            return isDarkMode ? Color.white.opacity(0.22) : Color.white.opacity(0.40)
         default:
-            return settings.cardBorderUseCardColor
-                ? (isDarkMode ? themeColor.opacity(0.7) : themeColor)
-                : (isDarkMode ? Color.white.opacity(0.18) : Color.white.opacity(0.25))
+            return .clear
         }
     }
 
@@ -79,7 +78,9 @@ public struct CourseCardView: View {
             ZStack(alignment: settings.cardTextVerticalCenter ? .center : .topLeading) {
                 // Background & Border
                 let radius = CGFloat(settings.cardCornerRadius)
-                let baseOpacity = item.isCurrentWeek ? settings.cardOpacity : (settings.cardOpacity * settings.nonCurrentWeekOpacityRatio)
+                let baseOpacity = (item.isCurrentWeek || !settings.dimNonCurrentWeekCourses)
+                    ? settings.cardOpacity
+                    : (settings.cardOpacity * settings.nonCurrentWeekOpacityRatio)
 
                 ZStack {
                     // Card background tint
@@ -105,11 +106,15 @@ public struct CourseCardView: View {
                             style: settings.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
                         )
                 }
-                .shadow(
-                    color: Color.black.opacity(isHovered ? 0.16 : (item.isCurrentWeek ? 0.08 : 0.02)),
-                    radius: isHovered ? 6 : 3,
-                    x: 0,
-                    y: isHovered ? 3 : 1.5
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(Color.white.opacity(isHovered ? 0.09 : 0.0))
+                        .allowsHitTesting(false)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: isSelected ? 2.0 : 0.0)
+                        .allowsHitTesting(false)
                 )
 
                 // Content Layout
@@ -186,11 +191,12 @@ public struct CourseCardView: View {
                 .padding(.vertical, 6)
             }
             .frame(height: max(28, height))
-            .scaleEffect(isHovered ? 1.015 : 1.0)
+            .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
+            withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering
             }
         }

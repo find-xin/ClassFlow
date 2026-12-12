@@ -76,9 +76,7 @@ public struct WidgetSettingsTab: View {
                             )
                     )
                 }
-                .padding()
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .classFlowCard(cornerRadius: 12, padding: 14)
 
                 // 2. Refresh & Data Status
                 VStack(alignment: .leading, spacing: 10) {
@@ -107,11 +105,7 @@ public struct WidgetSettingsTab: View {
                                 Text("立即刷新小组件")
                             }
                             .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color(hex: "#FF5A5F"))
-                            .clipShape(Capsule())
+                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 6)
                         }
                         .buttonStyle(.plain)
                         .disabled(isRefreshing)
@@ -123,9 +117,7 @@ public struct WidgetSettingsTab: View {
                             .foregroundStyle(.green)
                     }
                 }
-                .padding()
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .classFlowCard(cornerRadius: 12, padding: 14)
 
                 // 3. User Guide on Adding Widgets to Desktop / Notification Center
                 VStack(alignment: .leading, spacing: 12) {
@@ -152,9 +144,7 @@ public struct WidgetSettingsTab: View {
                         )
                     }
                 }
-                .padding()
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .classFlowCard(cornerRadius: 12, padding: 14)
             }
             .padding()
         }

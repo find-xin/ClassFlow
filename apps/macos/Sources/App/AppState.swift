@@ -1,7 +1,9 @@
 import Foundation
 import SwiftUI
+import AppKit
 import WidgetKit
 import Observation
+import UserNotifications
 import ClassFlowCore
 
 @Observable
@@ -44,6 +46,7 @@ public final class AppState {
     public var isAddingCourse: Bool = false
     public var prefilledSlotForAdd: (dayOfWeek: Int, startSection: Int, endSection: Int)? = nil
     public var isAddingCalendarEvent: Bool = false
+    public var initialScheduleItemMode: ScheduleItemCreateSheet.ItemMode = .event
     public var prefilledSlotForEvent: (dayOfWeek: Int, startSection: Int, endSection: Int)? = nil
     public var editingCalendarEvent: CalendarEvent? = nil
     public var editingPomodoroTask: PomodoroTask? = nil
@@ -67,6 +70,8 @@ public final class AppState {
     public var timetableProfiles: [TimetableProfile] = []
     public var activeProfileId: UUID? = nil
     public var focusSession: FocusSession?
+    public var isFloatingPillHiddenForSession: Bool = false
+    public var menuBarCountdownText: String? = nil
 
     // Timetable Display Mode (Week vs Day View)
     public enum TimetableDisplayMode: String, CaseIterable, Identifiable {
@@ -109,19 +114,29 @@ public final class AppState {
     public let calendarService: EventKitCalendarService
     public let calendarPlanner: CalendarSyncPlanner
     public let notificationService: any NotificationServiceProtocol
+    public let reminderCoordinator: ReminderCoordinator
     public let widgetDataStore: WidgetDataStore
     public let syncEngine: SyncEngine
     public private(set) var dataVersion: Int = 0
     private var autoSyncTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) private var distributedObservers: [NSObjectProtocol] = []
+    @ObservationIgnored public var openMainWindowAction: (() -> Void)? = nil
+
+    deinit {
+        for observer in distributedObservers {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
 
     public init(
         database: LocalDatabase = LocalDatabase(),
         calendarService: EventKitCalendarService = EventKitCalendarService(),
         notificationService: any NotificationServiceProtocol = NotificationService(),
-        widgetDataStore: WidgetDataStore = WidgetDataStore()
+        widgetDataStore: WidgetDataStore = WidgetDataStore(),
+        reminderCoordinator: ReminderCoordinator = ReminderCoordinator()
     ) {
         self.database = database
-        self.timelineEngine = TimelineEngine()
+        self.timelineEngine = TimelineEngine(timeZoneId: TimeZone.current.identifier)
         self.mutationCoordinator = ScheduleMutationCoordinator()
         self.backupService = ClassFlowBackupService()
         self.icsExporter = ICSExporter()
@@ -129,6 +144,7 @@ public final class AppState {
         self.calendarService = calendarService
         self.calendarPlanner = CalendarSyncPlanner()
         self.notificationService = notificationService
+        self.reminderCoordinator = reminderCoordinator
         self.widgetDataStore = widgetDataStore
 
         let payload = database.load()
@@ -137,6 +153,7 @@ public final class AppState {
         self.syncEngine = SyncEngine(deviceId: devId, deviceName: Host.current().localizedName ?? "Apple Silicon Mac", initialSequence: seq, initialPeerSequences: payload.syncPeerSequences ?? [:])
 
         load(startup: true)
+        configureReminderBridge()
         setupDistributedObservers()
         if database.fileURL == LocalDatabase().fileURL { automationReceiver = MCPDesktopCommandReceiver(app: self) }
     }
@@ -201,19 +218,32 @@ public final class AppState {
         try database.save(after)
         load()
         if name == "switch_semester_or_week", let week = arguments["week"] as? Int { selectedWeek = week }
-        // load() already refreshes widgets. Tasks/focus do not change course or calendar alerts.
-        let alertChanges: Set<String> = ["add_course", "update_course", "delete_course", "manage_course_schedule", "add_calendar_event", "update_calendar_event", "delete_calendar_event", "import_calendar_events", "batch_edit_items", "switch_semester_or_week"]
+        let alertChanges: Set<String> = [
+            "add_course", "update_course", "delete_course", "manage_course_schedule",
+            "add_calendar_event", "update_calendar_event", "delete_calendar_event",
+            "import_calendar_events", "batch_edit_items", "switch_semester_or_week",
+            "add_task", "update_task", "complete_task", "delete_task",
+            "start_focus_timer", "pause_focus_timer", "resume_focus_timer", "stop_focus_timer", "reset_focus_timer"
+        ]
         if alertChanges.contains(name) { await scheduleNotifications() }
+        let focusTools: Set<String> = ["start_focus_timer", "pause_focus_timer", "resume_focus_timer", "stop_focus_timer", "reset_focus_timer"]
+        if focusTools.contains(name) {
+            if name == "start_focus_timer" {
+                isFloatingPillHiddenForSession = false
+            }
+            syncFloatingFocusPill()
+            reminderCoordinator.restartMenuBarTicker()
+        }
         if name == "open_app" {
             // Navigation must run in the main actor, with an acknowledgement to the caller.
-            let tab = arguments["tab"] as? String ?? "courses"
+            let tab = arguments["tab"] as? String ?? "timetable"
             if tab == "settings" { isShowingSettings = true }
             else {
-                settings.selectedTab = ["timetable": "courses", "focus": "study", "calendar": "schedule"][tab] ?? tab
+                settings.selectedTab = ["timetable": "timetable", "courses": "timetable", "focus": "study", "calendar": "schedule"][tab] ?? tab
                 if settings.selectedTab == "study" { settings.enableStudyModule = true }
             }
             save()
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            bringMainWindowToFront()
         }
         return result
     }
@@ -245,7 +275,7 @@ public final class AppState {
     }
 
     private func setupDistributedObservers() {
-        DistributedNotificationCenter.default().addObserver(
+        let dbObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("org.classflow.databaseDidChange"),
             object: nil,
             queue: .main
@@ -255,7 +285,7 @@ public final class AppState {
             }
         }
 
-        DistributedNotificationCenter.default().addObserver(
+        let cmdObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("org.classflow.commandTriggered"),
             object: nil,
             queue: .main
@@ -265,9 +295,15 @@ public final class AppState {
                 self?.handleDeepLink(url)
             }
         }
+        distributedObservers = [dbObserver, cmdObserver]
     }
 
+    @ObservationIgnored private let databaseWriter = CoalescingDatabaseWriter()
+
     public func load(startup: Bool = false) {
+        if !startup {
+            flushPendingSaves()
+        }
         let previousSemesterId = currentSemesterId
         let payload = database.load()
         self.semesters = payload.semesters
@@ -298,7 +334,11 @@ public final class AppState {
             self.currentSemesterId = current.id
             if previousSemesterId != current.id { self.selectedWeek = calculateCurrentWeek(for: current) }
         }
+        let domainFP = computeScheduleDomainFingerprint()
+        lastScheduleDomainFingerprint = domainFP
+        lastWidgetScheduleFingerprint = domainFP
         updateWidgetData()
+        refreshMenuBarCountdown()
 
         if startup && settings.syncOnStartup {
             if let provider = createConfiguredStorageProvider() {
@@ -311,14 +351,39 @@ public final class AppState {
         if startup { restartAutoSyncTimer() }
     }
 
+    @ObservationIgnored private var lastWidgetContentPayload: WidgetTimelinePayload? = nil
+    @ObservationIgnored private var lastScheduleDomainFingerprint: Int? = nil
+    @ObservationIgnored private var lastWidgetScheduleFingerprint: Int? = nil
+    @ObservationIgnored private var lastScheduledNotificationFingerprint: Int? = nil
+    @ObservationIgnored private var debouncedNotificationTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var notifiedFocusSessionIds: Set<UUID> = []
+
+    private func computeScheduleDomainFingerprint() -> Int {
+        var hasher = Hasher()
+        hasher.combine(currentSemesterId)
+        hasher.combine(settings.showNonCurrentWeekCourses)
+        hasher.combine(semesters.count)
+        for s in semesters {
+            hasher.combine(s.id); hasher.combine(s.name); hasher.combine(s.startDate); hasher.combine(s.totalWeeks); hasher.combine(s.sections)
+        }
+        hasher.combine(courses)
+        hasher.combine(exceptions)
+        hasher.combine(calendarEvents)
+        return hasher.finalize()
+    }
+
     public func save() {
         for idx in self.semesters.indices {
             if self.semesters[idx].sections.isEmpty {
                 self.semesters[idx].sections = timetableProfiles.first?.sections ?? Semester.standardDefaultSections
             }
         }
-        self.courses = SyncEngine.consolidateCourses(courses)
-        invalidateOccurrencesCache()
+        let domainFP = computeScheduleDomainFingerprint()
+        let scheduleChanged = (domainFP != lastScheduleDomainFingerprint)
+        if scheduleChanged {
+            lastScheduleDomainFingerprint = domainFP
+            invalidateOccurrencesCache()
+        }
         self.tombstones = SyncEngine.garbageCollectTombstones(tombstones)
         let payload = LocalDatabase.DatabasePayload(
             semesters: semesters,
@@ -338,14 +403,74 @@ public final class AppState {
             focusSession: focusSession,
             calendarImportReceipts: calendarImportReceipts
         )
-        do {
-            try database.save(payload)
-        } catch {
-            print("[AppState] Error saving database: \(error)")
+        if Bundle.main.bundleIdentifier != nil && !database.isInMemoryWorkspace {
+            databaseWriter.enqueue(payload, to: database)
+        } else {
+            do {
+                try database.save(payload)
+            } catch {
+                print("[AppState] Error saving database: \(error)")
+            }
         }
-        updateWidgetData()
-        Task {
-            await scheduleNotifications()
+        if scheduleChanged || lastWidgetScheduleFingerprint != domainFP {
+            lastWidgetScheduleFingerprint = domainFP
+            updateWidgetData()
+        }
+        refreshMenuBarCountdown()
+        scheduleNotificationsIfNeeded(for: payload)
+    }
+
+    /// Computes a fast fingerprint of all fields that can alter scheduled notifications so
+    /// pure visual/UI setting changes (theme, opacity, wallpaper, etc.) skip expensive `usernoted` IPC.
+    private func notificationFingerprint(for payload: LocalDatabase.DatabasePayload) -> Int {
+        var hasher = Hasher()
+        hasher.combine(currentSemesterId)
+        hasher.combine(payload.semesters.count)
+        for s in payload.semesters {
+            hasher.combine(s.id); hasher.combine(s.startDate); hasher.combine(s.totalWeeks); hasher.combine(s.sections)
+        }
+        hasher.combine(payload.courses)
+        hasher.combine(payload.exceptions)
+        hasher.combine(payload.calendarEvents)
+        hasher.combine(payload.pomodoroTasks.count)
+        for t in payload.pomodoroTasks {
+            hasher.combine(t.id); hasher.combine(t.title); hasher.combine(t.isCompleted); hasher.combine(t.dueDate)
+        }
+        let s = payload.settings
+        hasher.combine(s.enableClassAlerts)
+        hasher.combine(s.classAlertMinutes)
+        hasher.combine(s.enableClassStartAlert)
+        hasher.combine(s.enableCalendarAlerts)
+        hasher.combine(s.defaultCalendarAlertMinutes)
+        hasher.combine(s.allDayAlertHour)
+        hasher.combine(s.allDayAlertMinute)
+        hasher.combine(s.enableTaskDueAlerts)
+        hasher.combine(s.taskAlertMinutes)
+        hasher.combine(s.enableDailyBriefing)
+        hasher.combine(s.dailyBriefingHour)
+        hasher.combine(s.dailyBriefingMinute)
+        hasher.combine(s.notificationSoundName)
+        hasher.combine(s.enableTimeSensitiveAlerts)
+        hasher.combine(s.enableFloatingReminderHUD)
+        hasher.combine(payload.focusSession?.id)
+        hasher.combine(payload.focusSession?.mode)
+        hasher.combine(payload.focusSession?.durationMinutes)
+        hasher.combine(payload.focusSession?.startedAt)
+        hasher.combine(payload.focusSession?.accumulatedSeconds)
+        hasher.combine(payload.focusSession?.pausedAt)
+        return hasher.finalize()
+    }
+
+    private func scheduleNotificationsIfNeeded(for payload: LocalDatabase.DatabasePayload) {
+        let fp = notificationFingerprint(for: payload)
+        guard fp != lastScheduledNotificationFingerprint else { return }
+        lastScheduledNotificationFingerprint = fp
+        debouncedNotificationTask?.cancel()
+        debouncedNotificationTask = Task { @MainActor [weak self] in
+            // Coalesce rapid sequential saves (e.g. toggling multiple settings or batch UI edits)
+            try? await Task.sleep(for: .milliseconds(200), tolerance: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            await self?.scheduleNotifications()
         }
     }
 
@@ -366,7 +491,15 @@ public final class AppState {
 
     private var cloudSyncInProgress = false
 
+    public func flushPendingSaves() {
+        databaseWriter.flushSync()
+    }
+
     public func executeCloudSync(storage: StorageProvider) async throws -> SyncEngine.SyncSummary {
+        guard !cloudSyncInProgress else { throw NSError(domain: "ClassFlowSync", code: 409, userInfo: [NSLocalizedDescriptionKey: "云同步正在进行，请稍后重试。"] ) }
+        cloudSyncInProgress = true
+        defer { cloudSyncInProgress = false }
+        flushPendingSaves()
         syncEngine.queueInitialDataIfNeeded(
             courses: courses,
             exceptions: exceptions,
@@ -376,9 +509,6 @@ public final class AppState {
             pomodoroRecords: pomodoroRecords,
             timetableProfiles: timetableProfiles
         )
-        guard !cloudSyncInProgress else { throw NSError(domain: "ClassFlowSync", code: 409, userInfo: [NSLocalizedDescriptionKey: "云同步正在进行，请稍后重试。"] ) }
-        cloudSyncInProgress = true
-        defer { cloudSyncInProgress = false }
         let baseline = try database.loadForAutomation()
         var localCourses = courses
         var localExceptions = exceptions
@@ -427,11 +557,20 @@ public final class AppState {
         self.pomodoroRecords = localPomodoroRecords
         self.timetableProfiles = localProfiles
         self.tombstones = localTombstones
+        if let current = semesters.first(where: { $0.id == currentSemesterId })
+            ?? semesters.first(where: { $0.isCurrent })
+            ?? semesters.first {
+            self.currentSemesterId = current.id
+            self.selectedWeek = min(max(1, selectedWeek), max(1, current.totalWeeks))
+        }
         save()
         return summary
     }
 
     public func executeForceCloudPull(storage: StorageProvider) async throws -> SyncEngine.SyncSummary {
+        guard !cloudSyncInProgress else { throw NSError(domain: "ClassFlowSync", code: 409, userInfo: [NSLocalizedDescriptionKey: "云同步正在进行，请稍后重试。"] ) }
+        cloudSyncInProgress = true
+        defer { cloudSyncInProgress = false }
         var localCourses = courses
         var localExceptions = exceptions
         var localSemesters = semesters
@@ -460,6 +599,12 @@ public final class AppState {
         self.pomodoroRecords = localPomodoroRecords
         self.timetableProfiles = localProfiles
         self.tombstones = localTombstones
+        if let current = semesters.first(where: { $0.id == currentSemesterId })
+            ?? semesters.first(where: { $0.isCurrent })
+            ?? semesters.first {
+            self.currentSemesterId = current.id
+            self.selectedWeek = min(max(1, selectedWeek), max(1, current.totalWeeks))
+        }
         save()
         return summary
     }
@@ -518,7 +663,7 @@ public final class AppState {
 
         autoSyncTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                try? await Task.sleep(for: .seconds(seconds), tolerance: .seconds(min(60.0, seconds * 0.05)))
                 guard !Task.isCancelled, let self = self else { break }
                 if let provider = self.createConfiguredStorageProvider() {
                     _ = try? await self.executeCloudSync(storage: provider)
@@ -576,15 +721,202 @@ public final class AppState {
         settings.selectedTab = "study"
     }
 
-    public func finishFocusSession() throws {
-        let before = database.load()
-        _ = try MCPToolHandlers(database: database).stopFocusTimer(arguments: [:])
-        var after = database.load()
-        recordAutomationChanges(before: before, after: after)
-        after.syncDeviceId = syncEngine.deviceId
-        after.syncSequence = syncEngine.latestSequence
-        try database.save(after)
-        load()
+    public static func focusCompletionNotificationId(for sessionId: UUID) -> String {
+        "classflow_focus_complete_\(sessionId.uuidString)"
+    }
+
+    public func startFocusSession(
+        taskId: UUID?,
+        title: String,
+        mode: FocusMode,
+        durationMinutes: Int,
+        courseId: UUID?,
+        courseName: String?
+    ) {
+        let safeDuration = max(1, min(360, durationMinutes))
+        isFloatingPillHiddenForSession = false
+        focusSession = FocusSession(
+            taskId: taskId,
+            title: title,
+            mode: mode,
+            durationMinutes: safeDuration,
+            startedAt: Date(),
+            courseId: courseId,
+            courseName: courseName
+        )
+        save()
+        syncFloatingFocusPill()
+        reminderCoordinator.restartMenuBarTicker()
+    }
+
+    public func cancelActiveFocusSession() {
+        let activeId = focusSession?.id
+        focusSession = nil
+        isFloatingPillHiddenForSession = false
+        if let activeId {
+            let notifId = Self.focusCompletionNotificationId(for: activeId)
+            Task { [weak self] in
+                await self?.notificationService.cancelNotifications(withIdentifiers: [notifId])
+            }
+        }
+        save()
+        syncFloatingFocusPill()
+        reminderCoordinator.restartMenuBarTicker()
+    }
+
+    public func finishFocusSession(now: Date = Date()) throws {
+        guard let session = focusSession else { return }
+        let finishedSessionId = session.id
+        let elapsedSeconds = session.elapsedSeconds(at: now)
+        let elapsedMinutes = elapsedSeconds / 60
+        let reachedPomodoroTarget = session.mode == .pomodoro && elapsedSeconds >= max(1, session.durationMinutes * 60 - 2)
+        let recordedMinutes = reachedPomodoroTarget ? max(1, session.durationMinutes) : elapsedMinutes
+
+        focusSession = nil
+        isFloatingPillHiddenForSession = false
+
+        let notifId = Self.focusCompletionNotificationId(for: finishedSessionId)
+        Task { [weak self] in
+            await self?.notificationService.cancelNotifications(withIdentifiers: [notifId])
+        }
+
+        if recordedMinutes >= 1 {
+            let record = PomodoroRecord(
+                taskId: session.taskId,
+                taskTitle: session.title,
+                courseName: session.courseName,
+                focusMode: session.mode == .countUp ? .countUp : .pomodoro,
+                durationMinutes: recordedMinutes,
+                completedAt: now,
+                tag: "日常自习"
+            )
+            pomodoroRecords.insert(record, at: 0)
+            if let data = try? JSONEncoder().encode(record) {
+                _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroRecord", entityId: record.id, payload: data)
+            }
+
+            if let tId = session.taskId, let idx = pomodoroTasks.firstIndex(where: { $0.id == tId }) {
+                pomodoroTasks[idx].totalFocusMinutes += recordedMinutes
+                if session.mode == .pomodoro {
+                    pomodoroTasks[idx].completedPomodoros += 1
+                    if pomodoroTasks[idx].completedPomodoros >= pomodoroTasks[idx].estimatedPomodoros && !pomodoroTasks[idx].isCompleted {
+                        pomodoroTasks[idx].isCompleted = true
+                        pomodoroTasks[idx].completedAt = now
+                    }
+                }
+                if let tData = try? JSONEncoder().encode(pomodoroTasks[idx]) {
+                    _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: tId, payload: tData)
+                }
+            }
+        }
+
+        save()
+        syncFloatingFocusPill()
+        reminderCoordinator.restartMenuBarTicker()
+    }
+
+    /// Toggles pause/resume for the active focus session from any entry point (Study page, Menu Bar, or Floating Pill).
+    public func toggleFocusPause(now: Date = Date()) {
+        guard var session = focusSession else { return }
+        if session.pausedAt == nil {
+            session.pausedAt = now
+        } else {
+            session.accumulatedSeconds = session.elapsedSeconds(at: now)
+            session.startedAt = now
+            session.pausedAt = nil
+        }
+        focusSession = session
+        save()
+        syncFloatingFocusPill()
+        reminderCoordinator.restartMenuBarTicker()
+    }
+
+    /// Toggles persisted visibility preference for the compact draggable desktop focus pill.
+    public func setFloatingFocusPillVisible(_ visible: Bool) {
+        let changed = (settings.enableFloatingFocusPill != visible)
+        settings.enableFloatingFocusPill = visible
+        isFloatingPillHiddenForSession = false
+        if changed {
+            save()
+        }
+        syncFloatingFocusPill()
+    }
+
+    /// Temporarily hides the desktop focus pill for the current session only, without forgetting the user's saved toggle preference.
+    public func hideFloatingFocusPillForCurrentSession() {
+        isFloatingPillHiddenForSession = true
+        syncFloatingFocusPill()
+    }
+
+    /// Synchronizes the floating desktop focus pill with the current active session.
+    public func syncFloatingFocusPill() {
+        let targetMins = focusSession?.taskId.flatMap { id in
+            pomodoroTasks.first(where: { $0.id == id })?.effectiveTargetMinutes
+        }
+        FocusFloatingHUDController.shared.sync(
+            session: focusSession,
+            targetMinutes: targetMins,
+            enabled: settings.enableFloatingFocusPill && !isFloatingPillHiddenForSession
+        )
+    }
+
+    /// Completes and saves the active focus session (works even when the Study tab or main window is closed)
+    /// and notifies the user with sound and a single completion alert (never duplicating across HUD & OS banners).
+    public func completeActiveFocusSessionAndNotify(now: Date = Date()) {
+        guard let session = focusSession else { return }
+        if notifiedFocusSessionIds.count > 64 {
+            notifiedFocusSessionIds.removeAll(keepingCapacity: true)
+        }
+        guard notifiedFocusSessionIds.insert(session.id).inserted else { return }
+
+        let elapsedSecs = session.elapsedSeconds(at: now)
+        let reachedTarget = session.mode == .pomodoro && elapsedSecs >= max(1, session.durationMinutes * 60 - 2)
+        let elapsedMins = reachedTarget ? max(1, session.durationMinutes) : (elapsedSecs / 60)
+        let title = session.title
+        do {
+            try finishFocusSession(now: now)
+        } catch {
+            importErrorMessage = "保存专注记录失败：\(error.localizedDescription)"
+            return
+        }
+        refreshMenuBarCountdown(now: now)
+
+        let subtitleText = elapsedMins >= 1
+            ? "本次专注 \(elapsedMins) 分钟"
+            : "本次专注 \(elapsedSecs) 秒（不足 1 分钟未计入统计）"
+        let completionReminder = ScheduledReminder(
+            id: Self.focusCompletionNotificationId(for: session.id),
+            category: .focusComplete,
+            title: "专注完成：\(title)",
+            subtitle: subtitleText,
+            body: "已完成本次专注目标，站起来活动一下、喝口水吧。",
+            fireDate: now,
+            eventStartDate: now,
+            startTimeText: nil,
+            location: nil,
+            colorHex: ReminderCategory.focusComplete.defaultAccentHex,
+            targetTab: "study",
+            sourceId: session.taskId?.uuidString,
+            isStartAlert: true,
+            allowsSnooze: false
+        )
+        if settings.enableFloatingReminderHUD {
+            reminderCoordinator.presentImmediate(completionReminder, soundName: settings.notificationSoundName)
+        } else {
+            let soundName = settings.notificationSoundName
+            let timeSensitive = settings.enableTimeSensitiveAlerts
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let delivered = await self.notificationService.deliverImmediateReminder(
+                    completionReminder,
+                    soundName: soundName,
+                    timeSensitive: timeSensitive
+                )
+                if !delivered {
+                    ReminderSoundOption.resolved(from: soundName).playPreview()
+                }
+            }
+        }
     }
 
     public func updatePomodoroTask(_ task: PomodoroTask) {
@@ -604,7 +936,7 @@ public final class AppState {
             if pomodoroTasks[idx].isCompleted, let semester = semesters.first(where: { $0.id == pomodoroTasks[idx].semesterId }) ?? currentSemester,
                let next = TaskRecurrence.next(after: pomodoroTasks[idx], semester: semester), !pomodoroTasks.contains(where: { $0.id == next.id }) {
                 pomodoroTasks.append(next)
-                if let data = try? JSONEncoder().encode(next) { _ = syncEngine.recordOperation(action: "CREATE", entityType: "pomodoroTask", entityId: next.id, payload: data) }
+                if let data = try? JSONEncoder().encode(next) { _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroTask", entityId: next.id, payload: data) }
             }
             if let data = try? JSONEncoder().encode(pomodoroTasks[idx]) {
                 _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: id, payload: data)
@@ -617,6 +949,9 @@ public final class AppState {
         pomodoroTasks.removeAll(where: { $0.id == id })
         if activePomodoroTaskId == id {
             activePomodoroTaskId = pomodoroTasks.first(where: { !$0.isCompleted })?.id
+        }
+        if focusSession?.taskId == id {
+            focusSession?.taskId = nil
         }
         tombstones.append(SyncTombstone(entityId: id.uuidString, entityType: "pomodoroTask"))
         _ = syncEngine.recordOperation(action: "DELETE", entityType: "pomodoroTask", entityId: id)
@@ -660,6 +995,10 @@ public final class AppState {
     }
 
     public func clearPomodoroRecords() {
+        for record in pomodoroRecords {
+            tombstones.append(SyncTombstone(entityId: record.id.uuidString, entityType: "pomodoroRecord"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "pomodoroRecord", entityId: record.id)
+        }
         pomodoroRecords.removeAll()
         save()
     }
@@ -738,6 +1077,7 @@ public final class AppState {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
         return df
     }()
 
@@ -745,6 +1085,7 @@ public final class AppState {
         let df = DateFormatter()
         df.dateFormat = "HH:mm"
         df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
         return df
     }()
 
@@ -752,6 +1093,7 @@ public final class AppState {
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
         df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
         return df
     }()
 
@@ -781,19 +1123,42 @@ public final class AppState {
         return "none"
     }
 
-    private var _cachedOccurrences: [TimelineItem]? = nil
-    private var _cachedWeekDates: [String]? = nil
-    private var _cachedDatesWeekNumber: Int? = nil
-    private var _cachedDatesSemesterId: UUID? = nil
-    private var _cachedWeekNumber: Int? = nil
-    private var _cachedSemesterId: UUID? = nil
-    private var _cachedDataVersion: Int = -1
-    private var _cachedShowNonCurrent: Bool = true
-    private var _cachedMenuBarSnapshot: MenuBarScheduleSnapshot? = nil
-    private var _cachedMenuBarDataVersion: Int = -1
-    private var _cachedMenuBarSemesterId: UUID? = nil
-    private var _cachedMenuBarMinuteBucket: Int = Int.min
-    private var _cachedMenuBarTimeZoneId: String = ""
+    @ObservationIgnored private var _cachedOccurrences: [TimelineItem]? = nil
+    @ObservationIgnored private var _cachedWeekDates: [String]? = nil
+    @ObservationIgnored private var _cachedDatesWeekNumber: Int? = nil
+    @ObservationIgnored private var _cachedDatesSemesterId: UUID? = nil
+    @ObservationIgnored private var _cachedWeekNumber: Int? = nil
+    @ObservationIgnored private var _cachedSemesterId: UUID? = nil
+    @ObservationIgnored private var _cachedDataVersion: Int = -1
+    @ObservationIgnored private var _cachedShowNonCurrent: Bool = true
+    @ObservationIgnored private var _cachedMenuBarSnapshot: MenuBarScheduleSnapshot? = nil
+    @ObservationIgnored private var _cachedMenuBarDataVersion: Int = -1
+    @ObservationIgnored private var _cachedMenuBarSemesterId: UUID? = nil
+    @ObservationIgnored private var _cachedMenuBarMinuteBucket: Int = Int.min
+    @ObservationIgnored private var _cachedMenuBarTimeZoneId: String = ""
+
+    /// Updates the menu bar status string out-of-band so `MenuBarExtra.label` stays pure and side-effect free.
+    /// Live focus sessions take priority over schedule countdowns so elapsed/remaining time stays visible anywhere.
+    public func refreshMenuBarCountdown(now: Date = Date()) {
+        if let session = focusSession {
+            if session.isCompleted(at: now) {
+                completeActiveFocusSessionAndNotify(now: now)
+                return
+            }
+            let focusLabel = session.menuBarStatusText(at: now)
+            if menuBarCountdownText != focusLabel {
+                menuBarCountdownText = focusLabel
+            }
+            return
+        }
+
+        let nextText: String? = settings.showMenuBarCountdown
+            ? MenuBarTimelinePolicy.statusBarCountdownText(snapshot: menuBarSnapshot(at: now), now: now)
+            : nil
+        if menuBarCountdownText != nextText {
+            menuBarCountdownText = nextText
+        }
+    }
 
     public func invalidateOccurrencesCache() {
         dataVersion += 1
@@ -1015,21 +1380,31 @@ public final class AppState {
         selectedWeek = calculatedCurrentWeek
     }
 
+    private var visibleDayNumbers: [Int] {
+        var days = [1, 2, 3, 4, 5]
+        if settings.showSaturday { days.append(6) }
+        if settings.showSunday { days.append(7) }
+        return days
+    }
+
     public func selectPreviousDay() {
-        if selectedDayOfWeek > 1 {
-            selectedDayOfWeek -= 1
-        } else {
+        let days = visibleDayNumbers
+        if let prev = days.last(where: { $0 < selectedDayOfWeek }) {
+            selectedDayOfWeek = prev
+        } else if selectedWeek > 1 {
             previousWeek()
-            selectedDayOfWeek = 7
+            selectedDayOfWeek = days.last ?? 7
         }
     }
 
     public func selectNextDay() {
-        if selectedDayOfWeek < 7 {
-            selectedDayOfWeek += 1
-        } else {
+        let days = visibleDayNumbers
+        let maxWeeks = currentSemester?.totalWeeks ?? 30
+        if let next = days.first(where: { $0 > selectedDayOfWeek }) {
+            selectedDayOfWeek = next
+        } else if selectedWeek < maxWeeks {
             nextWeek()
-            selectedDayOfWeek = 1
+            selectedDayOfWeek = days.first ?? 1
         }
     }
 
@@ -1087,7 +1462,20 @@ public final class AppState {
 
     public func updateSemester(_ semester: Semester) {
         if let idx = semesters.firstIndex(where: { $0.id == semester.id }) {
-            semesters[idx] = semester
+            var updated = semester
+            let safeWeeks = max(1, updated.totalWeeks)
+            updated.totalWeeks = safeWeeks
+            if let startD = Self.isoDateFormatter.date(from: updated.startDate),
+               let endD = Calendar.current.date(byAdding: .weekOfYear, value: safeWeeks, to: startD) {
+                updated.endDate = Self.isoDateFormatter.string(from: endD)
+            }
+            semesters[idx] = updated
+            if currentSemesterId == updated.id {
+                selectedWeek = min(max(1, selectedWeek), safeWeeks)
+            }
+            if let data = try? JSONEncoder().encode(updated) {
+                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: updated.id, payload: data)
+            }
             save()
         }
     }
@@ -1095,10 +1483,48 @@ public final class AppState {
     public func deleteSemester(id: UUID) {
         guard semesters.count > 1 else { return }
         let defaultSemId = semesters.first?.id
+        let removedCourses = courses.filter { $0.semesterId == id }
+        let removedScheduleIds = Set(removedCourses.flatMap { $0.schedules.map(\.id) })
+        let removedEvents = calendarEvents.filter { $0.semesterId == id || ($0.semesterId == nil && id == defaultSemId) }
+        let removedEventIds = Set(removedEvents.map(\.id))
+        let removedTasks = pomodoroTasks.filter { $0.semesterId == id || ($0.semesterId == nil && id == defaultSemId) }
+        let removedTaskIds = Set(removedTasks.map(\.id))
+        let removedExceptions = exceptions.filter { removedScheduleIds.contains($0.scheduleId) || removedEventIds.contains($0.scheduleId) }
+
+        for c in removedCourses {
+            for s in c.schedules {
+                tombstones.append(SyncTombstone(entityId: s.id.uuidString, entityType: "schedule"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: s.id)
+            }
+            tombstones.append(SyncTombstone(entityId: c.id.uuidString, entityType: "course"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "course", entityId: c.id)
+        }
+        for ev in removedEvents {
+            tombstones.append(SyncTombstone(entityId: ev.id.uuidString, entityType: "calendarEvent"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "calendarEvent", entityId: ev.id)
+        }
+        for tk in removedTasks {
+            tombstones.append(SyncTombstone(entityId: tk.id.uuidString, entityType: "pomodoroTask"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "pomodoroTask", entityId: tk.id)
+        }
+        for ex in removedExceptions {
+            tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+        }
+
         semesters.removeAll(where: { $0.id == id })
         courses.removeAll(where: { $0.semesterId == id })
-        calendarEvents.removeAll(where: { $0.semesterId == id || ($0.semesterId == nil && id == defaultSemId) })
-        pomodoroTasks.removeAll(where: { $0.semesterId == id || ($0.semesterId == nil && id == defaultSemId) })
+        calendarEvents.removeAll(where: { removedEventIds.contains($0.id) })
+        pomodoroTasks.removeAll(where: { removedTaskIds.contains($0.id) })
+        exceptions.removeAll(where: { removedScheduleIds.contains($0.scheduleId) || removedEventIds.contains($0.scheduleId) })
+        calendarMappings.removeAll(where: { $0.semesterId == id })
+        if let activeTask = activePomodoroTaskId, removedTaskIds.contains(activeTask) {
+            activePomodoroTaskId = pomodoroTasks.first(where: { !$0.isCompleted })?.id
+        }
+        if let focusTaskId = focusSession?.taskId, removedTaskIds.contains(focusTaskId) {
+            focusSession?.taskId = nil
+        }
+
         tombstones.append(SyncTombstone(entityId: id.uuidString, entityType: "semester"))
         _ = syncEngine.recordOperation(action: "DELETE", entityType: "semester", entityId: id)
         if currentSemesterId == id {
@@ -1168,9 +1594,14 @@ public final class AppState {
     // MARK: - Course Management & Mutations
 
     public func startAddingCourse(dayOfWeek: Int? = nil, startSection: Int? = nil, endSection: Int? = nil) {
-        if let day = dayOfWeek, let start = startSection {
-            let maxSec = currentSemester?.sections.count ?? 12
-            let end = endSection ?? max(start, min(start + 1, maxSec))
+        guard currentSemester != nil else {
+            isShowingCreateSemester = true
+            return
+        }
+        if let day = dayOfWeek, let rawStart = startSection {
+            let maxSec = max(1, currentSemester?.sections.count ?? 12)
+            let start = max(1, min(rawStart, maxSec))
+            let end = endSection.map { max(start, min($0, maxSec)) } ?? max(start, min(start + 1, maxSec))
             self.prefilledSlotForAdd = (day, start, end)
         } else {
             self.prefilledSlotForAdd = nil
@@ -1179,11 +1610,20 @@ public final class AppState {
     }
 
     public func startAddingCalendarEvent(dayOfWeek: Int? = nil, section: Int? = nil) {
-        if let day = dayOfWeek, let sec = section {
+        self.initialScheduleItemMode = .event
+        if let day = dayOfWeek, let rawSec = section {
+            let maxSec = max(1, currentSemester?.sections.count ?? 12)
+            let sec = max(1, min(rawSec, maxSec))
             self.prefilledSlotForEvent = (day, sec, sec)
         } else {
             self.prefilledSlotForEvent = nil
         }
+        self.isAddingCalendarEvent = true
+    }
+
+    public func startAddingPomodoroTask() {
+        self.initialScheduleItemMode = .task
+        self.prefilledSlotForEvent = nil
         self.isAddingCalendarEvent = true
     }
 
@@ -1232,10 +1672,16 @@ public final class AppState {
 
     public func deleteCourse(id: UUID) {
         if let course = courses.first(where: { $0.id == id }) {
+            let scheduleIds = Set(course.schedules.map(\.id))
             for sched in course.schedules {
                 tombstones.append(SyncTombstone(entityId: sched.id.uuidString, entityType: "schedule"))
                 _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: sched.id)
             }
+            for ex in exceptions where scheduleIds.contains(ex.scheduleId) {
+                tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+            }
+            exceptions.removeAll { scheduleIds.contains($0.scheduleId) }
         }
         courses.removeAll(where: { $0.id == id })
         tombstones.append(SyncTombstone(entityId: id.uuidString, entityType: "course"))
@@ -1284,26 +1730,41 @@ public final class AppState {
         courseId: UUID,
         scheduleId: UUID,
         scope: EditingScope,
-        occurrenceDate: String
+        occurrenceDate: String,
+        asDeletion: Bool = false
     ) {
         guard let course = courses.first(where: { $0.id == courseId }),
               let semester = currentSemester else { return }
 
+        let effectiveWeek = timelineEngine.weekCalculator.weekIndex(for: occurrenceDate, semesterStartDate: semester.startDate) ?? selectedWeek
         let result = mutationCoordinator.cancelSchedule(
             course: course,
             scheduleId: scheduleId,
             scope: scope,
-            currentWeek: selectedWeek,
+            currentWeek: max(1, effectiveWeek),
             totalWeeks: semester.totalWeeks,
             occurrenceDate: occurrenceDate
         )
+
+        let newExceptions = result.newExceptions.map { ex -> ScheduleException in
+            guard asDeletion && scope == .thisOnly && ex.exceptionType == .cancel else { return ex }
+            var copy = ex
+            copy.reason = "单次删除"
+            return copy
+        }
 
         if result.updatedCourse.schedules.isEmpty {
             deleteCourse(id: courseId)
         } else {
             updateCourse(result.updatedCourse)
         }
-        exceptions.append(contentsOf: result.newExceptions)
+        exceptions.append(contentsOf: newExceptions)
+        let encoder = JSONEncoder()
+        for ex in newExceptions {
+            if let data = try? encoder.encode(ex) {
+                _ = syncEngine.recordOperation(action: "INSERT", entityType: "exception", entityId: ex.id, payload: data)
+            }
+        }
         save()
     }
 
@@ -1312,6 +1773,13 @@ public final class AppState {
         scheduleId: UUID,
         occurrenceDate: String
     ) {
+        let toRemove = exceptions.filter { ex in
+            ex.scheduleId == scheduleId && ex.originalDate == occurrenceDate && ex.exceptionType == .cancel
+        }
+        for ex in toRemove {
+            tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+        }
         exceptions.removeAll { ex in
             ex.scheduleId == scheduleId && ex.originalDate == occurrenceDate && ex.exceptionType == .cancel
         }
@@ -1363,8 +1831,8 @@ public final class AppState {
         let deletedKeys = Set(plan.toDelete.map { $0.logicalKey })
         calendarMappings.removeAll(where: { deletedKeys.contains($0.logicalKey) })
 
-        // Apply new/updated mappings
-        let updatedDict = Dictionary(uniqueKeysWithValues: result.newMappings.map { ($0.logicalKey, $0) })
+        // Apply new/updated mappings (deduplicate keys safely)
+        let updatedDict = Dictionary(result.newMappings.map { ($0.logicalKey, $0) }, uniquingKeysWith: { _, latest in latest })
         for i in 0..<calendarMappings.count {
             if let updated = updatedDict[calendarMappings[i].logicalKey] {
                 calendarMappings[i] = updated
@@ -1382,7 +1850,7 @@ public final class AppState {
     }
 
     public func clearSystemCalendar() async throws -> Int {
-        let count = try calendarService.clearCalendar(named: settings.calendarName)
+        let count = try calendarService.clearMappedEvents(calendarMappings, inCalendarNamed: settings.calendarName)
         calendarMappings.removeAll()
         settings.lastCalendarSyncTime = nil
         save()
@@ -1392,6 +1860,299 @@ public final class AppState {
     // MARK: - Notifications
 
     private var notificationUpdateTask: Task<Void, Never>?
+
+    private func configureReminderBridge() {
+        reminderCoordinator.onOpenReminder = { [weak self] reminder in
+            self?.openFromReminder(reminder)
+        }
+        reminderCoordinator.onSnoozeReminder = { [weak self] reminder, minutes in
+            Task { @MainActor [weak self] in
+                await self?.snoozeReminder(reminder, minutes: minutes)
+            }
+        }
+        reminderCoordinator.onRefreshRequested = { [weak self] in
+            await self?.scheduleNotifications()
+        }
+        reminderCoordinator.onDayChanged = { [weak self] in
+            guard let self else { return }
+            self.invalidateOccurrencesCache()
+            if self.isViewingCurrentWeek {
+                let weekday = Calendar.current.component(.weekday, from: Date())
+                self.selectedDayOfWeek = weekday == 1 ? 7 : (weekday - 1)
+            }
+            self.updateWidgetData()
+        }
+        reminderCoordinator.onMenuBarTick = { [weak self] in
+            self?.refreshMenuBarCountdown()
+        }
+        reminderCoordinator.nextMenuBarSleepSeconds = { [weak self] now in
+            guard let self else { return nil }
+            if let session = self.focusSession, session.pausedAt == nil {
+                return 1.0
+            }
+            guard self.settings.showMenuBarCountdown else { return 1800 }
+            let snapshot = self.menuBarSnapshot(at: now)
+            let cal = Calendar.current
+            let nowMinutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+            let secondsIntoMinute = cal.component(.second, from: now)
+            let toNextMinute = max(5.0, Double(60 - secondsIntoMinute) + 0.5)
+            if snapshot.ongoing != nil {
+                return toNextMinute
+            }
+            if let next = snapshot.next {
+                let startsIn = next.startsInMinutes(at: nowMinutes)
+                if startsIn <= 62 {
+                    return toNextMinute
+                }
+                // Sleep until ~61 minutes before the next item (capped at 15 minutes).
+                return min(900.0, Double(max(1, startsIn - 61)) * 60.0)
+            }
+            return 900.0
+        }
+        // Only register delegate eagerly outside a bundled GUI app (e.g. unit tests);
+        // bundled GUI launches register inside `startReminderServices()` after AppKit finishes launching.
+        if Bundle.main.bundleIdentifier == nil {
+            installNotificationDelegate()
+        }
+    }
+
+    private func bindFocusFloatingHUD() {
+        FocusFloatingHUDController.shared.onTogglePause = { [weak self] in
+            self?.toggleFocusPause()
+        }
+        FocusFloatingHUDController.shared.onFinish = { [weak self] in
+            self?.completeActiveFocusSessionAndNotify()
+        }
+        FocusFloatingHUDController.shared.onOpenStudy = { [weak self] in
+            self?.openFromReminder(targetTab: "study")
+        }
+        FocusFloatingHUDController.shared.onHidePill = { [weak self] in
+            self?.hideFloatingFocusPillForCurrentSession()
+        }
+    }
+
+    private func installNotificationDelegate() {
+        notificationService.configureDelegate { [weak self] interaction in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch interaction {
+                case .open(let targetTab, let sourceId, let reminderId, let eventDate):
+                    self.openFromReminder(
+                        targetTab: targetTab,
+                        sourceId: sourceId,
+                        reminderId: reminderId,
+                        eventDateString: eventDate
+                    )
+                case .snooze(let reminder, let minutes):
+                    await self.snoozeReminder(reminder, minutes: minutes)
+                }
+            }
+        }
+    }
+
+    /// Starts app-level notification lifecycle monitoring (persists even when the main window is closed).
+    public func startReminderServices() {
+        installNotificationDelegate()
+        bindFocusFloatingHUD()
+        refreshMenuBarCountdown()
+        syncFloatingFocusPill()
+        reminderCoordinator.startLifecycleMonitoring()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.requestNotificationAccessIfNeededOnLaunch()
+            await self.scheduleNotifications()
+        }
+    }
+
+    public func stopReminderServices() {
+        reminderCoordinator.stop()
+        FocusFloatingHUDController.shared.hide()
+    }
+
+    /// Prompts for macOS notification authorization once on launch when reminders are enabled and status is notDetermined.
+    public func requestNotificationAccessIfNeededOnLaunch() async {
+        let wantsAlerts = settings.enableClassAlerts || settings.enableCalendarAlerts || settings.enableDailyBriefing || settings.enableTaskDueAlerts
+        guard wantsAlerts else { return }
+        let rawStatus = await notificationService.authorizationStatusRaw()
+        if rawStatus == UNAuthorizationStatus.notDetermined.rawValue {
+            _ = try? await notificationService.requestAccess()
+        }
+    }
+
+    private func primaryMainWindow() -> NSWindow? {
+        guard Bundle.main.bundleIdentifier != nil else { return nil }
+        return NSApp.windows.first { win in
+            win.canBecomeMain &&
+            !(win is NSPanel) &&
+            win.identifier?.rawValue.contains("Settings") != true &&
+            win.title != "Settings" &&
+            win.title != "设置"
+        }
+    }
+
+    public func bringMainWindowToFront() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWin = primaryMainWindow() {
+            if mainWin.isMiniaturized { mainWin.deminiaturize(nil) }
+            mainWin.makeKeyAndOrderFront(nil)
+        } else {
+            openMainWindowAction?()
+        }
+    }
+
+    public func openFromReminder(_ reminder: ScheduledReminder) {
+        let anchorDate = reminder.eventStartDate ?? reminder.fireDate
+        let eventDateStr = (reminder.category == .course || reminder.category == .calendarEvent)
+            ? Self.isoDateFormatter.string(from: anchorDate)
+            : nil
+        let targetTab = reminder.category == .calendarEvent ? "timetable" : reminder.targetTab
+        openFromReminder(
+            targetTab: targetTab,
+            sourceId: reminder.sourceId,
+            reminderId: reminder.id,
+            eventDateString: eventDateStr
+        )
+    }
+
+    public func openFromReminder(
+        targetTab: String,
+        sourceId: String? = nil,
+        reminderId: String? = nil,
+        eventDateString: String? = nil
+    ) {
+        let baseReminderId = reminderId?.components(separatedBy: "_snooze_").first ?? reminderId
+        var normalized = (targetTab == "courses" || targetTab == "profile") ? "timetable" : targetTab
+        if let baseReminderId, baseReminderId.hasPrefix("classflow_event_") || baseReminderId.hasPrefix("classflow_alert_") {
+            normalized = "timetable"
+        }
+
+        let previousTab = settings.selectedTab
+        if normalized == "study" {
+            settings.selectedTab = settings.enableStudyModule ? "study" : "timetable"
+        } else if ["timetable", "schedule"].contains(normalized) {
+            settings.selectedTab = normalized
+        }
+        let tabChanged = (settings.selectedTab != previousTab)
+        let wasVisible = primaryMainWindow()?.isVisible ?? false
+
+        let resolvedDateStr: String? = {
+            if let explicit = eventDateString, FastISODate.parseDayNumber(explicit) != nil {
+                return explicit
+            }
+            if let base = baseReminderId, base.count >= 10 {
+                let candidate = String(base.suffix(10))
+                if FastISODate.parseDayNumber(candidate) != nil {
+                    return candidate
+                }
+            }
+            return nil
+        }()
+
+        if let dateStr = resolvedDateStr, let sem = currentSemester {
+            if let weekIdx = timelineEngine.weekCalculator.weekIndex(for: dateStr, semesterStartDate: sem.startDate) {
+                selectedWeek = max(1, min(sem.totalWeeks, weekIdx))
+            }
+            if let dayNum = FastISODate.parseDayNumber(dateStr) {
+                selectedDayOfWeek = FastISODate.weekdayISO(dayNumber: dayNum)
+            }
+        } else {
+            jumpToCurrentWeek()
+        }
+
+        let matchedItem: TimelineItem? = (settings.selectedTab == "timetable")
+            ? resolveReminderOccurrence(sourceId: sourceId, baseReminderId: baseReminderId, dateString: resolvedDateStr)
+            : nil
+
+        bringMainWindowToFront()
+
+        if let matched = matchedItem {
+            presentOccurrenceSelection(matched, deferred: Bundle.main.bundleIdentifier != nil && (tabChanged || !wasVisible))
+        }
+    }
+
+    public func openOccurrenceInTimetable(_ item: TimelineItem) {
+        let tabChanged = (settings.selectedTab != "timetable")
+        let wasVisible = primaryMainWindow()?.isVisible ?? false
+        settings.selectedTab = "timetable"
+        if let sem = currentSemester,
+           let weekIdx = timelineEngine.weekCalculator.weekIndex(for: item.date, semesterStartDate: sem.startDate) {
+            selectedWeek = max(1, min(sem.totalWeeks, weekIdx))
+        } else {
+            jumpToCurrentWeek()
+        }
+        selectedDayOfWeek = item.dayOfWeek
+        bringMainWindowToFront()
+        presentOccurrenceSelection(item, deferred: Bundle.main.bundleIdentifier != nil && (tabChanged || !wasVisible))
+    }
+
+    private func presentOccurrenceSelection(_ item: TimelineItem, deferred: Bool) {
+        if deferred {
+            selectedOccurrence = nil
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(160))
+                self?.selectedOccurrence = item
+            }
+        } else {
+            selectedOccurrence = item
+        }
+    }
+
+    private func resolveReminderOccurrence(
+        sourceId: String?,
+        baseReminderId: String?,
+        dateString: String?
+    ) -> TimelineItem? {
+        let weekItems = currentWeekOccurrences
+        if let baseReminderId {
+            let candidateOccurrenceId: String?
+            if baseReminderId.hasPrefix("classflow_alert_start_") {
+                candidateOccurrenceId = String(baseReminderId.dropFirst("classflow_alert_start_".count))
+            } else if baseReminderId.hasPrefix("classflow_alert_") {
+                candidateOccurrenceId = String(baseReminderId.dropFirst("classflow_alert_".count))
+            } else {
+                candidateOccurrenceId = nil
+            }
+            if let candidateOccurrenceId, let exact = weekItems.first(where: { $0.id == candidateOccurrenceId }) {
+                return exact
+            }
+        }
+
+        if let sId = sourceId, let uuid = UUID(uuidString: sId) {
+            let eventMatches = weekItems.filter { $0.calendarEventId == uuid }
+            if !eventMatches.isEmpty {
+                if let dateString, let dated = eventMatches.first(where: { $0.date == dateString }) {
+                    return dated
+                }
+                return eventMatches.first
+            }
+
+            let courseMatches = weekItems.filter { $0.courseId == uuid }
+            if !courseMatches.isEmpty {
+                if let dateString, let dated = courseMatches.first(where: { $0.date == dateString }) {
+                    return dated
+                }
+                return courseMatches.first
+            }
+        }
+
+        if let sId = sourceId {
+            return weekItems.first(where: { $0.id == sId })
+        }
+        return nil
+    }
+
+    public func snoozeReminder(_ reminder: ScheduledReminder, minutes: Int, now: Date = Date()) async {
+        let options = NotificationScheduleOptions(settings: settings)
+        let snoozed = reminder.snoozed(byMinutes: minutes, from: now)
+        reminderCoordinator.enqueueSnooze(snoozed, options: options, now: now)
+        await notificationService.scheduleSnooze(snoozed, options: options)
+    }
+
+    public func cancelAllNotifications() async {
+        reminderCoordinator.cancelAll()
+        await notificationService.cancelAll()
+    }
 
     public func scheduleNotifications() async {
         let previous = notificationUpdateTask
@@ -1406,39 +2167,136 @@ public final class AppState {
     private func rebuildNotifications() async {
         // Persisted business data is authoritative; view caches may lag an IPC/sync commit.
         guard let snapshot = try? database.loadForAutomation() else { return }
-        let settings = snapshot.settings
+        lastScheduledNotificationFingerprint = notificationFingerprint(for: snapshot)
+        let snapshotSettings = snapshot.settings
+        let options = NotificationScheduleOptions(settings: snapshotSettings)
         let semesters = snapshot.semesters
         let courses = snapshot.courses
         let exceptions = snapshot.exceptions
         let calendarEvents = snapshot.calendarEvents
-        // Replace the complete pending snapshot, including legacy repeating briefings.
-        await notificationService.cancelAll()
-        guard var current = semesters.first(where: { $0.id == currentSemesterId }) ?? semesters.first else { return }
+        let tasks = snapshot.pomodoroTasks
+
+        guard var current = semesters.first(where: { $0.id == currentSemesterId }) ?? semesters.first else {
+            await notificationService.cancelAll()
+            reminderCoordinator.cancelAll()
+            return
+        }
         if current.sections.isEmpty {
             current.sections = snapshot.timetableProfiles.first?.sections ?? Semester.standardDefaultSections
         }
+
         let now = Date()
         let today = timelineEngine.weekCalculator.formatDate(now)
         let end = Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
         let lastDate = timelineEngine.weekCalculator.formatDate(end)
         let firstWeek = calculateCurrentWeek(for: current)
         let lastWeek = timelineEngine.weekCalculator.weekIndex(for: lastDate, semesterStartDate: current.startDate) ?? firstWeek
+
         var occurrences: [TimelineItem] = []
         for week in max(1, firstWeek)...max(1, lastWeek) {
             occurrences += timelineEngine.generateOccurrences(
-                semester: current, courses: courses.filter { $0.semesterId == current.id },
-                exceptions: exceptions, forWeek: week, activeWeek: week,
+                semester: current,
+                courses: courses.filter { $0.semesterId == current.id },
+                exceptions: exceptions,
+                forWeek: week,
+                activeWeek: week,
                 showNonCurrentWeekCourses: false
             ).filter { $0.date >= today && $0.date < lastDate }
         }
-        if settings.enableClassAlerts {
-            await notificationService.schedulePreClassAlerts(occurrences: occurrences, offsetMinutes: settings.classAlertMinutes)
+
+        var allReminders: [ScheduledReminder] = []
+
+        if options.enableClassAlerts {
+            let courseAlerts = CourseNotificationPlan.alerts(
+                occurrences: occurrences,
+                offsetMinutes: options.classAlertMinutes,
+                includeStartAlert: options.enableClassStartAlert,
+                now: now,
+                limit: 36
+            )
+            allReminders.append(contentsOf: courseAlerts)
         }
-        await notificationService.scheduleCalendarAlerts(events: calendarEvents, semesters: semesters, exceptions: exceptions)
-        if settings.enableDailyBriefing {
-            await notificationService.scheduleDailyBriefing(todayOccurrences: occurrences,
-                hour: settings.dailyBriefingHour, minute: settings.dailyBriefingMinute)
+
+        var plannedCalendarCount = 0
+        if options.enableCalendarAlerts {
+            let calendarPlans = CalendarAlertPlan.make(
+                events: calendarEvents,
+                semesters: semesters,
+                exceptions: exceptions,
+                now: now,
+                limit: 32,
+                defaultAlertMinutes: options.defaultCalendarAlertMinutes,
+                allDayAlertHour: options.allDayAlertHour,
+                allDayAlertMinute: options.allDayAlertMinute
+            )
+            plannedCalendarCount = calendarPlans.count
+            allReminders.append(contentsOf: calendarPlans.map { $0.toScheduledReminder() })
         }
+
+        if options.enableTaskDueAlerts {
+            let taskAlerts = TaskAlertPlan.make(
+                tasks: tasks,
+                offsetMinutes: options.taskAlertMinutes,
+                allDayAlertHour: options.allDayAlertHour,
+                allDayAlertMinute: options.allDayAlertMinute,
+                now: now,
+                limit: 12
+            )
+            allReminders.append(contentsOf: taskAlerts)
+        }
+
+        if options.enableDailyBriefing {
+            let briefings = CourseNotificationPlan.unifiedBriefings(
+                courseOccurrences: occurrences,
+                events: calendarEvents,
+                tasks: tasks,
+                semesters: semesters,
+                exceptions: exceptions,
+                hour: options.dailyBriefingHour,
+                minute: options.dailyBriefingMinute,
+                now: now
+            )
+            allReminders.append(contentsOf: briefings)
+        }
+
+        if let session = snapshot.focusSession,
+           let completionDate = session.expectedCompletionDate(),
+           completionDate > now {
+            // Schedule the OS notification 3s after target solely as a quit-app fallback;
+            // while ClassFlow is running, `completeActiveFocusSessionAndNotify` cancels it
+            // and presents exactly one completion alert.
+            let fallbackDate = completionDate.addingTimeInterval(3)
+            allReminders.append(ScheduledReminder(
+                id: Self.focusCompletionNotificationId(for: session.id),
+                category: .focusComplete,
+                title: "专注完成：\(session.title)",
+                subtitle: "已完成 \(session.durationMinutes) 分钟专注",
+                body: "本次专注已到时，休息一下再继续吧。",
+                fireDate: fallbackDate,
+                eventStartDate: completionDate,
+                startTimeText: nil,
+                location: nil,
+                colorHex: ReminderCategory.focusComplete.defaultAccentHex,
+                targetTab: "study",
+                sourceId: session.taskId?.uuidString,
+                isStartAlert: true,
+                allowsSnooze: false
+            ))
+        }
+
+        await notificationService.scheduleReminders(
+            allReminders,
+            options: options,
+            plannedCalendarCount: plannedCalendarCount,
+            sourceCalendarEvents: calendarEvents
+        )
+        // Exclude `.focusComplete` from the in-app HUD polling schedule because the focus engine
+        // itself presents the single completion HUD card when the session finishes.
+        reminderCoordinator.updateSchedule(
+            reminders: allReminders.filter { $0.category != .focusComplete },
+            options: options,
+            now: now
+        )
     }
 
     // MARK: - Desktop Widgets
@@ -1469,23 +2327,24 @@ public final class AppState {
         weekOccurrences.append(contentsOf: CalendarEventProjector().project(
             events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
 
-        let currentTimeStr = Self.hhmmFormatter.string(from: now)
+        let cal = Calendar.current
+        let nowMinutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        let currentTimeStr = String(format: "%02d:%02d", nowMinutes / 60, nowMinutes % 60)
 
         let todayItems = weekOccurrences.filter { $0.date == todayStr && $0.status != .cancelled }.sorted {
             ($0.startTime ?? "00:00") < ($1.startTime ?? "00:00")
         }
 
-        let dfFull = Self.isoDateTimeFormatter
         let todayWidgetItems: [WidgetCourseItem] = todayItems.map { item in
             let start = item.startTime ?? "00:00"
             let end = item.endTime ?? "23:59"
             let isOngoing = currentTimeStr >= start && currentTimeStr <= end
 
             var minutesUntil: Int? = nil
-            if let startDate = dfFull.date(from: "\(todayStr) \(start)") {
-                let diff = startDate.timeIntervalSince(now) / 60.0
+            if let startMins = TimetableGridView.parseTimeToMinutes(start) {
+                let diff = startMins - nowMinutes
                 if diff > 0 {
-                    minutesUntil = Int(diff)
+                    minutesUntil = diff
                 }
             }
 
@@ -1543,8 +2402,17 @@ public final class AppState {
             weekSchedule: weekSchedules
         )
 
+        var normalized = payload
+        normalized.lastUpdated = ""
+        if normalized == lastWidgetContentPayload {
+            return
+        }
+        lastWidgetContentPayload = normalized
+
         try? widgetDataStore.save(payload)
-        WidgetCenter.shared.reloadAllTimelines()
+        if Bundle.main.bundleIdentifier != nil {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     // MARK: - Deep Link Routing
@@ -1597,7 +2465,7 @@ public final class AppState {
             settings.selectedTab = "schedule"
             jumpToCurrentWeek()
         } else if host == "tab" {
-            let tabName = queryParams["name"] ?? queryParams["tab"] ?? "courses"
+            let tabName = queryParams["name"] ?? queryParams["tab"] ?? "timetable"
             switch tabName {
             case "study":
                 settings.enableStudyModule = true
@@ -1605,11 +2473,11 @@ public final class AppState {
             case "schedule":
                 settings.selectedTab = "schedule"
             case "timetable", "courses":
-                settings.selectedTab = "courses"
+                settings.selectedTab = "timetable"
             case "settings":
                 isShowingSettings = true
             default:
-                settings.selectedTab = tabName
+                settings.selectedTab = "timetable"
             }
         } else if host == "week" {
             if let weekStr = queryParams["number"] ?? queryParams["week"], let w = Int(weekStr) {
@@ -1620,17 +2488,22 @@ public final class AppState {
             if action == "start" {
                 settings.enableStudyModule = true
                 settings.selectedTab = "study"
-                let minutes = Int(queryParams["minutes"] ?? "25") ?? 25
-                NotificationCenter.default.post(
-                    name: NSNotification.Name("org.classflow.startFocusTimer"),
-                    object: nil,
-                    userInfo: ["minutes": minutes]
-                )
+                let minutes = max(1, min(360, Int(queryParams["minutes"] ?? "25") ?? 25))
+                if focusSession == nil {
+                    let activeTask = pomodoroTasks.first(where: { $0.id == activePomodoroTaskId })
+                    startFocusSession(
+                        taskId: activeTask?.id,
+                        title: activeTask?.title ?? "专注学习",
+                        mode: .pomodoro,
+                        durationMinutes: minutes,
+                        courseId: activeTask?.courseId,
+                        courseName: activeTask?.courseName
+                    )
+                }
             } else if action == "stop" {
-                NotificationCenter.default.post(
-                    name: NSNotification.Name("org.classflow.stopFocusTimer"),
-                    object: nil
-                )
+                if focusSession != nil {
+                    completeActiveFocusSessionAndNotify()
+                }
             }
         } else if host == "sync" {
             if let provider = createConfiguredStorageProvider() {
@@ -1650,7 +2523,7 @@ public final class AppState {
             } else if tab == "schedule" {
                 settings.selectedTab = "schedule"
             } else if tab == "courses" || tab == "timetable" {
-                settings.selectedTab = "courses"
+                settings.selectedTab = "timetable"
             }
         }
         if let weekStr = queryParams["week"], host != "week", let w = Int(weekStr) {
@@ -1797,5 +2670,52 @@ extension AppState {
         try database.save(persisted)
         load()
         await scheduleNotifications()
+    }
+}
+
+/// Coalesces rapid main-thread saves onto a serial utility queue so disk encoding and atomic fsync
+/// never stall UI interactions or animations, while `flushSync()` guarantees latest-state durability.
+internal final class CoalescingDatabaseWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "org.classflow.database.writer", qos: .utility)
+    private let lock = NSLock()
+    private var pendingWork: (payload: LocalDatabase.DatabasePayload, database: LocalDatabase)?
+    private var isScheduled = false
+
+    func enqueue(_ payload: LocalDatabase.DatabasePayload, to database: LocalDatabase) {
+        let shouldSchedule: Bool = lock.withLock {
+            pendingWork = (payload, database)
+            if isScheduled { return false }
+            isScheduled = true
+            return true
+        }
+        guard shouldSchedule else { return }
+        queue.async { [weak self] in
+            self?.drainPending()
+        }
+    }
+
+    func flushSync() {
+        queue.sync {
+            drainPending()
+        }
+    }
+
+    private func drainPending() {
+        while true {
+            let work: (payload: LocalDatabase.DatabasePayload, database: LocalDatabase)? = lock.withLock {
+                guard let next = pendingWork else {
+                    isScheduled = false
+                    return nil
+                }
+                pendingWork = nil
+                return next
+            }
+            guard let work else { break }
+            do {
+                try work.database.save(work.payload)
+            } catch {
+                print("[AppState] Error saving database: \(error)")
+            }
+        }
     }
 }

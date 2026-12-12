@@ -103,34 +103,45 @@ public struct CourseEditSheet: View {
             _mutationClassroom = State(initialValue: occ.location ?? "")
         }
 
-        let drafts: [ScheduleDraft] = course.schedules.isEmpty ? [ScheduleDraft()] : course.schedules.map { s in
-            let customSet: Set<Int>
-            if let weeks = s.weekPattern.customWeeks, !weeks.isEmpty {
-                customSet = Set(weeks)
-            } else {
-                let sW = max(1, s.weekPattern.startWeek)
-                let eW = max(sW, s.weekPattern.endWeek)
-                customSet = Set(sW...eW)
-            }
-            let sW = max(1, s.weekPattern.startWeek)
-            let eW = max(sW, s.weekPattern.endWeek)
+        let safeTotalWeeks = max(1, totalWeeks)
+        let drafts: [ScheduleDraft] = course.schedules.isEmpty
+            ? [ScheduleDraft(startWeek: 1, endWeek: safeTotalWeeks, customWeeks: Set(1...safeTotalWeeks))]
+            : course.schedules.map { s in
+                let sW = max(1, min(safeTotalWeeks, s.weekPattern.startWeek))
+                let eW = max(sW, min(safeTotalWeeks, s.weekPattern.endWeek))
+                let customSet: Set<Int>
+                if let weeks = s.weekPattern.customWeeks, !weeks.isEmpty {
+                    let clamped = Set(weeks.filter { $0 >= 1 && $0 <= safeTotalWeeks })
+                    customSet = clamped.isEmpty ? Set(sW...eW) : clamped
+                } else {
+                    let active = (sW...eW).filter { s.weekPattern.isActive(inWeek: $0, totalWeeks: safeTotalWeeks) }
+                    customSet = active.isEmpty ? Set(sW...eW) : Set(active)
+                }
 
-            return ScheduleDraft(
-                originalId: s.id,
-                dayOfWeek: s.dayOfWeek,
-                timeMode: (s.customStartTime != nil) ? .byCustomTime : .bySection,
-                startSection: s.startSection,
-                endSection: s.endSection,
-                customStartTime: s.customStartTime ?? "08:00",
-                customEndTime: s.customEndTime ?? "09:35",
-                classroom: s.classroom ?? "",
-                teacher: s.teacher ?? "",
-                startWeek: sW,
-                endWeek: eW,
-                customWeeks: customSet
-            )
-        }
+                return ScheduleDraft(
+                    originalId: s.id,
+                    dayOfWeek: s.dayOfWeek,
+                    timeMode: (s.customStartTime != nil) ? .byCustomTime : .bySection,
+                    startSection: s.startSection,
+                    endSection: max(s.startSection, s.endSection),
+                    customStartTime: s.customStartTime ?? "08:00",
+                    customEndTime: s.customEndTime ?? "09:35",
+                    classroom: s.classroom ?? "",
+                    teacher: s.teacher ?? course.teacher ?? "",
+                    startWeek: customSet.min() ?? sW,
+                    endWeek: customSet.max() ?? eW,
+                    customWeeks: customSet
+                )
+            }
         _schedules = State(initialValue: drafts)
+    }
+
+    private var canSaveCurrentMode: Bool {
+        if editMode == .singleOccurrence {
+            return onApplyMutation != nil
+        }
+        guard !courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return !schedules.isEmpty && schedules.allSatisfy { !$0.customWeeks.isEmpty }
     }
 
     private var effectiveSections: [SectionTime] {
@@ -142,33 +153,12 @@ public struct CourseEditSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                Button("取消", action: onDismiss)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
-
-                Spacer()
-
-                Text(editMode == .singleOccurrence ? "临时调课设置" : "编辑课程")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("保存") {
-                    handleSave()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor((editMode == .fullCourse && courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? .secondary.opacity(0.5) : Color(hex: "#FF5A5F"))
-                .disabled(editMode == .fullCourse && courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
+            ClassFlowFormHeader(
+                title: editMode == .singleOccurrence ? "临时调课设置" : "编辑课程",
+                confirmEnabled: canSaveCurrentMode,
+                onCancel: onDismiss,
+                onConfirm: handleSave
+            )
 
             if occurrence != nil {
                 Picker("", selection: $editMode) {
@@ -228,7 +218,7 @@ public struct CourseEditSheet: View {
                                     .labelsHidden()
                                     .pickerStyle(.menu)
                                     .frame(width: 85)
-                                    .onChange(of: mutationStartSection) { newStart in
+                                    .onChange(of: mutationStartSection) { _, newStart in
                                         if mutationEndSection < newStart {
                                             mutationEndSection = newStart
                                         }
@@ -269,10 +259,7 @@ public struct CourseEditSheet: View {
                             )
                         }
                         .padding(16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
+                        .classFlowFormCard()
                         .zIndex(50)
 
                     } else {
@@ -329,10 +316,7 @@ public struct CourseEditSheet: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
                         }
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
+                        .classFlowFormCard()
                         .zIndex(50)
 
                         // 3. Schedules Header
@@ -349,7 +333,7 @@ public struct CourseEditSheet: View {
                                     Text("添加时段")
                                 }
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(Color(hex: "#FF5A5F"))
+                                .foregroundColor(.accentColor)
                             }
                             .buttonStyle(.plain)
                         }
@@ -419,7 +403,7 @@ public struct CourseEditSheet: View {
                                         }
                                         .labelsHidden()
                                         .pickerStyle(.menu)
-                                        .onChange(of: draft.startSection) { newStart in
+                                        .onChange(of: draft.startSection) { _, newStart in
                                             if draft.endSection < newStart {
                                                 draft.endSection = newStart
                                             }
@@ -527,10 +511,7 @@ public struct CourseEditSheet: View {
                                 }
                             }
                             .padding(14)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(Color(nsColor: .controlBackgroundColor))
-                            )
+                            .classFlowFormCard()
                             .zIndex(Double(40 - scheduleIndex(for: draft.id)))
                         }
                     }
@@ -546,27 +527,32 @@ public struct CourseEditSheet: View {
     }
 
     private func addScheduleDraft() {
-        let nextDay = min(7, (schedules.last?.dayOfWeek ?? 1) + 2)
+        let last = schedules.last
+        let nextDay = (((last?.dayOfWeek ?? 1) - 1 + 2) % 7) + 1
+        let safeWeeks = max(1, totalWeeks)
         schedules.append(
             ScheduleDraft(
                 dayOfWeek: nextDay,
-                startSection: 1,
-                endSection: 2,
-                startWeek: 1,
-                endWeek: totalWeeks,
-                customWeeks: Set(1...totalWeeks)
+                startSection: last?.startSection ?? 1,
+                endSection: last?.endSection ?? 2,
+                classroom: last?.classroom ?? "",
+                teacher: last?.teacher ?? "",
+                startWeek: last?.startWeek ?? 1,
+                endWeek: last?.endWeek ?? safeWeeks,
+                customWeeks: (last?.customWeeks.isEmpty == false ? last!.customWeeks : Set(1...safeWeeks))
             )
         )
     }
 
     private func handleSave() {
         if editMode == .singleOccurrence {
+            let trimmedRoom = mutationClassroom.trimmingCharacters(in: .whitespacesAndNewlines)
             onApplyMutation?(
                 mutationScope,
                 mutationDayOfWeek,
                 mutationStartSection,
                 max(mutationStartSection, mutationEndSection),
-                mutationClassroom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : mutationClassroom
+                trimmedRoom.isEmpty ? nil : trimmedRoom
             )
         } else {
             saveFullCourse()
@@ -574,20 +560,31 @@ public struct CourseEditSheet: View {
     }
 
     private func saveFullCourse() {
+        let sections = effectiveSections
         let courseSchedules: [CourseSchedule] = schedules.map { draft in
             let teacherVal = draft.teacher.trimmingCharacters(in: .whitespacesAndNewlines)
+            let roomVal = draft.classroom.trimmingCharacters(in: .whitespacesAndNewlines)
             let weeks = Array(draft.customWeeks).sorted()
-            let pattern = weeks.isEmpty ? .all : WeekPattern.custom(weeks)
-            let customStart = (draft.timeMode == .byCustomTime) ? draft.customStartTime : nil
-            let customEnd = (draft.timeMode == .byCustomTime) ? draft.customEndTime : nil
+            let pattern = WeekPattern.custom(weeks.isEmpty ? Array(1...max(1, totalWeeks)) : weeks)
+            let customStart = (draft.timeMode == .byCustomTime) ? draft.customStartTime.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let customEnd = (draft.timeMode == .byCustomTime) ? draft.customEndTime.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+
+            var resolvedStartSec = draft.startSection
+            var resolvedEndSec = max(draft.startSection, draft.endSection)
+            if let cs = customStart, let ce = customEnd, !sections.isEmpty {
+                let sMatch = sections.first(where: { $0.endTime >= cs })?.section ?? 1
+                let eMatch = sections.last(where: { $0.startTime <= ce })?.section ?? sMatch
+                resolvedStartSec = min(sMatch, eMatch)
+                resolvedEndSec = max(sMatch, eMatch)
+            }
 
             return CourseSchedule(
                 id: draft.originalId ?? UUID(),
                 courseId: course.id,
                 dayOfWeek: draft.dayOfWeek,
-                startSection: draft.startSection,
-                endSection: max(draft.startSection, draft.endSection),
-                classroom: draft.classroom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft.classroom,
+                startSection: resolvedStartSec,
+                endSection: resolvedEndSec,
+                classroom: roomVal.isEmpty ? nil : roomVal,
                 teacher: teacherVal.isEmpty ? nil : teacherVal,
                 weekPattern: pattern,
                 customStartTime: customStart,
@@ -595,14 +592,16 @@ public struct CourseEditSheet: View {
             )
         }
 
-        let firstTeacher = schedules.map { $0.teacher.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty }) ?? course.teacher
-        let parsedCredit = Double(creditString.trimmingCharacters(in: .whitespacesAndNewlines))
+        let firstTeacher = schedules.map { $0.teacher.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
+        let rawCredit = Double(creditString.trimmingCharacters(in: .whitespacesAndNewlines))
+        let parsedCredit = rawCredit.flatMap { $0 >= 0 ? $0 : nil }
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         var updatedCourse = course
         updatedCourse.name = courseName.trimmingCharacters(in: .whitespacesAndNewlines)
         updatedCourse.teacher = firstTeacher
         updatedCourse.credit = parsedCredit
         updatedCourse.color = colorHex
-        updatedCourse.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes
+        updatedCourse.notes = trimmedNotes.isEmpty ? nil : trimmedNotes
         updatedCourse.schedules = courseSchedules
         onSaveCourse(updatedCourse)
     }

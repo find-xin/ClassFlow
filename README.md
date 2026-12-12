@@ -58,9 +58,9 @@
 
 | 模块 / 特性 | 实现栈 | 测试覆盖 | 验证状态 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Core Engine** | Swift 6 Package | 77 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
-| **macOS Client** | SwiftUI + AppKit | 114 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行，支持深色模式、键盘导航、联想输入与多学期管理 |
-| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | 与 macOS 1:1 对齐的 WakeUp 原生界面、周/日课表、日程/专注/统计、完整设置与事项管理、`classflow-mcp`（30 工具/`inotify`）、`--waybar-status`、Plasma 6 小组件、SNI 托盘伴侣与异步 D-Bus 通知 |
+| **Core Engine** | Swift 6 Package | 79 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
+| **macOS Client** | SwiftUI + AppKit | 145 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 37），含统一设计系统、App 级专注引擎与悬浮胶囊、通知悬浮卡直达详情及异步合并落盘 |
+| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 47 已合并至 `main`；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2737-迭代变更总览与-cachyos-双端对齐清单) |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
 | **ChatGPT 安全隧道** | Swift Native Subprocess | 进程与钥匙串测试通过 | `[VERIFIED]` | 管理 `tunnel-client` 进程，同时检查本地健康与云端控制平面，密钥存入 Keychain |
@@ -138,21 +138,22 @@ ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式�
 
 ## 5. 下载与安装
 
-### v1.2.0 最新修订（2026-12-03）
+### v1.2.0 最新修订（macOS 2026-12-12 build 37 / CachyOS 2026-12-07 build 47）
 
-macOS 更新至 **build 22**，Android 最新预览版为 **build 25**。本次新增课表“有课程时自动隐藏重叠日程、无课程时自动显示日程”规则，并在双端日程编辑器增加已跳过单日展示与恢复。具体范围见 [发布说明](RELEASE_NOTES_v1.2.0.md)。
+macOS 客户端已升级至 **v1.2.0 build 37**（通知体系与悬浮提醒重塑、App 级专注引擎与桌面悬浮迷你胶囊、100% CPU 卡死根治、`FastISODate` 与异步合并落盘优化、日/周视图表头及全应用 UI 设计系统统一）；CachyOS / Arch Linux 保持 **build 47**，Android 最新预览版为 **build 27**。完整变更与对比参见 [发布说明](RELEASE_NOTES_v1.2.0.md) 与 [双端对齐清单](docs/CACHYOS_MACOS_PARITY.md)。
 
 | 下载 | 版本与用途 |
 | --- | --- |
-| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 22，Apple Silicon，macOS 15.8+ |
-| [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build25-preview.apk) | 1.2.0 build 25，包含本轮 Android 修复，API 26+ |
-| [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 1.2.0 build 25，沿用已有开发签名 |
+| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 37，Apple Silicon，macOS 15.8+ |
+| [CachyOS / Arch Linux `.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-47-x86_64.pkg.tar.zst) | 1.2.0 build 47，Qt 6 + Kirigami 6 (`x86_64`) |
+| [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build27-preview.apk) | 1.2.0 build 27 预览，API 26+ |
+| [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 1.2.0，沿用已有开发签名 |
 | [本地 Work / Codex 插件](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Local-Plugin-1.2.0.zip) | 插件 1.2.0，工具由已安装 App 提供 |
 | [小米手环 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.0.0-xiaomi-band.rpk) | 1.0.0，硬件功能待验收 |
 
 校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名，Android 预览包沿用已有开发签名。
 
-`[VERIFIED]` 本地自动化测试、安装包校验及 Antigravity 30 工具发现通过。`[UNVERIFIED]` 两端整机耗电/内存改善幅度、HyperOS 最新 2×2 后台刷新、真实通知长期送达、完整 BYOC 多设备流程，以及 Antigravity 对话中的编辑仍需实测。
+`[VERIFIED]` 核心引擎 79 项、macOS 145 项（Build 37 Release 0 警告、实机启动 0.0% CPU / 18.7 MB RSS）、ChatGPT 打包 4 项及 30 工具 MCP 协议校验通过；CachyOS build 47 已完成 CTest 与 `.pkg.tar.zst` 打包验证。`[UNVERIFIED]` macOS build 37 GUI 实机交互、CachyOS 后续双端特性追平、Android 真机同步及手环硬件验收仍需真机复核。
 
 ---
 

@@ -13,58 +13,72 @@ extension CalendarEventProjector {
         let raw = value ?? "none"
         return Self.frequencyAliases[raw] ?? raw
     }
+
     public func occurrenceDates(_ event: CalendarEvent, semester: Semester, through: String, includingExcluded: Bool = false) -> [String] {
+        guard let semesterStartDay = FastISODate.parseDayNumber(semester.startDate),
+              let throughDay = FastISODate.parseDayNumber(through) else { return [] }
+        let firstMondayDay = semesterStartDay - (FastISODate.weekdayISO(dayNumber: semesterStartDay) - 1)
         var source = event
         if includingExcluded { source.excludedDates = [] }
-        return occurrenceDates(source, semester: semester, through: through, formatter: formatter, calendar: calendar)
+        return occurrenceDayNumbers(source, firstMondayDay: firstMondayDay, throughDay: throughDay)
+            .map(FastISODate.formatDayNumber)
     }
 
     private static let dayFilteredFrequencies: Set<String> = ["daily", "workdays", "weekends"]
 
-    // A projection batch owns its formatter; no shared mutable formatter or global lock.
-    func occurrenceDates(
-        _ event: CalendarEvent, semester: Semester, through: String,
-        formatter dateFormatter: DateFormatter, calendar: Calendar
-    ) -> [String] {
-        let start = event.startDate ?? String(event.startTime.prefix(10))
-        guard let first = dateFormatter.date(from: start), let last = dateFormatter.date(from: through),
-            first <= last
-        else { return [] }
-        let frequency = Self.normalizedFrequency(event.frequency)
-        if frequency == "none" { return event.excludedDates.contains(start) ? [] : [start] }
-        let calculator = WeekCalculator(timeZoneId: timeZone.identifier)
-        let firstMonday = calculator.mondayOfFirstWeek(semesterStartDate: semester.startDate)
-        @inline(__always)
-        func fastWeekIndex(for date: Date) -> Int {
-            let weekday = (calendar.component(.weekday, from: date) + 5) % 7 + 1
-            let monday = calendar.date(byAdding: .day, value: -(weekday - 1), to: date) ?? date
-            let days = calendar.dateComponents([.day], from: firstMonday, to: monday).day ?? 0
-            return (days / 7) + 1
+    /// Pure integer day-number recurrence enumeration (zero Date/DateFormatter/ICU allocations).
+    func occurrenceDayNumbers(
+        _ event: CalendarEvent,
+        firstMondayDay: Int,
+        throughDay last: Int
+    ) -> [Int] {
+        guard let first = (event.startDate.flatMap(FastISODate.parseDayNumber))
+            ?? FastISODate.parsePrefixDayNumber(event.startTime),
+              first <= last else {
+            return []
         }
+
+        let frequency = Self.normalizedFrequency(event.frequency)
+        if frequency == "none" {
+            if !event.excludedDates.isEmpty {
+                let excluded = Set(event.excludedDates.compactMap(FastISODate.parseDayNumber))
+                if excluded.contains(first) { return [] }
+            }
+            return [first]
+        }
+
+        @inline(__always)
+        func fastWeekIndex(for dayNumber: Int) -> Int {
+            let weekday = FastISODate.weekdayISO(dayNumber: dayNumber)
+            let monday = dayNumber - (weekday - 1)
+            return ((monday - firstMondayDay) / 7) + 1
+        }
+
         let baseWeek = fastWeekIndex(for: first)
-        let baseDay = (calendar.component(.weekday, from: first) + 5) % 7 + 1
+        let baseDay = FastISODate.weekdayISO(dayNumber: first)
         let interval = frequency == "biweekly" ? 2 : max(1, event.intervalWeeks ?? 1)
-        let monthlyDay = calendar.component(.day, from: first)
-        let endCapDate = event.endDate.flatMap { dateFormatter.date(from: $0) }
-        let untilCapDate = event.endRepeatType == "untilDate" ? event.endRepeatUntil.flatMap { dateFormatter.date(from: $0) } : nil
-        let effectiveLast: Date = {
-            var bound = last
-            if let endCapDate, endCapDate < bound { bound = endCapDate }
-            if let untilCapDate, untilCapDate < bound { bound = untilCapDate }
-            return bound
-        }()
+        let monthlyDay = FastISODate.civilFromDays(first).day
+        let endCapDay = event.endDate.flatMap(FastISODate.parseDayNumber)
+        let untilCapDay = event.endRepeatType == "untilDate"
+            ? event.endRepeatUntil.flatMap(FastISODate.parseDayNumber)
+            : nil
+
+        var effectiveLast = last
+        if let endCapDay, endCapDay < effectiveLast { effectiveLast = endCapDay }
+        if let untilCapDay, untilCapDay < effectiveLast { effectiveLast = untilCapDay }
         guard first <= effectiveLast else { return [] }
+
         let isCountLimited = event.endRepeatType == "count"
         let maxCount = event.endRepeatCount ?? 0
         let customDaysSet = event.customDaysOfWeek.flatMap { $0.isEmpty ? nil : Set($0) }
         let customWeeksSet = event.customWeeks.flatMap { $0.isEmpty ? nil : Set($0) }
         let applyCustomDaysFilter = Self.dayFilteredFrequencies.contains(frequency)
 
-        var result: [String] = []
-        var date = first
-        while date <= effectiveLast {
+        var result: [Int] = []
+        var dayNum = first
+        while dayNum <= effectiveLast {
             if isCountLimited && result.count >= maxCount { break }
-            let day = (calendar.component(.weekday, from: date) + 5) % 7 + 1
+            let day = FastISODate.weekdayISO(dayNumber: dayNum)
             var matches: Bool
             switch frequency {
             case "daily": matches = true
@@ -76,8 +90,10 @@ extension CalendarEventProjector {
                 } else {
                     matches = day == baseDay
                 }
-            case "monthly": matches = calendar.component(.day, from: date) == monthlyDay
-            default: matches = false
+            case "monthly":
+                matches = FastISODate.civilFromDays(dayNum).day == monthlyDay
+            default:
+                matches = false
             }
             // Android/legacy payloads encode unused filters as [] rather than null.
             // Empty filters add no restriction; nonempty filters retain their original semantics.
@@ -85,7 +101,7 @@ extension CalendarEventProjector {
                 matches = days.contains(day)
             }
             if matches && (customWeeksSet != nil || interval > 1) {
-                let week = fastWeekIndex(for: date)
+                let week = fastWeekIndex(for: dayNum)
                 if let weeks = customWeeksSet {
                     matches = weeks.contains(week)
                 }
@@ -94,14 +110,12 @@ extension CalendarEventProjector {
                 }
             }
             if matches {
-                result.append(dateFormatter.string(from: date))
+                result.append(dayNum)
             }
-            guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { break }
-            date = next
+            dayNum += 1
         }
         if event.excludedDates.isEmpty { return result }
-        let excluded = Set(event.excludedDates)
+        let excluded = Set(event.excludedDates.compactMap(FastISODate.parseDayNumber))
         return result.filter { !excluded.contains($0) }
     }
-
 }

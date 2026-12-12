@@ -147,6 +147,20 @@ public struct ScheduleItemCreateSheet: View {
     @State private var targetMinutes: Int = 45
     @State private var taskNotes: String = ""
 
+    private static let isoDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    private static let isoDateTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return df
+    }()
+
     private let colors = [
         "#FF5A5F", "#5B7FB5", "#56A3A6", "#E37B75",
         "#8E7DBE", "#E8A87C", "#7BB38E", "#457B9D"
@@ -187,11 +201,11 @@ public struct ScheduleItemCreateSheet: View {
             self._customDaysOfWeek = State(initialValue: ev.customDaysOfWeek ?? [1, 2, 3, 4, 5])
             self._customWeeks = State(initialValue: ev.customWeeks ?? Set(1...maxWeeks))
             self._endRepeatType = State(initialValue: ev.endRepeatType ?? "never")
+            self._endRepeatCount = State(initialValue: max(1, ev.endRepeatCount ?? 10))
             self._alertOption = State(initialValue: AlertOption(minutesBefore: ev.alertMinutesBefore))
             self._excludedDates = State(initialValue: ev.excludedDates)
 
-            let df = DateFormatter()
-            df.dateFormat = "yyyy-MM-dd"
+            let df = Self.isoDateFormatter
             if let sDate = ev.startDate, let d = df.date(from: sDate) {
                 self._eventDate = State(initialValue: d)
                 self._eventEndDate = State(initialValue: d)
@@ -211,7 +225,7 @@ public struct ScheduleItemCreateSheet: View {
             if ev.timeMode == "sections", let startSec = ev.startSection {
                 self._timeMode = State(initialValue: .bySection)
                 self._startSection = State(initialValue: startSec)
-                self._endSection = State(initialValue: ev.endSection ?? startSec)
+                self._endSection = State(initialValue: max(startSec, ev.endSection ?? startSec))
             } else {
                 self._timeMode = State(initialValue: .byTime)
                 if ev.startTime.count >= 16 { self._startTimeStr = State(initialValue: String(ev.startTime.dropFirst(11).prefix(5))) }
@@ -222,24 +236,32 @@ public struct ScheduleItemCreateSheet: View {
             self._taskTitle = State(initialValue: tk.title)
             self._selectedCourseId = State(initialValue: tk.courseId)
             self._taskNotes = State(initialValue: tk.notes ?? "")
-            self._targetMinutes = State(initialValue: tk.targetMinutes ?? 45)
+            self._targetMinutes = State(initialValue: max(5, min(480, tk.targetMinutes ?? 45)))
             self._taskPriority = State(initialValue: tk.priority)
-            let df = DateFormatter()
-            df.dateFormat = "yyyy-MM-dd"
+            self._taskFrequency = State(initialValue: EventFrequency(internalCode: tk.frequency ?? "none"))
+            self._customDaysOfWeek = State(initialValue: tk.customDaysOfWeek ?? [1, 2, 3, 4, 5])
+            let clampedWeeks = (tk.customWeeks ?? Set(1...max(1, maxWeeks))).filter { $0 >= 1 && $0 <= max(1, maxWeeks) }
+            self._customWeeks = State(initialValue: clampedWeeks.isEmpty ? Set(1...max(1, maxWeeks)) : clampedWeeks)
+            self._endRepeatType = State(initialValue: tk.endRepeatType ?? "never")
+            self._endRepeatCount = State(initialValue: max(1, tk.endRepeatCount ?? 10))
+            let df = Self.isoDateFormatter
             if let s = tk.startDate, let d = df.date(from: s) {
                 self._hasStartDate = State(initialValue: true)
                 self._taskStartDate = State(initialValue: d)
             }
-            let dfDue = DateFormatter()
-            dfDue.dateFormat = "yyyy-MM-dd HH:mm"
-            if let due = tk.dueDate, let d = dfDue.date(from: due) {
+            if let until = tk.endRepeatUntil, let d = df.date(from: until) {
+                self._endRepeatUntil = State(initialValue: d)
+            }
+            let dfDue = Self.isoDateTimeFormatter
+            if let due = tk.dueDate, let d = dfDue.date(from: due) ?? df.date(from: String(due.prefix(10))) {
                 self._hasDueDate = State(initialValue: true)
                 self._taskDueDate = State(initialValue: d)
+            } else {
+                self._hasDueDate = State(initialValue: false)
             }
-            self._customWeeks = State(initialValue: Set(1...maxWeeks))
         } else {
             self._mode = State(initialValue: initialMode)
-            self._customWeeks = State(initialValue: Set(1...maxWeeks))
+            self._customWeeks = State(initialValue: Set(1...max(1, maxWeeks)))
 
             if let sec = prefilledSection {
                 self._startSection = State(initialValue: sec)
@@ -254,9 +276,7 @@ public struct ScheduleItemCreateSheet: View {
                     semesterStartDate: sem.startDate
                 )
                 if targetDay - 1 < weekDates.count {
-                    let df = DateFormatter()
-                    df.dateFormat = "yyyy-MM-dd"
-                    if let targetDate = df.date(from: weekDates[targetDay - 1]) {
+                    if let targetDate = Self.isoDateFormatter.date(from: weekDates[targetDay - 1]) {
                         self._eventDate = State(initialValue: targetDate)
                         self._eventEndDate = State(initialValue: targetDate)
                     }
@@ -269,10 +289,16 @@ public struct ScheduleItemCreateSheet: View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Button("取消", action: onDismiss)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
+                Button(action: onDismiss) {
+                    Text("取消")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -293,11 +319,17 @@ public struct ScheduleItemCreateSheet: View {
 
                 Spacer()
 
-                Button((editingEvent != nil || editingTask != nil) ? "保存" : "添加", action: handleSave)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(canSave ? .accentColor : .secondary.opacity(0.4))
-                    .disabled(!canSave)
+                Button(action: handleSave) {
+                    Text((editingEvent != nil || editingTask != nil) ? "保存" : "添加")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(canSave ? .accentColor : .secondary.opacity(0.4))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSave)
+                .keyboardShortcut("s", modifiers: .command)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -319,11 +351,32 @@ public struct ScheduleItemCreateSheet: View {
         .frame(width: 480, height: 580)
     }
 
+    private static func parseClockMinutes(_ text: String) -> Int? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
+              (0...23).contains(h), (0...59).contains(m) else { return nil }
+        return h * 60 + m
+    }
+
+    private static func normalizedClock(_ text: String) -> String? {
+        guard let mins = parseClockMinutes(text) else { return nil }
+        return String(format: "%02d:%02d", mins / 60, mins % 60)
+    }
+
     private var canSave: Bool {
         if mode == .event {
-            return !eventTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard !eventTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            if frequency == .customWeeks && customWeeks.isEmpty { return false }
+            if !isAllDay && timeMode == .byTime {
+                guard let s = Self.parseClockMinutes(startTimeStr),
+                      let e = Self.parseClockMinutes(endTimeStr),
+                      e > s else { return false }
+            }
+            return true
         } else {
-            return !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            if taskFrequency == .customWeeks && customWeeks.isEmpty { return false }
+            return true
         }
     }
 
@@ -425,6 +478,11 @@ public struct ScheduleItemCreateSheet: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.menu)
+                            .onChange(of: startSection) { _, newStart in
+                                if endSection < newStart {
+                                    endSection = newStart
+                                }
+                            }
 
                             Text("至")
                                 .font(.caption)
@@ -884,9 +942,10 @@ public struct ScheduleItemCreateSheet: View {
                                     .padding(.vertical, 4)
                                     .background(
                                         Capsule()
-                                            .fill(targetMinutes == mins ? Color.primary : Color(nsColor: .textBackgroundColor).opacity(0.6))
+                                            .fill(targetMinutes == mins ? Color.accentColor : Color(nsColor: .textBackgroundColor).opacity(0.6))
                                     )
-                                    .foregroundColor(targetMinutes == mins ? (appState.settings.themeMode == "dark" ? .black : .white) : .primary)
+                                    .foregroundColor(targetMinutes == mins ? .white : .primary)
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
@@ -926,14 +985,13 @@ public struct ScheduleItemCreateSheet: View {
     }
 
     private func saveCalendarEvent() {
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
+        let df = Self.isoDateFormatter
         let datePart = df.string(from: eventDate)
 
         let resolvedStart: String
         let resolvedEnd: String
         var resolvedStartSec = startSection
-        var resolvedEndSec = endSection
+        var resolvedEndSec = max(startSection, endSection)
 
         if isAllDay {
             resolvedStart = "\(datePart) 00:00"
@@ -941,21 +999,29 @@ public struct ScheduleItemCreateSheet: View {
             resolvedStartSec = 1
             resolvedEndSec = max(1, availableSections.count)
         } else if timeMode == .bySection {
-            let sTime = availableSections.first(where: { $0.section == startSection })?.startTime ?? "08:00"
-            let eTime = availableSections.first(where: { $0.section == endSection })?.endTime ?? "09:35"
+            let sTime = availableSections.first(where: { $0.section == resolvedStartSec })?.startTime ?? "08:00"
+            let eTime = availableSections.first(where: { $0.section == resolvedEndSec })?.endTime ?? "09:35"
             resolvedStart = "\(datePart) \(sTime)"
             resolvedEnd = "\(datePart) \(eTime)"
         } else {
-            resolvedStart = "\(datePart) \(startTimeStr)"
-            resolvedEnd = "\(datePart) \(endTimeStr)"
+            let normStart = Self.normalizedClock(startTimeStr) ?? "09:00"
+            let normEnd = Self.normalizedClock(endTimeStr) ?? "10:30"
+            resolvedStart = "\(datePart) \(normStart)"
+            resolvedEnd = "\(datePart) \(normEnd)"
             // Dynamically match start & end sections for accurate section-based queries
-            let startMatch = availableSections.first(where: { $0.endTime >= startTimeStr })?.section ?? 1
-            let endMatch = availableSections.last(where: { $0.startTime <= endTimeStr })?.section ?? startMatch
+            let startMatch = availableSections.first(where: { $0.endTime >= normStart })?.section ?? 1
+            let endMatch = availableSections.last(where: { $0.startTime <= normEnd })?.section ?? startMatch
             resolvedStartSec = min(startMatch, endMatch)
             resolvedEndSec = max(startMatch, endMatch)
         }
 
-        let resolvedEndDate = (frequency == .none && isAllDay) ? df.string(from: eventEndDate) : nil
+        let safeEndDate = max(eventDate, eventEndDate)
+        let resolvedEndDate = (frequency == .none && isAllDay) ? df.string(from: safeEndDate) : nil
+        let trimmedLoc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNotes = eventNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedEndRepeatType = (frequency != .none) ? endRepeatType : "never"
+        let resolvedEndRepeatUntil = (frequency != .none && endRepeatType == "untilDate") ? df.string(from: max(eventDate, endRepeatUntil)) : nil
+        let resolvedEndRepeatCount = (frequency != .none && endRepeatType == "count") ? max(1, endRepeatCount) : nil
 
         if let existing = editingEvent {
             var updated = existing
@@ -964,8 +1030,8 @@ public struct ScheduleItemCreateSheet: View {
             updated.endTime = resolvedEnd
             updated.isAllDay = isAllDay
             updated.timeMode = timeMode == .bySection ? "sections" : "time"
-            updated.location = location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : location
-            updated.description = eventNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : eventNotes
+            updated.location = trimmedLoc.isEmpty ? nil : trimmedLoc
+            updated.description = trimmedNotes.isEmpty ? nil : trimmedNotes
             updated.color = eventColor
             updated.startSection = resolvedStartSec
             updated.endSection = resolvedEndSec
@@ -975,9 +1041,9 @@ public struct ScheduleItemCreateSheet: View {
             updated.customDaysOfWeek = (frequency == .customDays) ? customDaysOfWeek : nil
             updated.startDate = datePart
             updated.endDate = resolvedEndDate
-            updated.endRepeatType = endRepeatType
-            updated.endRepeatUntil = df.string(from: endRepeatUntil)
-            updated.endRepeatCount = endRepeatCount
+            updated.endRepeatType = resolvedEndRepeatType
+            updated.endRepeatUntil = resolvedEndRepeatUntil
+            updated.endRepeatCount = resolvedEndRepeatCount
             updated.excludedDates = excludedDates
             appState.updateCalendarEvent(
                 CalendarEditorPreservation.apply(original: existing, draft: updated, preserveExclusions: false),
@@ -993,8 +1059,8 @@ public struct ScheduleItemCreateSheet: View {
                 endTime: resolvedEnd,
                 isAllDay: isAllDay,
                 timeMode: timeMode == .bySection ? "sections" : "time",
-                location: location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : location,
-                description: eventNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : eventNotes,
+                location: trimmedLoc.isEmpty ? nil : trimmedLoc,
+                description: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 recurrenceRule: nil,
                 color: eventColor,
                 startSection: resolvedStartSec,
@@ -1006,22 +1072,22 @@ public struct ScheduleItemCreateSheet: View {
                 startDate: datePart,
                 endDate: resolvedEndDate,
                 intervalWeeks: nil,
-                endRepeatType: endRepeatType,
-                endRepeatUntil: df.string(from: endRepeatUntil),
-                endRepeatCount: endRepeatCount
+                endRepeatType: resolvedEndRepeatType,
+                endRepeatUntil: resolvedEndRepeatUntil,
+                endRepeatCount: resolvedEndRepeatCount
             )
             appState.addCalendarEvent(newEvent)
         }
     }
 
     private func saveTask() {
-        let dfDate = DateFormatter()
-        dfDate.dateFormat = "yyyy-MM-dd"
-        let dfDue = DateFormatter()
-        dfDue.dateFormat = "yyyy-MM-dd HH:mm"
+        let dfDate = Self.isoDateFormatter
+        let dfDue = Self.isoDateTimeFormatter
 
+        let clampedMinutes = max(5, min(480, targetMinutes))
         let startStr = hasStartDate ? dfDate.string(from: taskStartDate) : nil
-        let dueStr = hasDueDate ? dfDue.string(from: taskDueDate) : nil
+        let effectiveDueDate = hasStartDate ? max(taskStartDate, taskDueDate) : taskDueDate
+        let dueStr = hasDueDate ? dfDue.string(from: effectiveDueDate) : nil
 
         let matchedCourse = appState.courses.first(where: { $0.id == selectedCourseId })
         let trimmedNotes = taskNotes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1031,8 +1097,8 @@ public struct ScheduleItemCreateSheet: View {
             updated.title = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             updated.courseId = selectedCourseId
             updated.courseName = matchedCourse?.name
-            updated.estimatedPomodoros = max(1, (targetMinutes + 24) / 25)
-            updated.targetMinutes = targetMinutes
+            updated.estimatedPomodoros = max(1, (clampedMinutes + 24) / 25)
+            updated.targetMinutes = clampedMinutes
             updated.priority = taskPriority
             updated.notes = trimmedNotes.isEmpty ? nil : trimmedNotes
             updated.startDate = startStr
@@ -1042,7 +1108,7 @@ public struct ScheduleItemCreateSheet: View {
             updated.customWeeks = (taskFrequency == .customWeeks) ? customWeeks : nil
             updated.endRepeatType = (taskFrequency != .none) ? endRepeatType : "never"
             updated.endRepeatUntil = (taskFrequency != .none && endRepeatType == "untilDate") ? dfDate.string(from: endRepeatUntil) : nil
-            updated.endRepeatCount = (taskFrequency != .none && endRepeatType == "count") ? endRepeatCount : nil
+            updated.endRepeatCount = (taskFrequency != .none && endRepeatType == "count") ? max(1, endRepeatCount) : nil
             appState.updatePomodoroTask(updated)
         } else {
             let newTask = PomodoroTask(
@@ -1051,8 +1117,8 @@ public struct ScheduleItemCreateSheet: View {
                 title: taskTitle.trimmingCharacters(in: .whitespacesAndNewlines),
                 courseId: selectedCourseId,
                 courseName: matchedCourse?.name,
-                estimatedPomodoros: max(1, (targetMinutes + 24) / 25),
-                targetMinutes: targetMinutes,
+                estimatedPomodoros: max(1, (clampedMinutes + 24) / 25),
+                targetMinutes: clampedMinutes,
                 completedPomodoros: 0,
                 totalFocusMinutes: 0,
                 isCompleted: false,

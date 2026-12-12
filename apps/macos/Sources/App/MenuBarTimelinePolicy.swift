@@ -170,6 +170,45 @@ public enum MenuBarTimelinePolicy {
         return "\(hours) 小时 \(mins) 分钟"
     }
 
+    /// Concise status bar countdown label for upcoming (<= 60m) or ongoing items.
+    public static func statusBarCountdownText(
+        snapshot: MenuBarScheduleSnapshot,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String? {
+        let nowMinutes = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        // If an item is currently ongoing, keep displaying it unless the next item is imminent (<= 15m).
+        if let ongoing = snapshot.ongoing {
+            if let next = snapshot.next {
+                let startsIn = next.startsInMinutes(at: nowMinutes)
+                if startsIn <= 15 {
+                    let shortTitle = truncatedMenuBarTitle(next.item.title)
+                    return startsIn <= 1 ? "即将 · \(shortTitle)" : "\(startsIn)m · \(shortTitle)"
+                }
+            }
+            let remaining = ongoing.remainingMinutes(at: nowMinutes)
+            let shortTitle = truncatedMenuBarTitle(ongoing.item.title)
+            return "\(shortTitle) · 余\(remaining)m"
+        }
+        if let next = snapshot.next {
+            let startsIn = next.startsInMinutes(at: nowMinutes)
+            if startsIn <= 60 {
+                let shortTitle = truncatedMenuBarTitle(next.item.title)
+                if startsIn <= 1 {
+                    return "即将 · \(shortTitle)"
+                }
+                return "\(startsIn)m · \(shortTitle)"
+            }
+        }
+        return nil
+    }
+
+    private static func truncatedMenuBarTitle(_ raw: String, maxChars: Int = 8) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > maxChars else { return trimmed }
+        return String(trimmed.prefix(maxChars)) + "…"
+    }
+
     static func minutesRange(for item: TimelineItem, sections: [SectionTime]) -> (start: Int, end: Int)? {
         if let s = item.startTime, let e = item.endTime,
            let sm = parseClockMinutes(s), let em = parseClockMinutes(e), em > sm {

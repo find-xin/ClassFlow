@@ -3,21 +3,20 @@ import AppKit
 import ClassFlowCore
 
 struct ClassFlowApp: App {
-    @State private var appState = AppState()
+    @State private var appState: AppState
     @NSApplicationDelegateAdaptor(ClassFlowAppDelegate.self) private var appDelegate
+
+    init() {
+        let state = AppState()
+        _appState = State(initialValue: state)
+        ClassFlowAppDelegate.bind(appState: state)
+    }
 
     var body: some Scene {
         // 1. Primary Application Window
         WindowGroup(id: "main") {
             MainWindowView(appState: appState)
                 .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
-                .task {
-                    await appState.notificationService.clearDeliveredAlerts()
-                    while !Task.isCancelled {
-                        await appState.scheduleNotifications()
-                        do { try await Task.sleep(for: .seconds(3600)) } catch { break }
-                    }
-                }
                 .onOpenURL { url in
                     appState.handleDeepLink(url)
                 }
@@ -27,41 +26,68 @@ struct ClassFlowApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("新建课程...") {
-                    appState.isAddingCourse = true
+                    appState.bringMainWindowToFront()
+                    appState.startAddingCourse()
                 }
                 .keyboardShortcut("n", modifiers: .command)
 
                 Button("新建日程 / 待办...") {
+                    appState.bringMainWindowToFront()
                     appState.startAddingCalendarEvent()
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
                 Button("新建学期课表...") {
+                    appState.bringMainWindowToFront()
                     appState.isShowingCreateSemester = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             }
 
             CommandMenu("课表") {
+                Button("今日日程") {
+                    appState.bringMainWindowToFront()
+                    appState.settings.selectedTab = "schedule"
+                }
+                .keyboardShortcut("1", modifiers: .command)
+
+                Button("学期课表") {
+                    appState.bringMainWindowToFront()
+                    appState.settings.selectedTab = "timetable"
+                }
+                .keyboardShortcut("2", modifiers: .command)
+
+                if appState.settings.enableStudyModule {
+                    Button("专注学习") {
+                        appState.bringMainWindowToFront()
+                        appState.settings.selectedTab = "study"
+                    }
+                    .keyboardShortcut("3", modifiers: .command)
+                }
+
+                Divider()
+
                 Button("作息时间表设置...") {
+                    appState.bringMainWindowToFront()
                     appState.isShowingSectionProfiles = true
                 }
                 .keyboardShortcut("t", modifiers: .command)
 
                 Button("事项管理...") {
+                    appState.bringMainWindowToFront()
                     appState.isShowingCourseList = true
                 }
                 .keyboardShortcut("l", modifiers: .command)
 
-
-
                 Divider()
 
                 Button("课表外观设置...") {
+                    appState.bringMainWindowToFront()
                     appState.isShowingAppearance = true
                 }
 
                 Button("桌面与通知中心小组件...") {
+                    appState.bringMainWindowToFront()
                     appState.isShowingWidgets = true
                 }
 
@@ -84,15 +110,29 @@ struct ClassFlowApp: App {
             }
         }
 
-        // 2. Menu Bar Companion
-        MenuBarExtra("ClassFlow", systemImage: "calendar.badge.clock", isInserted: .constant(appState.settings.enableMenuBarExtra)) {
+        // 2. Menu Bar Companion (pure side-effect-free label driven by AppState timer;
+        //    keep `.constant` because macOS 15's MenuBarExtraController KVO invokes Binding.set
+        //    on every AppGraph update even when the Bool did not change, which would re-enter save().)
+        MenuBarExtra(isInserted: .constant(appState.settings.enableMenuBarExtra)) {
             MenuBarCompanionView(appState: appState)
+                .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
+        } label: {
+            if let countdown = appState.menuBarCountdownText {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar.badge.clock")
+                    Text(countdown)
+                        .monospacedDigit()
+                }
+            } else {
+                Image(systemName: "calendar.badge.clock")
+            }
         }
         .menuBarExtraStyle(.window)
 
         // 3. Native macOS Settings Window (Cmd+,)
         Settings {
             SettingsView(appState: appState)
+                .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
         }
     }
 
@@ -105,14 +145,31 @@ struct ClassFlowApp: App {
     }
 }
 
-
 @MainActor
 final class ClassFlowAppDelegate: NSObject, NSApplicationDelegate {
+    private static weak var sharedAppState: AppState?
+
+    static func bind(appState: AppState) {
+        sharedAppState = appState
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Task { @MainActor in TunnelManager.shared.startOnAppLaunch() }
+        Task { @MainActor in
+            TunnelManager.shared.startOnAppLaunch()
+            Self.sharedAppState?.startReminderServices()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            Self.sharedAppState?.bringMainWindowToFront()
+        }
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Self.sharedAppState?.flushPendingSaves()
+        Self.sharedAppState?.stopReminderServices()
         TunnelManager.shared.shutdown()
     }
 }

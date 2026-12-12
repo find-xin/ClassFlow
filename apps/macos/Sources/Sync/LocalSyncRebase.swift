@@ -10,9 +10,12 @@ enum LocalSyncRebase {
         for item in local where before[item.id] != item {
             guard let index = output.firstIndex(where: { $0.id == item.id }) else { output.append(item); continue }
             guard let old = before[item.id] else { output[index] = item; continue }
-            let base = try JSONSerialization.jsonObject(with: encoder.encode(old)) as! [String: Any]
-            let updated = try JSONSerialization.jsonObject(with: encoder.encode(item)) as! [String: Any]
-            var merged = try JSONSerialization.jsonObject(with: encoder.encode(output[index])) as! [String: Any]
+            guard let base = try JSONSerialization.jsonObject(with: encoder.encode(old)) as? [String: Any],
+                  let updated = try JSONSerialization.jsonObject(with: encoder.encode(item)) as? [String: Any],
+                  var merged = try JSONSerialization.jsonObject(with: encoder.encode(output[index])) as? [String: Any] else {
+                output[index] = item
+                continue
+            }
             for key in Set(base.keys).union(updated.keys) {
                 let same = (base[key].map { normalized($0, key: key) } as? NSObject)?.isEqual(updated[key].map { normalized($0, key: key) }) ?? (updated[key] == nil)
                 if key == "excludedDates" {

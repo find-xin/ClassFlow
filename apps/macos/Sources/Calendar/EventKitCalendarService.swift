@@ -80,6 +80,7 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
         var updatedCount = 0
         var deletedCount = 0
         var newMappings: [CalendarMapping] = []
+        var pendingCreations: [(candidate: CalendarEventCandidate, event: EKEvent)] = []
         var errors: [String] = []
 
         // 1. Process deletions
@@ -135,18 +136,7 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
                 }
                 do {
                     try eventStore.save(newEvent, span: .thisEvent, commit: false)
-                    createdCount += 1
-                    let mapping = CalendarMapping(
-                        semesterId: candidate.semesterId,
-                        courseId: candidate.courseId,
-                        scheduleId: candidate.scheduleId,
-                        occurrenceDate: candidate.occurrenceDate,
-                        startSection: candidate.startSection,
-                        endSection: candidate.endSection,
-                        externalEventId: newEvent.eventIdentifier,
-                        contentHash: candidate.contentHash
-                    )
-                    newMappings.append(mapping)
+                    pendingCreations.append((candidate, newEvent))
                 } catch {
                     errors.append("Failed to create recreated event: \(error.localizedDescription)")
                 }
@@ -169,25 +159,33 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
 
             do {
                 try eventStore.save(newEvent, span: .thisEvent, commit: false)
-                createdCount += 1
-                let mapping = CalendarMapping(
-                    semesterId: candidate.semesterId,
-                    courseId: candidate.courseId,
-                    scheduleId: candidate.scheduleId,
-                    occurrenceDate: candidate.occurrenceDate,
-                    startSection: candidate.startSection,
-                    endSection: candidate.endSection,
-                    externalEventId: newEvent.eventIdentifier,
-                    contentHash: candidate.contentHash
-                )
-                newMappings.append(mapping)
+                pendingCreations.append((candidate, newEvent))
             } catch {
                 errors.append("Failed to create event for \(candidate.title): \(error.localizedDescription)")
             }
         }
 
-        // Batch commit all pending transactions
+        // Batch commit all pending transactions before reading final eventIdentifiers
         try eventStore.commit()
+
+        for (candidate, createdEvent) in pendingCreations {
+            guard let extId = createdEvent.eventIdentifier, !extId.isEmpty else {
+                errors.append("Missing eventIdentifier after commit for \(candidate.title)")
+                continue
+            }
+            createdCount += 1
+            let mapping = CalendarMapping(
+                semesterId: candidate.semesterId,
+                courseId: candidate.courseId,
+                scheduleId: candidate.scheduleId,
+                occurrenceDate: candidate.occurrenceDate,
+                startSection: candidate.startSection,
+                endSection: candidate.endSection,
+                externalEventId: extId,
+                contentHash: candidate.contentHash
+            )
+            newMappings.append(mapping)
+        }
 
         return CalendarSyncExecutionResult(
             createdCount: createdCount,
@@ -196,6 +194,22 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
             newMappings: newMappings,
             errors: errors
         )
+    }
+
+    /// Safely removes only ClassFlow-tracked events without destroying unrelated user events
+    /// in a pre-existing calendar of the same name.
+    public func clearMappedEvents(_ mappings: [CalendarMapping], inCalendarNamed name: String) throws -> Int {
+        var removed = 0
+        for mapping in mappings {
+            if let event = eventStore.event(withIdentifier: mapping.externalEventId) {
+                try eventStore.remove(event, span: .thisEvent, commit: false)
+                removed += 1
+            }
+        }
+        if removed > 0 {
+            try eventStore.commit()
+        }
+        return removed
     }
 
     /// Removes the dedicated ClassFlow calendar and all associated events.

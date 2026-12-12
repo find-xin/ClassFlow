@@ -7,7 +7,7 @@ public struct TimetableProfilesSheet: View {
     @Binding public var isPresented: Bool
 
     @State private var profileToEdit: TimetableProfile? = nil
-    @State private var isCreatingNew: Bool = false
+    @State private var profileToDelete: TimetableProfile? = nil
 
     public init(appState: AppState, isPresented: Binding<Bool>) {
         self.appState = appState
@@ -16,38 +16,18 @@ public struct TimetableProfilesSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header matching Image 1
-            HStack {
-                Button(action: { isPresented = false }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
+            ClassFlowSheetHeader(
+                title: "设置时间表",
+                dismissTitle: "关闭",
+                onDismiss: { isPresented = false }
+            ) {
+                Button(action: createNewProfile) {
+                    Text("新建")
+                        .font(.system(size: 13, weight: .bold))
+                        .classFlowPill(.tinted, horizontalPadding: 12, verticalPadding: 5)
                 }
                 .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("设置时间表")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("新建") {
-                    createNewProfile()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color(hex: "#FF5A5F"))
-                .clipShape(Capsule())
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
 
             ScrollView {
                 VStack(spacing: 12) {
@@ -65,19 +45,40 @@ public struct TimetableProfilesSheet: View {
                                         profileToEdit = profile
                                     }) {
                                         Image(systemName: "pencil")
-                                            .font(.system(size: 13))
+                                            .font(.system(size: 12.5))
                                             .foregroundColor(.secondary)
+                                            .frame(width: 24, height: 24)
+                                            .background(Color.primary.opacity(0.05))
+                                            .clipShape(Circle())
+                                            .contentShape(Circle())
                                     }
                                     .buttonStyle(.plain)
+                                    .help("编辑时间表")
+
+                                    if appState.timetableProfiles.count > 1 {
+                                        Button(action: {
+                                            profileToDelete = profile
+                                        }) {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 12))
+                                                .foregroundColor(.red.opacity(0.75))
+                                                .frame(width: 24, height: 24)
+                                                .background(Color.red.opacity(0.07))
+                                                .clipShape(Circle())
+                                                .contentShape(Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("删除时间表")
+                                    }
                                 }
 
                                 Text("\(profile.sections.count) 节课")
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary)
 
-                                Text(isSelected ? "当前课表在用" : "0个课表在用")
+                                Text(isSelected ? "当前主课表在用" : "备用时间表")
                                     .font(.system(size: 11))
-                                    .foregroundColor(isSelected ? .secondary : .secondary.opacity(0.6))
+                                    .foregroundColor(isSelected ? .accentColor : .secondary.opacity(0.65))
                             }
 
                             Spacer()
@@ -91,7 +92,7 @@ public struct TimetableProfilesSheet: View {
                                 if isSelected {
                                     ZStack {
                                         Circle()
-                                            .fill(Color(hex: "#FF5A5F"))
+                                            .fill(Color.accentColor)
                                             .frame(width: 22, height: 22)
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 11, weight: .bold))
@@ -105,13 +106,7 @@ public struct TimetableProfilesSheet: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                                .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
-                        )
+                        .classFlowCard(cornerRadius: 14, padding: 16)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
@@ -135,6 +130,24 @@ public struct TimetableProfilesSheet: View {
                     profileToEdit = nil
                 }
             )
+        }
+        .confirmationDialog(
+            "删除时间表「\(profileToDelete?.name ?? "")」？",
+            isPresented: Binding(
+                get: { profileToDelete != nil },
+                set: { if !$0 { profileToDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let target = profileToDelete {
+                    appState.deleteTimetableProfile(id: target.id)
+                }
+                profileToDelete = nil
+            }
+            Button("取消", role: .cancel) { profileToDelete = nil }
+        } message: {
+            Text("删除后不可恢复，已使用该时间表的学期课表节次将保持现状。")
         }
     }
 

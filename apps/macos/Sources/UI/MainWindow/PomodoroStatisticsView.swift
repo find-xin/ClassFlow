@@ -155,8 +155,8 @@ public struct PomodoroStatisticsView: View {
         let avgMins = activeDays > 0 ? Double(totMinutes) / Double(activeDays) : 0
 
         let completed = tasks.filter { $0.isCompleted }.count
-        let totTasks = max(1, tasks.count)
-        let pct = Int(Double(completed) / Double(totTasks) * 100.0)
+        let totTasks = tasks.count
+        let pct = totTasks > 0 ? Int(Double(completed) / Double(totTasks) * 100.0) : 0
 
         // Precompute 24 weeks of Heatmap cells
         let totalWeeks = 24
@@ -218,7 +218,7 @@ public struct PomodoroStatisticsView: View {
                     value: "\(stats.streakDays)",
                     unit: "天",
                     subtitle: stats.streakDays > 0 ? "心流保持中 🔥" : "今日待打卡",
-                    color: Color(hex: "#FF5A5F")
+                    color: .accentColor
                 )
                 metricBox(
                     title: "累计专注天数",
@@ -236,9 +236,9 @@ public struct PomodoroStatisticsView: View {
                 )
                 metricBox(
                     title: "任务完成率",
-                    value: "\(stats.completedPercentage)%",
+                    value: stats.totalTaskCount > 0 ? "\(stats.completedPercentage)%" : "—",
                     unit: "",
-                    subtitle: "已完成 \(stats.completedTaskCount)/\(stats.totalTaskCount) 项",
+                    subtitle: stats.totalTaskCount > 0 ? "已完成 \(stats.completedTaskCount)/\(stats.totalTaskCount) 项" : "暂无待办任务",
                     color: Color(hex: "#56A3A6")
                 )
             }
@@ -276,9 +276,9 @@ public struct PomodoroStatisticsView: View {
                 // Balanced Heatmap Grid spanning full available container width
                 heatmapGrid
 
-                // Hovered Day Tooltip Bar
-                if let info = hoveredDayInfo {
-                    HStack(spacing: 8) {
+                // Fixed-height Hovered Day Tooltip Bar (prevents vertical layout jumps on hover)
+                HStack(spacing: 8) {
+                    if let info = hoveredDayInfo {
                         Circle()
                             .fill(heatColor(for: info.minutes))
                             .frame(width: 8, height: 8)
@@ -287,28 +287,24 @@ public struct PomodoroStatisticsView: View {
                             .foregroundColor(.primary)
                         Text("•")
                             .foregroundColor(.secondary)
-                        Text("专注 \(info.minutes) 分钟（\(info.count) 次番茄专注）")
+                        Text("专注 \(info.minutes) 分钟（\(info.count) 次专注）")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
-                        Spacer()
+                    } else {
+                        Text("悬停任意方格查看当日专注详情")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary.opacity(0.75))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.primary.opacity(0.04))
-                    )
+                    Spacer()
                 }
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(0.04))
+                )
             }
-            .padding(18)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                    )
-            )
+            .classFlowCard()
 
             // 3. Multi-Period Trend (Bar + Line Chart) & Subject Distribution (Donut Chart)
             HStack(alignment: .top, spacing: 16) {
@@ -330,6 +326,9 @@ public struct PomodoroStatisticsView: View {
             cachedAnalytics = computeAnalytics()
         }
         .onChange(of: appState.pomodoroTasks) { _, _ in
+            cachedAnalytics = computeAnalytics()
+        }
+        .onChange(of: appState.currentSemesterId) { _, _ in
             cachedAnalytics = computeAnalytics()
         }
     }
@@ -357,17 +356,8 @@ public struct PomodoroStatisticsView: View {
                 .font(.system(size: 10.5))
                 .foregroundColor(.secondary.opacity(0.85))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard(cornerRadius: 14, padding: 15)
     }
 
     // MARK: - Heatmap Grid (Extended 24 Weeks with Month Headers)
@@ -401,11 +391,13 @@ public struct PomodoroStatisticsView: View {
                                         .frame(width: 15, height: 14)
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                                .strokeBorder(day.isToday ? Color(hex: "#FF5A5F") : Color.black.opacity(0.04), lineWidth: day.isToday ? 1.5 : 0.5)
+                                                .strokeBorder(day.isToday ? Color.accentColor : Color.black.opacity(0.04), lineWidth: day.isToday ? 1.5 : 0.5)
                                         )
                                         .onHover { isHovered in
                                             if isHovered && !day.isFuture {
                                                 hoveredDayInfo = (day.dateKey, day.minutes, day.count)
+                                            } else if !isHovered && hoveredDayInfo?.dateStr == day.dateKey {
+                                                hoveredDayInfo = nil
                                             }
                                         }
                                 }
@@ -431,13 +423,13 @@ public struct PomodoroStatisticsView: View {
         case 0:
             return Color.primary.opacity(0.05)
         case 1:
-            return Color(hex: "#FF5A5F").opacity(0.32)
+            return Color.accentColor.opacity(0.32)
         case 2:
-            return Color(hex: "#FF5A5F").opacity(0.58)
+            return Color.accentColor.opacity(0.58)
         case 3:
-            return Color(hex: "#FF5A5F").opacity(0.82)
+            return Color.accentColor.opacity(0.82)
         default:
-            return Color(hex: "#FF5A5F")
+            return Color.accentColor
         }
     }
 
@@ -490,7 +482,7 @@ public struct PomodoroStatisticsView: View {
                             // Value top label
                             Text(point.minutes > 0 ? "\(point.minutes)m" : "")
                                 .font(.system(size: 9, weight: .bold, design: .rounded))
-                                .foregroundColor(point.isCurrent ? Color(hex: "#FF5A5F") : .secondary)
+                                .foregroundColor(point.isCurrent ? .accentColor : .secondary)
                                 .frame(height: 12)
 
                             // Bar
@@ -501,7 +493,7 @@ public struct PomodoroStatisticsView: View {
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                                         .fill(
                                             point.isCurrent
-                                                ? LinearGradient(colors: [Color(hex: "#FF5A5F"), Color(hex: "#FF8E53")], startPoint: .top, endPoint: .bottom)
+                                                ? LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                                                 : LinearGradient(colors: [Color(hex: "#5B7FB5"), Color(hex: "#7A9FD3")], startPoint: .top, endPoint: .bottom)
                                         )
                                         .frame(height: max(4, barHeight))
@@ -512,7 +504,7 @@ public struct PomodoroStatisticsView: View {
                             // X-axis label
                             Text(point.label)
                                 .font(.system(size: 10, weight: point.isCurrent ? .bold : .medium))
-                                .foregroundColor(point.isCurrent ? Color(hex: "#FF5A5F") : .secondary)
+                                .foregroundColor(point.isCurrent ? .accentColor : .secondary)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
@@ -586,15 +578,7 @@ public struct PomodoroStatisticsView: View {
             }
             .padding(.top, 4)
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard()
     }
 
     private func getTrendPoints(for period: TrendPeriod) -> [TrendDataPoint] {
@@ -627,16 +611,19 @@ public struct PomodoroStatisticsView: View {
 
         case .weekly:
             var points: [TrendDataPoint] = []
-            // Past 8 Weeks
+            // Past 8 Calendar Weeks (strict Monday–Sunday buckets)
+            let todayWeekday = calendar.component(.weekday, from: now)
+            let mondayOffset = (todayWeekday == 1 ? -6 : 2 - todayWeekday)
+            let thisMonday = calendar.date(byAdding: .day, value: mondayOffset, to: now) ?? now
             for w in (0..<8).reversed() {
-                if let weekDate = calendar.date(byAdding: .weekOfYear, value: -w, to: now) {
-                    let weekNum = calendar.component(.weekOfYear, from: weekDate)
+                if let weekStart = calendar.date(byAdding: .weekOfYear, value: -w, to: thisMonday) {
+                    let weekNum = calendar.component(.weekOfYear, from: weekStart)
                     var totalMins = 0
                     var totalSessions = 0
 
-                    // Sum the 7 days of this week
+                    // Sum Monday through Sunday of this calendar week
                     for dayOffset in 0..<7 {
-                        if let d = calendar.date(byAdding: .day, value: dayOffset - 3, to: weekDate) {
+                        if let d = calendar.date(byAdding: .day, value: dayOffset, to: weekStart) {
                             let key = dfDay.string(from: d)
                             totalMins += data.dailyMinutes[key] ?? 0
                             totalSessions += data.dailyCounts[key] ?? 0
@@ -644,7 +631,7 @@ public struct PomodoroStatisticsView: View {
                     }
 
                     points.append(TrendDataPoint(
-                        id: "w\(weekNum)",
+                        id: "w\(weekNum)_\(w)",
                         label: "第\(weekNum)周",
                         minutes: totalMins,
                         count: totalSessions,
@@ -825,15 +812,7 @@ public struct PomodoroStatisticsView: View {
                 .frame(minHeight: 155)
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-        )
+        .classFlowCard()
     }
 
     private func updateHoveredSlice(at location: CGPoint, size: CGSize, slices: [CourseSliceItem]) {
@@ -896,7 +875,7 @@ public struct PomodoroStatisticsView: View {
         let total = max(1, records.reduce(0) { $0 + $1.durationMinutes })
 
         let colors: [Color] = [
-            Color(hex: "#FF5A5F"),
+            .accentColor,
             Color(hex: "#5B7FB5"),
             Color(hex: "#56A3A6"),
             Color(hex: "#E8A87C"),

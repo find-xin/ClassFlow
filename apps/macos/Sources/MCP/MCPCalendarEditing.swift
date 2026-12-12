@@ -45,12 +45,16 @@ extension MCPToolHandlers {
         event.location = try nullableString("location", arguments: arguments, old: event.location)
         event.description = try nullableString("notes", arguments: arguments, old: event.description)
         if let color = arguments["color"] as? String { event.color = resolveColorHex(color) }
-        if let value = arguments["alert_minutes_before"] { event.alertMinutesBefore = value is NSNull ? nil : try int("alert_minutes_before", arguments: arguments, old: event.alertMinutesBefore ?? 15, range: 0...10080) }
+        if let value = arguments["alert_minutes_before"] {
+            event.alertMinutesBefore = value is NSNull ? nil : try int("alert_minutes_before", arguments: arguments, old: event.alertMinutesBefore ?? payload.settings.defaultCalendarAlertMinutes, range: 0...10080)
+        } else if original == nil {
+            event.alertMinutesBefore = payload.settings.defaultCalendarAlertMinutes
+        }
         event.intervalWeeks = try int("interval_weeks", arguments: arguments, old: event.intervalWeeks ?? 1, range: 1...52)
         return event
     }
-    func dateForEdit(_ key: String) -> Date? { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.date(from: key) }
-    func formatForEdit(_ date: Date) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: date) }
+    func dateForEdit(_ key: String) -> Date? { MCPDateFormatters.parseDate(key) }
+    func formatForEdit(_ date: Date) -> String { MCPDateFormatters.formatDate(date) }
     func clockForEdit(_ value: String, fallback: String) -> String { value.count >= 16 ? String(value.dropFirst(11).prefix(5)) : value.count == 5 ? value : fallback }
 
     func editCalendar(arguments: [String: Any], creating: Bool = false, deleting: Bool = false) throws -> String {
@@ -110,5 +114,23 @@ extension MCPToolHandlers {
     func removeEventExceptions(_ id: UUID, from payload: inout LocalDatabase.DatabasePayload) {
         for ex in payload.exceptions where ex.scheduleId == id { payload.tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception")) }
         payload.exceptions.removeAll { $0.scheduleId == id }
+    }
+}
+
+private enum MCPDateFormatters {
+    private static let lock = NSLock()
+    private static let yyyyMMdd: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func parseDate(_ string: String) -> Date? {
+        lock.withLock { yyyyMMdd.date(from: string) }
+    }
+
+    static func formatDate(_ date: Date) -> String {
+        lock.withLock { yyyyMMdd.string(from: date) }
     }
 }

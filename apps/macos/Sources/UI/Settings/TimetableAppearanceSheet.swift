@@ -6,6 +6,7 @@ import ClassFlowCore
 public struct TimetableAppearanceSheet: View {
     @Bindable public var appState: AppState
     @Binding public var isPresented: Bool
+    @State private var debouncedSaveTask: Task<Void, Never>? = nil
 
     public struct SkinPreset: Identifiable {
         public let id: String
@@ -14,12 +15,13 @@ public struct TimetableAppearanceSheet: View {
     }
 
     private let presets: [SkinPreset] = [
-        SkinPreset(id: "default", name: "默认设置", colors: [Color(hex: "#EEF2F6"), Color(hex: "#E5E9F0")]),
-        SkinPreset(id: "aurora", name: "极光", colors: [Color(hex: "#1A2238"), Color(hex: "#283C63"), Color(hex: "#1B998B")]),
-        SkinPreset(id: "midnight", name: "星空", colors: [Color(hex: "#0F172A"), Color(hex: "#1E293B")]),
-        SkinPreset(id: "warm_cream", name: "暖阳", colors: [Color(hex: "#FFFDF7"), Color(hex: "#F9F3E5")]),
-        SkinPreset(id: "mint", name: "薄荷", colors: [Color(hex: "#E8F5E9"), Color(hex: "#C8E6C9")]),
-        SkinPreset(id: "sky", name: "天空", colors: [Color(hex: "#E0F2FE"), Color(hex: "#BAE6FD")])
+        SkinPreset(id: "default", name: "默认蓝灰", colors: [Color(hex: "#B7D2EC"), Color(hex: "#CFE1F6")]),
+        SkinPreset(id: "aurora", name: "极光", colors: [Color(hex: "#C5D7F2"), Color(hex: "#BFEAE2")]),
+        SkinPreset(id: "midnight", name: "星空", colors: [Color(hex: "#D0D7E5"), Color(hex: "#C7D0E0")]),
+        SkinPreset(id: "warm_cream", name: "暖阳", colors: [Color(hex: "#EFE0CE"), Color(hex: "#F9F2E7")]),
+        SkinPreset(id: "mint", name: "薄荷", colors: [Color(hex: "#C6E8DB"), Color(hex: "#DDF4EC")]),
+        SkinPreset(id: "lavender", name: "薰衣草", colors: [Color(hex: "#D6CAEC"), Color(hex: "#ECE4F7")]),
+        SkinPreset(id: "sky", name: "天空", colors: [Color(hex: "#E0F2FE"), Color(hex: "#7DD3FC")])
     ]
 
     public init(appState: AppState, isPresented: Binding<Bool>) {
@@ -42,6 +44,19 @@ public struct TimetableAppearanceSheet: View {
         }
         .frame(width: 520, height: 680)
         .onChange(of: appState.settings) { _, _ in
+            let wantsWeekends = appState.settings.showSaturday || appState.settings.showSunday
+            if appState.settings.showWeekends != wantsWeekends {
+                appState.settings.showWeekends = wantsWeekends
+            }
+            debouncedSaveTask?.cancel()
+            debouncedSaveTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                appState.save()
+            }
+        }
+        .onDisappear {
+            debouncedSaveTask?.cancel()
             appState.save()
         }
     }
@@ -50,10 +65,13 @@ public struct TimetableAppearanceSheet: View {
 
     private var headerView: some View {
         HStack {
-            Button(action: { isPresented = false }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
+            Button(action: resetAppearanceDefaults) {
+                Text("恢复默认")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -64,12 +82,16 @@ public struct TimetableAppearanceSheet: View {
 
             Spacer()
 
-            Button("完成") {
-                isPresented = false
+            Button(action: { isPresented = false }) {
+                Text("完成")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(.accentColor)
+            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -121,12 +143,10 @@ public struct TimetableAppearanceSheet: View {
                         }
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                appState.settings.wallpaperPreset = preset.id
-                                appState.settings.customBackgroundPath = nil
-                                appState.settings.usePureColorBackground = false
-                                appState.save()
-                            }
+                            appState.settings.wallpaperPreset = preset.id
+                            appState.settings.customBackgroundPath = nil
+                            appState.settings.usePureColorBackground = false
+                            appState.save()
                         }
                     }
                 }
@@ -181,9 +201,8 @@ public struct TimetableAppearanceSheet: View {
                     ColorPicker("", selection: Binding(
                         get: { Color(hex: appState.settings.headerColorHex) },
                         set: { newCol in
-                            if let hex = newCol.toHex() {
+                            if let hex = newCol.toHex(), hex != appState.settings.headerColorHex {
                                 appState.settings.headerColorHex = hex
-                                appState.save()
                             }
                         }
                     ))
@@ -244,7 +263,7 @@ public struct TimetableAppearanceSheet: View {
                         .font(.system(size: 14))
                     Spacer()
                     Picker("", selection: $appState.settings.cardBorderColorMode) {
-                        Text("默认").tag("none")
+                        Text("无边框").tag("none")
                         Text("与格子同色").tag("cardColor")
                         Text("浅灰细线").tag("subtle")
                     }
@@ -281,7 +300,7 @@ public struct TimetableAppearanceSheet: View {
                 settingToggle(title: "教室前显示 @", isOn: $appState.settings.showAtPrefixForRoom)
                 Divider().padding(.leading, 16)
 
-                settingToggle(title: "格子前显示授课老师", isOn: $appState.settings.showTeacherInCard)
+                settingToggle(title: "格子内显示授课老师", isOn: $appState.settings.showTeacherInCard)
                 Divider().padding(.leading, 16)
 
                 settingToggle(title: "格子内显示备注", isOn: $appState.settings.showNotesInCard)
@@ -294,9 +313,6 @@ public struct TimetableAppearanceSheet: View {
                 Divider().padding(.leading, 16)
 
                 settingToggle(title: "格子使用虚线边框", isOn: $appState.settings.cardUseDottedBorder)
-                Divider().padding(.leading, 16)
-
-                settingToggle(title: "边框使用格子颜色", isOn: $appState.settings.cardBorderUseCardColor)
                 Divider().padding(.leading, 16)
 
                 settingToggle(title: "课程文字颜色叠加格子颜色", isOn: $appState.settings.cardTextBlendCardColor)
@@ -313,7 +329,7 @@ public struct TimetableAppearanceSheet: View {
             Spacer()
             Slider(value: value, in: inRange, step: step)
                 .frame(width: 140)
-            Text("\(Int(value.wrappedValue * multiplier))\(unit)")
+            Text("\(Int((value.wrappedValue * multiplier).rounded()))\(unit)")
                 .font(.system(size: 13, weight: .regular, design: .monospaced))
                 .frame(width: 44, alignment: .trailing)
         }
@@ -358,5 +374,34 @@ public struct TimetableAppearanceSheet: View {
             appState.settings.usePureColorBackground = false
             appState.save()
         }
+    }
+
+    private func resetAppearanceDefaults() {
+        let defaults = AppSettings()
+        appState.settings.wallpaperPreset = defaults.wallpaperPreset
+        appState.settings.customBackgroundPath = nil
+        appState.settings.usePureColorBackground = defaults.usePureColorBackground
+        appState.settings.headerColorHex = defaults.headerColorHex
+        appState.settings.showGridGuideLines = defaults.showGridGuideLines
+        appState.settings.showSectionTimeInAxis = defaults.showSectionTimeInAxis
+        appState.settings.showSaturday = defaults.showSaturday
+        appState.settings.showSunday = defaults.showSunday
+        appState.settings.cardTextColorMode = defaults.cardTextColorMode
+        appState.settings.cardBorderColorMode = defaults.cardBorderColorMode
+        appState.settings.gridHeight = defaults.gridHeight
+        appState.settings.cardCornerRadius = defaults.cardCornerRadius
+        appState.settings.cardOpacity = defaults.cardOpacity
+        appState.settings.nonCurrentWeekOpacityRatio = defaults.nonCurrentWeekOpacityRatio
+        appState.settings.cardFontSize = defaults.cardFontSize
+        appState.settings.showTimeInCard = defaults.showTimeInCard
+        appState.settings.showLocationInCard = defaults.showLocationInCard
+        appState.settings.showAtPrefixForRoom = defaults.showAtPrefixForRoom
+        appState.settings.showTeacherInCard = defaults.showTeacherInCard
+        appState.settings.showNotesInCard = defaults.showNotesInCard
+        appState.settings.cardTextHorizontalCenter = defaults.cardTextHorizontalCenter
+        appState.settings.cardTextVerticalCenter = defaults.cardTextVerticalCenter
+        appState.settings.cardUseDottedBorder = defaults.cardUseDottedBorder
+        appState.settings.cardTextBlendCardColor = defaults.cardTextBlendCardColor
+        appState.save()
     }
 }

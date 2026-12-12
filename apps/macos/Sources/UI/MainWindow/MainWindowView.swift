@@ -1,10 +1,12 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import ClassFlowCore
 
 /// Root view of the primary macOS window hosting the WakeUp-inspired aesthetic layout, floating drawers, and sheets.
 public struct MainWindowView: View {
     @Bindable public var appState: AppState
+    @Environment(\.openWindow) private var openWindow
 
     public init(appState: AppState) {
         self.appState = appState
@@ -52,114 +54,12 @@ public struct MainWindowView: View {
             .padding(.bottom, 8)
         }
         .frame(minWidth: 780, minHeight: 560)
+        .onAppear {
+            appState.openMainWindowAction = { openWindow(id: "main") }
+        }
         .background {
             WallpaperBackgroundView(settings: appState.settings)
-                .id("\(appState.settings.wallpaperPreset)-\(appState.settings.customBackgroundPath ?? "")-\(appState.settings.usePureColorBackground)-\(appState.settings.themeMode)")
-        }
-        .background {
-            Group {
-                Button("") { appState.previousWeek() }
-                    .keyboardShortcut("[", modifiers: .command)
-                Button("") { appState.nextWeek() }
-                    .keyboardShortcut("]", modifiers: .command)
-                Button("") { appState.previousWeek() }
-                    .keyboardShortcut(.leftArrow, modifiers: .option)
-                Button("") { appState.nextWeek() }
-                    .keyboardShortcut(.rightArrow, modifiers: .option)
-                Button("") { appState.jumpToCurrentWeek() }
-                    .keyboardShortcut("t", modifiers: .command)
-                Button("") { appState.startAddingCourse() }
-                    .keyboardShortcut("n", modifiers: .command)
-            }
-            .opacity(0)
-            .allowsHitTesting(false)
-        }
-        // Course Detail Popover
-        .popover(item: $appState.selectedOccurrence) { item in
-            CoursePopoverView(
-                item: item,
-                onEdit: {
-                    if let courseId = item.courseId, let course = appState.courses.first(where: { $0.id == courseId }) {
-                        appState.selectedOccurrence = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            appState.editingCourseInitialMode = .fullCourse
-                            appState.editingOccurrence = item
-                            appState.editingCourse = course
-                        }
-                    } else if let eventId = item.calendarEventId, let event = appState.calendarEvents.first(where: { $0.id == eventId }) {
-                        appState.selectedOccurrence = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            appState.startEditingCalendarEvent(event)
-                        }
-                    }
-                },
-                onReschedule: {
-                    if let courseId = item.courseId, let course = appState.courses.first(where: { $0.id == courseId }) {
-                        appState.selectedOccurrence = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            appState.editingCourseInitialMode = .singleOccurrence
-                            appState.editingOccurrence = item
-                            appState.editingCourse = course
-                        }
-                    }
-                },
-                onQuickCancel: {
-                    guard let courseId = item.courseId, let scheduleId = item.scheduleId else { return }
-                    appState.cancelSchedule(
-                        courseId: courseId,
-                        scheduleId: scheduleId,
-                        scope: .thisOnly,
-                        occurrenceDate: item.date
-                    )
-                    appState.selectedOccurrence = nil
-                },
-                onRestore: {
-                    if let courseId = item.courseId, let scheduleId = item.scheduleId {
-                        appState.restoreCancelledOccurrence(
-                            courseId: courseId,
-                            scheduleId: scheduleId,
-                            occurrenceDate: item.date
-                        )
-                    }
-                    appState.selectedOccurrence = nil
-                },
-                onDelete: {
-                    if let courseId = item.courseId {
-                        appState.deleteCourse(id: courseId)
-                    } else if let eventId = item.calendarEventId {
-                        appState.deleteCalendarEvent(id: eventId)
-                    }
-                    appState.selectedOccurrence = nil
-                },
-                onDeleteScope: { scope in
-                    if let courseId = item.courseId, let scheduleId = item.scheduleId {
-                        switch scope {
-                        case .thisOnly:
-                            appState.cancelSchedule(
-                                courseId: courseId,
-                                scheduleId: scheduleId,
-                                scope: .thisOnly,
-                                occurrenceDate: item.date
-                            )
-                        case .thisAndFuture:
-                            appState.cancelSchedule(
-                                courseId: courseId,
-                                scheduleId: scheduleId,
-                                scope: .thisAndFuture,
-                                occurrenceDate: item.date
-                            )
-                        case .all:
-                            appState.deleteCourse(id: courseId)
-                        }
-                    } else if let eventId = item.calendarEventId {
-                        appState.deleteCalendarEvent(id: eventId, scope: scope, occurrenceDate: item.recurrenceOriginDate ?? item.date)
-                    }
-                    appState.selectedOccurrence = nil
-                },
-                onStartFocus: appState.settings.enableStudyModule ? {
-                    appState.startFocusForCourse(item)
-                } : nil
-            )
+                .equatable()
         }
         // Course Edit Sheet (Supports both full course and single-occurrence 临时调课)
         .sheet(item: $appState.editingCourse) { course in
@@ -199,6 +99,17 @@ public struct MainWindowView: View {
                         appState.editingOccurrence = nil
                     }
                 )
+            } else {
+                VStack(spacing: 12) {
+                    Text("请先创建学期课表")
+                        .font(.system(size: 14, weight: .medium))
+                    Button("关闭") {
+                        appState.editingCourse = nil
+                        appState.editingOccurrence = nil
+                    }
+                    .keyboardShortcut(.cancelAction)
+                }
+                .padding(24)
             }
         }
         // Add Course Sheet
@@ -223,18 +134,37 @@ public struct MainWindowView: View {
                         appState.prefilledSlotForAdd = nil
                     }
                 )
+            } else {
+                VStack(spacing: 12) {
+                    Text("请先创建学期后再添加课程")
+                        .font(.system(size: 14, weight: .medium))
+                    HStack(spacing: 10) {
+                        Button("取消") {
+                            appState.isAddingCourse = false
+                            appState.prefilledSlotForAdd = nil
+                        }
+                        .keyboardShortcut(.cancelAction)
+                        Button("新建学期") {
+                            appState.isAddingCourse = false
+                            appState.isShowingCreateSemester = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(24)
             }
         }
-        // Add Calendar Event Sheet (from Timetable, Quick Menu, or Toolbar)
+        // Add Calendar Event / Task Sheet (from Timetable, Quick Menu, Entity Manager, or Toolbar)
         .sheet(isPresented: $appState.isAddingCalendarEvent) {
             ScheduleItemCreateSheet(
                 appState: appState,
-                initialMode: .event,
+                initialMode: appState.initialScheduleItemMode,
                 prefilledDayOfWeek: appState.prefilledSlotForEvent?.dayOfWeek,
                 prefilledSection: appState.prefilledSlotForEvent?.startSection,
                 onDismiss: {
                     appState.isAddingCalendarEvent = false
                     appState.prefilledSlotForEvent = nil
+                    appState.initialScheduleItemMode = .event
                 }
             )
         }
@@ -270,27 +200,10 @@ public struct MainWindowView: View {
         // Widgets Sheet (Direct Live Previews & Status)
         .sheet(isPresented: $appState.isShowingWidgets) {
             VStack(spacing: 0) {
-                HStack {
-                    Text("桌面与通知中心小组件")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.primary)
-                    Spacer()
-                    Button("完成") {
-                        appState.isShowingWidgets = false
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Color(hex: "#FF5A5F"))
-                    .clipShape(Capsule())
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-                .background(.bar)
-
-                Divider()
+                ClassFlowSheetHeader(
+                    title: "桌面与通知中心小组件",
+                    onDismiss: { appState.isShowingWidgets = false }
+                )
 
                 WidgetSettingsTab(appState: appState)
             }
@@ -356,16 +269,13 @@ public struct MainWindowView: View {
     private var timetableContent: some View {
         VStack(spacing: 0) {
             WakeUpHeaderView(appState: appState)
-                .padding(.leading, 78)
-                .padding(.trailing, 18)
-                .padding(.top, 14)
+                .padding(.leading, ClassFlowDesign.topBarLeading)
+                .padding(.trailing, ClassFlowDesign.topBarTrailing)
+                .padding(.top, ClassFlowDesign.topBarTop)
                 .padding(.bottom, 6)
 
             if let semester = appState.currentSemester {
-                let weekDates = appState.timelineEngineWeekCalculator.dateStringsInWeek(
-                    weekNumber: appState.selectedWeek,
-                    semesterStartDate: semester.startDate
-                )
+                let weekDates = appState.currentWeekDates
 
                 TimetableGridView(
                     semester: semester,
@@ -375,6 +285,8 @@ public struct MainWindowView: View {
                     displayMode: appState.timetableDisplayMode,
                     selectedDayOfWeek: appState.selectedDayOfWeek,
                     settings: appState.settings,
+                    hasAnyCoursesInSemester: appState.courses.contains(where: { $0.semesterId == semester.id }) || !appState.calendarEvents.isEmpty,
+                    isViewingCurrentWeek: appState.isViewingCurrentWeek,
                     onSelectOccurrence: { item in
                         appState.selectedOccurrence = item
                     },
@@ -404,6 +316,13 @@ public struct MainWindowView: View {
                     },
                     onToday: {
                         appState.selectToday()
+                    },
+                    selectedOccurrenceId: appState.selectedOccurrence?.id,
+                    onDismissSelection: {
+                        appState.selectedOccurrence = nil
+                    },
+                    popoverContent: { item in
+                        AnyView(CourseDetailPopoverContent(appState: appState, item: item))
                     }
                 )
             } else {
@@ -414,11 +333,8 @@ public struct MainWindowView: View {
 
     private func handleTabSelection(_ tab: String) {
         if tab == "study" && !appState.settings.enableStudyModule {
-            appState.settings.selectedTab = "courses"
+            appState.settings.selectedTab = "timetable"
             return
-        }
-        if tab == "schedule" {
-            appState.jumpToCurrentWeek()
         }
     }
 
@@ -451,20 +367,27 @@ public struct MainWindowView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        let types = ["classflow", "ics", "json"].compactMap { UTType(filenameExtension: $0) }
+        if !types.isEmpty {
+            panel.allowedContentTypes = types
+        }
         if panel.runModal() == .OK, let url = panel.url {
             let ext = url.pathExtension.lowercased()
-            if ext == "classflow" {
-                if let data = try? Data(contentsOf: url) {
+            do {
+                if ext == "classflow" {
+                    let data = try Data(contentsOf: url)
                     appState.stageClassFlowImport(from: data)
-                }
-            } else if ext == "ics" {
-                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                } else if ext == "ics" {
+                    let content = try String(contentsOf: url, encoding: .utf8)
                     appState.importICS(content: content)
-                }
-            } else if ext == "json" {
-                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                } else if ext == "json" {
+                    let content = try String(contentsOf: url, encoding: .utf8)
                     appState.importOpenFormatJSON(content: content)
+                } else {
+                    appState.importErrorMessage = "不支持的文件格式（.\(ext)），请选择 .classflow、.ics 或 .json 文件。"
                 }
+            } catch {
+                appState.importErrorMessage = "读取文件失败：\(error.localizedDescription)"
             }
         }
     }

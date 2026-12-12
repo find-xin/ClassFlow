@@ -78,48 +78,22 @@ public struct UnifiedEntityManagerSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // 1. Navigation Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("事项管理")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.primary)
-
-                    Text("当前学期：\(appState.currentSemester?.name ?? "未指定")")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                // Primary Add Button depending on active tab
+            // 1. Unified Navigation Header
+            ClassFlowSheetHeader(
+                title: "事项管理",
+                subtitle: "当前学期：\(appState.currentSemester?.name ?? "未指定")",
+                onDismiss: { dismiss() }
+            ) {
                 Button(action: handleAddNew) {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
                         Text(addBtnTitle)
                     }
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: "#FF5A5F"))
-                    .clipShape(Capsule())
+                    .classFlowPill(.primary, horizontalPadding: 12, verticalPadding: 5.5)
                 }
                 .buttonStyle(.plain)
-
-                Button("完成") {
-                    dismiss()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.secondary)
-                .padding(.leading, 8)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
 
             // 2. Tab Segmented Control
             HStack {
@@ -195,32 +169,15 @@ public struct UnifiedEntityManagerSheet: View {
             isPresented: $isShowingDeleteEventConfirm,
             presenting: eventToDelete
         ) { target in
-            let isRec = (target.frequency != nil && target.frequency != "none")
-            if isRec {
-                Button("仅删除本次日程") {
-                    let todayStr = Self.isoDateFormatter.string(from: Date())
-                    appState.deleteCalendarEvent(id: target.id, scope: .thisOnly, occurrenceDate: todayStr)
-                    eventToDelete = nil
-                }
-                Button("删除此日程及以后的所有重复") {
-                    let todayStr = Self.isoDateFormatter.string(from: Date())
-                    appState.deleteCalendarEvent(id: target.id, scope: .thisAndFuture, occurrenceDate: todayStr)
-                    eventToDelete = nil
-                }
-                Button("彻底删除所有重复日程", role: .destructive) {
-                    appState.deleteCalendarEvent(id: target.id)
-                    eventToDelete = nil
-                }
-            } else {
-                Button("删除日程", role: .destructive) {
-                    appState.deleteCalendarEvent(id: target.id)
-                    eventToDelete = nil
-                }
+            let isRec = CalendarEventProjector.normalizedFrequency(target.frequency) != "none"
+            Button(isRec ? "删除此日程及其所有重复" : "删除日程", role: .destructive) {
+                appState.deleteCalendarEvent(id: target.id)
+                eventToDelete = nil
             }
             Button("取消", role: .cancel) { eventToDelete = nil }
         } message: { target in
-            let isRec = (target.frequency != nil && target.frequency != "none")
-            Text(isRec ? "此日程为重复日程，请选择删除范围。" : "删除后将彻底移除日程「\(target.title)」。")
+            let isRec = CalendarEventProjector.normalizedFrequency(target.frequency) != "none"
+            Text(isRec ? "删除后将彻底移除重复日程「\(target.title)」及其所有重复实例（如需仅删除单次，请在课表或日程中点击具体日期卡片）。" : "删除后将彻底移除日程「\(target.title)」。")
         }
         .confirmationDialog(
             "确定要删除此待办吗？",
@@ -255,14 +212,14 @@ public struct UnifiedEntityManagerSheet: View {
 
     private func handleAddNew() {
         dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             switch selectedTab {
             case .courses:
                 appState.startAddingCourse()
             case .schedules:
                 appState.startAddingCalendarEvent()
             case .tasks:
-                appState.startAddingCalendarEvent() // switches to task or add task sheet
+                appState.startAddingPomodoroTask()
             }
         }
     }
@@ -308,10 +265,10 @@ public struct UnifiedEntityManagerSheet: View {
                         let creditText = credit.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(credit)) 学分" : "\(credit) 学分"
                         Text(creditText)
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(hex: "#FF5A5F").opacity(0.12))
+                            .background(Color.accentColor.opacity(0.12))
                             .clipShape(Capsule())
                     }
 
@@ -343,8 +300,14 @@ public struct UnifiedEntityManagerSheet: View {
                     ForEach(c.schedules) { s in
                         let dayName = (s.dayOfWeek >= 1 && s.dayOfWeek <= 7) ? dayNames[s.dayOfWeek - 1] : "周\(s.dayOfWeek)"
                         let room = (s.classroom?.isEmpty ?? true) ? "未指定教室" : "@\(s.classroom ?? "")"
+                        let slotLabel: String = {
+                            if let cs = s.customStartTime, let ce = s.customEndTime, !cs.isEmpty, !ce.isEmpty {
+                                return "\(cs)-\(ce)"
+                            }
+                            return s.startSection == s.endSection ? "第\(s.startSection)节" : "第\(s.startSection)-\(s.endSection)节"
+                        }()
                         HStack(spacing: 6) {
-                            Text("\(dayName) 第\(s.startSection)-\(s.endSection)节 (\(s.weekPattern.summary))")
+                            Text("\(dayName) \(slotLabel) (\(s.weekPattern.summary))")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundColor(.primary.opacity(0.8))
                             Text("•").font(.system(size: 10)).foregroundColor(.secondary)
@@ -360,7 +323,9 @@ public struct UnifiedEntityManagerSheet: View {
             HStack(spacing: 8) {
                 Button(action: {
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        appState.editingCourseInitialMode = .fullCourse
+                        appState.editingOccurrence = nil
                         appState.editingCourse = c
                     }
                 }) {
@@ -370,6 +335,7 @@ public struct UnifiedEntityManagerSheet: View {
                         .frame(width: 28, height: 28)
                         .background(Color.primary.opacity(0.05))
                         .clipShape(Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("编辑课程")
@@ -473,8 +439,10 @@ public struct UnifiedEntityManagerSheet: View {
                 }
 
                 HStack(spacing: 8) {
+                    let isRecurring = CalendarEventProjector.normalizedFrequency(ev.frequency) != "none"
+                    let effectiveEndDate: String? = (isRecurring && ev.endRepeatType == "untilDate") ? ev.endRepeatUntil : ev.endDate
                     if let sDate = ev.startDate {
-                        if let uDate = ev.endRepeatUntil ?? ev.endDate, !uDate.isEmpty, uDate != sDate {
+                        if let uDate = effectiveEndDate, !uDate.isEmpty, uDate != sDate {
                             Text("日期范围：\(sDate) ~ \(uDate)")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(.secondary.opacity(0.85))
@@ -483,7 +451,7 @@ public struct UnifiedEntityManagerSheet: View {
                                 .font(.system(size: 10.5))
                                 .foregroundColor(.secondary.opacity(0.75))
                         }
-                    } else if let uDate = ev.endRepeatUntil ?? ev.endDate, !uDate.isEmpty {
+                    } else if let uDate = effectiveEndDate, !uDate.isEmpty {
                         Text("截止日期：\(uDate)")
                             .font(.system(size: 10.5))
                             .foregroundColor(.secondary.opacity(0.85))
@@ -503,7 +471,7 @@ public struct UnifiedEntityManagerSheet: View {
             HStack(spacing: 8) {
                 Button(action: {
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         appState.startEditingCalendarEvent(ev)
                     }
                 }) {
@@ -513,6 +481,7 @@ public struct UnifiedEntityManagerSheet: View {
                         .frame(width: 28, height: 28)
                         .background(Color.primary.opacity(0.05))
                         .clipShape(Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("编辑日程")
@@ -566,20 +535,15 @@ public struct UnifiedEntityManagerSheet: View {
 
     private func taskCardRow(_ t: PomodoroTask) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            // Checkbox for task completion
+            // Checkbox for task completion (uses toggleTaskCompletion so recurring tasks spawn next occurrence)
             Button(action: {
-                var updated = t
-                updated.isCompleted.toggle()
-                if updated.isCompleted {
-                    updated.completedAt = Date()
-                } else {
-                    updated.completedAt = nil
-                }
-                appState.updatePomodoroTask(updated)
+                appState.toggleTaskCompletion(id: t.id)
             }) {
                 Image(systemName: t.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
                     .foregroundColor(t.isCompleted ? Color(hex: "#34C759") : .secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
@@ -608,7 +572,7 @@ public struct UnifiedEntityManagerSheet: View {
                             .foregroundColor(.secondary)
                     }
 
-                    Label("\(t.targetMinutes ?? 45) 分钟 (\(t.estimatedPomodoros) 番茄)", systemImage: "timer")
+                    Label("\(t.effectiveTargetMinutes) 分钟 (\(t.estimatedPomodoros) 番茄)", systemImage: "timer")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
@@ -619,7 +583,7 @@ public struct UnifiedEntityManagerSheet: View {
             HStack(spacing: 8) {
                 Button(action: {
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         appState.startEditingPomodoroTask(t)
                     }
                 }) {
@@ -629,6 +593,7 @@ public struct UnifiedEntityManagerSheet: View {
                         .frame(width: 28, height: 28)
                         .background(Color.primary.opacity(0.05))
                         .clipShape(Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("编辑待办")
@@ -671,11 +636,7 @@ public struct UnifiedEntityManagerSheet: View {
                 Button(action: action) {
                     Text(actTitle)
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Color(hex: "#FF5A5F"))
-                        .clipShape(Capsule())
+                        .classFlowPill(.primary, horizontalPadding: 16, verticalPadding: 8)
                 }
                 .buttonStyle(.plain)
             }
@@ -685,13 +646,15 @@ public struct UnifiedEntityManagerSheet: View {
     }
 
     private func frequencyName(_ code: String?) -> String {
-        switch code {
+        switch CalendarEventProjector.normalizedFrequency(code) {
         case "daily": return "每天"
         case "workdays": return "工作日"
         case "weekends": return "周末"
         case "weekly": return "每周"
+        case "biweekly": return "每两周"
         case "monthly": return "每月"
         case "customDays": return "自定义天"
+        case "customWeeks": return "按周次"
         default: return "仅一次"
         }
     }
@@ -708,6 +671,7 @@ public struct UnifiedEntityManagerSheet: View {
 
     private static let isoDateFormatter: DateFormatter = {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyy-MM-dd"
         return df
     }()

@@ -17,7 +17,7 @@
     <key>CFBundleShortVersionString</key>
     <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>26</string>
+    <string>37</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.8</string>
     <key>NSHighResolutionCapable</key>
@@ -28,6 +28,8 @@
     <string>ClassFlow 需要完整访问系统日历权限，以便自动创建专属课程表日历并在调课停课时保持同步。</string>
     <key>NSRemindersUsageDescription</key>
     <string>ClassFlow 需要提醒权限以便发送上课前提醒。</string>
+    <key>NSUserNotificationAlertStyle</key>
+    <string>alert</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

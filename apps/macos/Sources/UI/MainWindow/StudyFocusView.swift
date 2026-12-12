@@ -26,6 +26,8 @@ public struct StudyFocusView: View {
     }
     @State private var taskFilter: TaskFilter = .inProgress
     @State private var isShowingCreateTaskSheet: Bool = false
+    @State private var isConfirmingClearHistory: Bool = false
+    @State private var pendingDeleteTask: PomodoroTask? = nil
 
     // 4. Timer Phases
     public enum TimerPhase: String {
@@ -74,9 +76,7 @@ public struct StudyFocusView: View {
 
     private var displayTimeString: String {
         let totalSecs = (focusMode == .countUp) ? countUpSeconds : secondsRemaining
-        let m = totalSecs / 60
-        let s = totalSecs % 60
-        return String(format: "%02d:%02d", m, s)
+        return FocusSession.formatClock(totalSecs)
     }
 
     private var filteredTasks: [PomodoroTask] {
@@ -108,13 +108,13 @@ public struct StudyFocusView: View {
 
                 Spacer()
             }
-            .padding(.leading, 78)
-            .padding(.trailing, 20)
-            .padding(.top, 14)
+            .padding(.leading, ClassFlowDesign.topBarLeading)
+            .padding(.trailing, ClassFlowDesign.topBarTrailing)
+            .padding(.top, ClassFlowDesign.topBarTop)
             .padding(.bottom, 12)
 
             // Content Area
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 VStack(spacing: 20) {
                     if selectedSubTab == .statistics {
                         PomodoroStatisticsView(appState: appState)
@@ -143,6 +143,36 @@ public struct StudyFocusView: View {
         }
         .onAppear { restoreFocusSession() }
         .onChange(of: appState.focusSession) { _, _ in restoreFocusSession() }
+        .onChange(of: focusDurationMinutes) { _, newValue in
+            guard appState.focusSession == nil && !isRunning else { return }
+            let clamped = max(1, min(360, newValue))
+            if clamped != newValue {
+                focusDurationMinutes = clamped
+            }
+            secondsRemaining = clamped * 60
+        }
+        .alert("清空专注历史", isPresented: $isConfirmingClearHistory) {
+            Button("取消", role: .cancel) {}
+            Button("确认清空", role: .destructive) {
+                appState.clearPomodoroRecords()
+            }
+        } message: {
+            Text("将清空全部 \(appState.pomodoroRecords.count) 条专注记录并同步至云端，此操作无法撤销。")
+        }
+        .alert("删除待办", isPresented: Binding(
+            get: { pendingDeleteTask != nil },
+            set: { if !$0 { pendingDeleteTask = nil } }
+        )) {
+            Button("取消", role: .cancel) { pendingDeleteTask = nil }
+            Button("删除", role: .destructive) {
+                if let task = pendingDeleteTask {
+                    appState.deletePomodoroTask(id: task.id)
+                }
+                pendingDeleteTask = nil
+            }
+        } message: {
+            Text("确定删除待办「\(pendingDeleteTask?.title ?? "")」吗？")
+        }
         .task(id: isRunning) {
             guard isRunning else { return }
             let clock = ContinuousClock()
@@ -158,18 +188,6 @@ public struct StudyFocusView: View {
                 if nextTick <= clock.now { nextTick = clock.now + interval }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("org.classflow.startFocusTimer"))) { notif in
-            let mins = notif.userInfo?["minutes"] as? Int ?? 25
-            focusDurationMinutes = mins
-            secondsRemaining = mins * 60
-            timerState = .focusing
-            isRunning = true
-            selectedSubTab = .focusTimer
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("org.classflow.stopFocusTimer"))) { _ in
-            isRunning = false
-            timerState = .idle
-        }
     }
 
     // MARK: - Focus Arena Card
@@ -180,7 +198,7 @@ public struct StudyFocusView: View {
         VStack(spacing: 18) {
             arenaTopControls
             radialClockView
-            if !isRunning && focusMode == .pomodoro {
+            if appState.focusSession == nil && !isRunning && focusMode == .pomodoro && timerState == .idle {
                 durationPresetsBar
             }
             Text(quotes[quoteIndex])
@@ -189,17 +207,8 @@ public struct StudyFocusView: View {
                 .padding(.vertical, 2)
             actionButtonsBar
         }
-        .padding(24)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-                .shadow(color: Color.black.opacity(0.04), radius: 10, y: 4)
-        )
+        .classFlowCard(padding: 22)
     }
 
     private var arenaTopControls: some View {
@@ -207,8 +216,9 @@ public struct StudyFocusView: View {
             // Mode Switcher
             HStack(spacing: 2) {
                 Button(action: {
-                    guard !isRunning else { return }
+                    guard appState.focusSession == nil && !isRunning else { return }
                     focusMode = .pomodoro
+                    appState.settings.preferredFocusMode = "pomodoro"
                     resetTimerState()
                 }) {
                     HStack(spacing: 4) {
@@ -222,14 +232,17 @@ public struct StudyFocusView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(focusMode == .pomodoro ? Color.primary : Color.clear)
+                            .fill(focusMode == .pomodoro ? Color.accentColor : Color.clear)
                     )
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(appState.focusSession != nil || isRunning)
 
                 Button(action: {
-                    guard !isRunning else { return }
+                    guard appState.focusSession == nil && !isRunning else { return }
                     focusMode = .countUp
+                    appState.settings.preferredFocusMode = "countUp"
                     resetTimerState()
                 }) {
                     HStack(spacing: 4) {
@@ -243,10 +256,12 @@ public struct StudyFocusView: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(focusMode == .countUp ? Color.primary : Color.clear)
+                            .fill(focusMode == .countUp ? Color.accentColor : Color.clear)
                     )
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(appState.focusSession != nil || isRunning)
             }
             .padding(3)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
@@ -311,14 +326,39 @@ public struct StudyFocusView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .disabled(appState.focusSession != nil)
+
+            // Floating Pill Toggle (reflects effective visibility & remembers user preference)
+            let pillActive = appState.settings.enableFloatingFocusPill && !appState.isFloatingPillHiddenForSession
+            Button(action: {
+                appState.setFloatingFocusPillVisible(!pillActive)
+            }) {
+                HStack(spacing: 4) {
+                    Image(systemName: pillActive ? "pip.fill" : "pip")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text("悬浮计时")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundColor(pillActive ? .accentColor : .secondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
+                .background(
+                    Capsule()
+                        .fill(pillActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("专注时在桌面显示迷你悬浮计时胶囊（记住选择）")
 
             // Phase Badge
-            Text(timerState.rawValue)
+            Text(phaseBadgeTitle)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(timerPhaseColor)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(timerPhaseColor.opacity(0.12))
+                .clipShape(Capsule())
         }
     }
 
@@ -329,6 +369,8 @@ public struct StudyFocusView: View {
                 Button(action: {
                     focusDurationMinutes = mins
                     secondsRemaining = mins * 60
+                    appState.settings.preferredFocusMinutes = mins
+                    appState.save()
                 }) {
                     Text("\(mins)m")
                         .font(.system(size: 12, weight: focusDurationMinutes == mins ? .bold : .medium))
@@ -337,8 +379,9 @@ public struct StudyFocusView: View {
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
-                                .fill(focusDurationMinutes == mins ? Color.primary : Color(nsColor: .controlBackgroundColor))
+                                .fill(focusDurationMinutes == mins ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
                         )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -359,6 +402,8 @@ public struct StudyFocusView: View {
                     .onSubmit {
                         focusDurationMinutes = max(1, min(360, focusDurationMinutes))
                         secondsRemaining = focusDurationMinutes * 60
+                        appState.settings.preferredFocusMinutes = focusDurationMinutes
+                        appState.save()
                     }
 
                 Text("m")
@@ -369,14 +414,63 @@ public struct StudyFocusView: View {
         }
     }
 
+    private var isInBreakPhase: Bool {
+        timerState == .shortBreak || timerState == .longBreak
+    }
+
+    private var isFocusSessionPaused: Bool {
+        appState.focusSession?.pausedAt != nil
+    }
+
+    private var shouldShowSessionSecondaryActions: Bool {
+        isRunning
+            || appState.focusSession != nil
+            || isInBreakPhase
+            || (focusMode == .countUp && countUpSeconds > 0)
+            || (focusMode == .pomodoro && secondsRemaining < focusDurationMinutes * 60)
+    }
+
+    private var primaryActionTitle: String {
+        if isInBreakPhase {
+            return isRunning ? "暂停休息" : "继续休息"
+        }
+        if isRunning {
+            return "暂停专注"
+        }
+        if isFocusSessionPaused {
+            return "继续专注"
+        }
+        return "开始专注"
+    }
+
+    private var phaseBadgeTitle: String {
+        if isFocusSessionPaused || (isInBreakPhase && !isRunning) {
+            return "已暂停"
+        }
+        return timerState.rawValue
+    }
+
+    private var clockSubtitleText: String {
+        if isInBreakPhase {
+            return isRunning ? "休息中" : "已暂停"
+        }
+        if isFocusSessionPaused {
+            return "已暂停"
+        }
+        if focusMode == .countUp {
+            return isRunning ? "已专注" : "正向计时"
+        }
+        return isRunning ? "剩余时间" : "准备就绪"
+    }
+
     private var actionButtonsBar: some View {
         HStack(spacing: 16) {
-            // Start / Pause
+            // Start / Pause / Resume
             Button(action: toggleTimer) {
                 HStack(spacing: 8) {
                     Image(systemName: isRunning ? "pause.fill" : "play.fill")
                         .font(.system(size: 14))
-                    Text(isRunning ? "暂停专注" : "开始专注")
+                    Text(primaryActionTitle)
                         .font(.system(size: 15, weight: .bold))
                 }
                 .foregroundColor(.white)
@@ -391,29 +485,37 @@ public struct StudyFocusView: View {
                 )
                 .clipShape(Capsule())
                 .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
 
-            // Harvest Pomodoro Early
-            if isRunning || (focusMode == .countUp && countUpSeconds >= 60) || (focusMode == .pomodoro && secondsRemaining < focusDurationMinutes * 60) {
-                Button(action: harvestPomodoro) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13))
-                        Text("结算")
-                            .font(.system(size: 13, weight: .bold))
+            // Secondary Session Controls: Harvest & Reset (or Skip Break during break phase)
+            if shouldShowSessionSecondaryActions {
+                if isInBreakPhase {
+                    Button(action: skipBreakPhase) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "forward.end.fill")
+                                .font(.system(size: 12))
+                            Text("跳过休息")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .classFlowPill(.material, horizontalPadding: 16, verticalPadding: 9)
                     }
-                    .foregroundColor(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                    )
+                    .buttonStyle(.plain)
+                    .help("结束休息，返回准备专注状态")
+                } else {
+                    Button(action: harvestPomodoro) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13))
+                            Text("结算")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .classFlowPill(.material, horizontalPadding: 16, verticalPadding: 9)
+                    }
+                    .buttonStyle(.plain)
+                    .help("结束并结算当前专注（满 1 分钟计入统计）")
                 }
-                .buttonStyle(.plain)
-                .help("提前结算并记录本次专注成果")
 
                 // Reset
                 Button(action: resetTimerState) {
@@ -423,6 +525,7 @@ public struct StudyFocusView: View {
                         .frame(width: 36, height: 36)
                         .background(Color(nsColor: .textBackgroundColor).opacity(0.6))
                         .clipShape(Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("重置当前专注")
@@ -432,40 +535,64 @@ public struct StudyFocusView: View {
 
     // MARK: - Clock Subview (Radial)
 
-    private var radialClockView: some View {
-        ZStack {
-            // Background track
-            Circle()
-                .stroke(Color.primary.opacity(0.06), lineWidth: 14)
-                .frame(width: 220, height: 220)
-
-            // Dynamic progress ring
-            Circle()
-                .trim(from: 0, to: CGFloat(progress))
-                .stroke(
-                    LinearGradient(
-                        colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    style: StrokeStyle(lineWidth: 14, lineCap: .round)
-                )
-                .frame(width: 220, height: 220)
-                .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 1.0), value: progress)
-
-            // Inner Time display
-            VStack(spacing: 4) {
-                Text(displayTimeString)
-                    .font(.system(size: 46, weight: .bold, design: .monospaced))
-                    .foregroundColor(.primary)
-
-                Text(focusMode == .countUp ? "正向心流" : (isRunning ? "保持专注..." : "准备就绪"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
+    private var clockStatusDetailText: String {
+        if let session = appState.focusSession {
+            return session.detailedProgressText(at: Date(), targetMinutes: activeTask?.effectiveTargetMinutes)
         }
-        .padding(.vertical, 8)
+        if focusMode == .countUp {
+            if let task = activeTask {
+                return "目标 \(task.effectiveTargetMinutes) 分钟 · 随时可结算"
+            }
+            return "正向心流 · 实时记录专注时长"
+        }
+        return "计划专注 \(focusDurationMinutes) 分钟"
+    }
+
+    private var radialClockView: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                // Background track
+                Circle()
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 14)
+                    .frame(width: 220, height: 220)
+
+                // Dynamic progress ring
+                Circle()
+                    .trim(from: 0, to: CGFloat(progress))
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        style: StrokeStyle(lineWidth: 14, lineCap: .round)
+                    )
+                    .frame(width: 220, height: 220)
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.4), value: progress)
+
+                // Inner Time display
+                VStack(spacing: 4) {
+                    Text(displayTimeString)
+                        .font(.system(size: 46, weight: .bold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundColor(.primary)
+
+                    Text(clockSubtitleText)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            // Clear dual progress pill: elapsed + remaining / target
+            Text(clockStatusDetailText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.primary.opacity(0.05)))
+        }
+        .padding(.vertical, 6)
     }
 
     // MARK: - Task List Card
@@ -500,14 +627,7 @@ public struct StudyFocusView: View {
                         Text("新建待办")
                     }
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                    )
+                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 6)
                 }
                 .buttonStyle(.plain)
             }
@@ -531,16 +651,7 @@ public struct StudyFocusView: View {
                 }
             }
         }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-                .shadow(color: Color.black.opacity(0.03), radius: 6, y: 2)
-        )
+        .classFlowCard()
     }
 
     private func taskRowView(task: PomodoroTask) -> some View {
@@ -643,45 +754,64 @@ public struct StudyFocusView: View {
 
             // Select as active task button / start focus button
             if !task.isCompleted {
+                let isCurrentSessionTask = (appState.focusSession?.taskId == task.id)
                 Button(action: {
-                    appState.startFocusForTask(task)
-                    if !isRunning {
+                    if appState.focusSession == nil {
+                        appState.startFocusForTask(task)
                         toggleTimer()
+                    } else if isCurrentSessionTask {
+                        toggleTimer()
+                    } else {
+                        // Switch task only when idle; if paused on another task, update task binding cleanly
+                        appState.activePomodoroTaskId = task.id
+                        if var session = appState.focusSession {
+                            session.taskId = task.id
+                            session.title = task.title
+                            session.courseId = task.courseId
+                            session.courseName = task.courseName
+                            appState.focusSession = session
+                            appState.save()
+                            appState.syncFloatingFocusPill()
+                        }
                     }
                 }) {
                     HStack(spacing: 3) {
-                        Image(systemName: appState.activePomodoroTaskId == task.id && isRunning ? "timer" : "play.fill")
+                        Image(systemName: isCurrentSessionTask && isRunning ? "timer" : "play.fill")
                             .font(.system(size: 9))
-                        Text(appState.activePomodoroTaskId == task.id && isRunning ? "计时中" : "开始")
+                        Text(isCurrentSessionTask && isRunning ? "计时中" : (isCurrentSessionTask ? "继续" : "开始"))
                             .font(.system(size: 11, weight: .medium))
                     }
-                    .foregroundColor(appState.activePomodoroTaskId == task.id ? .white : .primary)
+                    .foregroundColor(isCurrentSessionTask ? .white : .primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(
                         Capsule()
-                            .fill(appState.activePomodoroTaskId == task.id ? Color.accentColor : Color.primary.opacity(0.08))
+                            .fill(isCurrentSessionTask ? Color.accentColor : Color.primary.opacity(0.08))
                     )
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
 
-            // Delete Task
+            // Delete Task (with confirmation)
             Button(role: .destructive, action: {
-                appState.deletePomodoroTask(id: task.id)
+                pendingDeleteTask = task
             }) {
                 Image(systemName: "trash")
                     .font(.system(size: 11))
-                    .foregroundColor(.secondary.opacity(0.5))
+                    .foregroundColor(.secondary.opacity(0.6))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .help("删除待办")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .textBackgroundColor).opacity(0.5))
-        )
+        .classFlowInnerRow()
+        .onTapGesture {
+            appState.startEditingPomodoroTask(task)
+        }
     }
 
     // MARK: - Recent Records Card
@@ -699,11 +829,14 @@ public struct StudyFocusView: View {
 
                 if !appState.pomodoroRecords.isEmpty {
                     Button(role: .destructive) {
-                        appState.clearPomodoroRecords()
+                        isConfirmingClearHistory = true
                     } label: {
                         Text("清空历史")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(.red.opacity(0.85))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -715,16 +848,7 @@ public struct StudyFocusView: View {
                 }
             }
         }
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-                .shadow(color: Color.black.opacity(0.03), radius: 6, y: 2)
-        )
+        .classFlowCard()
     }
 
     private func focusRecordRow(record: PomodoroRecord) -> some View {
@@ -759,19 +883,26 @@ public struct StudyFocusView: View {
                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                 .foregroundColor(.primary)
 
-            let df = DateFormatter()
-            let _ = (df.dateFormat = "HH:mm")
-            Text(df.string(from: record.completedAt))
+            Text(Self.recordTimeFormatter.string(from: record.completedAt))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundColor(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(nsColor: .textBackgroundColor).opacity(0.4))
-        .cornerRadius(10)
+        .classFlowInnerRow(cornerRadius: 10)
     }
 
+    private static let recordTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
     private var timerPhaseColor: Color {
+        if isFocusSessionPaused || (isInBreakPhase && !isRunning) {
+            return .orange
+        }
         switch timerState {
         case .focusing: return .accentColor
         case .shortBreak: return Color(hex: "#56A3A6")
@@ -784,56 +915,71 @@ public struct StudyFocusView: View {
 
     private func restoreFocusSession() {
         guard let session = appState.focusSession else {
-            isRunning = false
-            timerState = .idle
+            // Preserve short/long break phases and apply saved user preferences when idle.
+            if timerState == .focusing || timerState == .idle {
+                focusMode = (appState.settings.preferredFocusMode == "countUp") ? .countUp : .pomodoro
+                focusDurationMinutes = max(1, min(360, appState.settings.preferredFocusMinutes))
+                isRunning = false
+                timerState = .idle
+                secondsRemaining = focusDurationMinutes * 60
+                countUpSeconds = 0
+            }
             return
         }
         focusMode = session.mode
-        focusDurationMinutes = session.durationMinutes
+        focusDurationMinutes = max(1, min(360, session.durationMinutes))
         let elapsed = session.elapsedSeconds(at: Date())
-        secondsRemaining = max(0, session.durationMinutes * 60 - elapsed)
+        secondsRemaining = max(0, focusDurationMinutes * 60 - elapsed)
         countUpSeconds = elapsed
         isRunning = session.pausedAt == nil
         timerState = .focusing
-        selectedSubTab = .focusTimer
     }
 
     private func toggleTimer() {
-        if timerState == .shortBreak || timerState == .longBreak {
+        if isInBreakPhase {
             isRunning.toggle()
             return
         }
-        if var session = appState.focusSession {
-            if session.pausedAt == nil { session.pausedAt = Date() }
-            else {
-                session.accumulatedSeconds = session.elapsedSeconds(at: Date())
-                session.startedAt = Date()
-                session.pausedAt = nil
-            }
-            appState.focusSession = session
+        let safeDuration = max(1, min(360, focusDurationMinutes))
+        focusDurationMinutes = safeDuration
+        if appState.focusSession != nil {
+            appState.toggleFocusPause()
         } else {
-            appState.focusSession = FocusSession(taskId: activeTask?.id, title: activeTask?.title ?? "自由心流专注",
-                mode: focusMode, durationMinutes: focusDurationMinutes, startedAt: Date(), courseId: activeTask?.courseId, courseName: activeTask?.courseName)
+            appState.settings.preferredFocusMode = (focusMode == .countUp) ? "countUp" : "pomodoro"
+            appState.settings.preferredFocusMinutes = safeDuration
+            secondsRemaining = safeDuration * 60
+            countUpSeconds = 0
+            appState.startFocusSession(
+                taskId: activeTask?.id,
+                title: activeTask?.title ?? "自由心流专注",
+                mode: focusMode,
+                durationMinutes: safeDuration,
+                courseId: activeTask?.courseId,
+                courseName: activeTask?.courseName
+            )
         }
-        appState.save()
         restoreFocusSession()
     }
 
-    private func resetTimerState() {
-        appState.focusSession = nil
-        appState.save()
+    private func skipBreakPhase() {
         isRunning = false
         timerState = .idle
+        focusMode = (appState.settings.preferredFocusMode == "countUp") ? .countUp : .pomodoro
+        focusDurationMinutes = max(1, min(360, appState.settings.preferredFocusMinutes))
         secondsRemaining = focusDurationMinutes * 60
+        countUpSeconds = 0
+    }
+
+    private func resetTimerState() {
+        appState.cancelActiveFocusSession()
+        isRunning = false
+        timerState = .idle
+        secondsRemaining = max(1, focusDurationMinutes) * 60
         countUpSeconds = 0
     }
 
     private func handleTick() {
         guard isRunning else { return }
-
-        if Int.random(in: 0...60) == 0 {
-            quoteIndex = (quoteIndex + 1) % quotes.count
-        }
 
         if let session = appState.focusSession {
             let elapsed = session.elapsedSeconds(at: Date())
@@ -852,26 +998,22 @@ public struct StudyFocusView: View {
     }
 
     private func handleTimerCompletion() {
-        NSSound(named: "Hero")?.play()
-
         if timerState == .focusing {
-            harvestPomodoro()
+            appState.completeActiveFocusSessionAndNotify()
             completedPomodoroCount += 1
 
             if completedPomodoroCount % 4 == 0 {
                 timerState = .longBreak
-                focusDurationMinutes = 15
                 secondsRemaining = 15 * 60
             } else {
                 timerState = .shortBreak
-                focusDurationMinutes = 5
                 secondsRemaining = 5 * 60
             }
             isRunning = false
         } else {
+            ReminderSoundOption.resolved(from: appState.settings.notificationSoundName).playPreview()
             timerState = .idle
-            focusDurationMinutes = 25
-            secondsRemaining = 25 * 60
+            secondsRemaining = max(1, focusDurationMinutes) * 60
             isRunning = false
         }
     }
@@ -889,6 +1031,8 @@ public struct StudyFocusView: View {
         if appState.focusSession != nil {
             do {
                 try appState.finishFocusSession()
+                appState.syncFloatingFocusPill()
+                appState.reminderCoordinator.restartMenuBarTicker()
             } catch {
                 appState.importErrorMessage = "保存专注记录失败：\(error.localizedDescription)"
                 return

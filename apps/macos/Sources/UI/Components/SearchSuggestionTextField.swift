@@ -36,11 +36,13 @@ public struct SearchSuggestionTextField: View {
     }
 
     private var filteredSuggestions: [String] {
+        var seen = Set<String>()
+        let unique = suggestions.filter { seen.insert($0).inserted }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            return suggestions
+            return unique
         }
-        return suggestions.filter { candidate in
+        return unique.filter { candidate in
             candidate.localizedCaseInsensitiveContains(trimmed)
         }
     }
@@ -65,13 +67,16 @@ public struct SearchSuggestionTextField: View {
             if !text.isEmpty {
                 Button(action: {
                     text = ""
+                    isFieldFocused = true
                     if !suggestions.isEmpty {
                         isDropdownPresented = true
                     }
                 }) {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.secondary.opacity(0.5))
+                        .foregroundColor(.secondary.opacity(0.55))
                         .font(.system(size: 11))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("清空")
@@ -91,6 +96,8 @@ public struct SearchSuggestionTextField: View {
                         .foregroundColor(.secondary.opacity(0.6))
                         .font(.system(size: 10, weight: .semibold))
                         .rotationEffect(.degrees(isDropdownPresented && !filteredSuggestions.isEmpty ? 180 : 0))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("已有记录选择")

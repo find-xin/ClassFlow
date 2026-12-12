@@ -15,7 +15,7 @@ if match is None:
 print(match.group(1))
 PYVERSION
 )
-BUILD_NUMBER="26"
+BUILD_NUMBER="37"
 BUNDLE_DIR="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${APP_VERSION}-macOS-arm64.dmg"
 
@@ -83,6 +83,8 @@ cat << EOF > "${BUNDLE_DIR}/Contents/Info.plist"
     <string>ClassFlow 需要完整访问系统日历权限，以便自动创建专属课程表日历并在调课停课时保持同步。</string>
     <key>NSRemindersUsageDescription</key>
     <string>ClassFlow 需要提醒权限以便发送上课前提醒。</string>
+    <key>NSUserNotificationAlertStyle</key>
+    <string>alert</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

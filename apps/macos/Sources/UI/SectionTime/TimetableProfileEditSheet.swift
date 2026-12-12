@@ -40,40 +40,14 @@ public struct TimetableProfileEditSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            // Header matching Image 2
-            HStack {
-                Button(action: onDismiss) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("编辑时间表")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("保存") {
-                    saveProfile()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 5)
-                .background(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary.opacity(0.4) : Color(hex: "#FF5A5F"))
-                .clipShape(Capsule())
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
+        let isNameValid = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(spacing: 0) {
+            ClassFlowFormHeader(
+                title: "编辑时间表",
+                confirmEnabled: isNameValid,
+                onCancel: onDismiss,
+                onConfirm: saveProfile
+            )
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -94,8 +68,7 @@ public struct TimetableProfileEditSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
                     }
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .cornerRadius(12)
+                    .classFlowFormCard(cornerRadius: 12)
 
                     // 2. Middle Card: Fixed duration & per-section duration
                     VStack(alignment: .leading, spacing: 0) {
@@ -142,8 +115,7 @@ public struct TimetableProfileEditSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                     }
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .cornerRadius(12)
+                    .classFlowFormCard(cornerRadius: 12)
 
                     // 3. Sections Header
                     HStack {
@@ -159,7 +131,7 @@ public struct TimetableProfileEditSheet: View {
                                 Text("添加节次")
                             }
                             .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                         }
                         .buttonStyle(.plain)
                     }
@@ -227,8 +199,7 @@ public struct TimetableProfileEditSheet: View {
                             }
                         }
                     }
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .cornerRadius(12)
+                    .classFlowFormCard(cornerRadius: 12)
                 }
                 .padding(20)
             }
@@ -260,9 +231,12 @@ public struct TimetableProfileEditSheet: View {
     }
 
     private func computeEndTime(start: String, minutes: Int) -> String {
-        let parts = start.split(separator: ":")
-        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return start }
-        let totalMinutes = (h * 60 + m + minutes) % (24 * 60)
+        let parts = start.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+        guard parts.count == 2,
+              let h = Int(parts[0]), let m = Int(parts[1]),
+              (0...23).contains(h), (0...59).contains(m) else { return start }
+        // Clamp at 23:59 instead of wrapping past midnight into an inverted end < start time.
+        let totalMinutes = min(23 * 60 + 59, h * 60 + m + max(1, minutes))
         let newH = totalMinutes / 60
         let newM = totalMinutes % 60
         return String(format: "%02d:%02d", newH, newM)

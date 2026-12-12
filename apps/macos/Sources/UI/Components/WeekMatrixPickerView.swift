@@ -13,10 +13,10 @@ public struct WeekMatrixPickerView: View {
     public init(
         selectedWeeks: Binding<Set<Int>>,
         maxWeeks: Int = 20,
-        accentColor: Color = Color(hex: "#FF5A5F")
+        accentColor: Color = .accentColor
     ) {
         self._selectedWeeks = selectedWeeks
-        self.maxWeeks = maxWeeks
+        self.maxWeeks = max(1, maxWeeks)
         self.accentColor = accentColor
     }
 
@@ -39,10 +39,11 @@ public struct WeekMatrixPickerView: View {
                 presetButton("前八周") {
                     selectedWeeks = Set(1...min(8, maxWeeks))
                 }
-                presetButton("后八周") {
-                    let start = min(9, maxWeeks)
-                    let end = min(16, maxWeeks)
-                    selectedWeeks = (start <= end) ? Set(start...end) : []
+                if maxWeeks >= 9 {
+                    presetButton("后八周") {
+                        let end = min(16, maxWeeks)
+                        selectedWeeks = Set(9...end)
+                    }
                 }
                 presetButton("清空") {
                     selectedWeeks = []
@@ -113,6 +114,7 @@ public struct WeekMatrixPickerView: View {
         }) {
             Text(title)
                 .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
                 .foregroundColor(.primary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4.5)
@@ -130,12 +132,12 @@ public struct WeekMatrixPickerView: View {
     }
 
     private var summaryText: String {
-        guard !selectedWeeks.isEmpty else { return "未选择任何周次" }
-        let sorted = selectedWeeks.sorted()
-        if sorted.count == maxWeeks {
+        let valid = selectedWeeks.filter { $0 >= 1 && $0 <= maxWeeks }.sorted()
+        guard !valid.isEmpty else { return "未选择任何周次" }
+        if valid.count == maxWeeks {
             return "全学期每周上课 (1-\(maxWeeks)周)"
         }
-        return "已选: \(formatRanges(sorted))"
+        return "已选: \(formatRanges(valid))"
     }
 
     private func formatRanges(_ sorted: [Int]) -> String {

@@ -1,3 +1,16 @@
+## 2026-12-12 修订（macOS build 37，涵盖 build 27–37 累计升级）
+
+- [macOS build 37 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)（含内置 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）
+- **通知体验全面重构（build 28 / 32 / 34 / 35）**：支持课前提前 + 准点二次提醒、全天日程自定义时刻、待办截止与早间每日简报、10 项系统提示音试听；新增非抢焦点磨砂悬浮提醒卡（支持「查看 / 推迟 5 分钟 / 关闭」与防重复）；点击系统通知或浮窗「查看」直接切至**课程**页对应周并贴卡弹出详情（即使日程与课程重叠也会在选中态保留定位）。
+- **App 级专注引擎与桌面悬浮迷你胶囊（build 30 / 31 / 34）**：专注倒计时升级至应用级后台运行，切换页面或关闭主窗口仍可自动到期结算并仅弹出 1 条完成提醒（消除重复通知与双响提示音）；新增固定 `304×56` 可拖拽磨砂悬浮专注胶囊（位置持久化、`✕` 仅单次隐藏），顶部菜单栏与计时环同步显示「已专注 / 剩余」双指标，记忆最近专注模式与时长，正向计时暂停后保留继续/结算/重置。
+- **深度性能、内存、CPU 与功耗优化（build 28 / 29 / 33 / 37）**：彻底修复 `MenuBarExtra` KVO 与主线程 100% CPU / 906 MB 内存暴涨卡死；在核心引擎新增 Howard Hinnant O(1) 纯整数公历投影 `FastISODate`（重复日程周投影提速 6×–10×），全应用热路径 `DateFormatter` 静态缓存；新增 `AppState` 域指纹去重与串行后台异步合并落盘 `CoalescingDatabaseWriter`；移除壁纸全窗 `.drawingGroup` 离屏纹理与不必要 `GeometryReader`、限制自定义壁纸 2048px 并及时回收缓存；开启系统级 `tolerance` 定时合并与自适应唤醒间隔。
+- **全应用 UI 统一与交互精修（build 29 / 32 / 34–37）**：新增共享原生设计系统 `ClassFlowDesignSystem.swift`（统一材质胶囊、自适应卡片、行容器及弹窗页头，全局强调色收敛为系统 `Color.accentColor`，清理 4 个冗余遗留视图）；课表日视图与周视图统一复用顶部表头组件并去除多余 `<` `>` 步进按钮；日程顶栏单行紧凑排版；详情弹窗改为紧邻卡片智能方位 `.popover` 并带选中描边定位；修复双指滑周卡死、开机前日期崩溃、单双周分教室时段防误合并及深色模式对比度。
+- **CachyOS 双端对齐说明**：CachyOS / Arch Linux 端仍保留下面 2026-12-07 的 **build 47** 安装包，macOS Build 27–37 的完整对照清单已整理至 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md) 第 13 节，便于下阶段在 CachyOS 端逐项同步。
+
+`[VERIFIED]` 核心引擎 79 项、macOS 145 项与 ChatGPT 打包 4 项测试全部通过（Release 0 警告）；`codesign` 严格签名、DMG `hdiutil verify`（`VALID`）、30 项 MCP stdio 工具及实机 LaunchServices 启动采样（`0.0% CPU / 18.7 MB RSS`，`SIGTERM` 干净退出）通过。`[UNVERIFIED]` macOS build 37 全量桌面 GUI 交互手感、长时续航、实际通知送达及真实云端多设备合并待真机验收；CachyOS 端尚未追平 macOS build 27–37 新增功能。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-07 修订（CachyOS / Arch Linux build 47）
 
 - [CachyOS / Arch Linux 安装包 (`classflow-1.2.0-47-x86_64.pkg.tar.zst`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-47-x86_64.pkg.tar.zst) · [SHA-256](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-47-x86_64.pkg.tar.zst.sha256)

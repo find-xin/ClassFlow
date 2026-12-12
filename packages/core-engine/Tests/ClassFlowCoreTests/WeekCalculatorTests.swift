@@ -43,4 +43,13 @@ struct WeekCalculatorTests {
         #expect(weekDates[0] == "2026-09-07")
         #expect(weekDates[6] == "2026-09-13")
     }
+
+    @Test("Malformed or slash-separated semester start dates normalize safely without crashing")
+    func testMalformedSemesterStartDateResilience() {
+        let slashMonday = calculator.mondayOfFirstWeek(semesterStartDate: " 2026/09/07 ")
+        #expect(calculator.formatDate(slashMonday) == "2026-09-07")
+
+        let fallbackMonday = calculator.mondayOfFirstWeek(semesterStartDate: "not-a-valid-date")
+        #expect(calculator.dayOfWeek(for: fallbackMonday) == 1)
+    }
 }

@@ -127,33 +127,20 @@ public struct CourseAddSheet: View {
         }
     }
 
+    private var canSaveCourse: Bool {
+        !courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !schedules.isEmpty &&
+        schedules.allSatisfy { !$0.customWeeks.isEmpty }
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
-            // Unified WakeUp-Style Navigation Header
-            HStack {
-                Button("取消", action: onDismiss)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
-
-                Spacer()
-
-                Text("添加课程")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("保存", action: saveCourse)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary.opacity(0.5) : Color(hex: "#FF5A5F"))
-                    .disabled(courseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
+            ClassFlowFormHeader(
+                title: "添加课程",
+                confirmEnabled: canSaveCourse,
+                onCancel: onDismiss,
+                onConfirm: saveCourse
+            )
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -210,10 +197,7 @@ public struct CourseAddSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                     }
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(Color(nsColor: .controlBackgroundColor))
-                    )
+                    .classFlowFormCard()
                     .zIndex(50)
 
                     // 2. Schedule Cards Section Header
@@ -230,7 +214,7 @@ public struct CourseAddSheet: View {
                                 Text("添加时段")
                             }
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(Color(hex: "#FF5A5F"))
+                            .foregroundColor(.accentColor)
                         }
                         .buttonStyle(.plain)
                     }
@@ -300,7 +284,7 @@ public struct CourseAddSheet: View {
                                     }
                                     .labelsHidden()
                                     .pickerStyle(.menu)
-                                    .onChange(of: draft.startSection) { newStart in
+                                    .onChange(of: draft.startSection) { _, newStart in
                                         if draft.endSection < newStart {
                                             draft.endSection = newStart
                                         }
@@ -408,10 +392,7 @@ public struct CourseAddSheet: View {
                             }
                         }
                         .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
+                        .classFlowFormCard()
                         .zIndex(Double(40 - scheduleIndex(for: draft.id)))
                     }
                 }
@@ -426,35 +407,50 @@ public struct CourseAddSheet: View {
     }
 
     private func addScheduleDraft() {
-        let nextDay = min(7, (schedules.last?.dayOfWeek ?? 1) + 2)
+        let last = schedules.last
+        let nextDay = (((last?.dayOfWeek ?? 1) - 1 + 2) % 7) + 1
+        let safeWeeks = max(1, totalWeeks)
         schedules.append(
             ScheduleDraft(
                 dayOfWeek: nextDay,
-                startSection: 1,
-                endSection: 2,
-                startWeek: 1,
-                endWeek: totalWeeks,
-                customWeeks: Set(1...totalWeeks)
+                startSection: last?.startSection ?? 1,
+                endSection: last?.endSection ?? 2,
+                classroom: last?.classroom ?? "",
+                teacher: last?.teacher ?? "",
+                startWeek: last?.startWeek ?? 1,
+                endWeek: last?.endWeek ?? safeWeeks,
+                customWeeks: (last?.customWeeks.isEmpty == false ? last!.customWeeks : Set(1...safeWeeks))
             )
         )
     }
 
     private func saveCourse() {
         let courseId = UUID()
+        let sections = effectiveSections
         let courseSchedules: [CourseSchedule] = schedules.map { draft in
             let teacherVal = draft.teacher.trimmingCharacters(in: .whitespacesAndNewlines)
+            let roomVal = draft.classroom.trimmingCharacters(in: .whitespacesAndNewlines)
             let weeks = Array(draft.customWeeks).sorted()
-            let pattern = weeks.isEmpty ? .all : WeekPattern.custom(weeks)
-            let customStart = (draft.timeMode == .byCustomTime) ? draft.customStartTime : nil
-            let customEnd = (draft.timeMode == .byCustomTime) ? draft.customEndTime : nil
+            let pattern = WeekPattern.custom(weeks.isEmpty ? Array(1...max(1, totalWeeks)) : weeks)
+            let customStart = (draft.timeMode == .byCustomTime) ? draft.customStartTime.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let customEnd = (draft.timeMode == .byCustomTime) ? draft.customEndTime.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+
+            var resolvedStartSec = draft.startSection
+            var resolvedEndSec = max(draft.startSection, draft.endSection)
+            if let cs = customStart, let ce = customEnd, !sections.isEmpty {
+                let sMatch = sections.first(where: { $0.endTime >= cs })?.section ?? 1
+                let eMatch = sections.last(where: { $0.startTime <= ce })?.section ?? sMatch
+                resolvedStartSec = min(sMatch, eMatch)
+                resolvedEndSec = max(sMatch, eMatch)
+            }
 
             return CourseSchedule(
                 id: UUID(),
                 courseId: courseId,
                 dayOfWeek: draft.dayOfWeek,
-                startSection: draft.startSection,
-                endSection: max(draft.startSection, draft.endSection),
-                classroom: draft.classroom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft.classroom,
+                startSection: resolvedStartSec,
+                endSection: resolvedEndSec,
+                classroom: roomVal.isEmpty ? nil : roomVal,
                 teacher: teacherVal.isEmpty ? nil : teacherVal,
                 weekPattern: pattern,
                 customStartTime: customStart,
@@ -463,7 +459,9 @@ public struct CourseAddSheet: View {
         }
 
         let firstTeacher = schedules.map { $0.teacher.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
-        let parsedCredit = Double(creditString.trimmingCharacters(in: .whitespacesAndNewlines))
+        let rawCredit = Double(creditString.trimmingCharacters(in: .whitespacesAndNewlines))
+        let parsedCredit = rawCredit.flatMap { $0 >= 0 ? $0 : nil }
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let newCourse = Course(
             id: courseId,
             semesterId: semesterId,
@@ -471,7 +469,7 @@ public struct CourseAddSheet: View {
             teacher: firstTeacher,
             credit: parsedCredit,
             color: colorHex,
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
+            notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
             schedules: courseSchedules
         )
         onSave(newCourse)

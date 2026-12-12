@@ -173,17 +173,15 @@ public struct SectionTimeEditSheet: View {
         var nextStart = "21:55"
         var nextEnd = "22:40"
 
-        if let last = sections.last,
-           let lastEndHour = Int(last.endTime.prefix(2)),
-           let lastEndMin = Int(last.endTime.suffix(2)) {
-            let totalEndMin = lastEndHour * 60 + lastEndMin + 10
-            let startH = totalEndMin / 60
-            let startM = totalEndMin % 60
-            let totalNextEndMin = totalEndMin + 45
-            let endH = totalNextEndMin / 60
-            let endM = totalNextEndMin % 60
-            nextStart = String(format: "%02d:%02d", min(23, startH), startM)
-            nextEnd = String(format: "%02d:%02d", min(23, endH), endM)
+        if let last = sections.last {
+            let parts = last.endTime.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
+            if parts.count == 2, let lastEndHour = Int(parts[0]), let lastEndMin = Int(parts[1]),
+               (0...23).contains(lastEndHour), (0...59).contains(lastEndMin) {
+                let startTotal = min(23 * 60 + 49, lastEndHour * 60 + lastEndMin + 10)
+                let endTotal = min(23 * 60 + 59, startTotal + 45)
+                nextStart = String(format: "%02d:%02d", startTotal / 60, startTotal % 60)
+                nextEnd = String(format: "%02d:%02d", endTotal / 60, endTotal % 60)
+            }
         }
 
         sections.append(

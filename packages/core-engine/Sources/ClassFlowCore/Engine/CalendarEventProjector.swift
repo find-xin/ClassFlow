@@ -7,20 +7,6 @@ public struct CalendarEventProjector: Sendable {
         self.timeZone = timeZone
     }
 
-    var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
-    }
-    var formatter: DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
-        return formatter
-    }
-
     public func project(
         _ event: CalendarEvent, semester: Semester, week: Int, exceptions: [ScheduleException] = []
     ) -> [TimelineItem] {
@@ -28,53 +14,54 @@ public struct CalendarEventProjector: Sendable {
     }
 
     /// Projects one data snapshot, preserving input event order and occurrence identity.
-    /// Date resources and exception indexes live only for this call and are safe across callers.
+    /// Uses pure integer civil-date arithmetic (zero ICU `NSDateFormatter` allocations).
     public func project(
         events: [CalendarEvent], semester: Semester, week: Int,
         exceptions: [ScheduleException] = []
     ) -> [TimelineItem] {
         guard !events.isEmpty else { return [] }
-        let calculator = WeekCalculator(timeZoneId: timeZone.identifier)
-        let dates = calculator.dateStringsInWeek(weekNumber: week, semesterStartDate: semester.startDate)
-        let dateFormatter = formatter
-        let calendar = self.calendar
-        guard let first = dates.first.flatMap({ dateFormatter.date(from: $0) }),
-            let last = dates.last.flatMap({ dateFormatter.date(from: $0) })
-        else { return [] }
-        let dayIndices = Dictionary(uniqueKeysWithValues: dates.enumerated().map { ($0.element, $0.offset) })
-        var exceptionIndex: [UUID: [String: ScheduleException]] = [:]
+        precondition(week >= 1, "weekNumber must be >= 1")
+        guard let semesterStartDay = FastISODate.parseDayNumber(semester.startDate) else { return [] }
+        let firstMondayDay = semesterStartDay - (FastISODate.weekdayISO(dayNumber: semesterStartDay) - 1)
+        let firstDay = firstMondayDay + (week - 1) * 7
+        let lastDay = firstDay + 6
+        let weekDates = (0..<7).map { FastISODate.formatDayNumber(firstDay + $0) }
+
+        var exceptionIndex: [UUID: [Int: ScheduleException]] = [:]
         for exception in exceptions {
+            guard let origDay = FastISODate.parseDayNumber(exception.originalDate) else { continue }
             // Preserve the original first-match behavior for duplicate legacy exceptions.
-            if exceptionIndex[exception.scheduleId]?[exception.originalDate] == nil {
-                exceptionIndex[exception.scheduleId, default: [:]][exception.originalDate] = exception
+            if exceptionIndex[exception.scheduleId]?[origDay] == nil {
+                exceptionIndex[exception.scheduleId, default: [:]][origDay] = exception
             }
         }
         let context = WeekContext(
-            first: first, last: last, lastKey: dates[dates.count - 1],
-            dayIndices: dayIndices, exceptions: exceptionIndex,
-            formatter: dateFormatter, calendar: calendar)
+            firstMondayDay: firstMondayDay,
+            firstDay: firstDay,
+            lastDay: lastDay,
+            weekDates: weekDates,
+            exceptions: exceptionIndex
+        )
         return events.flatMap { project($0, semester: semester, week: week, context: context) }
     }
 
     /// Transient resources for one synchronous batch; never retained or shared between threads.
     private struct WeekContext {
-        let first: Date
-        let last: Date
-        let lastKey: String
-        let dayIndices: [String: Int]
-        let exceptions: [UUID: [String: ScheduleException]]
-        let formatter: DateFormatter
-        let calendar: Calendar
+        let firstMondayDay: Int
+        let firstDay: Int
+        let lastDay: Int
+        let weekDates: [String]
+        let exceptions: [UUID: [Int: ScheduleException]]
     }
 
     private func project(
         _ event: CalendarEvent, semester: Semester, week: Int,
         context: WeekContext
     ) -> [TimelineItem] {
-        let dateFormatter = context.formatter
-        let calendar = context.calendar
-        let base = event.startDate ?? String(event.startTime.prefix(10))
-        guard let baseDate = dateFormatter.date(from: base) else { return [] }
+        guard let baseDay = (event.startDate.flatMap(FastISODate.parseDayNumber))
+            ?? FastISODate.parsePrefixDayNumber(event.startTime) else { return [] }
+
+        @inline(__always)
         func time(_ text: String) -> String {
             text.count >= 16 ? String(text.dropFirst(11).prefix(5)) : String(text.prefix(5))
         }
@@ -87,35 +74,42 @@ public struct CalendarEventProjector: Sendable {
             ? semester.sectionTime(for: event.endSection ?? event.startSection ?? 1)?.endTime
                 ?? time(event.endTime) : time(event.endTime)
         let frequency = Self.normalizedFrequency(event.frequency)
-        let endKey =
+        let endDay: Int? =
             frequency == "none"
-            ? event.endDate ?? String(event.endTime.prefix(10)) : String(event.endTime.prefix(10))
-        let durationStart =
+            ? (event.endDate.flatMap(FastISODate.parseDayNumber) ?? FastISODate.parsePrefixDayNumber(event.endTime))
+            : FastISODate.parsePrefixDayNumber(event.endTime)
+        let durationStartDay =
             frequency == "none"
-            ? baseDate : dateFormatter.date(from: String(event.startTime.prefix(10))) ?? baseDate
-        let span = max(
-            0,
-            dateFormatter.date(from: endKey).map {
-                calendar.dateComponents([.day], from: durationStart, to: $0).day ?? 0
-            } ?? 0)
+            ? baseDay
+            : (FastISODate.parsePrefixDayNumber(event.startTime) ?? baseDay)
+        let span = max(0, (endDay ?? durationStartDay) - durationStartDay)
+        let eventExceptions = context.exceptions[event.id]
+
         var items: [TimelineItem] = []
-        for occurrence in occurrenceDates(
-            event, semester: semester, through: context.lastKey, formatter: dateFormatter, calendar: calendar)
-        {
-            guard let origin = dateFormatter.date(from: occurrence) else { continue }
-            let exception = context.exceptions[event.id]?[occurrence]
-            if exception?.exceptionType == .cancel && exception?.reason == "单次删除" { continue }
-            // Visit at most seven visible days even for a years-long event. Calendar
-            // arithmetic preserves local day boundaries through daylight-saving changes.
-            let firstOffset = max(
-                0, calendar.dateComponents([.day], from: origin, to: context.first).day ?? 0)
-            let lastOffset = min(
-                span, calendar.dateComponents([.day], from: origin, to: context.last).day ?? 0)
+        for originDay in occurrenceDayNumbers(
+            event,
+            firstMondayDay: context.firstMondayDay,
+            throughDay: context.lastDay
+        ) {
+            let firstOffset = max(0, context.firstDay - originDay)
+            let lastOffset = min(span, context.lastDay - originDay)
             guard firstOffset <= lastOffset else { continue }
+
+            let exception = eventExceptions?[originDay]
+            if exception?.exceptionType == .cancel && exception?.reason == "单次删除" { continue }
+
+            let occurrenceStr: String
+            if originDay >= context.firstDay && originDay <= context.lastDay {
+                occurrenceStr = context.weekDates[originDay - context.firstDay]
+            } else {
+                occurrenceStr = FastISODate.formatDayNumber(originDay)
+            }
+
             for offset in firstOffset...lastOffset {
-                guard let day = calendar.date(byAdding: .day, value: offset, to: origin) else { continue }
-                let date = dateFormatter.string(from: day)
-                guard let index = context.dayIndices[date] else { continue }
+                let visDay = originDay + offset
+                let index = visDay - context.firstDay
+                guard index >= 0 && index < 7 else { continue }
+                let date = context.weekDates[index]
                 let start = event.isAllDay || offset > 0 ? "00:00" : startClock
                 let end = event.isAllDay || offset < span ? "23:59" : endClock
                 if !event.isAllDay && start >= end { continue }
@@ -135,7 +129,7 @@ public struct CalendarEventProjector: Sendable {
                         startTime: start, endTime: end, weekNumber: week, isCurrentWeek: true,
                         status: exception?.exceptionType == .cancel ? .cancelled : .normal,
                         color: event.color, notes: event.description, isAllDay: event.isAllDay,
-                        isRecurring: frequency != "none", recurrenceOriginDate: occurrence))
+                        isRecurring: frequency != "none", recurrenceOriginDate: occurrenceStr))
             }
         }
         return items

@@ -14,6 +14,7 @@ public struct ImportPreviewSheet: View {
     }
 
     @State private var selectedMode: ImportMode = .merge
+    @State private var isConfirmingReplace: Bool = false
 
     public init(
         preview: ImportPreview,
@@ -27,27 +28,12 @@ public struct ImportPreviewSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("导入课表文件预览")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.primary)
-                    Text("检测到合法的 ClassFlow 格式备份包")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                Button("取消", action: onDismiss)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
+            ClassFlowSheetHeader(
+                title: "导入课表文件预览",
+                subtitle: "检测到合法的 ClassFlow 格式备份包",
+                dismissTitle: "取消",
+                onDismiss: onDismiss
+            )
 
             ScrollView {
                 VStack(spacing: 16) {
@@ -73,10 +59,7 @@ public struct ImportPreviewSheet: View {
                             statRow(title: "例外规则", value: "\(preview.exceptionsCount) 条调课/停课记录")
                         }
                         .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color(nsColor: .controlBackgroundColor))
-                        )
+                        .classFlowFormCard()
                     }
 
                     // 2. Import Strategy Radio Cards
@@ -94,9 +77,23 @@ public struct ImportPreviewSheet: View {
 
                             strategyCard(
                                 mode: .replace,
-                                title: "覆盖导入",
-                                subtitle: "使用备份中的学期和课程；v2 备份同时替换通用日程"
+                                title: "覆盖导入（高风险）",
+                                subtitle: "清空并替换全部现有学期与课程；v2 备份同时替换通用日程"
                             )
+
+                            if selectedMode == .replace {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.red)
+                                    Text("注意：覆盖导入会清空本地现有学期与课程，请确认已提前备份。")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(.red)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.08))
+                                .cornerRadius(8)
+                            }
                         }
                     }
                 }
@@ -109,22 +106,35 @@ public struct ImportPreviewSheet: View {
             HStack {
                 Spacer()
                 Button(action: {
-                    onConfirm(selectedMode)
+                    if selectedMode == .replace {
+                        isConfirmingReplace = true
+                    } else {
+                        onConfirm(selectedMode)
+                    }
                 }) {
-                    Text("确认开始导入")
+                    Text(selectedMode == .replace ? "覆盖并导入" : "确认开始导入")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 22)
                         .padding(.vertical, 8)
-                        .background(Color(hex: "#FF5A5F"))
+                        .background(selectedMode == .replace ? Color.red : Color.accentColor)
                         .clipShape(Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 480, height: 460)
+        .frame(width: 480, height: 480)
+        .confirmationDialog("确认清空并覆盖现有课表数据？", isPresented: $isConfirmingReplace, titleVisibility: .visible) {
+            Button("确认覆盖导入", role: .destructive) {
+                onConfirm(.replace)
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("当前本地的全部学期、课程和调课记录将被此备份包替换，无法撤销。")
+        }
     }
 
     private func statRow(title: String, value: String) -> some View {
@@ -148,12 +158,12 @@ public struct ImportPreviewSheet: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .stroke(isSelected ? Color(hex: "#FF5A5F") : Color.secondary.opacity(0.35), lineWidth: 1.5)
+                        .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1.5)
                         .frame(width: 20, height: 20)
 
                     if isSelected {
                         Circle()
-                            .fill(Color(hex: "#FF5A5F"))
+                            .fill(Color.accentColor)
                             .frame(width: 10, height: 10)
                     }
                 }
@@ -171,14 +181,7 @@ public struct ImportPreviewSheet: View {
                 Spacer()
             }
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(isSelected ? Color(hex: "#FF5A5F").opacity(0.5) : Color.clear, lineWidth: 1)
-                    )
-            )
+            .classFlowInnerRow(cornerRadius: 12, isSelected: isSelected)
         }
         .buttonStyle(.plain)
     }

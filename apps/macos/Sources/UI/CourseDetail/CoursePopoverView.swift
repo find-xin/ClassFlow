@@ -12,6 +12,7 @@ public struct CoursePopoverView: View {
     public let onDelete: () -> Void
     public let onDeleteScope: ((EditingScope) -> Void)?
     public let onStartFocus: (() -> Void)?
+    public let onClose: (() -> Void)?
 
     @State private var isConfirmingCancel: Bool = false
     @State private var isConfirmingDelete: Bool = false
@@ -24,7 +25,8 @@ public struct CoursePopoverView: View {
         onRestore: (() -> Void)? = nil,
         onDelete: @escaping () -> Void,
         onDeleteScope: ((EditingScope) -> Void)? = nil,
-        onStartFocus: (() -> Void)? = nil
+        onStartFocus: (() -> Void)? = nil,
+        onClose: (() -> Void)? = nil
     ) {
         self.item = item
         self.onEdit = onEdit
@@ -34,6 +36,7 @@ public struct CoursePopoverView: View {
         self.onDelete = onDelete
         self.onDeleteScope = onDeleteScope
         self.onStartFocus = onStartFocus
+        self.onClose = onClose
     }
 
     private var themeColor: Color {
@@ -43,7 +46,7 @@ public struct CoursePopoverView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Header: Title, Teacher & Color Pill
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(item.title)
@@ -72,6 +75,21 @@ public struct CoursePopoverView: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(themeColor)
                     .frame(width: 8, height: 28)
+
+                if let onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 22, height: 22)
+                            .background(Color.primary.opacity(0.06))
+                            .clipShape(Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .help("关闭 (Esc)")
+                }
             }
 
             Divider()
@@ -79,8 +97,13 @@ public struct CoursePopoverView: View {
             // Time & Location Details
             VStack(alignment: .leading, spacing: 8) {
                 let timeString: String = {
-                    if item.startSection > 0 && item.endSection > 0 {
-                        return "第 \(item.startSection)-\(item.endSection) 节 (\(item.startTime ?? "--") ~ \(item.endTime ?? "--"))"
+                    if item.isAllDay {
+                        return "全天"
+                    } else if item.startSection > 0 && item.endSection > 0 {
+                        let secStr = item.startSection == item.endSection
+                            ? "第 \(item.startSection) 节"
+                            : "第 \(item.startSection)-\(item.endSection) 节"
+                        return "\(secStr) (\(item.startTime ?? "--") ~ \(item.endTime ?? "--"))"
                     } else if let s = item.startTime, let e = item.endTime {
                         return "\(s) ~ \(e)"
                     } else {
@@ -97,7 +120,7 @@ public struct CoursePopoverView: View {
                 if let location = item.location, !location.isEmpty {
                     detailRow(
                         icon: "mappin.and.ellipse",
-                        title: "教室",
+                        title: item.sourceType == .calendarEvent ? "地点" : "教室",
                         content: location
                     )
                 }
@@ -114,7 +137,7 @@ public struct CoursePopoverView: View {
                 detailRow(
                     icon: "calendar",
                     title: "日期",
-                    content: "\(item.date) (第 \(item.weekNumber) 周)"
+                    content: item.weekNumber >= 1 ? "\(item.date) (第 \(item.weekNumber) 周)" : item.date
                 )
 
                 if let notes = item.notes, !notes.isEmpty {
@@ -135,13 +158,6 @@ public struct CoursePopoverView: View {
                         .font(.caption.bold())
                         .foregroundColor(.primary)
                     Spacer()
-                    if onRestore != nil {
-                        Button("恢复上课") {
-                            onRestore?()
-                        }
-                        .font(.caption.bold())
-                        .foregroundColor(Color(hex: "#56A3A6"))
-                    }
                 }
                 .padding(8)
                 .background(Color.orange.opacity(0.12))
@@ -152,7 +168,7 @@ public struct CoursePopoverView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundColor(.orange)
-                    Text("该时间段与其他课程发生重叠冲突")
+                    Text("该时间段与其他安排存在重叠")
                         .font(.caption)
                         .foregroundColor(.primary)
                 }
@@ -184,12 +200,13 @@ public struct CoursePopoverView: View {
                     .padding(.vertical, 7)
                     .background(
                         LinearGradient(
-                            colors: [Color(hex: "#FF5A5F"), Color(hex: "#FF7B54")],
+                            colors: [Color.accentColor, Color.accentColor.opacity(0.82)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help("立即跳转到学习页面，针对该课程开启番茄专注时钟")
@@ -212,18 +229,20 @@ public struct CoursePopoverView: View {
 
                 if item.sourceType == .course {
                     if item.status == .cancelled {
-                        Button(action: {
-                            onRestore?()
-                        }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.counterclockwise")
-                                Text("恢复本次上课")
+                        if onRestore != nil {
+                            Button(action: {
+                                onRestore?()
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.counterclockwise")
+                                    Text("恢复本次上课")
+                                }
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(Color(hex: "#56A3A6"))
                             }
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#56A3A6"))
+                            .buttonStyle(.bordered)
+                            .help("撤销停课标记，恢复正常上课")
                         }
-                        .buttonStyle(.bordered)
-                        .help("撤销停课标记，恢复正常上课")
                     } else {
                         Button(action: onReschedule) {
                             HStack(spacing: 3) {
@@ -254,8 +273,9 @@ public struct CoursePopoverView: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Color(hex: "#FF5A5F"))
+                        .background(Color.accentColor)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -268,8 +288,9 @@ public struct CoursePopoverView: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Color(hex: "#FF5A5F"))
+                        .background(Color.accentColor)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .help("编辑此日程的标题、时间、重复与提醒")
@@ -347,5 +368,116 @@ public struct CoursePopoverView: View {
                 .font(.system(size: 12))
                 .foregroundColor(.primary)
         }
+    }
+}
+
+/// Shared AppState-bound wrapper hosting `CoursePopoverView` inside card/row-anchored `.popover`s
+/// so Timetable cards, All-Day pills, and Agenda rows never duplicate callback wiring.
+@MainActor
+public struct CourseDetailPopoverContent: View {
+    @Bindable public var appState: AppState
+    public let item: TimelineItem
+
+    public init(appState: AppState, item: TimelineItem) {
+        self.appState = appState
+        self.item = item
+    }
+
+    public var body: some View {
+        CoursePopoverView(
+            item: item,
+            onEdit: {
+                if let courseId = item.courseId,
+                   let course = appState.courses.first(where: { $0.id == courseId }) {
+                    appState.selectedOccurrence = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(120))
+                        appState.editingCourseInitialMode = .fullCourse
+                        appState.editingOccurrence = item
+                        appState.editingCourse = course
+                    }
+                } else if let eventId = item.calendarEventId,
+                          let event = appState.calendarEvents.first(where: { $0.id == eventId }) {
+                    appState.selectedOccurrence = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(120))
+                        appState.startEditingCalendarEvent(event)
+                    }
+                }
+            },
+            onReschedule: {
+                if let courseId = item.courseId,
+                   let course = appState.courses.first(where: { $0.id == courseId }) {
+                    appState.selectedOccurrence = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(120))
+                        appState.editingCourseInitialMode = .singleOccurrence
+                        appState.editingOccurrence = item
+                        appState.editingCourse = course
+                    }
+                }
+            },
+            onQuickCancel: {
+                guard let courseId = item.courseId, let scheduleId = item.scheduleId else { return }
+                appState.cancelSchedule(
+                    courseId: courseId,
+                    scheduleId: scheduleId,
+                    scope: .thisOnly,
+                    occurrenceDate: item.date
+                )
+                appState.selectedOccurrence = nil
+            },
+            onRestore: {
+                if let courseId = item.courseId, let scheduleId = item.scheduleId {
+                    appState.restoreCancelledOccurrence(
+                        courseId: courseId,
+                        scheduleId: scheduleId,
+                        occurrenceDate: item.date
+                    )
+                }
+                appState.selectedOccurrence = nil
+            },
+            onDelete: {
+                if let courseId = item.courseId {
+                    appState.deleteCourse(id: courseId)
+                } else if let eventId = item.calendarEventId {
+                    appState.deleteCalendarEvent(id: eventId)
+                }
+                appState.selectedOccurrence = nil
+            },
+            onDeleteScope: { scope in
+                if let courseId = item.courseId, let scheduleId = item.scheduleId {
+                    switch scope {
+                    case .thisOnly:
+                        appState.cancelSchedule(
+                            courseId: courseId,
+                            scheduleId: scheduleId,
+                            scope: .thisOnly,
+                            occurrenceDate: item.date,
+                            asDeletion: true
+                        )
+                    case .thisAndFuture:
+                        appState.cancelSchedule(
+                            courseId: courseId,
+                            scheduleId: scheduleId,
+                            scope: .thisAndFuture,
+                            occurrenceDate: item.date
+                        )
+                    case .all:
+                        appState.deleteCourse(id: courseId)
+                    }
+                } else if let eventId = item.calendarEventId {
+                    appState.deleteCalendarEvent(
+                        id: eventId,
+                        scope: scope,
+                        occurrenceDate: item.recurrenceOriginDate ?? item.date
+                    )
+                }
+                appState.selectedOccurrence = nil
+            },
+            onStartFocus: appState.settings.enableStudyModule ? {
+                appState.startFocusForCourse(item)
+            } : nil
+        )
     }
 }

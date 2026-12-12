@@ -38,9 +38,26 @@ extension MCPToolHandlers {
         for (index, row) in rows.enumerated() {
             do {
                 let stringFields: Set<String> = ["title", "date", "start_time", "end_time", "end_date", "location", "notes", "color", "frequency"]
-                guard Set(row.keys).isSubset(of: stringFields.union(["is_all_day"])),
-                      row.allSatisfy({ key, value in key == "is_all_day" ? value is Bool : value is String }) else {
+                let allowedFields = stringFields.union(["is_all_day", "alert_minutes_before"])
+                guard Set(row.keys).isSubset(of: allowedFields),
+                      row.allSatisfy({ key, value in
+                          if key == "is_all_day" { return value is Bool }
+                          if key == "alert_minutes_before" { return value is NSNull || (!(value is Bool) && value is Int) }
+                          return value is String
+                      }) else {
                     throw automationError("未知字段或字段类型不正确。")
+                }
+                let alertMinutes: Int?
+                if let rawAlert = row["alert_minutes_before"] {
+                    if rawAlert is NSNull {
+                        alertMinutes = nil
+                    } else if let minutes = rawAlert as? Int, (0...10080).contains(minutes) {
+                        alertMinutes = minutes
+                    } else {
+                        throw automationError("alert_minutes_before 必须为 0–10080 的整数或 null。")
+                    }
+                } else {
+                    alertMinutes = payload.settings.defaultCalendarAlertMinutes
                 }
                 guard let rawTitle = row["title"] as? String,
                       !rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -68,7 +85,9 @@ extension MCPToolHandlers {
                     title: rawTitle.trimmingCharacters(in: .whitespacesAndNewlines),
                     startTime: startStamp, endTime: endStamp, isAllDay: allDay,
                     location: row["location"] as? String, description: row["notes"] as? String,
-                    color: (row["color"] as? String) ?? "#FF5A5F", frequency: "none", startDate: date, endDate: endDate))
+                    color: (row["color"] as? String) ?? "#FF5A5F",
+                    alertMinutesBefore: alertMinutes,
+                    frequency: "none", startDate: date, endDate: endDate))
             } catch { throw automationError("第 \(index + 1) 条日程无效：\(error.localizedDescription) 整批尚未写入。") }
         }
         // Match occurrence identity, excluding notes/color so prior individual imports are adopted.

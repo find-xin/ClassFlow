@@ -1,13 +1,17 @@
 import SwiftUI
+import AppKit
 import ClassFlowCore
 
-/// Modern card-based settings hub for macOS, replacing crude forms with
-/// serene WakeUp-style cards, live toggles, and unified coral accents.
+/// Native macOS preferences hub with instant tab switching, full-area hit targets,
+/// single-scroll tab containers (zero nested ScrollView + grouped Form stutter), and live About metadata.
 public struct SettingsView: View {
     @Bindable public var appState: AppState
     public var onDismiss: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
 
     @State private var selectedCategory: String = "general"
+    @State private var copiedDiagnostics: Bool = false
+    @State private var isConfirmingClearHistory: Bool = false
 
     public init(appState: AppState, onDismiss: (() -> Void)? = nil) {
         self.appState = appState
@@ -25,42 +29,16 @@ public struct SettingsView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // 1. Navigation Header
-            HStack {
-                Text("偏好设置")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(.primary)
+            // 1. Unified Navigation Header
+            ClassFlowSheetHeader(title: "偏好设置", onDismiss: onDismiss)
 
-                Spacer()
-
-                if let dismissAction = onDismiss {
-                    Button("完成") {
-                        dismissAction()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Color(hex: "#FF5A5F"))
-                    .clipShape(Capsule())
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
-
-            // 2. Segmented Category Bar
+            // 2. Instant Segmented Category Bar (full capsule hit target, zero spring stutter)
             HStack(spacing: 6) {
                 ForEach(categories, id: \.id) { cat in
                     let isSelected = (selectedCategory == cat.id)
 
                     Button(action: {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                            selectedCategory = cat.id
-                        }
+                        selectedCategory = cat.id
                     }) {
                         HStack(spacing: 5) {
                             Image(systemName: cat.icon)
@@ -73,8 +51,9 @@ public struct SettingsView: View {
                         .padding(.vertical, 6)
                         .background(
                             Capsule()
-                                .fill(isSelected ? Color.primary : Color.clear)
+                                .fill(isSelected ? Color.accentColor : Color.clear)
                         )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -85,29 +64,41 @@ public struct SettingsView: View {
 
             Divider()
 
-            // 3. Tab Content
-            ScrollView {
-                VStack(spacing: 16) {
-                    switch selectedCategory {
-                    case "general":
+            // 3. Tab Content — Form-based tabs own their own native scroll container directly
+            //    to avoid nested NSScrollView layout thrashing on macOS.
+            Group {
+                switch selectedCategory {
+                case "general":
+                    ScrollView {
                         generalCategoryView
-                    case "ai":
-                        AISettingsTab(appState: appState)
-                    case "calendar":
-                        CalendarCancellationMaintenanceView(appState: appState)
-                        CalendarSettingsTab(appState: appState)
-                    case "notifications":
-                        NotificationSettingsTab(appState: appState)
-                    case "sync":
-                        SyncSettingsTab(appState: appState)
-                    default:
+                            .padding(20)
+                    }
+                case "ai":
+                    AISettingsTab(appState: appState)
+                case "calendar":
+                    CalendarSettingsTab(appState: appState)
+                case "notifications":
+                    NotificationSettingsTab(appState: appState)
+                case "sync":
+                    SyncSettingsTab(appState: appState)
+                default:
+                    ScrollView {
                         aboutCategoryView
+                            .padding(20)
                     }
                 }
-                .padding(20)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 620, height: 550)
+        .frame(minWidth: 620, idealWidth: 640, minHeight: 540, idealHeight: 570)
+        .alert("清空专注历史", isPresented: $isConfirmingClearHistory) {
+            Button("取消", role: .cancel) {}
+            Button("确认清空", role: .destructive) {
+                appState.clearPomodoroRecords()
+            }
+        } message: {
+            Text("将清空全部 \(appState.pomodoroRecords.count) 条专注记录并同步至云端，此操作无法撤销。")
+        }
     }
 
     // MARK: - General Tab
@@ -123,13 +114,13 @@ public struct SettingsView: View {
 
                 VStack(spacing: 0) {
                     HStack {
-                        Text("主题色彩")
+                        Text("主题外观")
                             .font(.system(size: 14))
                         Spacer()
                         Picker("", selection: $appState.settings.themeMode) {
                             Text("跟随系统").tag("system")
-                            Text("浅色模式").tag("light")
-                            Text("深色模式").tag("dark")
+                            Text("浅色").tag("light")
+                            Text("深色").tag("dark")
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -144,7 +135,7 @@ public struct SettingsView: View {
                     Divider().padding(.leading, 16)
 
                     HStack {
-                        Text("系统菜单栏图标常驻")
+                        Text("菜单栏常驻图标")
                             .font(.system(size: 14))
                         Spacer()
                         Toggle("", isOn: $appState.settings.enableMenuBarExtra)
@@ -170,13 +161,18 @@ public struct SettingsView: View {
 
                 VStack(spacing: 0) {
                     Button(action: {
-                        onDismiss?()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        if let onDismiss {
+                            onDismiss()
+                        } else {
+                            dismiss()
+                        }
+                        appState.bringMainWindowToFront()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                             appState.isShowingAppearance = true
                         }
                     }) {
                         HStack {
-                            Label("课表外观与壁纸皮肤深度设置", systemImage: "paintbrush")
+                            Label("课表外观与壁纸", systemImage: "paintbrush")
                                 .font(.system(size: 14))
                                 .foregroundColor(.primary)
                             Spacer()
@@ -186,19 +182,25 @@ public struct SettingsView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
                     Divider().padding(.leading, 16)
 
                     Button(action: {
-                        onDismiss?()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        if let onDismiss {
+                            onDismiss()
+                        } else {
+                            dismiss()
+                        }
+                        appState.bringMainWindowToFront()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                             appState.isShowingSectionProfiles = true
                         }
                     }) {
                         HStack {
-                            Label("作息时间表设置 (节次时长与联动)", systemImage: "clock")
+                            Label("作息时间表", systemImage: "clock")
                                 .font(.system(size: 14))
                                 .foregroundColor(.primary)
                             Spacer()
@@ -208,6 +210,7 @@ public struct SettingsView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -217,7 +220,7 @@ public struct SettingsView: View {
 
             // Data & History Management
             VStack(alignment: .leading, spacing: 10) {
-                Text("数据与历史管理")
+                Text("数据管理")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 4)
@@ -225,15 +228,15 @@ public struct SettingsView: View {
                 VStack(spacing: 0) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("专注成果历史记录")
+                            Text("专注记录")
                                 .font(.system(size: 14))
-                            Text("当前已累计记录 \(appState.pomodoroRecords.count) 条专注成果")
+                            Text("已记录 \(appState.pomodoroRecords.count) 条")
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
                         Button("清空历史") {
-                            appState.clearPomodoroRecords()
+                            isConfirmingClearHistory = true
                         }
                         .disabled(appState.pomodoroRecords.isEmpty)
                         .font(.system(size: 12, weight: .medium))
@@ -250,46 +253,123 @@ public struct SettingsView: View {
 
     // MARK: - About Tab
 
+    public static var displayVersionString: String {
+        let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ClassFlowVersion.version
+        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
+            return "v\(shortVersion) (Build \(build))"
+        }
+        return "v\(shortVersion)"
+    }
+
+    private var diagnosticsSummaryText: String {
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        return "ClassFlow \(Self.displayVersionString) | macOS \(os) | Core \(ClassFlowVersion.version)"
+    }
+
     private var aboutCategoryView: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: "#FF5A5F"), Color(hex: "#FF8A65")],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 64, height: 64)
+        VStack(spacing: 18) {
+            // App Hero
+            VStack(spacing: 10) {
+                if Bundle.main.bundleIdentifier != nil, let icon = NSApp.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 4)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.accentColor, Color.accentColor.opacity(0.78)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 68, height: 68)
 
-                Image(systemName: "calendar.badge.clock")
-                    .font(.system(size: 30))
-                    .foregroundColor(.white)
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                }
+
+                VStack(spacing: 4) {
+                    Text("ClassFlow")
+                        .font(.system(size: 20, weight: .bold))
+
+                    Text(Self.displayVersionString)
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+
+                    Text("macOS 原生课程表与日程管理")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.secondary)
+                        .padding(.top, 2)
+                }
             }
+            .padding(.top, 6)
 
-            VStack(spacing: 4) {
-                Text("ClassFlow for macOS")
-                    .font(.system(size: 18, weight: .bold))
-
-                Text("版本 1.0.0 (Native Release)")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
+            // Metadata Card
+            VStack(spacing: 0) {
+                aboutRow(label: "运行平台", value: "macOS 15.8+ · Apple Silicon")
+                Divider().padding(.leading, 16)
+                aboutRow(label: "核心引擎", value: "ClassFlowCore \(ClassFlowVersion.version)")
+                Divider().padding(.leading, 16)
+                aboutRow(label: "数据模式", value: "本地离线优先 · 可选 WebDAV / S3")
+                Divider().padding(.leading, 16)
+                aboutRow(label: "开源协议", value: "Apache License 2.0")
             }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("核心设计原则：")
-                    .font(.system(size: 13, weight: .bold))
-
-                Text("• Native First：全面采用原生 Swift / SwiftUI 开发，拒绝 Webview 性能损耗。\n• Local First：本地数据库驱动，离线即时交互，无缝平滑。\n• Bring Your Own Cloud：尊重隐私，用户自主配置存储服务，零强制账号依赖。")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
-                    .lineSpacing(4)
-            }
-            .padding(16)
             .background(Color(nsColor: .controlBackgroundColor))
             .cornerRadius(12)
+
+            // Actions Row
+            HStack(spacing: 12) {
+                if let repoURL = URL(string: "https://github.com/find-xin/ClassFlow") {
+                    Link(destination: repoURL) {
+                        Label("GitHub 主页", systemImage: "arrow.up.right.square")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(diagnosticsSummaryText, forType: .string)
+                    copiedDiagnostics = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        copiedDiagnostics = false
+                    }
+                } label: {
+                    Label(copiedDiagnostics ? "已复制版本信息" : "复制版本信息", systemImage: copiedDiagnostics ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Text("Copyright © 2026 ClassFlow Contributors")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary.opacity(0.75))
+                .padding(.top, 2)
         }
-        .padding(.top, 10)
+    }
+
+    private func aboutRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.primary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 }

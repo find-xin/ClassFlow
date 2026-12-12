@@ -17,6 +17,48 @@ extension Color {
     }
 }
 
+private enum WidgetDateFormatters {
+    static let lock = NSLock()
+    static let weekdayShort: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "EEE"
+        return df
+    }()
+    static let dayNumber: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "d"
+        return df
+    }()
+    static let monthName: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "M月"
+        return df
+    }()
+    static let weekdayFull: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "EEEE"
+        return df
+    }()
+    static let yyyyMMdd: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+    static let shortDateWeekday: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "M月d日 EEE"
+        return df
+    }()
+
+    static func format(_ formatter: DateFormatter, date: Date) -> String {
+        lock.withLock { formatter.string(from: date) }
+    }
+}
+
 /// Unified WakeUp-style ultra-thin frosted glass background with safe contrast.
 public struct WidgetFrostedBackground: View {
     @Environment(\.colorScheme) var colorScheme
@@ -61,10 +103,7 @@ public struct NextClassWidgetView: View {
     }
 
     private var dayOfWeekName: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "EEE"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.weekdayShort, date: Date())
     }
 
     public var body: some View {
@@ -128,7 +167,7 @@ public struct NextClassWidgetView: View {
                     // Course Title with vertical accent color strip
                     HStack(alignment: .top, spacing: 6) {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(Color(hex: next.colorHex) ?? Color(hex: "#FF5A5F") ?? .accentColor)
+                            .fill(Color(hex: next.colorHex) ?? .accentColor)
                             .frame(width: 3.5, height: 18)
                             .padding(.top, 1)
 
@@ -201,7 +240,7 @@ public struct NextClassWidgetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(systemName: "cup.and.saucer.fill")
                         .font(.system(size: 22))
-                        .foregroundStyle(Color(hex: "#FF5A5F") ?? .accentColor)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.bottom, 2)
 
                     Text("今日课程已结束")
@@ -236,23 +275,15 @@ public struct TodayClassesWidgetView: View {
     }
 
     private var dayNumber: String {
-        let df = DateFormatter()
-        df.dateFormat = "d"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.dayNumber, date: Date())
     }
 
     private var monthName: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "M月"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.monthName, date: Date())
     }
 
     private var weekdayFullName: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "EEEE"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.weekdayFull, date: Date())
     }
 
     public var body: some View {
@@ -262,12 +293,12 @@ public struct TodayClassesWidgetView: View {
                 // Academic Week Pill
                 Text("第\(payload.currentWeek)周")
                     .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#FF5A5F") ?? .accentColor)
+                    .foregroundStyle(Color.accentColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
                     .background(
                         Capsule()
-                            .fill((Color(hex: "#FF5A5F") ?? .accentColor).opacity(0.12))
+                            .fill(Color.accentColor.opacity(0.12))
                     )
 
                 Spacer()
@@ -334,7 +365,7 @@ public struct TodayClassesWidgetView: View {
                 } else {
                     let displayCourses = Array(payload.todayClasses.prefix(3))
                     ForEach(displayCourses) { item in
-                        Link(destination: URL(string: "classflow://occurrence/\(item.id)")!) {
+                        Link(destination: URL(string: "classflow://occurrence/\(item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.id)") ?? URL(string: "classflow://today")!) {
                             HStack(spacing: 7) {
                                 // Left colored bar
                                 RoundedRectangle(cornerRadius: 2)
@@ -435,16 +466,11 @@ public struct WeekOverviewWidgetView: View {
     }
 
     private var todayDateString: String {
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.yyyyMMdd, date: Date())
     }
 
     private var todayShortDateText: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "M月d日 EEE"
-        return df.string(from: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.shortDateWeekday, date: Date())
     }
 
     private func extractDayNumber(from dateStr: String) -> String {
@@ -480,10 +506,10 @@ public struct WeekOverviewWidgetView: View {
 
                     Text("第\(payload.currentWeek)周")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(hex: "#FF5A5F") ?? .accentColor)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill((Color(hex: "#FF5A5F") ?? .accentColor).opacity(0.12)))
+                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
 
                 Spacer()
@@ -513,7 +539,7 @@ public struct WeekOverviewWidgetView: View {
                                     .font(.system(size: 9, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
                                     .frame(width: 17, height: 17)
-                                    .background(Circle().fill(Color(hex: "#FF5A5F") ?? .accentColor))
+                                    .background(Circle().fill(Color.accentColor))
                             } else {
                                 Text(dayNum)
                                     .font(.system(size: 9, weight: .regular, design: .rounded))
@@ -530,7 +556,7 @@ public struct WeekOverviewWidgetView: View {
                                     .frame(height: 48)
                             } else {
                                 ForEach(day.courses.prefix(5)) { course in
-                                    Link(destination: URL(string: "classflow://occurrence/\(course.id)")!) {
+                                    Link(destination: URL(string: "classflow://occurrence/\(course.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? course.id)") ?? URL(string: "classflow://today")!) {
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(course.title)
                                                 .font(.system(size: 8, weight: .bold))
@@ -574,7 +600,7 @@ public struct WeekOverviewWidgetView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(hex: "#FF5A5F") ?? .accentColor)
+                        .foregroundStyle(Color.accentColor)
 
                     Text(payload.semesterName)
                         .font(.system(size: 13, weight: .bold))
@@ -585,7 +611,7 @@ public struct WeekOverviewWidgetView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
-                        .background(Capsule().fill(Color(hex: "#FF5A5F") ?? .accentColor))
+                        .background(Capsule().fill(Color.accentColor))
                 }
 
                 Spacer()
@@ -630,12 +656,12 @@ public struct WeekOverviewWidgetView: View {
                         HStack(spacing: 2) {
                             Text(day.dayName)
                                 .font(.system(size: 10, weight: isToday ? .bold : .medium))
-                                .foregroundStyle(isToday ? (Color(hex: "#FF5A5F") ?? .accentColor) : .secondary)
+                                .foregroundStyle(isToday ? Color.accentColor : .secondary)
 
                             if !dayNum.isEmpty {
                                 Text(dayNum)
                                     .font(.system(size: 9.5, weight: isToday ? .bold : .regular, design: .rounded))
-                                    .foregroundStyle(isToday ? (Color(hex: "#FF5A5F") ?? .accentColor) : .secondary.opacity(0.8))
+                                    .foregroundStyle(isToday ? Color.accentColor : .secondary.opacity(0.8))
                             }
                         }
                         .frame(height: 18)
@@ -648,7 +674,7 @@ public struct WeekOverviewWidgetView: View {
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                             } else {
                                 ForEach(day.courses) { course in
-                                    Link(destination: URL(string: "classflow://occurrence/\(course.id)")!) {
+                                    Link(destination: URL(string: "classflow://occurrence/\(course.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? course.id)") ?? URL(string: "classflow://today")!) {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(course.title)
                                                 .font(.system(size: 9, weight: .bold))
@@ -684,7 +710,7 @@ public struct WeekOverviewWidgetView: View {
                     .padding(3)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isToday ? (Color(hex: "#FF5A5F") ?? .accentColor).opacity(0.06) : Color.clear)
+                            .fill(isToday ? Color.accentColor.opacity(0.06) : Color.clear)
                     )
                 }
             }

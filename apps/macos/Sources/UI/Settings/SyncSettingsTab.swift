@@ -28,6 +28,7 @@ public struct SyncSettingsTab: View {
     @State private var isForcePulling: Bool = false
     @State private var showForcePullConfirm: Bool = false
     @State private var syncStatusMessage: String? = nil
+    @State private var hasLoadedCredentials: Bool = false
 
     public init(appState: AppState) {
         self.appState = appState
@@ -64,13 +65,13 @@ public struct SyncSettingsTab: View {
                     TextField("存储路径前缀", text: $pathPrefix, prompt: Text("classflow-sync/"))
                 }
 
-                Section("身份凭据 (本地免密保存)") {
+                Section("访问密钥") {
                     TextField("Access Key (AK)", text: $accessKey)
                     SecureField("Secret Key (SK)", text: $secretKey)
                 }
             }
 
-            Section("连接诊断与授权验证") {
+            Section("连接测试") {
                 HStack {
                     Button(action: testConnectionAction) {
                         if isTesting {
@@ -85,87 +86,69 @@ public struct SyncSettingsTab: View {
                     Spacer()
 
                     if let result = testResult {
+                        let isHealthy = result.isReachable && result.bucketAccessible
                         HStack(spacing: 4) {
-                            Image(systemName: result.isReachable ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundColor(result.isReachable ? .green : .red)
+                            Image(systemName: isHealthy ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(isHealthy ? .green : .red)
                             Text(result.message)
                                 .font(.caption)
-                                .foregroundColor(result.isReachable ? .primary : .red)
+                                .foregroundColor(isHealthy ? .primary : .red)
                         }
                     }
                 }
             }
 
-            Section("云同步策略 (Remote Save 两步选择)") {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("第一步：启动时同步")
-                            .font(.system(size: 13, weight: .semibold))
-                        Toggle("启动应用时自动进行双向云同步", isOn: $appState.settings.syncOnStartup)
-                            .onChange(of: appState.settings.syncOnStartup) { _, _ in
-                                appState.save()
-                            }
-                        Text("开启后，每次冷启动或打开应用时自动在后台检测并与云端双向同步最新数据。")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+            Section("自动同步") {
+                Toggle("启动时自动同步", isOn: $appState.settings.syncOnStartup)
+                    .onChange(of: appState.settings.syncOnStartup) { _, _ in
+                        appState.save()
                     }
 
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("第二步：定时自动同步")
-                            .font(.system(size: 13, weight: .semibold))
-                        Picker("自动同步周期", selection: $appState.settings.autoSyncInterval) {
-                            Text("关闭").tag("off")
-                            Text("每 15 分钟").tag("15m")
-                            Text("每 30 分钟").tag("30m")
-                            Text("每 1 小时").tag("1h")
-                            Text("每 2 小时").tag("2h")
-                            Text("每 6 小时").tag("6h")
-                        }
-                        .pickerStyle(.menu)
-                        .onChange(of: appState.settings.autoSyncInterval) { _, _ in
-                            appState.save()
-                            appState.restartAutoSyncTimer()
-                        }
-                        Text("应用运行期间，将按指定时间间隔在后台静默发起双向同步。")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+                Picker("定时同步周期", selection: $appState.settings.autoSyncInterval) {
+                    Text("关闭").tag("off")
+                    Text("每 15 分钟").tag("15m")
+                    Text("每 30 分钟").tag("30m")
+                    Text("每 1 小时").tag("1h")
+                    Text("每 2 小时").tag("2h")
+                    Text("每 6 小时").tag("6h")
+                }
+                .pickerStyle(.menu)
+                .onChange(of: appState.settings.autoSyncInterval) { _, _ in
+                    appState.save()
+                    appState.restartAutoSyncTimer()
                 }
             }
 
             Section("多端同步") {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("当前状态")
-                                .font(.system(size: 13, weight: .medium))
-                            Text(syncStatusMessage ?? "就绪")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        HStack(spacing: 8) {
-                            Button("从云端全量覆盖本地") {
-                                showForcePullConfirm = true
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(isSyncing || isForcePulling || !isConfigInputReady)
-
-                            Button("立即双向同步") {
-                                triggerSync()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isSyncing || isForcePulling || !isConfigInputReady)
-                        }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("状态")
+                            .font(.system(size: 13, weight: .medium))
+                        Text(syncStatusMessage ?? "就绪")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
 
-                    Text("提示：若在某端清空了课表并希望重新从另一端拉取完整课表，请点击「从云端全量覆盖本地」。")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
+                    Spacer()
+
+                    HStack(spacing: 8) {
+                        if isSyncing || isForcePulling {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+
+                        Button("从云端覆盖本地") {
+                            showForcePullConfirm = true
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+
+                        Button("立即双向同步") {
+                            triggerSync()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+                    }
                 }
             }
         }
@@ -176,46 +159,45 @@ public struct SyncSettingsTab: View {
                 triggerForcePull()
             }
         } message: {
-            Text("本地所有数据将被云端最新快照替代，用于修复由于误删或墓碑冲突导致的不同步。此操作不可逆。")
+            Text("本地所有数据将被云端最新快照替代，此操作不可逆。")
         }
-        .onAppear {
-            loadCredentials()
+        .task {
+            await loadCredentialsAsync()
         }
         .onDisappear {
-            saveCredentials()
+            if hasLoadedCredentials {
+                saveCredentials()
+            }
         }
     }
 
     private var isConfigInputReady: Bool {
         if providerType == "webdav" {
-            return !webdavServerURL.isEmpty && !webdavUsername.isEmpty && !webdavPassword.isEmpty
+            return !webdavServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !webdavUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !webdavPassword.isEmpty
         } else {
-            return !endpoint.isEmpty && !bucket.isEmpty && !accessKey.isEmpty && !secretKey.isEmpty
+            return !endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !region.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !accessKey.isEmpty && !secretKey.isEmpty
         }
     }
 
-    private func loadCredentials() {
+    private func loadCredentialsAsync() async {
+        // Load lightweight UserDefaults synchronously first so form fields populate immediately,
+        // then fetch Keychain secrets off the main thread to avoid tab-switch hitches.
         if let savedType = CloudSettings.defaults.string(forKey: "sync_provider_type") {
             providerType = (savedType == "qiniu") ? "s3" : savedType
         }
         if let savedUser = CloudSettings.defaults.string(forKey: "webdav_user") {
             webdavUsername = savedUser
         }
-        if let savedPwd = CloudSettings.secret("webdav_pwd") {
-            webdavPassword = savedPwd
-        }
         if let savedURL = CloudSettings.defaults.string(forKey: "webdav_url") {
             webdavServerURL = savedURL
         }
         if let savedWebdavPrefix = CloudSettings.defaults.string(forKey: "webdav_path_prefix"), !savedWebdavPrefix.isEmpty {
             webdavPathPrefix = savedWebdavPrefix
-        }
-
-        if let savedAK = CloudSettings.secret("s3_access_key"), !savedAK.isEmpty {
-            accessKey = savedAK
-        }
-        if let savedSK = CloudSettings.secret("s3_secret_key"), !savedSK.isEmpty {
-            secretKey = savedSK
         }
         if let savedEndpoint = CloudSettings.defaults.string(forKey: "s3_endpoint"), !savedEndpoint.isEmpty {
             endpoint = savedEndpoint
@@ -229,25 +211,59 @@ public struct SyncSettingsTab: View {
         if let savedPrefix = CloudSettings.defaults.string(forKey: "s3_path_prefix"), !savedPrefix.isEmpty {
             pathPrefix = savedPrefix
         }
+
+        let secrets = await Task.detached(priority: .userInitiated) {
+            (
+                webdavPwd: CloudSettings.secret("webdav_pwd"),
+                s3AK: CloudSettings.secret("s3_access_key"),
+                s3SK: CloudSettings.secret("s3_secret_key")
+            )
+        }.value
+
+        if let savedPwd = secrets.webdavPwd, !savedPwd.isEmpty {
+            webdavPassword = savedPwd
+        }
+        if let savedAK = secrets.s3AK, !savedAK.isEmpty {
+            accessKey = savedAK
+        }
+        if let savedSK = secrets.s3SK, !savedSK.isEmpty {
+            secretKey = savedSK
+        }
+        hasLoadedCredentials = true
     }
 
     private func saveCredentials() {
-        do {
-        CloudSettings.defaults.set(providerType, forKey: "sync_provider_type")
-        if providerType == "webdav" {
-            CloudSettings.defaults.set(webdavUsername, forKey: "webdav_user")
-            try CloudSettings.saveSecret(webdavPassword, key: "webdav_pwd")
-            CloudSettings.defaults.set(webdavServerURL, forKey: "webdav_url")
-            CloudSettings.defaults.set(webdavPathPrefix, forKey: "webdav_path_prefix")
+        let pType = providerType
+        let wUser = webdavUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wPwd = webdavPassword
+        let wUrl = webdavServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wPrefix = webdavPathPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ak = accessKey
+        let sk = secretKey
+        let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reg = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bkt = bucket.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pref = pathPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        CloudSettings.defaults.set(pType, forKey: "sync_provider_type")
+        if pType == "webdav" {
+            CloudSettings.defaults.set(wUser, forKey: "webdav_user")
+            CloudSettings.defaults.set(wUrl, forKey: "webdav_url")
+            CloudSettings.defaults.set(wPrefix, forKey: "webdav_path_prefix")
         } else {
-            try CloudSettings.saveSecret(accessKey, key: "s3_access_key")
-            try CloudSettings.saveSecret(secretKey, key: "s3_secret_key")
-            CloudSettings.defaults.set(endpoint, forKey: "s3_endpoint")
-            CloudSettings.defaults.set(region, forKey: "s3_region")
-            CloudSettings.defaults.set(bucket, forKey: "s3_bucket")
-            CloudSettings.defaults.set(pathPrefix, forKey: "s3_path_prefix")
+            CloudSettings.defaults.set(ep, forKey: "s3_endpoint")
+            CloudSettings.defaults.set(reg, forKey: "s3_region")
+            CloudSettings.defaults.set(bkt, forKey: "s3_bucket")
+            CloudSettings.defaults.set(pref, forKey: "s3_path_prefix")
         }
-        } catch { syncStatusMessage = error.localizedDescription }
+        Task.detached(priority: .utility) {
+            if pType == "webdav" {
+                if !wPwd.isEmpty { try? CloudSettings.saveSecret(wPwd, key: "webdav_pwd") }
+            } else {
+                if !ak.isEmpty { try? CloudSettings.saveSecret(ak, key: "s3_access_key") }
+                if !sk.isEmpty { try? CloudSettings.saveSecret(sk, key: "s3_secret_key") }
+            }
+        }
     }
 
     private func makeStorageProvider() -> any StorageProvider {

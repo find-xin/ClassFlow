@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// Minimalist bottom navigation tab bar replicating WakeUp's 4 primary tabs: 日程, 课程, 学习, 我的.
+/// Minimalist bottom navigation tab bar with generous trackpad hit targets and crisp hover feedback.
 public struct WakeUpTabBar: View {
     @Binding public var selectedTab: String
     public let showStudyTab: Bool
     public let onTabSelected: (String) -> Void
+
+    @State private var hoveredTabId: String? = nil
 
     public init(
         selectedTab: Binding<String>,
@@ -32,35 +34,55 @@ public struct WakeUpTabBar: View {
     }
 
     public var body: some View {
-        HStack(spacing: 50) {
-            ForEach(tabs, id: \.id) { tab in
-                let isSelected = (selectedTab == tab.id)
+        HStack {
+            HStack(spacing: 6) {
+                ForEach(tabs, id: \.id) { tab in
+                    let isSelected = (selectedTab == tab.id)
+                    let isHovered = (hoveredTabId == tab.id)
 
-                Button(action: {
-                    selectedTab = tab.id
-                    onTabSelected(tab.id)
-                }) {
-                    VStack(spacing: 4) {
-                        Text(tab.name)
-                            .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                            .foregroundColor(isSelected ? .primary : .secondary.opacity(0.8))
+                    Button(action: {
+                        selectedTab = tab.id
+                        onTabSelected(tab.id)
+                    }) {
+                        VStack(spacing: 3) {
+                            Text(tab.name)
+                                .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? .accentColor : (isHovered ? .primary : .secondary))
 
-                        if isSelected {
                             Capsule()
-                                .fill(Color.primary)
-                                .frame(width: 14, height: 2.5)
-                        } else {
-                            Capsule()
-                                .fill(Color.clear)
-                                .frame(width: 14, height: 2.5)
+                                .fill(isSelected ? Color.accentColor : Color.clear)
+                                .frame(width: 16, height: 2.5)
                         }
+                        .padding(.horizontal, 18)
+                        .frame(height: 32)
+                        .background(
+                            Capsule()
+                                .fill(
+                                    isSelected
+                                        ? Color.accentColor.opacity(0.14)
+                                        : (isHovered ? Color.primary.opacity(0.06) : Color.clear)
+                                )
+                        )
+                        .contentShape(Capsule())
                     }
-                    .frame(height: 32)
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hoveredTabId = hovering ? tab.id : (hoveredTabId == tab.id ? nil : hoveredTabId)
+                    }
                 }
-                .buttonStyle(.plain)
             }
+            .padding(4)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
+                    )
+                    .shadow(color: Color.black.opacity(0.10), radius: 10, y: 3)
+            )
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 }

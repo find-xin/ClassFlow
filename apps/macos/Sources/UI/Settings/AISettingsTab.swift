@@ -12,5 +12,6 @@ public struct AISettingsTab: View {
         Form {
             TunnelSettingsSection()
         }
+        .formStyle(.grouped)
     }
 }

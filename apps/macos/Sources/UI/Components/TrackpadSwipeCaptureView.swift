@@ -32,7 +32,7 @@ public final class TrackpadSwipeNSView: NSView {
     private var accumulatedX: CGFloat = 0
     private var isHandlingSwipe: Bool = false
     private var lastTriggerTime: TimeInterval = 0
-    private var eventMonitor: Any?
+    nonisolated(unsafe) private var eventMonitor: Any?
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
         // Return nil so mouse clicks, drags and selection pass through directly to child views
@@ -55,10 +55,27 @@ public final class TrackpadSwipeNSView: NSView {
         }
     }
 
+    deinit {
+        if let monitor = eventMonitor {
+            NSEvent.removeMonitor(monitor)
+            eventMonitor = nil
+        }
+    }
+
     private func setupMonitor() {
         guard eventMonitor == nil else { return }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .swipe]) { [weak self] event in
-            guard let self = self, let win = self.window, win.isKeyWindow else {
+            guard let self = self,
+                  let win = self.window,
+                  win.isKeyWindow,
+                  win.attachedSheet == nil,
+                  event.window === win else {
+                return event
+            }
+
+            // Do not hijack scroll events when a child popover window is open above this view.
+            let hasVisiblePopover = (win.childWindows ?? []).contains { $0.isVisible }
+            guard !hasVisiblePopover else {
                 return event
             }
 
@@ -72,7 +89,7 @@ public final class TrackpadSwipeNSView: NSView {
             // 1. Direct gesture swipe event (available on some trackpads)
             if event.type == .swipe {
                 let now = ProcessInfo.processInfo.systemUptime
-                if now - self.lastTriggerTime > 0.4 {
+                if now - self.lastTriggerTime > 0.35 {
                     if event.deltaX < -0.2 {
                         self.lastTriggerTime = now
                         DispatchQueue.main.async { self.onSwipeLeft?() }
@@ -84,36 +101,43 @@ public final class TrackpadSwipeNSView: NSView {
                 return event
             }
 
-            // 2. Continuous two-finger scrollWheel event
+            // 2. Continuous two-finger trackpad scrollWheel event (ignore inertia momentum)
             if event.type == .scrollWheel {
+                if event.phase == .began {
+                    self.accumulatedX = 0
+                    self.isHandlingSwipe = false
+                    return event
+                }
+                if event.phase == .ended || event.phase == .cancelled {
+                    self.accumulatedX = 0
+                    self.isHandlingSwipe = false
+                    return event
+                }
+                // Ignore inertial momentum events after fingers lift.
+                guard event.momentumPhase.isEmpty, event.hasPreciseScrollingDeltas else {
+                    return event
+                }
+
                 let dx = event.scrollingDeltaX
                 let dy = event.scrollingDeltaY
 
                 // Horizontal movement must be dominant over vertical scrolling
-                if abs(dx) > abs(dy) * 1.5 && abs(dx) > 1.2 {
-                    if event.phase == .began {
-                        self.accumulatedX = 0
-                        self.isHandlingSwipe = false
-                    } else if event.phase == .changed {
-                        self.accumulatedX += dx
-                        let threshold: CGFloat = 45
-                        let now = ProcessInfo.processInfo.systemUptime
-                        if !self.isHandlingSwipe && (now - self.lastTriggerTime > 0.4) {
-                            if self.accumulatedX < -threshold {
-                                self.isHandlingSwipe = true
-                                self.lastTriggerTime = now
-                                self.accumulatedX = 0
-                                DispatchQueue.main.async { self.onSwipeLeft?() }
-                            } else if self.accumulatedX > threshold {
-                                self.isHandlingSwipe = true
-                                self.lastTriggerTime = now
-                                self.accumulatedX = 0
-                                DispatchQueue.main.async { self.onSwipeRight?() }
-                            }
+                if event.phase == .changed && abs(dx) > abs(dy) * 1.5 && abs(dx) > 1.0 {
+                    self.accumulatedX += dx
+                    let threshold: CGFloat = 45
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if !self.isHandlingSwipe && (now - self.lastTriggerTime > 0.35) {
+                        if self.accumulatedX < -threshold {
+                            self.isHandlingSwipe = true
+                            self.lastTriggerTime = now
+                            self.accumulatedX = 0
+                            DispatchQueue.main.async { self.onSwipeLeft?() }
+                        } else if self.accumulatedX > threshold {
+                            self.isHandlingSwipe = true
+                            self.lastTriggerTime = now
+                            self.accumulatedX = 0
+                            DispatchQueue.main.async { self.onSwipeRight?() }
                         }
-                    } else if event.phase == .ended || event.phase == .cancelled {
-                        self.accumulatedX = 0
-                        self.isHandlingSwipe = false
                     }
                 }
             }

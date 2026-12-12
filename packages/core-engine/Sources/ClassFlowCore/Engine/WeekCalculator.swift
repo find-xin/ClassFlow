@@ -46,13 +46,15 @@ public struct WeekCalculator: Sendable {
     }
 
     /// Finds the Monday date of the week containing the semester start date.
+    /// Falls back safely to today's start-of-day if the persisted date string is malformed.
     public func mondayOfFirstWeek(semesterStartDate: String) -> Date {
-        guard let startDate = parseDate(semesterStartDate) else {
-            fatalError("Invalid semester start date format: \(semesterStartDate)")
-        }
+        let normalized = semesterStartDate
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        let startDate = parseDate(normalized) ?? calendar.startOfDay(for: Date())
         let weekday = dayOfWeek(for: startDate) // 1 (Mon) .. 7 (Sun)
         let daysToSubtract = weekday - 1
-        return calendar.date(byAdding: .day, value: -daysToSubtract, to: startDate)!
+        return calendar.date(byAdding: .day, value: -daysToSubtract, to: startDate) ?? startDate
     }
 
     /// Converts Date to ISO Day of Week: 1 = Monday, 2 = Tuesday, ..., 7 = Sunday.
@@ -79,6 +81,12 @@ public struct WeekCalculator: Sendable {
 
     /// Calculates 1-indexed teaching week number for a target "YYYY-MM-DD" string.
     public func weekIndex(for targetDateString: String, semesterStartDate: String) -> Int? {
+        if let targetDay = FastISODate.parseDayNumber(targetDateString),
+           let startDay = FastISODate.parseDayNumber(semesterStartDate) {
+            let firstMonday = startDay - (FastISODate.weekdayISO(dayNumber: startDay) - 1)
+            let targetMonday = targetDay - (FastISODate.weekdayISO(dayNumber: targetDay) - 1)
+            return ((targetMonday - firstMonday) / 7) + 1
+        }
         guard let date = parseDate(targetDateString) else { return nil }
         return weekIndex(for: date, semesterStartDate: semesterStartDate)
     }
@@ -94,11 +102,23 @@ public struct WeekCalculator: Sendable {
 
     /// Computes the "YYYY-MM-DD" string for a specific week number and day of week.
     public func dateString(forWeek weekNumber: Int, dayOfWeek: Int, semesterStartDate: String) -> String {
-        formatDate(date(forWeek: weekNumber, dayOfWeek: dayOfWeek, semesterStartDate: semesterStartDate))
+        precondition(weekNumber >= 1, "weekNumber must be >= 1")
+        precondition(dayOfWeek >= 1 && dayOfWeek <= 7, "dayOfWeek must be 1..7")
+        if let startDay = FastISODate.parseDayNumber(semesterStartDate) {
+            let firstMonday = startDay - (FastISODate.weekdayISO(dayNumber: startDay) - 1)
+            return FastISODate.formatDayNumber(firstMonday + (weekNumber - 1) * 7 + (dayOfWeek - 1))
+        }
+        return formatDate(date(forWeek: weekNumber, dayOfWeek: dayOfWeek, semesterStartDate: semesterStartDate))
     }
 
     /// Returns the array of 7 date strings [Mon...Sun] for a given teaching week.
     public func dateStringsInWeek(weekNumber: Int, semesterStartDate: String) -> [String] {
-        (1...7).map { dateString(forWeek: weekNumber, dayOfWeek: $0, semesterStartDate: semesterStartDate) }
+        precondition(weekNumber >= 1, "weekNumber must be >= 1")
+        if let startDay = FastISODate.parseDayNumber(semesterStartDate) {
+            let firstMonday = startDay - (FastISODate.weekdayISO(dayNumber: startDay) - 1)
+            let weekStart = firstMonday + (weekNumber - 1) * 7
+            return (0..<7).map { FastISODate.formatDayNumber(weekStart + $0) }
+        }
+        return (1...7).map { dateString(forWeek: weekNumber, dayOfWeek: $0, semesterStartDate: semesterStartDate) }
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import ClassFlowCore
 
 /// Header bar matching WakeUp's minimalist typography and layout:
@@ -21,9 +22,24 @@ public struct WakeUpHeaderView: View {
 
     private static let slashDateFormatter: DateFormatter = {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
         df.dateFormat = "yyyy/MM/dd"
         return df
     }()
+
+    private var selectedWeekRangeText: String {
+        let dates = appState.currentWeekDates
+        guard let first = dates.first, let last = dates.last else {
+            return Self.slashDateFormatter.string(from: Date())
+        }
+        let fmt: (String) -> String = { iso in
+            let parts = iso.split(separator: "-")
+            guard parts.count == 3 else { return iso }
+            return "\(Int(parts[1]) ?? 0)/\(Int(parts[2]) ?? 0)"
+        }
+        return "\(fmt(first)) – \(fmt(last))"
+    }
 
     private var todayWeekdayShort: String {
         let weekday = Calendar.current.component(.weekday, from: Date())
@@ -31,31 +47,31 @@ public struct WakeUpHeaderView: View {
         return dayNames[(weekday - 1) % 7]
     }
 
-    private var currentDateSlashFormat: String {
-        Self.slashDateFormatter.string(from: Date())
+    private var todayWeekday: Int {
+        let w = Calendar.current.component(.weekday, from: Date())
+        return w == 1 ? 7 : (w - 1)
     }
 
     public var body: some View {
-        HStack(alignment: .center) {
-            // 1. Left: Clickable Week and Date Title (Reverting back to WakeUp's top-left layout)
+        HStack(alignment: .center, spacing: 8) {
+            // 1. Left: Pure WakeUp-style Clickable Week and Date Title
             Button(action: {
                 isShowingWeekPopover.toggle()
             }) {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text("第\(appState.selectedWeek)周 周\(todayWeekdayShort)")
-                                .font(.system(size: 21, weight: .bold))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(appState.isViewingCurrentWeek ? "第\(appState.selectedWeek)周 · 周\(todayWeekdayShort)" : "第\(appState.selectedWeek)周")
+                                .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(.primary)
 
                             Image(systemName: isShowingWeekPopover ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(.secondary.opacity(0.7))
-                                .padding(.leading, 2)
                         }
 
                         HStack(spacing: 6) {
-                            Text(currentDateSlashFormat)
+                            Text(selectedWeekRangeText)
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundColor(.secondary.opacity(0.85))
 
@@ -87,10 +103,25 @@ public struct WakeUpHeaderView: View {
             .popover(isPresented: $isShowingWeekPopover, arrowEdge: .bottom) {
                 WakeUpWeekPopoverView(appState: appState, isPresented: $isShowingWeekPopover)
             }
-            .help("点击展开周数滑块与课表切换面板")
+            .help("点击展开周数与课表切换面板")
 
             // 2. Center: Empty spacer preserving breathing room and aesthetic wallpaper canvas
             Spacer()
+
+            // Return to current week / today pill placed neatly beside the view-mode segmented picker
+            if !appState.isViewingCurrentWeek || (appState.timetableDisplayMode == .day && appState.selectedDayOfWeek != todayWeekday) {
+                Button(action: {
+                    appState.jumpToCurrentWeek()
+                }) {
+                    Text(appState.isViewingCurrentWeek ? "今天" : "本周")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4.5)
+                }
+                .buttonStyle(.plain)
+                .help("回到本周 (⌘0)")
+            }
 
             // View Mode Toggle (周视图 vs 日视图)
             Picker("", selection: $appState.timetableDisplayMode) {
@@ -106,7 +137,7 @@ public struct WakeUpHeaderView: View {
                 // (+) Add Menu (Course or Event)
                 Menu {
                     Button(action: {
-                        appState.isAddingCourse = true
+                        appState.startAddingCourse()
                     }) {
                         Label("添加课程...", systemImage: "book.pages")
                     }
@@ -194,70 +225,102 @@ public struct WakeUpHeaderView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        let types = allowedExtensions.compactMap { UTType(filenameExtension: $0) }
+        if !types.isEmpty {
+            panel.allowedContentTypes = types
+        }
         if panel.runModal() == .OK, let url = panel.url {
             let ext = url.pathExtension.lowercased()
-            if ext == "classflow" {
-                if let data = try? Data(contentsOf: url) {
+            do {
+                if ext == "classflow" {
+                    let data = try Data(contentsOf: url)
                     appState.stageClassFlowImport(from: data)
-                }
-            } else if ext == "ics" {
-                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                } else if ext == "ics" {
+                    let content = try String(contentsOf: url, encoding: .utf8)
                     appState.importICS(content: content)
-                }
-            } else if ext == "json" {
-                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                } else if ext == "json" {
+                    let content = try String(contentsOf: url, encoding: .utf8)
                     appState.importOpenFormatJSON(content: content)
+                } else {
+                    appState.importErrorMessage = "不支持的文件格式（.\(ext)），请选择 .classflow、.ics 或 .json 文件。"
                 }
+            } catch {
+                appState.importErrorMessage = "读取文件失败：\(error.localizedDescription)"
             }
         }
     }
 
     @MainActor
     private func exportICSDialog() {
-        guard let icsText = appState.exportCurrentSemesterICS() else { return }
+        guard let icsText = appState.exportCurrentSemesterICS() else {
+            appState.importErrorMessage = "当前学期暂无可导出的课表数据。"
+            return
+        }
         let panel = NSSavePanel()
+        if let icsType = UTType(filenameExtension: "ics") {
+            panel.allowedContentTypes = [icsType]
+        }
         panel.nameFieldStringValue = "\(appState.currentSemester?.name ?? "ClassFlow").ics"
         if panel.runModal() == .OK, let url = panel.url {
-            try? icsText.write(to: url, atomically: true, encoding: .utf8)
+            do {
+                try icsText.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                appState.importErrorMessage = "导出 ICS 失败：\(error.localizedDescription)"
+            }
         }
     }
 
     @MainActor
     private func exportBackupDialog() {
-        guard let data = try? appState.exportClassFlowBackup() else { return }
+        let data: Data
+        do {
+            data = try appState.exportClassFlowBackup()
+        } catch {
+            appState.importErrorMessage = "生成备份包失败：\(error.localizedDescription)"
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "ClassFlow_Backup.classflow"
         if panel.runModal() == .OK, let url = panel.url {
-            try? data.write(to: url, options: .atomic)
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                appState.importErrorMessage = "导出备份失败：\(error.localizedDescription)"
+            }
         }
     }
 }
 
-/// 8-icon shortcut grid popover replicating WakeUp's quick actions, closing automatically on click-outside.
+/// Quick actions grid popover closing automatically on click-outside.
 public struct WakeUpQuickGridPopover: View {
     @Bindable public var appState: AppState
     @Binding public var isPresented: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(appState: AppState, isPresented: Binding<Bool>) {
         self.appState = appState
         self._isPresented = isPresented
     }
 
+    private var isEffectiveDark: Bool {
+        appState.settings.themeMode == "dark" || (appState.settings.themeMode == "system" && colorScheme == .dark)
+    }
+
     public var body: some View {
         VStack(spacing: 16) {
             // Row 1
             HStack(spacing: 24) {
-                gridItem(icon: "clock", label: "上课时间") {
+                QuickGridItemButton(icon: "clock", label: "上课时间") {
                     isPresented = false
                     appState.isShowingSectionProfiles = true
                 }
 
-                gridItem(icon: "slider.horizontal.3", label: "课表设置") {
+                QuickGridItemButton(icon: "slider.horizontal.3", label: "偏好设置") {
                     isPresented = false
                     appState.isShowingSettings = true
                 }
 
-                gridItem(icon: "archivebox", label: "事项管理") {
+                QuickGridItemButton(icon: "archivebox", label: "事项管理") {
                     isPresented = false
                     appState.isShowingCourseList = true
                 }
@@ -265,22 +328,21 @@ public struct WakeUpQuickGridPopover: View {
 
             // Row 2
             HStack(spacing: 24) {
-                gridItem(icon: "paintbrush", label: "课表外观") {
+                QuickGridItemButton(icon: "paintbrush", label: "课表外观") {
                     isPresented = false
                     appState.isShowingAppearance = true
                 }
 
-                gridItem(icon: "iphone", label: "小组件") {
+                QuickGridItemButton(icon: "rectangle.3.group", label: "桌面小组件") {
                     isPresented = false
                     appState.isShowingWidgets = true
                 }
 
-                gridItem(icon: appState.settings.themeMode == "dark" ? "sun.max" : "moon", label: "夜间模式") {
-                    if appState.settings.themeMode == "dark" {
-                        appState.settings.themeMode = "light"
-                    } else {
-                        appState.settings.themeMode = "dark"
-                    }
+                QuickGridItemButton(
+                    icon: isEffectiveDark ? "sun.max" : "moon",
+                    label: isEffectiveDark ? "浅色模式" : "夜间模式"
+                ) {
+                    appState.settings.themeMode = isEffectiveDark ? "light" : "dark"
                     appState.save()
                 }
             }
@@ -289,27 +351,41 @@ public struct WakeUpQuickGridPopover: View {
         .padding(.vertical, 18)
         .frame(width: 300)
     }
+}
 
-    private func gridItem(icon: String, label: String, action: @escaping () -> Void) -> some View {
+private struct QuickGridItemButton: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
+    @State private var isHovered: Bool = false
+
+    var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
                 ZStack {
                     Circle()
-                        .fill(Color.primary.opacity(0.06))
+                        .fill(isHovered ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
                         .frame(width: 44, height: 44)
 
                     Image(systemName: icon)
                         .font(.system(size: 18, weight: .regular))
-                        .foregroundColor(.primary)
+                        .foregroundColor(isHovered ? .accentColor : .primary)
                 }
 
                 Text(label)
-                    .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(.primary.opacity(0.85))
+                    .font(.system(size: 11, weight: isHovered ? .medium : .regular))
+                    .foregroundColor(isHovered ? .primary : .primary.opacity(0.85))
             }
-            .frame(width: 58)
+            .frame(width: 66)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
     }
 }
 
@@ -341,6 +417,7 @@ public struct PasteJSONImportSheet: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundColor(.secondary)
+                .keyboardShortcut(.cancelAction)
             }
             .padding(16)
             .background(.bar)
@@ -384,12 +461,17 @@ public struct PasteJSONImportSheet: View {
                         do {
                             let result = try importer.parse(jsonString: jsonText, semesterId: current.id)
                             for c in result.courses {
-                                appState.addCourse(c)
+                                appState.courses.append(c)
+                                if let data = try? JSONEncoder().encode(c) {
+                                    _ = appState.syncEngine.recordOperation(action: "INSERT", entityType: "course", entityId: c.id, payload: data)
+                                }
                             }
                             if let sec = result.parsedSections, !sec.isEmpty {
                                 var updated = current
                                 updated.sections = sec
                                 appState.updateSemester(updated)
+                            } else {
+                                appState.save()
                             }
                             isPresented = false
                         } catch {

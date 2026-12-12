@@ -89,6 +89,7 @@ public struct LocalDatabase: Sendable {
     }
     private let workspace: Workspace?
     public let fileURL: URL
+    public var isInMemoryWorkspace: Bool { workspace != nil }
 
     init(automationPayload: DatabasePayload) {
         workspace = Workspace(automationPayload)
@@ -134,7 +135,12 @@ public struct LocalDatabase: Sendable {
             let payload = try JSONDecoder().decode(DatabasePayload.self, from: data)
             return payload
         } catch {
-            fputs("[LocalDatabase] Failed to decode existing database.\n", stderr)
+            let timestamp = Int(Date().timeIntervalSince1970)
+            let quarantineURL = fileURL
+                .deletingLastPathComponent()
+                .appendingPathComponent("database.corrupted.\(timestamp).json")
+            try? FileManager.default.copyItem(at: fileURL, to: quarantineURL)
+            fputs("[LocalDatabase] Failed to decode existing database; quarantined copy at \(quarantineURL.lastPathComponent).\n", stderr)
             return makeBootstrapData()
         }
     }
@@ -147,7 +153,7 @@ public struct LocalDatabase: Sendable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(payload)
         try data.write(to: fileURL, options: .atomic)
     }
