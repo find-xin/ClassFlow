@@ -231,8 +231,7 @@ enum CourseNotificationPlan {
         let todayStr = calculator.formatDate(now)
         let horizonStr = calculator.formatDate(horizon)
         let projector = CalendarEventProjector(timeZone: calendar.timeZone)
-        var results: [TimelineItem] = []
-
+        var groupedBySemester: [UUID: (semester: Semester, firstWeek: Int, lastWeek: Int, events: [CalendarEvent])] = [:]
         for event in events {
             guard let semester = semesters.first(where: { $0.id == event.semesterId })
                 ?? semesters.first(where: { $0.isCurrent })
@@ -242,11 +241,24 @@ enum CourseNotificationPlan {
             guard rawLastWeek >= 1 else { continue }
             let firstWeek = max(1, rawFirstWeek)
             let lastWeek = max(firstWeek, rawLastWeek)
-            var seenDates = Set<String>()
-            for week in firstWeek...lastWeek {
-                for item in projector.project(event, semester: semester, week: week, exceptions: exceptions) where item.status != .cancelled {
+            if var existing = groupedBySemester[semester.id] {
+                existing.firstWeek = min(existing.firstWeek, firstWeek)
+                existing.lastWeek = max(existing.lastWeek, lastWeek)
+                existing.events.append(event)
+                groupedBySemester[semester.id] = existing
+            } else {
+                groupedBySemester[semester.id] = (semester, firstWeek, lastWeek, [event])
+            }
+        }
+
+        var results: [TimelineItem] = []
+        for group in groupedBySemester.values {
+            var seenByEvent: [UUID: Set<String>] = [:]
+            for week in group.firstWeek...group.lastWeek {
+                for item in projector.project(events: group.events, semester: group.semester, week: week, exceptions: exceptions) where item.status != .cancelled {
                     guard item.date >= todayStr && item.date <= horizonStr,
-                          seenDates.insert(item.date).inserted else { continue }
+                          let eventId = item.calendarEventId,
+                          seenByEvent[eventId, default: []].insert(item.date).inserted else { continue }
                     results.append(item)
                 }
             }

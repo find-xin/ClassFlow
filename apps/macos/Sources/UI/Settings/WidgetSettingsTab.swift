@@ -6,20 +6,37 @@ import ClassFlowCore
 public struct WidgetSettingsTab: View {
     @Bindable public var appState: AppState
 
-    @State private var selectedPreviewTab: Int = 0 // 0: Small, 1: Medium, 2: Large
+    @State private var selectedPreviewTab: Int = 0 // 0: Small, 1: Medium, 2: Large, 3: XL
     @State private var isRefreshing: Bool = false
     @State private var statusMessage: String? = nil
+    @State private var cachedPayload: WidgetTimelinePayload? = nil
 
     public init(appState: AppState) {
         self.appState = appState
     }
 
-    private var currentPayload: WidgetTimelinePayload {
-        let payload = appState.widgetDataStore.load()
-        return payload.todayDateString.isEmpty ? makeSamplePayload() : payload
+    private func buildResolvedPayload() -> WidgetTimelinePayload {
+        var payload = appState.widgetDataStore.load()
+        if payload.todayDateString.isEmpty {
+            payload = ClassFlowTimelineProvider.makePreviewPayload()
+        } else {
+            payload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: Date())
+        }
+        payload.weekDisplayMode = WidgetTimelinePayload.normalizedWeekDisplayMode(appState.settings.widgetWeekDisplayMode)
+        payload.weekTimeRangeMode = appState.settings.widgetWeekTimeRangeMode
+        payload.headerColorHex = appState.settings.headerColorHex
+        payload.cardOpacity = appState.settings.cardOpacity
+        payload.cardCornerRadius = appState.settings.cardCornerRadius
+        payload.showAtPrefixForRoom = appState.settings.showAtPrefixForRoom
+        return payload
+    }
+
+    private var activePayload: WidgetTimelinePayload {
+        cachedPayload ?? buildResolvedPayload()
     }
 
     public var body: some View {
+        let payload = activePayload
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 // 1. Live Interactive Preview
@@ -35,7 +52,8 @@ public struct WidgetSettingsTab: View {
                             Text("巨幕周表 (XL)").tag(3)
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 360)
+                        .labelsHidden()
+                        .frame(width: 340)
                     }
 
                     HStack {
@@ -43,17 +61,17 @@ public struct WidgetSettingsTab: View {
                         Group {
                             switch selectedPreviewTab {
                             case 0:
-                                NextClassWidgetView(payload: currentPayload)
-                                    .frame(width: 155, height: 155)
+                                NextClassWidgetView(payload: payload)
+                                    .frame(width: 164, height: 164)
                             case 1:
-                                TodayClassesWidgetView(payload: currentPayload)
-                                    .frame(width: 325, height: 155)
+                                TodayClassesWidgetView(payload: payload)
+                                    .frame(width: 344, height: 164)
                             case 2:
-                                WeekOverviewWidgetView(payload: currentPayload, explicitFamily: .systemLarge)
-                                    .frame(width: 325, height: 325)
+                                WeekOverviewWidgetView(payload: payload, explicitFamily: .systemLarge)
+                                    .frame(width: 344, height: 344)
                             default:
-                                WeekOverviewWidgetView(payload: currentPayload, explicitFamily: .systemExtraLarge)
-                                    .frame(width: 480, height: 280)
+                                WeekOverviewWidgetView(payload: payload, explicitFamily: .systemExtraLarge)
+                                    .frame(width: 560, height: 274)
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -78,7 +96,51 @@ public struct WidgetSettingsTab: View {
                 }
                 .classFlowCard(cornerRadius: 12, padding: 14)
 
-                // 2. Refresh & Data Status
+                // 2. Weekly Widget Display Settings
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("周课表小组件显示设置")
+                        .font(.headline)
+
+                    HStack {
+                        Text("显示模式")
+                            .font(.subheadline)
+                        Spacer()
+                        Picker("显示模式", selection: $appState.settings.widgetWeekDisplayMode) {
+                            Text("智能双视图").tag("smart")
+                            Text("仅课程").tag("coursesOnly")
+                            Text("聚焦周表").tag("focusedGrid")
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 280)
+                    }
+                    .onChange(of: appState.settings.widgetWeekDisplayMode) { _, _ in
+                        applyWidgetDisplayPreferences()
+                    }
+
+                    HStack {
+                        Text("时间轴范围")
+                            .font(.subheadline)
+                        Spacer()
+                        Picker("时间轴范围", selection: $appState.settings.widgetWeekTimeRangeMode) {
+                            Text("智能适配").tag("auto")
+                            Text("全天 08:00-23:00").tag("fullDay")
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 280)
+                    }
+                    .onChange(of: appState.settings.widgetWeekTimeRangeMode) { _, _ in
+                        applyWidgetDisplayPreferences()
+                    }
+
+                    Text("「智能双视图」将今日实时日程与周课表有机结合（推荐）；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .classFlowCard(cornerRadius: 12, padding: 14)
+
+                // 3. Refresh & Data Status
                 VStack(alignment: .leading, spacing: 10) {
                     Text("小组件数据状态")
                         .font(.headline)
@@ -88,7 +150,7 @@ public struct WidgetSettingsTab: View {
                             Text("本地存储位置：~/Library/Application Support/ClassFlow/widget_data.json")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text("最近更新时间：\(currentPayload.lastUpdated)")
+                            Text("最近更新时间：\(payload.lastUpdated)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -148,61 +210,27 @@ public struct WidgetSettingsTab: View {
             }
             .padding()
         }
+        .onAppear {
+            if cachedPayload == nil {
+                cachedPayload = buildResolvedPayload()
+            }
+        }
+    }
+
+    private func applyWidgetDisplayPreferences() {
+        appState.save()
+        cachedPayload = buildResolvedPayload()
+        statusMessage = "已更新小组件显示配置并刷新时间线"
     }
 
     private func refreshWidgets() {
         isRefreshing = true
-        appState.updateWidgetData()
-        WidgetCenter.shared.reloadAllTimelines()
+        appState.updateWidgetData(force: true)
+        cachedPayload = buildResolvedPayload()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             isRefreshing = false
             statusMessage = "小组件数据已成功刷新并写入共享存储！"
         }
-    }
-
-    private func makeSamplePayload() -> WidgetTimelinePayload {
-        WidgetTimelinePayload(
-            semesterName: appState.currentSemester?.name ?? "2026年秋季学期",
-            currentWeek: appState.calculatedCurrentWeek,
-            todayDateString: appState.timelineEngine.weekCalculator.formatDate(Date()),
-            nextClass: WidgetCourseItem(
-                id: "preview_next",
-                title: "高等数学",
-                location: "东上 101",
-                teacher: "张教授",
-                startTime: "10:00",
-                endTime: "11:35",
-                startSection: 3,
-                endSection: 4,
-                colorHex: "#4A90E2",
-                isOngoing: false,
-                minutesUntilStart: 25
-            ),
-            todayClasses: [
-                WidgetCourseItem(
-                    id: "preview_1",
-                    title: "大学英语",
-                    location: "外文楼 201",
-                    teacher: "李老师",
-                    startTime: "08:00",
-                    endTime: "09:35",
-                    startSection: 1,
-                    endSection: 2,
-                    colorHex: "#50E3C2"
-                ),
-                WidgetCourseItem(
-                    id: "preview_2",
-                    title: "高等数学",
-                    location: "东上 101",
-                    teacher: "张教授",
-                    startTime: "10:00",
-                    endTime: "11:35",
-                    startSection: 3,
-                    endSection: 4,
-                    colorHex: "#4A90E2"
-                )
-            ]
-        )
     }
 }
 

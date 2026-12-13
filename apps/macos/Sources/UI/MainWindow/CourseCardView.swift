@@ -95,6 +95,9 @@ public struct CourseCardView: View, Equatable {
         default:
             // Auto contrast mode: dynamically check pastel luminance in both Light and Dark Mode
             if isLight {
+                if isDarkMode && !item.isCurrentWeek && style.dimNonCurrentWeekCourses {
+                    return Color.white.opacity(0.84)
+                }
                 return item.isCurrentWeek ? deepShade : deepShade.opacity(0.76)
             }
             return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
@@ -115,12 +118,18 @@ public struct CourseCardView: View, Equatable {
     public var body: some View {
         let appearance = Color.resolvedAppearance(hex: item.color)
         let themeColor = appearance.color
-        let textColor = effectiveTextColor(
-            themeColor: themeColor,
-            isLight: appearance.isLight,
-            deepShade: appearance.deepShade
-        )
-        let secondaryTextColor = textColor.opacity(0.82)
+        let isCalendarEvent = (item.sourceType == .calendarEvent)
+        let dimMultiplier = (item.isCurrentWeek || !style.dimNonCurrentWeekCourses) ? 1.0 : style.nonCurrentWeekOpacityRatio
+        let textColor: Color = isCalendarEvent
+            ? (isDarkMode ? Color.white.opacity(0.95 * dimMultiplier) : Color.primary.opacity(0.90 * dimMultiplier))
+            : effectiveTextColor(
+                themeColor: themeColor,
+                isLight: appearance.isLight,
+                deepShade: appearance.deepShade
+            )
+        let secondaryTextColor = isCalendarEvent
+            ? Color.secondary.opacity(dimMultiplier)
+            : textColor.opacity(0.82)
         let borderColor = borderStrokeColor(themeColor: themeColor)
 
         Button(action: onTap) {
@@ -132,32 +141,57 @@ public struct CourseCardView: View, Equatable {
                     : (style.cardOpacity * style.nonCurrentWeekOpacityRatio)
 
                 ZStack {
-                    // Card background tint
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(isDarkMode ? themeColor.opacity(min(baseOpacity, 0.82)) : themeColor.opacity(baseOpacity))
+                    if isCalendarEvent {
+                        // Soft pastel surface with saturated leading vertical accent bar
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(themeColor.opacity((isDarkMode ? 0.30 : 0.16) * dimMultiplier))
+                            .overlay(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                    .fill(themeColor.opacity(dimMultiplier))
+                                    .frame(width: 3)
+                                    .padding(.vertical, 1.5)
+                            }
 
-                    // Glass top reflection gradient for depth
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: isDarkMode
-                                    ? [Color.white.opacity(0.08), Color.white.opacity(0.0)]
-                                    : [Color.white.opacity(0.18), Color.white.opacity(0.0)],
-                                startPoint: .top,
-                                endPoint: .center
+                        let effectiveEventBorder = (borderColor != .clear)
+                            ? borderColor
+                            : themeColor.opacity(isDarkMode ? 0.28 : 0.16)
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(
+                                effectiveEventBorder,
+                                style: style.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
                             )
-                        )
+                    } else {
+                        // Course card background tint
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(isDarkMode ? themeColor.opacity(min(baseOpacity, 0.82)) : themeColor.opacity(baseOpacity))
 
-                    // Subtle border stroke
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(
-                            borderColor,
-                            style: style.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
-                        )
+                        // Glass top reflection gradient for depth
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: isDarkMode
+                                        ? [Color.white.opacity(0.08), Color.white.opacity(0.0)]
+                                        : [Color.white.opacity(0.18), Color.white.opacity(0.0)],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+
+                        // Subtle border stroke
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(
+                                borderColor,
+                                style: style.cardUseDottedBorder ? StrokeStyle(lineWidth: 1.2, dash: [3, 3]) : StrokeStyle(lineWidth: 0.5)
+                            )
+                    }
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(Color.white.opacity(isHovered ? 0.09 : 0.0))
+                        .fill(
+                            (isCalendarEvent && !isDarkMode)
+                                ? Color.black.opacity(isHovered ? 0.05 : 0.0)
+                                : Color.white.opacity(isHovered ? 0.09 : 0.0)
+                        )
                         .allowsHitTesting(false)
                 )
                 .overlay(
@@ -169,12 +203,12 @@ public struct CourseCardView: View, Equatable {
                 // Content Layout
                 VStack(
                     alignment: style.cardTextHorizontalCenter ? .center : .leading,
-                    spacing: 3
+                    spacing: isCalendarEvent ? 2 : 3
                 ) {
-                    // Course Title & Status Pill
+                    // Title & Status Pill
                     HStack(alignment: .top, spacing: 3) {
                         Text(item.title)
-                            .font(.system(size: CGFloat(style.cardFontSize), weight: .bold))
+                            .font(.system(size: CGFloat(style.cardFontSize), weight: isCalendarEvent ? .semibold : .bold))
                             .foregroundColor(textColor)
                             .multilineTextAlignment(style.cardTextHorizontalCenter ? .center : .leading)
                             // Taller cards let SwiftUI wrap the title into the available height.
@@ -216,8 +250,7 @@ public struct CourseCardView: View, Equatable {
                             .lineLimit(1)
                     }
 
-                    // Time in card
-                    if style.showTimeInCard, height >= 85, let sTime = item.startTime, let eTime = item.endTime {
+                    if !isCalendarEvent && style.showTimeInCard, height >= 85, let sTime = item.startTime, let eTime = item.endTime {
                         Text("\(sTime)-\(eTime)")
                             .font(.system(size: 8.5, weight: .medium, design: .monospaced))
                             .foregroundColor(secondaryTextColor.opacity(0.85))
@@ -235,9 +268,17 @@ public struct CourseCardView: View, Equatable {
                     if !style.cardTextVerticalCenter {
                         Spacer(minLength: 0)
                     }
+
+                    if isCalendarEvent && style.showTimeInCard, height >= 44, let sTime = item.startTime, let eTime = item.endTime, !sTime.isEmpty {
+                        Text("\(sTime)-\(eTime)")
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .foregroundColor(secondaryTextColor)
+                            .lineLimit(1)
+                    }
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 6)
+                .padding(.leading, isCalendarEvent ? 10 : 7)
+                .padding(.trailing, 7)
+                .padding(.vertical, isCalendarEvent ? 5 : 6)
             }
             .frame(height: max(28, height))
             .clipShape(RoundedRectangle(cornerRadius: CGFloat(style.cardCornerRadius), style: .continuous))

@@ -1,4 +1,4 @@
-# ClassFlow macOS 完整界面视觉展示与双端对齐参考库 (Build 40 · 45 Screens)
+# ClassFlow macOS 完整界面视觉展示与双端对齐参考库 (Build 47 · 48 Screens)
 
 > 本图库由真实生产 SwiftUI / AppKit 组件通过 `--export-showcase` 在隔离沙箱数据源下高分渲染生成，涵盖全部主窗口、弹出层、悬浮 HUD、偏好设置、编辑弹层与桌面小组件，供效果展示及 **CachyOS / Arch Linux (Qt 6 / QML / Kirigami 6)** 端实现双端交互与视觉一致时逐项比对。
 
@@ -8,7 +8,7 @@
 - [`02_popovers_and_huds/`](02_popovers_and_huds/) — 菜单栏伴侣、贴卡详情 Popover、周次与快捷六宫格、非抢焦点提醒 HUD 与悬浮专注胶囊
 - [`03_settings/`](03_settings/) — 偏好设置全部分类（通用、AI / ChatGPT、日历、通知、云同步、关于）
 - [`04_sheets_and_dialogs/`](04_sheets_and_dialogs/) — 全部二级功能弹窗（事项管理、课程/日程/待办编辑、外观与作息表、学期管理、导入预览、小组件配置）
-- [`05_widgets/`](05_widgets/) — 桌面与通知中心小组件全家桶（Small / Medium / Large 浅/深色）
+- [`05_widgets/`](05_widgets/) — 桌面与通知中心小组件全家桶（Small / Medium / Large / ExtraLarge 浅深色与显示模式对比）
 
 ## 1. 主窗口核心界面 (Main Windows)
 
@@ -31,7 +31,7 @@
 | [`10_menubar_companion_light.png`](02_popovers_and_huds/10_menubar_companion_light.png) | 菜单栏 / 托盘伴侣弹窗（浅色） | `MenuBarCompanionView` | `ui/companion/TrayCompanionPopup.qml` |
 | [`11_menubar_companion_dark.png`](02_popovers_and_huds/11_menubar_companion_dark.png) | 菜单栏 / 托盘伴侣弹窗（深色） | `MenuBarCompanionView` | `ui/companion/TrayCompanionPopup.qml` |
 | [`12_course_detail_popover_course.png`](02_popovers_and_huds/12_course_detail_popover_course.png) | 课程详情贴卡 Popover（含学分、调课/停课/专注/三级删除） | `CourseDetailPopoverContent / CoursePopoverView` | `ui/timetable/CoursePopover.qml` |
-| [`13_course_detail_popover_event.png`](02_popovers_and_huds/13_course_detail_popover_event.png) | 日程详情贴卡 Popover（支持跳转编辑与直接开始专注） | `CourseDetailPopoverContent (event)` | `ui/timetable/CoursePopover.qml` |
+| [`13_course_detail_popover_event.png`](02_popovers_and_huds/13_course_detail_popover_event.png) | 日程详情贴卡 Popover（时间/地点详情、跳转编辑与三级删除） | `CourseDetailPopoverContent (event)` | `ui/timetable/CoursePopover.qml` |
 | [`14_week_and_semester_popover.png`](02_popovers_and_huds/14_week_and_semester_popover.png) | 顶栏周次与学期切换弹出层 | `WakeUpWeekPopoverView` | `ui/toolbar/MainToolbar.qml (weekPopup)` |
 | [`15_quick_actions_popover.png`](02_popovers_and_huds/15_quick_actions_popover.png) | 右上角「快捷功能与设置」六宫格弹出层 | `WakeUpQuickGridPopover` | `ui/toolbar/MainToolbar.qml (quickMenu)` |
 | [`16_floating_reminder_hud_course.png`](02_popovers_and_huds/16_floating_reminder_hud_course.png) | 非抢焦点磨砂悬浮提醒卡（课前提醒：查看 / 推迟 5 分钟 / 关闭） | `FloatingReminderHUDController` | `platform/NotificationService + ReminderOverlay` |
@@ -71,7 +71,7 @@
 | [`40_semester_create_sheet.png`](04_sheets_and_dialogs/40_semester_create_sheet.png) | 新建学期课表弹窗 | `SemesterCreateSheet` | `ui/dialogs/SemesterCreateDialog.qml` |
 | [`41_import_preview_sheet.png`](04_sheets_and_dialogs/41_import_preview_sheet.png) | 导入 .classflow 备份文件预检与合并确认弹窗 | `ImportPreviewSheet` | `ui/dialogs/ImportPreviewDialog.qml` |
 | [`42_paste_json_import_sheet.png`](04_sheets_and_dialogs/42_paste_json_import_sheet.png) | 粘贴教务 JSON 导入弹窗（兼容 WakeUp / AISchedule） | `PasteJSONImportSheet` | `ui/dialogs/ImportPreviewDialog.qml` |
-| [`43_widgets_sheet.png`](04_sheets_and_dialogs/43_widgets_sheet.png) | 桌面与通知中心小组件实时预览弹窗 | `WidgetSettingsTab` | `Waybar + Plasma 6 小组件预览` |
+| [`43_widgets_sheet.png`](04_sheets_and_dialogs/43_widgets_sheet.png) | 桌面与通知中心小组件实时预览弹窗（Small / Medium / Large / ExtraLarge） | `WidgetSettingsTab` | `Waybar + Plasma 6 小组件预览` |
 
 ## 5. 桌面与通知中心小组件 (Widgets)
 
@@ -79,3 +79,6 @@
 | :--- | :--- | :--- | :--- |
 | [`44_widgets_gallery_light.png`](05_widgets/44_widgets_gallery_light.png) | 桌面与通知中心小组件全家桶（Small / Medium / Large · 浅色） | `NextClassWidgetView / TodayClassesWidgetView / WeekOverviewWidgetView` | `Plasma 6 Widget + Waybar` |
 | [`45_widgets_gallery_dark.png`](05_widgets/45_widgets_gallery_dark.png) | 桌面与通知中心小组件全家桶（Small / Medium / Large · 深色） | `NextClassWidgetView / TodayClassesWidgetView / WeekOverviewWidgetView` | `Plasma 6 Widget + Waybar` |
+| [`46_widgets_extralarge_light.png`](05_widgets/46_widgets_extralarge_light.png) | 巨幕周课表小组件 ExtraLarge（智能双视图 · 浅色） | `WeekOverviewWidgetView (.systemExtraLarge / smart)` | `Plasma 6 Desktop ExtraLarge Widget` |
+| [`47_widgets_extralarge_dark.png`](05_widgets/47_widgets_extralarge_dark.png) | 巨幕周课表小组件 ExtraLarge（智能双视图 · 深色） | `WeekOverviewWidgetView (.systemExtraLarge / smart)` | `Plasma 6 Desktop ExtraLarge Widget` |
+| [`48_widgets_extralarge_modes.png`](05_widgets/48_widgets_extralarge_modes.png) | 巨幕周课表小组件显示模式对比（仅课程 coursesOnly vs 聚焦周表 focusedGrid） | `WeekOverviewWidgetView (.coursesOnly / .focusedGrid)` | `Plasma 6 Desktop ExtraLarge Widget` |

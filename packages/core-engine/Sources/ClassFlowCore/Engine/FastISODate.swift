@@ -108,4 +108,47 @@ public enum FastISODate {
     private static func isDigit(_ byte: UInt8) -> Bool {
         byte >= 0x30 && byte <= 0x39
     }
+
+    // MARK: - Thread-Safe Shared Formatters
+
+    private static let formatterLock = NSLock()
+    nonisolated(unsafe) private static let sharedISO8601 = ISO8601DateFormatter()
+    nonisolated(unsafe) private static var dateFormatterCache: [String: DateFormatter] = [:]
+
+    private static func cachedDateFormatter(format: String, timeZone: TimeZone, localeId: String = "en_US_POSIX") -> DateFormatter {
+        let key = "\(format)|\(timeZone.identifier)|\(localeId)"
+        if let existing = dateFormatterCache[key] {
+            return existing
+        }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: localeId)
+        df.timeZone = timeZone
+        df.dateFormat = format
+        dateFormatterCache[key] = df
+        return df
+    }
+
+    public static func iso8601String(from date: Date = Date()) -> String {
+        formatterLock.withLock {
+            sharedISO8601.string(from: date)
+        }
+    }
+
+    public static func parseISO8601(_ string: String) -> Date? {
+        formatterLock.withLock {
+            sharedISO8601.date(from: string)
+        }
+    }
+
+    public static func formatDate(_ date: Date, format: String = "yyyy-MM-dd", timeZone: TimeZone = .current) -> String {
+        formatterLock.withLock {
+            cachedDateFormatter(format: format, timeZone: timeZone).string(from: date)
+        }
+    }
+
+    public static func parseDate(_ string: String, format: String = "yyyy-MM-dd", timeZone: TimeZone = .current) -> Date? {
+        formatterLock.withLock {
+            cachedDateFormatter(format: format, timeZone: timeZone).date(from: string)
+        }
+    }
 }

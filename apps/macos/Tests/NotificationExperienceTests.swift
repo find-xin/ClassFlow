@@ -424,6 +424,14 @@ struct NotificationExperienceTests {
         #expect(SettingsView.displayVersionString.contains(ClassFlowVersion.version))
     }
 
+    @Test("SettingsView uses compact CachyOS-aligned dimensions and six canonical categories")
+    @MainActor
+    func settingsViewCompactSizingAndCategories() {
+        #expect(SettingsView.preferredWidth == 530)
+        #expect(SettingsView.preferredHeight == 530)
+        #expect(SettingsView.categories.map(\.id) == ["general", "ai", "calendar", "notifications", "sync", "about"])
+    }
+
     @Test("FocusSession formats elapsed, remaining, menu bar clock, and count-up targets cleanly")
     func focusSessionDualMetricsAndMenuBarText() throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -1192,5 +1200,45 @@ struct NotificationExperienceTests {
             focusRemainingSeconds: nil
         )
         #expect(countUpHiddenSleep == nil)
+    }
+
+    @Test("AppSettings persists enableStudyModule toggle and AppState focus fast-path updates completion notification")
+    @MainActor
+    func studyModuleTogglePersistenceAndFocusFastPath() async throws {
+        var settings = AppSettings()
+        #expect(settings.enableStudyModule == true)
+        settings.enableStudyModule = false
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        #expect(decoded.enableStudyModule == false)
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-fastpath-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let mockService = MockNotificationService()
+        let coordinator = ReminderCoordinator(hudPresenter: SpyReminderHUDPresenter())
+        let app = AppState(
+            database: LocalDatabase(customURL: root.appendingPathComponent("db.json")),
+            notificationService: mockService,
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")),
+            reminderCoordinator: coordinator
+        )
+
+        app.startFocusSession(taskId: nil, title: "算法训练", mode: .pomodoro, durationMinutes: 25, courseId: nil, courseName: nil)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }))
+
+        app.toggleFocusPause()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }) == false)
+
+        app.toggleFocusPause()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }))
+
+        app.cancelActiveFocusSession()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }) == false)
     }
 }

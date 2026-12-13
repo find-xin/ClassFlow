@@ -5,10 +5,20 @@ import AppKit
 
 /// Native macOS calendar service managing synchronization of timetable occurrences with Apple Calendar.
 public final class EventKitCalendarService: @unchecked Sendable, CalendarServiceProtocol {
-    private let eventStore: EKEventStore
+    private let storeLock = NSLock()
+    private var backingStore: EKEventStore?
 
-    public init(eventStore: EKEventStore = EKEventStore()) {
-        self.eventStore = eventStore
+    private var eventStore: EKEventStore {
+        storeLock.withLock {
+            if let existing = backingStore { return existing }
+            let created = EKEventStore()
+            backingStore = created
+            return created
+        }
+    }
+
+    public init(eventStore: EKEventStore? = nil) {
+        self.backingStore = eventStore
     }
 
     /// Checks the current authorization status for EventKit calendar events.
@@ -117,7 +127,7 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
                     updatedCount += 1
                     var updatedMapping = update.existingMapping
                     updatedMapping.contentHash = candidate.contentHash
-                    updatedMapping.lastSyncedAt = ISO8601DateFormatter().string(from: Date())
+                    updatedMapping.lastSyncedAt = SharedFormatters.iso8601String(from: Date())
                     newMappings.append(updatedMapping)
                 } catch {
                     errors.append("Failed to update event \(event.eventIdentifier ?? ""): \(error.localizedDescription)")

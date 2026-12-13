@@ -1,0 +1,210 @@
+import Foundation
+import ClassFlowCore
+
+extension AppState {
+    // MARK: - BYOC Cloud Synchronization
+
+    private func requeueLocalSyncEdits<T: Codable & Equatable & Identifiable>(
+        baseline: [T],
+        local: [T],
+        merged: [T],
+        type: String
+    ) where T.ID == UUID {
+        let before = Dictionary(baseline.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(local.map(\.id))
+        for item in local where before[item.id] != item {
+            if let final = merged.first(where: { $0.id == item.id }), let data = try? JSONEncoder().encode(final) {
+                _ = syncEngine.recordOperation(action: before[item.id] == nil ? "INSERT" : "UPDATE", entityType: type, entityId: item.id, payload: data)
+            }
+        }
+        for old in baseline where !currentIDs.contains(old.id) {
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: type, entityId: old.id)
+        }
+    }
+
+    public func flushPendingSaves() {
+        databaseWriter.flushSync()
+    }
+
+    public func executeCloudSync(storage: StorageProvider) async throws -> SyncEngine.SyncSummary {
+        guard !cloudSyncInProgress else {
+            throw NSError(domain: "ClassFlowSync", code: 409, userInfo: [NSLocalizedDescriptionKey: "云同步正在进行，请稍后重试。"])
+        }
+        cloudSyncInProgress = true
+        defer { cloudSyncInProgress = false }
+        flushPendingSaves()
+        syncEngine.queueInitialDataIfNeeded(
+            courses: courses,
+            exceptions: exceptions,
+            semesters: semesters,
+            calendarEvents: calendarEvents,
+            pomodoroTasks: pomodoroTasks,
+            pomodoroRecords: pomodoroRecords,
+            timetableProfiles: timetableProfiles
+        )
+        let baseline = try database.loadForAutomation()
+        var localCourses = courses
+        var localExceptions = exceptions
+        var localSemesters = semesters
+        var localCalendarEvents = calendarEvents
+        var localPomodoroTasks = pomodoroTasks
+        var localPomodoroRecords = pomodoroRecords
+        var localProfiles = timetableProfiles
+        var localTombstones = tombstones
+
+        let summary = try await syncEngine.executeSync(
+            storage: storage,
+            courses: &localCourses,
+            exceptions: &localExceptions,
+            semesters: &localSemesters,
+            calendarEvents: &localCalendarEvents,
+            pomodoroTasks: &localPomodoroTasks,
+            pomodoroRecords: &localPomodoroRecords,
+            timetableProfiles: &localProfiles,
+            tombstones: &localTombstones
+        )
+        // Network awaits allow UI/MCP edits on the main actor. Rebase those edits before saving.
+        localCourses = try LocalSyncRebase.merge(baseline: baseline.courses, local: courses, remote: localCourses)
+        localExceptions = try LocalSyncRebase.merge(baseline: baseline.exceptions, local: exceptions, remote: localExceptions)
+        localSemesters = try LocalSyncRebase.merge(baseline: baseline.semesters, local: semesters, remote: localSemesters)
+        localCalendarEvents = try LocalSyncRebase.merge(baseline: baseline.calendarEvents, local: calendarEvents, remote: localCalendarEvents)
+        let exclusionSources = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        localCalendarEvents = localCalendarEvents.map { event in exclusionSources[event.id].map { event.preservingExclusions(from: $0) } ?? event }
+        localPomodoroTasks = try LocalSyncRebase.merge(baseline: baseline.pomodoroTasks, local: pomodoroTasks, remote: localPomodoroTasks)
+        localPomodoroRecords = try LocalSyncRebase.merge(baseline: baseline.pomodoroRecords, local: pomodoroRecords, remote: localPomodoroRecords)
+        localProfiles = try LocalSyncRebase.merge(baseline: baseline.timetableProfiles, local: timetableProfiles, remote: localProfiles)
+        // Requeue only concurrent local edits, carrying the merged record so peer fields survive.
+        requeueLocalSyncEdits(baseline: baseline.courses, local: courses, merged: localCourses, type: "course")
+        requeueLocalSyncEdits(baseline: baseline.exceptions, local: exceptions, merged: localExceptions, type: "exception")
+        requeueLocalSyncEdits(baseline: baseline.semesters, local: semesters, merged: localSemesters, type: "semester")
+        requeueLocalSyncEdits(baseline: baseline.calendarEvents, local: calendarEvents, merged: localCalendarEvents, type: "calendarEvent")
+        requeueLocalSyncEdits(baseline: baseline.pomodoroTasks, local: pomodoroTasks, merged: localPomodoroTasks, type: "pomodoroTask")
+        requeueLocalSyncEdits(baseline: baseline.pomodoroRecords, local: pomodoroRecords, merged: localPomodoroRecords, type: "pomodoroRecord")
+        requeueLocalSyncEdits(baseline: baseline.timetableProfiles, local: timetableProfiles, merged: localProfiles, type: "timetableProfile")
+        localTombstones += tombstones.filter { local in !localTombstones.contains(where: { $0.entityId == local.entityId && $0.deletedAt == local.deletedAt }) }
+        self.courses = localCourses
+        self.exceptions = localExceptions
+        self.semesters = localSemesters
+        self.calendarEvents = localCalendarEvents
+        self.pomodoroTasks = localPomodoroTasks
+        self.pomodoroRecords = localPomodoroRecords
+        self.timetableProfiles = localProfiles
+        self.tombstones = localTombstones
+        if let current = semesters.first(where: { $0.id == currentSemesterId })
+            ?? semesters.first(where: { $0.isCurrent })
+            ?? semesters.first {
+            self.currentSemesterId = current.id
+            self.selectedWeek = min(max(1, selectedWeek), max(1, current.totalWeeks))
+        }
+        save()
+        return summary
+    }
+
+    public func executeForceCloudPull(storage: StorageProvider) async throws -> SyncEngine.SyncSummary {
+        guard !cloudSyncInProgress else {
+            throw NSError(domain: "ClassFlowSync", code: 409, userInfo: [NSLocalizedDescriptionKey: "云同步正在进行，请稍后重试。"])
+        }
+        cloudSyncInProgress = true
+        defer { cloudSyncInProgress = false }
+        var localCourses = courses
+        var localExceptions = exceptions
+        var localSemesters = semesters
+        var localCalendarEvents = calendarEvents
+        var localPomodoroTasks = pomodoroTasks
+        var localPomodoroRecords = pomodoroRecords
+        var localProfiles = timetableProfiles
+        var localTombstones = tombstones
+
+        let summary = try await syncEngine.executeForcePull(
+            storage: storage,
+            courses: &localCourses,
+            exceptions: &localExceptions,
+            semesters: &localSemesters,
+            calendarEvents: &localCalendarEvents,
+            pomodoroTasks: &localPomodoroTasks,
+            pomodoroRecords: &localPomodoroRecords,
+            timetableProfiles: &localProfiles,
+            tombstones: &localTombstones
+        )
+        self.courses = SyncEngine.consolidateCourses(localCourses)
+        self.exceptions = localExceptions
+        self.semesters = localSemesters
+        self.calendarEvents = localCalendarEvents
+        self.pomodoroTasks = localPomodoroTasks
+        self.pomodoroRecords = localPomodoroRecords
+        self.timetableProfiles = localProfiles
+        self.tombstones = localTombstones
+        if let current = semesters.first(where: { $0.id == currentSemesterId })
+            ?? semesters.first(where: { $0.isCurrent })
+            ?? semesters.first {
+            self.currentSemesterId = current.id
+            self.selectedWeek = min(max(1, selectedWeek), max(1, current.totalWeeks))
+        }
+        save()
+        return summary
+    }
+
+    public func createConfiguredStorageProvider() -> (any StorageProvider)? {
+        let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
+        if providerType == "webdav" {
+            guard let url = CloudSettings.defaults.string(forKey: "webdav_url"), !url.isEmpty,
+                  let user = CloudSettings.defaults.string(forKey: "webdav_user"), !user.isEmpty,
+                  let pwd = CloudSettings.secret("webdav_pwd"), !pwd.isEmpty else {
+                return nil
+            }
+            let prefix = CloudSettings.defaults.string(forKey: "webdav_path_prefix") ?? "ClassFlow/"
+            let config = WebDAVStorageProvider.Configuration(
+                serverURL: url,
+                username: user,
+                password: pwd,
+                pathPrefix: prefix.isEmpty ? "ClassFlow/" : prefix
+            )
+            return WebDAVStorageProvider(config: config)
+        } else {
+            guard let ak = CloudSettings.secret("s3_access_key"), !ak.isEmpty,
+                  let sk = CloudSettings.secret("s3_secret_key"), !sk.isEmpty,
+                  let endpoint = CloudSettings.defaults.string(forKey: "s3_endpoint"), !endpoint.isEmpty,
+                  let bucket = CloudSettings.defaults.string(forKey: "s3_bucket"), !bucket.isEmpty else {
+                return nil
+            }
+            let region = CloudSettings.defaults.string(forKey: "s3_region") ?? ""
+            let prefix = CloudSettings.defaults.string(forKey: "s3_path_prefix") ?? "classflow-sync/"
+            let config = S3StorageProvider.Configuration(
+                endpoint: endpoint,
+                region: region,
+                bucket: bucket,
+                accessKey: ak,
+                secretKey: sk,
+                pathPrefix: prefix.isEmpty ? "classflow-sync/" : prefix
+            )
+            return S3StorageProvider(config: config)
+        }
+    }
+
+    public func restartAutoSyncTimer() {
+        autoSyncTask?.cancel()
+        autoSyncTask = nil
+
+        let intervalStr = settings.autoSyncInterval
+        let seconds: Double
+        switch intervalStr {
+        case "15m": seconds = 15 * 60
+        case "30m": seconds = 30 * 60
+        case "1h": seconds = 60 * 60
+        case "2h": seconds = 120 * 60
+        case "6h": seconds = 360 * 60
+        default: return
+        }
+
+        autoSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(seconds), tolerance: .seconds(min(60.0, seconds * 0.05)))
+                guard !Task.isCancelled, let self = self else { break }
+                if !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                   let provider = self.createConfiguredStorageProvider() {
+                    _ = try? await self.executeCloudSync(storage: provider)
+                }
+            }
+        }
+    }
+}

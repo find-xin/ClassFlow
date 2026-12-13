@@ -1,0 +1,468 @@
+import Foundation
+import Testing
+@testable import ClassFlow
+
+@Suite("WidgetExtensionTests")
+struct WidgetExtensionTests {
+    @Test
+    func widgetDataStoreRoundTripIsIsolatedToCustomURL() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClassFlowWidgetTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let customURL = root.appendingPathComponent("widget_data.json")
+        let store = WidgetDataStore(customURL: customURL)
+        var expected = ClassFlowTimelineProvider.makePreviewPayload()
+        expected.weekDisplayMode = "focusedGrid"
+        expected.weekTimeRangeMode = "fullDay"
+        try store.save(expected)
+
+        let loaded = store.load()
+        #expect(loaded.semesterName == expected.semesterName)
+        #expect(loaded.currentWeek == expected.currentWeek)
+        #expect(loaded.todayDateString == expected.todayDateString)
+        #expect(loaded.nextClass == expected.nextClass)
+        #expect(loaded.todayClasses == expected.todayClasses)
+        #expect(loaded.weekSchedule == expected.weekSchedule)
+        #expect(loaded.weekDisplayMode == "focusedGrid")
+        #expect(loaded.weekTimeRangeMode == "fullDay")
+    }
+
+    @Test
+    func timelineProviderPreviewPayloadPopulated() {
+        let preview = ClassFlowTimelineProvider.makePreviewPayload()
+        #expect(!preview.todayDateString.isEmpty)
+        #expect(preview.nextClass != nil)
+        #expect(!preview.todayClasses.isEmpty)
+        #expect(!preview.weekSchedule.isEmpty)
+
+        let empty = ClassFlowTimelineProvider.makeEmptyPayload()
+        #expect(empty.todayDateString.isEmpty)
+        #expect(empty.nextClass == nil)
+        #expect(empty.todayClasses.isEmpty)
+        #expect(empty.weekSchedule.isEmpty)
+    }
+
+    @Test
+    func legacyPayloadAndSettingsNormalizationDefaultsToSmart() throws {
+        let legacyJSON = """
+        {
+          "semesterName": "大四上学期",
+          "currentWeek": 15,
+          "todayDateString": "2026-12-13",
+          "todayClasses": [],
+          "weekDisplayMode": "all",
+          "weekSchedule": [
+            {
+              "id": 1,
+              "dayName": "周一",
+              "dateString": "2026-12-07",
+              "courses": [
+                {
+                  "id": "course_occ_58C",
+                  "title": "程序分析与安全",
+                  "location": "A415",
+                  "startTime": "14:30",
+                  "endTime": "16:05",
+                  "startSection": 5,
+                  "endSection": 6,
+                  "colorHex": "#E05A47"
+                },
+                {
+                  "id": "event_occ_5528",
+                  "title": "起床与早餐",
+                  "startTime": "08:00",
+                  "endTime": "08:45",
+                  "startSection": 1,
+                  "endSection": 1,
+                  "colorHex": "#999999"
+                }
+              ]
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(WidgetTimelinePayload.self, from: legacyJSON)
+        #expect(decoded.weekDisplayMode == "smart")
+        #expect(decoded.weekTimeRangeMode == "auto")
+        #expect(decoded.weekSchedule.count == 1)
+        #expect(decoded.weekSchedule[0].courses.count == 2)
+        #expect(decoded.weekSchedule[0].courses[0].isCourse == true)
+        #expect(decoded.weekSchedule[0].courses[1].isCourse == false)
+
+        #expect(WidgetTimelinePayload.normalizedWeekDisplayMode("all") == "smart")
+        #expect(WidgetTimelinePayload.normalizedWeekDisplayMode("smart") == "smart")
+        #expect(WidgetTimelinePayload.normalizedWeekDisplayMode("coursesOnly") == "coursesOnly")
+        #expect(WidgetTimelinePayload.normalizedWeekDisplayMode("focusedGrid") == "focusedGrid")
+
+        let settingsJSON = #"{"widgetWeekDisplayMode":"all"}"#.data(using: .utf8)!
+        let decodedSettings = try JSONDecoder().decode(AppSettings.self, from: settingsJSON)
+        #expect(decodedSettings.widgetWeekDisplayMode == "smart")
+    }
+
+    @Test
+    func filteredDaysFiltersCoursesAndSortsChronologically() {
+        let lateEvent = WidgetCourseItem(
+            id: "event_late", title: "睡觉", location: nil, teacher: nil,
+            startTime: "23:20", endTime: "23:30", startSection: 14, endSection: 14,
+            colorHex: "#8E8E93", isCourse: false
+        )
+        let earlyEvent = WidgetCourseItem(
+            id: "event_early", title: "起床与早餐", location: nil, teacher: nil,
+            startTime: "08:00", endTime: "08:45", startSection: 1, endSection: 1,
+            colorHex: "#8E8E93", isCourse: false
+        )
+        let eveningEvent = WidgetCourseItem(
+            id: "event_sport", title: "运动", location: nil, teacher: nil,
+            startTime: "20:50", endTime: "21:50", startSection: 11, endSection: 13,
+            colorHex: "#A5998C", isCourse: false
+        )
+        let course = WidgetCourseItem(
+            id: "course_sec", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "14:30", endTime: "16:05", startSection: 5, endSection: 6,
+            colorHex: "#D96B5E", isCourse: true
+        )
+
+        var payload = WidgetTimelinePayload(
+            semesterName: "大四上学期",
+            currentWeek: 15,
+            todayDateString: "2026-12-07",
+            weekSchedule: [
+                WidgetDaySchedule(
+                    id: 1, dayName: "周一", dateString: "2026-12-07",
+                    courses: [course, lateEvent, eveningEvent, earlyEvent]
+                )
+            ],
+            weekDisplayMode: "coursesOnly",
+            weekTimeRangeMode: "auto"
+        )
+
+        let coursesOnlyDays = WidgetWeekLayoutEngine.filteredDays(from: payload)
+        #expect(coursesOnlyDays[0].courses.map(\.id) == ["course_sec"])
+
+        payload.weekDisplayMode = "focusedGrid"
+        let allDays = WidgetWeekLayoutEngine.filteredDays(from: payload)
+        #expect(allDays[0].courses.map(\.id) == ["event_early", "course_sec", "event_sport", "event_late"])
+    }
+
+    @Test
+    func focusedWindowAndZeroOverlapNextLaneCeilingWorkCorrectly() {
+        let morning = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: 9 * 60 + 30)
+        #expect(morning.startMinute == 8 * 60)
+        #expect(morning.endMinute == 16 * 60)
+        #expect(morning.windowLabel == "上午–午后")
+
+        let afternoon = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: 15 * 60)
+        #expect(afternoon.startMinute == 12 * 60)
+        #expect(afternoon.endMinute == 20 * 60)
+        #expect(afternoon.windowLabel == "午后–傍晚")
+
+        let evening = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: 20 * 60 + 15)
+        #expect(evening.startMinute == 16 * 60)
+        #expect(evening.endMinute == 24 * 60)
+        #expect(evening.windowLabel == "傍晚–夜间")
+
+        let earlyMorning = WidgetCourseItem(
+            id: "e_morning", title: "早起", location: nil, teacher: nil,
+            startTime: "08:00", endTime: "08:45", startSection: 1, endSection: 1,
+            colorHex: "#8E8E93", isCourse: false
+        )
+        let review = WidgetCourseItem(
+            id: "e_review", title: "每日复盘", location: nil, teacher: nil,
+            startTime: "20:30", endTime: "20:50", startSection: 11, endSection: 11,
+            colorHex: "#D96B5E", isCourse: false
+        )
+        let sport = WidgetCourseItem(
+            id: "e_sport", title: "运动", location: nil, teacher: nil,
+            startTime: "20:50", endTime: "21:50", startSection: 11, endSection: 13,
+            colorHex: "#A5998C", isCourse: false
+        )
+
+        let blocks = WidgetWeekLayoutEngine.layoutBlocks(
+            for: [earlyMorning, review, sport],
+            range: evening,
+            filterToRange: true
+        )
+        // 08:00-08:45 is completely outside 16:00-24:00 focused window
+        #expect(blocks.map(\.id) == ["e_review", "e_sport"])
+
+        let reviewBlock = blocks.first { $0.id == "e_review" }
+        let sportBlock = blocks.first { $0.id == "e_sport" }
+        #expect(reviewBlock?.nextSameLaneStartFraction == sportBlock?.startFraction)
+        #expect(sportBlock?.nextSameLaneStartFraction == nil)
+    }
+
+    @Test
+    func timeRangeAndOverlapLaneLayoutStayBounded() {
+        let course = WidgetCourseItem(
+            id: "course_sec", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "14:30", endTime: "16:05", startSection: 5, endSection: 6,
+            colorHex: "#D96B5E", isCourse: true
+        )
+        let overlappingEvent = WidgetCourseItem(
+            id: "event_tech", title: "技术学习与实践", location: nil, teacher: nil,
+            startTime: "13:00", endTime: "15:00", startSection: 5, endSection: 5,
+            colorHex: "#A5998C", isCourse: false
+        )
+        let eveningCourse1 = WidgetCourseItem(
+            id: "course_eve1", title: "认证与访问控制", location: "A415", teacher: nil,
+            startTime: "18:30", endTime: "20:05", startSection: 9, endSection: 10,
+            colorHex: "#55949A", isCourse: true
+        )
+        let eveningCourse2 = WidgetCourseItem(
+            id: "course_eve2", title: "网络安全实验", location: "B202", teacher: nil,
+            startTime: "19:00", endTime: "20:30", startSection: 9, endSection: 11,
+            colorHex: "#5B6AD0", isCourse: true
+        )
+        let noonEvent1 = WidgetCourseItem(
+            id: "event_noon1", title: "午餐", location: nil, teacher: nil,
+            startTime: "11:30", endTime: "12:30", startSection: 4, endSection: 4,
+            colorHex: "#A5998C", isCourse: false
+        )
+        let noonEvent2 = WidgetCourseItem(
+            id: "event_noon2", title: "社团例会", location: nil, teacher: nil,
+            startTime: "12:00", endTime: "12:45", startSection: 4, endSection: 4,
+            colorHex: "#2F9E66", isCourse: false
+        )
+
+        let day = WidgetDaySchedule(
+            id: 1, dayName: "周一", dateString: "2026-12-07",
+            courses: [course, overlappingEvent, eveningCourse1, eveningCourse2, noonEvent1, noonEvent2]
+        )
+
+        let autoRange = WidgetWeekLayoutEngine.computeTimeRange(days: [day], mode: "auto")
+        #expect(autoRange.startMinute == 8 * 60)
+        #expect(autoRange.endMinute == 22 * 60)
+        #expect(autoRange.hourTicks == [8, 10, 12, 14, 16, 18, 20, 22])
+
+        let fullRange = WidgetWeekLayoutEngine.computeTimeRange(days: [day], mode: "fullDay")
+        #expect(fullRange.startMinute == 8 * 60)
+        #expect(fullRange.endMinute == 24 * 60)
+        #expect(fullRange.hourTicks == [8, 10, 12, 14, 16, 18, 20, 22, 24])
+
+        let blocks = WidgetWeekLayoutEngine.layoutBlocks(for: day.courses, range: autoRange)
+        // overlappingEvent must be suppressed by course_sec across all widths
+        #expect(!blocks.contains { $0.id == "event_tech" })
+        #expect(blocks.count == 5)
+
+        let afternoonBlock = blocks.first { $0.id == "course_sec" }
+        #expect(afternoonBlock?.laneCount == 1)
+        #expect(afternoonBlock?.laneIndex == 0)
+
+        let overlapCourseBlocks = blocks.filter { $0.id == "course_eve1" || $0.id == "course_eve2" }
+        #expect(overlapCourseBlocks.count == 2)
+        #expect(overlapCourseBlocks.allSatisfy { $0.laneCount == 2 })
+        #expect(Set(overlapCourseBlocks.map(\.laneIndex)) == Set([0, 1]))
+
+        let overlapEventBlocks = blocks.filter { $0.id == "event_noon1" || $0.id == "event_noon2" }
+        #expect(overlapEventBlocks.count == 2)
+        #expect(overlapEventBlocks.allSatisfy { $0.laneCount == 2 })
+        #expect(Set(overlapEventBlocks.map(\.laneIndex)) == Set([0, 1]))
+
+        for block in blocks {
+            #expect(block.startFraction >= 0.0)
+            #expect(block.endFraction <= 1.0)
+            #expect(block.endFraction > block.startFraction)
+        }
+    }
+
+    @Test
+    func todayTimelineSuppressesEventsOverlappingCourses() {
+        let cal = Calendar.current
+        let baseDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 14, minute: 40))!
+        let activeCourse = WidgetCourseItem(
+            id: "course_now", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "14:30", endTime: "16:05", startSection: 5, endSection: 6,
+            colorHex: "#D96B5E", isOngoing: false, isCourse: true
+        )
+        let conflictingEvent = WidgetCourseItem(
+            id: "event_conflict", title: "科研深度工作 B", location: nil, teacher: nil,
+            startTime: "15:30", endTime: "17:30", startSection: 6, endSection: 8,
+            colorHex: "#A5998C", isOngoing: false, isCourse: false
+        )
+        let clearEveningEvent = WidgetCourseItem(
+            id: "event_dinner", title: "晚餐", location: nil, teacher: nil,
+            startTime: "17:30", endTime: "18:00", startSection: 8, endSection: 8,
+            colorHex: "#D96B5E", isOngoing: false, isCourse: false
+        )
+
+        let payload = WidgetTimelinePayload(
+            semesterName: "大四上学期",
+            currentWeek: 15,
+            todayDateString: "2026-12-13",
+            todayClasses: [conflictingEvent, activeCourse, clearEveningEvent]
+        )
+
+        let recomputed = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: baseDate)
+        #expect(recomputed.todayClasses.map(\.id) == ["course_now", "event_dinner"])
+        #expect(recomputed.nextClass?.id == "course_now")
+
+        let prioritized = WidgetWeekLayoutEngine.prioritizeTodayItems(payload.todayClasses, limit: 3)
+        #expect(prioritized.visible.map(\.id) == ["course_now", "event_dinner"])
+    }
+
+    @Test
+    func recomputeLivePayloadAndTransitionDatesAdvanceSchedule() {
+        let cal = Calendar.current
+        let baseDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 14, minute: 0))!
+
+        let pastItem = WidgetCourseItem(
+            id: "c_past", title: "早课", location: "A101", teacher: nil,
+            startTime: "09:00", endTime: "10:35", startSection: 1, endSection: 2,
+            colorHex: "#5B6AD0", isOngoing: true, isCourse: true
+        )
+        let currentItem = WidgetCourseItem(
+            id: "c_now", title: "科研深度工作", location: nil, teacher: nil,
+            startTime: "13:30", endTime: "15:00", startSection: 5, endSection: 6,
+            colorHex: "#A5998C", isOngoing: false, isCourse: false
+        )
+        let upcomingItem = WidgetCourseItem(
+            id: "c_next", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "16:15", endTime: "17:50", startSection: 7, endSection: 8,
+            colorHex: "#D96B5E", isOngoing: false, isCourse: true
+        )
+
+        let payload = WidgetTimelinePayload(
+            semesterName: "大四上学期",
+            currentWeek: 15,
+            todayDateString: "2026-12-13",
+            nextClass: pastItem,
+            todayClasses: [upcomingItem, pastItem, currentItem]
+        )
+
+        let recomputed = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: baseDate)
+        #expect(recomputed.todayClasses.map(\.id) == ["c_past", "c_now", "c_next"])
+        #expect(recomputed.todayClasses[0].isOngoing == false)
+        #expect(recomputed.todayClasses[1].isOngoing == true)
+        #expect(recomputed.todayClasses[2].minutesUntilStart == 135)
+        #expect(recomputed.nextClass?.id == "c_now")
+
+        let transitions = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: baseDate, maxCount: 6)
+        #expect(transitions.count == 4) // baseDate + 15:00 + 16:15 + 17:50
+        #expect(transitions.first == baseDate)
+    }
+
+    @Test
+    func prioritizeTodayItemsSkipsFinishedMorningRoutines() {
+        let finished1 = WidgetCourseItem(
+            id: "e1", title: "早餐", location: nil, teacher: nil,
+            startTime: "08:00", endTime: "08:45", startSection: 1, endSection: 1,
+            colorHex: "#999999", isOngoing: false, minutesUntilStart: nil, isCourse: false
+        )
+        let finished2 = WidgetCourseItem(
+            id: "e2", title: "科研", location: nil, teacher: nil,
+            startTime: "09:00", endTime: "11:30", startSection: 1, endSection: 4,
+            colorHex: "#999999", isOngoing: false, minutesUntilStart: nil, isCourse: false
+        )
+        let ongoing = WidgetCourseItem(
+            id: "c1", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "14:30", endTime: "16:05", startSection: 5, endSection: 6,
+            colorHex: "#D96B5E", isOngoing: true, minutesUntilStart: nil, isCourse: true
+        )
+        let upcoming1 = WidgetCourseItem(
+            id: "e3", title: "晚餐", location: nil, teacher: nil,
+            startTime: "17:30", endTime: "18:00", startSection: 8, endSection: 8,
+            colorHex: "#999999", isOngoing: false, minutesUntilStart: 120, isCourse: false
+        )
+        let upcoming2 = WidgetCourseItem(
+            id: "e4", title: "英语学习", location: nil, teacher: nil,
+            startTime: "18:00", endTime: "19:00", startSection: 9, endSection: 9,
+            colorHex: "#999999", isOngoing: false, minutesUntilStart: 150, isCourse: false
+        )
+        let upcoming3 = WidgetCourseItem(
+            id: "e5", title: "复盘", location: nil, teacher: nil,
+            startTime: "20:30", endTime: "20:50", startSection: 11, endSection: 11,
+            colorHex: "#999999", isOngoing: false, minutesUntilStart: 300, isCourse: false
+        )
+
+        let result = WidgetWeekLayoutEngine.prioritizeTodayItems(
+            [upcoming2, finished1, ongoing, upcoming3, finished2, upcoming1],
+            limit: 3
+        )
+        #expect(result.visible.map(\.id) == ["c1", "e3", "e4"])
+        #expect(result.remainingCount == 1)
+    }
+
+    @Test
+    func compactGridTitleStripsLeadingEmojiOnlyInNarrowMode() {
+        #expect(WidgetWeekLayoutEngine.compactGridTitle("🌅 起床与早餐", stripLeadingEmoji: true) == "起床与早餐")
+        #expect(WidgetWeekLayoutEngine.compactGridTitle("🔬 科研深度工作 A", stripLeadingEmoji: true) == "科研深度工作 A")
+        #expect(WidgetWeekLayoutEngine.compactGridTitle("100分课程", stripLeadingEmoji: true) == "100分课程")
+        #expect(WidgetWeekLayoutEngine.compactGridTitle("🌅✨", stripLeadingEmoji: true) == "🌅✨")
+        #expect(WidgetWeekLayoutEngine.compactGridTitle("🌅 起床与早餐", stripLeadingEmoji: false) == "🌅 起床与早餐")
+    }
+
+    @Test
+    func narrowColumnsSuppressOverlappingEventsToProtectCourses() {
+        let course = WidgetCourseItem(
+            id: "course_sec", title: "程序分析与安全", location: "A415", teacher: nil,
+            startTime: "10:15", endTime: "11:50", startSection: 3, endSection: 4,
+            colorHex: "#D96B5E", isCourse: true
+        )
+        let overlappingEvent = WidgetCourseItem(
+            id: "event_research", title: "科研深度工作 A", location: nil, teacher: nil,
+            startTime: "09:00", endTime: "11:30", startSection: 1, endSection: 4,
+            colorHex: "#A5998C", isCourse: false
+        )
+        let afternoonEvent = WidgetCourseItem(
+            id: "event_tech", title: "技术学习与实践", location: nil, teacher: nil,
+            startTime: "13:00", endTime: "15:00", startSection: 5, endSection: 5,
+            colorHex: "#A5998C", isCourse: false
+        )
+
+        let range = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: 10 * 60)
+        let blocks = WidgetWeekLayoutEngine.layoutBlocks(
+            for: [course, overlappingEvent, afternoonEvent],
+            range: range,
+            filterToRange: true,
+            suppressOverlappingEventsInNarrowColumns: true
+        )
+
+        #expect(blocks.map(\.id) == ["course_sec", "event_tech"])
+        let courseBlock = blocks.first { $0.id == "course_sec" }
+        #expect(courseBlock?.laneCount == 1)
+        #expect(courseBlock?.laneIndex == 0)
+    }
+
+    @Test
+    func appearanceTokensBackwardsCompatibleDefaultsAndRoundTrip() throws {
+        let legacyJSON = #"{"semesterName":"2026秋","currentWeek":3,"todayDateString":"2026-09-14"}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(WidgetTimelinePayload.self, from: legacyJSON)
+        #expect(decoded.headerColorHex == "#1F1F1F")
+        #expect(decoded.cardOpacity == 0.88)
+        #expect(decoded.cardCornerRadius == 6.0)
+        #expect(decoded.showAtPrefixForRoom == true)
+
+        let custom = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 3,
+            todayDateString: "2026-09-14",
+            headerColorHex: "#3A6EA5",
+            cardOpacity: 0.78,
+            cardCornerRadius: 10.0,
+            showAtPrefixForRoom: false
+        )
+        let encoded = try JSONEncoder().encode(custom)
+        let roundTripped = try JSONDecoder().decode(WidgetTimelinePayload.self, from: encoded)
+        #expect(roundTripped.headerColorHex == "#3A6EA5")
+        #expect(roundTripped.cardOpacity == 0.78)
+        #expect(roundTripped.cardCornerRadius == 10.0)
+        #expect(roundTripped.showAtPrefixForRoom == false)
+    }
+
+    @Test
+    func macOSPackagingScriptUsesNSExtensionMainEntryPoint() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // macos
+            .deletingLastPathComponent() // apps
+            .deletingLastPathComponent() // repo root
+        let scriptURL = repoRoot.appendingPathComponent("scripts/package_macos.sh")
+        let content = try String(contentsOf: scriptURL, encoding: .utf8)
+
+        #expect(content.contains("-application-extension"))
+        #expect(content.contains("-Xlinker -e -Xlinker _NSExtensionMain"))
+    }
+}

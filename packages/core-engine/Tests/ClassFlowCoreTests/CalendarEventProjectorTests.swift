@@ -154,4 +154,90 @@ struct CalendarEventProjectorTests {
         let ex = ScheduleException(scheduleId: slot.id, originalDate: "2026-10-19", exceptionType: .room_change, targetDate: "2026-10-19", targetDayOfWeek: 1, targetStartSection: 1, targetEndSection: 2, targetClassroom: "B")
         #expect(TimelineEngine().generateOccurrences(semester: semester, courses: [course], exceptions: [ex], forWeek: 1, activeWeek: 1).count == 1)
     }
+
+    @Test("Historical fromDay skip matches full recurrence scan across frequencies and multi-day spans")
+    func historicalSkipMatchesFullScan() throws {
+        let semStartDay = try #require(FastISODate.parseDayNumber(semester.startDate))
+        let firstMonday = semStartDay - (FastISODate.weekdayISO(dayNumber: semStartDay) - 1)
+        let week10Monday = firstMonday + 9 * 7
+        let throughDay = week10Monday + 6
+
+        var configs: [CalendarEvent] = []
+        for freq in ["daily", "workdays", "weekends", "weekly", "biweekly", "monthly"] {
+            var ev = CalendarEvent(
+                semesterId: semester.id,
+                title: freq,
+                startTime: "2026-10-19T09:00:00",
+                endTime: "2026-10-19T10:00:00",
+                frequency: freq,
+                startDate: "2026-10-19",
+                endRepeatType: "never"
+            )
+            configs.append(ev)
+
+            ev.endRepeatType = "count"
+            ev.endRepeatCount = 12
+            configs.append(ev)
+        }
+        var customDays = CalendarEvent(
+            semesterId: semester.id,
+            title: "customDays",
+            startTime: "2026-10-19T14:00:00",
+            endTime: "2026-10-19T15:30:00",
+            frequency: "customDays",
+            startDate: "2026-10-19",
+            endRepeatType: "never"
+        )
+        customDays.customDaysOfWeek = [2, 4, 6]
+        configs.append(customDays)
+
+        var customWeeks = CalendarEvent(
+            semesterId: semester.id,
+            title: "customWeeks",
+            startTime: "2026-10-19T16:00:00",
+            endTime: "2026-10-19T17:00:00",
+            frequency: "customWeeks",
+            startDate: "2026-10-19",
+            endRepeatType: "never"
+        )
+        customWeeks.customWeeks = [1, 5, 10, 11]
+        customWeeks.customDaysOfWeek = [1, 3]
+        configs.append(customWeeks)
+
+        for ev in configs {
+            let fullDays = projector.occurrenceDayNumbers(
+                ev,
+                firstMondayDay: firstMonday,
+                throughDay: throughDay,
+                fromDay: nil
+            )
+            let skippedDays = projector.occurrenceDayNumbers(
+                ev,
+                firstMondayDay: firstMonday,
+                throughDay: throughDay,
+                fromDay: week10Monday
+            )
+            if ev.endRepeatType == "count" {
+                #expect(skippedDays == fullDays)
+            } else {
+                #expect(skippedDays == fullDays.filter { $0 >= week10Monday })
+            }
+        }
+
+        // Multi-day spanning recurring event (3-day span repeating weekly with no series endDate cap)
+        var multiDay = CalendarEvent(
+            semesterId: semester.id,
+            title: "Summit",
+            startTime: "2026-10-19T09:00:00",
+            endTime: "2026-10-21T18:00:00",
+            isAllDay: true,
+            frequency: "weekly",
+            startDate: "2026-10-19",
+            endDate: nil,
+            endRepeatType: "never"
+        )
+        multiDay.endRepeatType = "never"
+        let week10Items = projector.project(multiDay, semester: semester, week: 10)
+        #expect(week10Items.count == 3)
+    }
 }

@@ -15,7 +15,7 @@ if match is None:
 print(match.group(1))
 PYVERSION
 )
-BUILD_NUMBER="40"
+BUILD_NUMBER="47"
 BUNDLE_DIR="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${APP_VERSION}-macOS-arm64.dmg"
 
@@ -114,25 +114,84 @@ mkdir -p "${WIDGET_DIR}/Contents/MacOS"
 mkdir -p "${WIDGET_DIR}/Contents/Resources"
 mkdir -p /tmp/clang-cache
 
-WIDGET_SRC_DIR="${MACOS_DIR}/WidgetExtension"
+WIDGET_DATA_SRC="${MACOS_DIR}/Sources/Widgets"
+COLOR_HEX_SRC="${MACOS_DIR}/Sources/UI/Components/Color+Hex.swift"
 SDK_PATH=$(xcrun --show-sdk-path --sdk macosx)
 
 swiftc \
     -module-cache-path /tmp/clang-cache \
     -parse-as-library \
+    -application-extension \
+    -DWIDGET_EXTENSION \
     -target arm64-apple-macos15.8 \
     -sdk "${SDK_PATH}" \
     -framework WidgetKit \
     -framework SwiftUI \
     -framework AppKit \
     -framework Foundation \
+    -Xlinker -e -Xlinker _NSExtensionMain \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+    -Xlinker -rpath -Xlinker @executable_path/../../../../Frameworks \
     -O \
     -o "${WIDGET_DIR}/Contents/MacOS/ClassFlowWidgets" \
-    "${WIDGET_SRC_DIR}/WidgetData.swift" \
-    "${WIDGET_SRC_DIR}/WidgetViews.swift" \
-    "${WIDGET_SRC_DIR}/WidgetExtension.swift"
+    "${COLOR_HEX_SRC}" \
+    "${WIDGET_DATA_SRC}/ClassFlowWidgetData.swift" \
+    "${WIDGET_DATA_SRC}/WidgetSharedComponents.swift" \
+    "${WIDGET_DATA_SRC}/NextAndTodayWidgetViews.swift" \
+    "${WIDGET_DATA_SRC}/WeekOverviewWidgetView.swift" \
+    "${WIDGET_DATA_SRC}/ClassFlowWidgetExtension.swift"
 
 chmod +x "${WIDGET_DIR}/Contents/MacOS/ClassFlowWidgets"
+
+# Verify WidgetKit extension Mach-O entry point and Swift bundle metadata
+WIDGET_BIN="${WIDGET_DIR}/Contents/MacOS/ClassFlowWidgets"
+python3 - "${WIDGET_BIN}" <<'PYVERIFY'
+import re
+import subprocess
+import sys
+
+binary = sys.argv[1]
+nm_out = subprocess.check_output(["nm", "-u", binary], text=True)
+if "_NSExtensionMain" not in nm_out.splitlines():
+    raise SystemExit("ERROR: _NSExtensionMain missing from undefined symbols")
+
+otool_l = subprocess.check_output(["otool", "-l", binary], text=True)
+if "sectname __swift5_entry" not in otool_l:
+    raise SystemExit("ERROR: __swift5_entry section missing from widget binary")
+
+text_match = re.search(r"segname __TEXT\s+vmaddr\s+(0x[0-9a-fA-F]+)", otool_l)
+main_match = re.search(r"cmd LC_MAIN\s+cmdsize\s+\d+\s+entryoff\s+(\d+)", otool_l)
+if not text_match or not main_match:
+    raise SystemExit("ERROR: Failed to parse __TEXT vmaddr or LC_MAIN entryoff")
+
+text_vmaddr = int(text_match.group(1), 16)
+entry_offset = int(main_match.group(1))
+
+otool_iv = subprocess.check_output(["otool", "-Iv", binary], text=True)
+in_stubs = False
+stub_vmaddr = None
+for line in otool_iv.splitlines():
+    if line.startswith("Indirect symbols for "):
+        in_stubs = "(__TEXT,__stubs)" in line
+        continue
+    if in_stubs and line.strip().endswith("_NSExtensionMain"):
+        parts = line.split()
+        stub_vmaddr = int(parts[0], 16)
+        break
+
+if stub_vmaddr is None:
+    raise SystemExit("ERROR: _NSExtensionMain stub not found in (__TEXT,__stubs)")
+
+expected_offset = stub_vmaddr - text_vmaddr
+if entry_offset != expected_offset:
+    raise SystemExit(
+        f"ERROR: LC_MAIN entryoff ({entry_offset}) != _NSExtensionMain stub offset ({expected_offset})"
+    )
+
+print(
+    f"Verified ClassFlowWidgets Mach-O: LC_MAIN entryoff={entry_offset} matches _NSExtensionMain stub (0x{stub_vmaddr:x})"
+)
+PYVERIFY
 
 cat << EOF > "${WIDGET_DIR}/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -161,6 +220,8 @@ cat << EOF > "${WIDGET_DIR}/Contents/Info.plist"
     <array>
         <string>MacOSX</string>
     </array>
+    <key>DTPlatformName</key>
+    <string>macosx</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.8</string>
     <key>NSExtension</key>
@@ -190,14 +251,14 @@ elif [[ -d "/Applications" && -w "/Applications" ]]; then
     fi
     pluginkit -a "/Applications/ClassFlow.app/Contents/PlugIns/ClassFlowWidgets.appex" || true
     pluginkit -e use -i org.classflow.ClassFlow.ClassFlowWidgets || true
-    killall -9 chronod 2>/dev/null || true
+    killall -9 chronod NotificationCenter 2>/dev/null || true
 else
     if [[ -x "${LSREGISTER}" ]]; then
         "${LSREGISTER}" -f -R "${BUNDLE_DIR}" || true
     fi
     pluginkit -a "${BUNDLE_DIR}/Contents/PlugIns/ClassFlowWidgets.appex" || true
     pluginkit -e use -i org.classflow.ClassFlow.ClassFlowWidgets || true
-    killall -9 chronod 2>/dev/null || true
+    killall -9 chronod NotificationCenter 2>/dev/null || true
 fi
 
 # 5. Create ZIP Distribution

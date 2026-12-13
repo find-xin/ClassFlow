@@ -71,6 +71,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var syncOnStartup: Bool
     public var autoSyncInterval: String // "off", "15m", "30m", "1h", "2h", "6h"
 
+    // Desktop Widget Display Settings
+    public var widgetWeekDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
+    public var widgetWeekTimeRangeMode: String // "auto", "fullDay"
+
     public init(
         showWeekends: Bool = true,
         showNonCurrentWeekCourses: Bool = true,
@@ -129,7 +133,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
         preferredFocusMode: String = "pomodoro",
         preferredFocusMinutes: Int = 25,
         syncOnStartup: Bool = false,
-        autoSyncInterval: String = "off"
+        autoSyncInterval: String = "off",
+        widgetWeekDisplayMode: String = "smart",
+        widgetWeekTimeRangeMode: String = "auto"
     ) {
         self.showWeekends = showWeekends
         self.showNonCurrentWeekCourses = showNonCurrentWeekCourses
@@ -189,6 +195,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.preferredFocusMinutes = max(1, min(360, preferredFocusMinutes))
         self.syncOnStartup = syncOnStartup
         self.autoSyncInterval = autoSyncInterval
+        self.widgetWeekDisplayMode = widgetWeekDisplayMode
+        self.widgetWeekTimeRangeMode = widgetWeekTimeRangeMode
     }
 
     enum CodingKeys: String, CodingKey {
@@ -210,6 +218,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case notificationSoundName, enableTimeSensitiveAlerts, enableFloatingReminderHUD
         case showMenuBarCountdown, enableFloatingFocusPill, preferredFocusMode, preferredFocusMinutes
         case syncOnStartup, autoSyncInterval
+        case widgetWeekDisplayMode, widgetWeekTimeRangeMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -282,6 +291,15 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.preferredFocusMinutes = max(1, min(360, decodedMinutes))
         self.syncOnStartup = try container.decodeIfPresent(Bool.self, forKey: .syncOnStartup) ?? false
         self.autoSyncInterval = try container.decodeIfPresent(String.self, forKey: .autoSyncInterval) ?? "off"
+        let rawWidgetDisplay = try container.decodeIfPresent(String.self, forKey: .widgetWeekDisplayMode) ?? "smart"
+        switch rawWidgetDisplay {
+        case "coursesOnly", "focusedGrid", "smart":
+            self.widgetWeekDisplayMode = rawWidgetDisplay
+        default:
+            self.widgetWeekDisplayMode = "smart"
+        }
+        let rawWidgetRange = try container.decodeIfPresent(String.self, forKey: .widgetWeekTimeRangeMode) ?? "auto"
+        self.widgetWeekTimeRangeMode = (rawWidgetRange == "fullDay") ? "fullDay" : "auto"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -353,5 +371,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(preferredFocusMinutes, forKey: .preferredFocusMinutes)
         try container.encode(syncOnStartup, forKey: .syncOnStartup)
         try container.encode(autoSyncInterval, forKey: .autoSyncInterval)
+        try container.encode(widgetWeekDisplayMode, forKey: .widgetWeekDisplayMode)
+        try container.encode(widgetWeekTimeRangeMode, forKey: .widgetWeekTimeRangeMode)
     }
 }

@@ -15,6 +15,7 @@ public final class ReminderCoordinator {
     private var periodicRefreshTask: Task<Void, Never>?
     private var menuBarTickTask: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
+    private var isDisplayAwake: Bool = true
 
     public var onOpenReminder: ((ScheduledReminder) -> Void)?
     public var onSnoozeReminder: ((ScheduledReminder, Int) -> Void)?
@@ -124,24 +125,40 @@ public final class ReminderCoordinator {
         hudPresenter.dismissAll()
     }
 
+    /// Pauses the background menu bar ticker while the display is asleep/locked and resumes on wake.
+    public func setDisplayAwake(_ awake: Bool) {
+        guard isDisplayAwake != awake else { return }
+        isDisplayAwake = awake
+        if !awake {
+            menuBarTickTask?.cancel()
+            menuBarTickTask = nil
+        } else {
+            onMenuBarTick?()
+            restartMenuBarTicker()
+        }
+    }
+
     /// Restarts the menu bar ticker immediately (e.g. when starting or stopping a focus session)
     /// so cadence switches between 1s live focus mode and low-power idle sleep without delay.
     public func restartMenuBarTicker() {
         guard periodicRefreshTask != nil else { return }
         menuBarTickTask?.cancel()
+        menuBarTickTask = nil
+        guard isDisplayAwake else { return }
         startMenuBarLoop()
     }
 
     private func startMenuBarLoop() {
+        guard isDisplayAwake else { return }
         menuBarTickTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                guard let self, let sleepDuration = self.nextMenuBarSleepSeconds?(Date()) else {
+                guard let self, self.isDisplayAwake, let sleepDuration = self.nextMenuBarSleepSeconds?(Date()) else {
                     break
                 }
                 let clamped = max(1.0, min(21600.0, sleepDuration))
                 let tolerance = clamped >= 300 ? min(300.0, clamped * 0.05) : (clamped >= 55 ? 2.0 : (clamped <= 2.0 ? 0.1 : 0.5))
                 try? await Task.sleep(for: .seconds(clamped), tolerance: .seconds(tolerance))
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, self.isDisplayAwake else { break }
                 self.onMenuBarTick?()
             }
         }

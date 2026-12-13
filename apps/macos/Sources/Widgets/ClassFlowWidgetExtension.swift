@@ -21,34 +21,141 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
     }
 
     public func placeholder(in context: Context) -> ClassFlowWidgetEntry {
-        ClassFlowWidgetEntry(date: Date(), payload: makeSamplePayload())
+        ClassFlowWidgetEntry(date: Date(), payload: Self.makePreviewPayload())
     }
 
     public func getSnapshot(in context: Context, completion: @escaping (ClassFlowWidgetEntry) -> Void) {
         let payload = dataStore.load()
-        completion(ClassFlowWidgetEntry(date: Date(), payload: payload.todayDateString.isEmpty ? makeSamplePayload() : payload))
+        let now = Date()
+        let resolvedPayload: WidgetTimelinePayload
+        if payload.todayDateString.isEmpty {
+            resolvedPayload = context.isPreview ? Self.makePreviewPayload() : Self.makeEmptyPayload()
+        } else {
+            resolvedPayload = context.isPreview ? payload : WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
+        }
+        completion(ClassFlowWidgetEntry(date: now, payload: resolvedPayload))
     }
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<ClassFlowWidgetEntry>) -> Void) {
         let payload = dataStore.load()
-        let currentEntry = ClassFlowWidgetEntry(
-            date: Date(),
-            payload: payload.todayDateString.isEmpty ? makeSamplePayload() : payload
-        )
+        let now = Date()
 
-        // Refresh every 15 minutes or at next class start time
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date()
-        let timeline = Timeline(entries: [currentEntry], policy: .after(nextUpdate))
-        completion(timeline)
+        if payload.todayDateString.isEmpty {
+            let emptyEntry = ClassFlowWidgetEntry(date: now, payload: Self.makeEmptyPayload())
+            let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
+            completion(Timeline(entries: [emptyEntry], policy: .after(nextUpdate)))
+            return
+        }
+
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: now, maxCount: 6)
+        let entries = dates.map { entryDate in
+            ClassFlowWidgetEntry(
+                date: entryDate,
+                payload: WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: entryDate)
+            )
+        }
+
+        let fallbackNext = Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
+        let refreshAnchor = max(fallbackNext, (dates.last ?? now).addingTimeInterval(60))
+        completion(Timeline(entries: entries, policy: .after(refreshAnchor)))
     }
 
-    private func makeSamplePayload() -> WidgetTimelinePayload {
+    public static func makeEmptyPayload() -> WidgetTimelinePayload {
         WidgetTimelinePayload(
             semesterName: "",
             currentWeek: 1,
             todayDateString: "",
             nextClass: nil,
-            todayClasses: []
+            todayClasses: [],
+            weekSchedule: []
+        )
+    }
+
+    public static func makePreviewPayload() -> WidgetTimelinePayload {
+        let mathCourse = WidgetCourseItem(
+            id: "preview_math",
+            title: "高等数学",
+            location: "三教 204",
+            teacher: "李教授",
+            startTime: "08:30",
+            endTime: "10:05",
+            startSection: 1,
+            endSection: 2,
+            colorHex: "#5B6AD0",
+            isOngoing: false,
+            minutesUntilStart: 25
+        )
+        let osCourse = WidgetCourseItem(
+            id: "preview_os",
+            title: "操作系统",
+            location: "信工楼 302",
+            teacher: "王老师",
+            startTime: "10:25",
+            endTime: "12:00",
+            startSection: 3,
+            endSection: 4,
+            colorHex: "#2F9E66"
+        )
+        let aiCourse = WidgetCourseItem(
+            id: "preview_ai",
+            title: "机器学习",
+            location: "科研楼 B105",
+            teacher: "陈副教授",
+            startTime: "14:00",
+            endTime: "15:35",
+            startSection: 6,
+            endSection: 7,
+            colorHex: "#E07A35"
+        )
+        let netCourse = WidgetCourseItem(
+            id: "preview_net",
+            title: "计算机网络",
+            location: "计科楼 401",
+            teacher: "张教授",
+            startTime: "10:25",
+            endTime: "12:00",
+            startSection: 3,
+            endSection: 4,
+            colorHex: "#3C8CE7"
+        )
+        let dbCourse = WidgetCourseItem(
+            id: "preview_db",
+            title: "数据库系统",
+            location: "二教 108",
+            teacher: "赵老师",
+            startTime: "14:00",
+            endTime: "15:35",
+            startSection: 6,
+            endSection: 7,
+            colorHex: "#9B5DE5"
+        )
+        let seCourse = WidgetCourseItem(
+            id: "preview_se",
+            title: "软件工程",
+            location: "信工楼 201",
+            teacher: "周老师",
+            startTime: "08:30",
+            endTime: "10:05",
+            startSection: 1,
+            endSection: 2,
+            colorHex: "#E66C8C"
+        )
+
+        return WidgetTimelinePayload(
+            semesterName: "2026年秋季学期",
+            currentWeek: 6,
+            todayDateString: "2026-10-12",
+            nextClass: mathCourse,
+            todayClasses: [mathCourse, osCourse, aiCourse],
+            weekSchedule: [
+                WidgetDaySchedule(id: 1, dayName: "周一", dateString: "2026-10-12", courses: [mathCourse, osCourse, aiCourse]),
+                WidgetDaySchedule(id: 2, dayName: "周二", dateString: "2026-10-13", courses: [netCourse, dbCourse]),
+                WidgetDaySchedule(id: 3, dayName: "周三", dateString: "2026-10-14", courses: [seCourse, aiCourse]),
+                WidgetDaySchedule(id: 4, dayName: "周四", dateString: "2026-10-15", courses: [mathCourse, netCourse]),
+                WidgetDaySchedule(id: 5, dayName: "周五", dateString: "2026-10-16", courses: [osCourse, dbCourse]),
+                WidgetDaySchedule(id: 6, dayName: "周六", dateString: "2026-10-17", courses: []),
+                WidgetDaySchedule(id: 7, dayName: "周日", dateString: "2026-10-18", courses: [])
+            ]
         )
     }
 }
@@ -102,6 +209,9 @@ public struct WeekOverviewWidget: Widget {
 }
 
 /// WidgetBundle registering ClassFlow desktop widgets with macOS.
+#if WIDGET_EXTENSION
+@main
+#endif
 public struct ClassFlowWidgetBundle: WidgetBundle {
     public init() {}
 

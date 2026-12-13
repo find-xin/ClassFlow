@@ -8,10 +8,6 @@ public struct SectionTimeEditSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var sections: [EditableSection] = []
-    @State private var autoStartHour: Int = 8
-    @State private var autoStartMinute: Int = 30
-    @State private var classDurationMinutes: Int = 45
-    @State private var breakDurationMinutes: Int = 10
 
     public struct EditableSection: Identifiable {
         public let id: UUID = UUID()

@@ -208,7 +208,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
 
         if let dt = try? container.decode(Date.self, forKey: .createdAt) {
             self.createdAt = dt
-        } else if let strDt = try? container.decode(String.self, forKey: .createdAt), let parsed = ISO8601DateFormatter().date(from: strDt) {
+        } else if let strDt = try? container.decode(String.self, forKey: .createdAt), let parsed = FastISODate.parseISO8601(strDt) {
             self.createdAt = parsed
         } else {
             self.createdAt = Date()
@@ -216,7 +216,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
 
         if let dt = try? container.decode(Date.self, forKey: .completedAt) {
             self.completedAt = dt
-        } else if let strDt = try? container.decode(String.self, forKey: .completedAt), let parsed = ISO8601DateFormatter().date(from: strDt) {
+        } else if let strDt = try? container.decode(String.self, forKey: .completedAt), let parsed = FastISODate.parseISO8601(strDt) {
             self.completedAt = parsed
         } else {
             self.completedAt = nil
@@ -323,10 +323,9 @@ public struct PomodoroRecord: Identifiable, Codable, Sendable, Equatable {
         if let dt = try? container.decode(Date.self, forKey: .completedAt) {
             self.completedAt = dt
         } else if let strDt = try? container.decode(String.self, forKey: .completedAt) {
-            let iso = ISO8601DateFormatter()
-            let customDf = DateFormatter()
-            customDf.dateFormat = "yyyy-MM-dd HH:mm"
-            self.completedAt = iso.date(from: strDt) ?? customDf.date(from: strDt) ?? Date()
+            self.completedAt = FastISODate.parseISO8601(strDt)
+                ?? FastISODate.parseDate(strDt, format: "yyyy-MM-dd HH:mm")
+                ?? Date()
         } else {
             self.completedAt = Date()
         }

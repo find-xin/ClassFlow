@@ -1,48 +1,70 @@
-# ClassFlow macOS Project Architecture Specification
+# ClassFlow macOS Client Architecture & Maintenance Overview
 
-**Minimum Deployment Target**: macOS 15.8 (Sequoia)  
+**Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
-**UI Paradigm**: SwiftUI 6 + AppKit
+**UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
+**Current Release Build**: v1.2.0 Build 47
+
+> Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
 ---
 
 ## Directory & Module Layout
 
-```
+```text
 apps/macos/
-├── ClassFlow.xcodeproj / Package.swift   # Project definition
+├── Package.swift
 ├── Sources/
 │   ├── App/
-│   │   ├── ClassFlowApp.swift            # App entry point (@main)
-│   │   ├── AppDelegate.swift             # AppKit lifecycle & window delegates
-│   │   └── MenuBarExtraController.swift  # Menu bar companion view
+│   │   ├── MainEntry.swift                        # SwiftUI @main / `--mcp` / `--export-showcase` router
+│   │   ├── ClassFlowApp.swift                     # AppDelegate lifecycle, MenuBarExtra, single-window & Settings scene
+│   │   ├── AppState.swift                         # Observable state store, domain fingerprints, CoalescingDatabaseWriter
+│   │   ├── AppState+Automation.swift              # Local MCP mailbox dispatch & distributed observers
+│   │   ├── AppState+CloudSync.swift               # S3 / WebDAV delta sync, Low Power Mode timer throttling
+│   │   ├── AppState+Focus.swift                   # App-level focus lifecycle & fast-path completion notification
+│   │   ├── AppState+NotificationsAndWindows.swift # Display sleep/wake & visibility gating, off-main rebuild
+│   │   ├── AppState+Timetable.swift               # Week occurrence cache, day-level menu bar cache, schedule edits
+│   │   ├── AppState+WidgetsAndIO.swift            # Async widget snapshot updates, `.classflow` / ICS / JSON import-export
+│   │   ├── MenuBarTimelinePolicy.swift            # `DayMaterializedSchedule` + O(N) `partition`
+│   │   ├── MenuBarExtraController.swift           # Menu bar companion popover
+│   │   └── Showcase*.swift                        # Isolated `--export-showcase` fixtures, catalog & renderer (48 screens)
+│   ├── Calendar/                                  # EventKit sync & historical cancellation cleanup
+│   ├── MCP/                                       # 30-tool stdio MCP server & desktop IPC bridge
+│   ├── Notifications/                             # UserNotifications scheduler, non-focus HUDs & focus pill
+│   ├── Storage/                                   # Atomic `LocalDatabase` JSON persistence & macOS Keychain
+│   ├── Tunnel/                                    # Secure MCP Tunnel process monitor, shared URLSession & backoff
 │   ├── UI/
-│   │   ├── MainWindow/
-│   │   │   ├── MainWindowToolbar.swift   # Top toolbar (semester, week nav, action buttons)
-│   │   │   ├── TimetableGridView.swift   # 7-column timetable canvas
-│   │   │   ├── SectionAxisView.swift     # Left section time index
-│   │   │   └── CourseCardView.swift      # Frosted glass card with custom color
-│   │   ├── CourseDetail/
-│   │   │   ├── CoursePopoverView.swift   # Non-modal course inspection popover
-│   │   │   └── CourseEditSheet.swift     # Course editor with scope selection
-│   │   └── Settings/
-│   │       ├── SettingsView.swift        # Native macOS Settings tabs
-│   │       ├── TimetableSettingsTab.swift
-│   │       ├── SyncSettingsTab.swift
-│   │       └── AppearanceSettingsTab.swift
-│   ├── Services/
-│   │   ├── macOSKeychainService.swift    # Secure credential storage via SecItem
-│   │   ├── EventKitSyncService.swift     # System Calendar integration
-│   │   └── NotificationScheduler.swift   # UserNotifications integration
-│   └── Adapters/
-│       └── SQLiteDriver.swift            # Local SQLite database driver
-└── Tests/
-    └── TimetableViewModelTests.swift     # Native UI / State unit tests
+│   │   ├── Components/                            # `ClassFlowDesignSystem`, `Color+Hex`, `WallpaperBackgroundView`
+│   │   ├── CourseDetail/                          # `CoursePopoverView`, `CourseAddSheet`, `CourseEditSheet`, etc.
+│   │   ├── MainWindow/                            # `MainWindowView`, `TimetableLayoutEngine`, `TimetableGridView`,
+│   │   │                                          # `TimetableGridSubViews`, `CourseCardView`, `TodayAgendaTimelineView`,
+│   │   │                                          # `StudyFocusView`, `StudyFocusSubviews`, `PomodoroStatistics*`,
+│   │   │                                          # `WakeUpHeaderView`, `WakeUpTabBar`
+│   │   └── Settings/                              # `SettingsView` (`530×530`) & 6 category tabs
+│   ├── Utilities/
+│   │   ├── SharedFormatters.swift                 # Lock-guarded cached formatters & clock helpers
+│   │   └── ScheduleImportHelper.swift             # Unified `NSOpenPanel` `.classflow` / ICS importer
+│   └── Widgets/                                   # Single source of truth for in-app previews & `.appex` extension
+│       ├── ClassFlowWidgetData.swift
+│       ├── ClassFlowWidgetExtension.swift         # `#if WIDGET_EXTENSION` `@main` WidgetBundle
+│       ├── WidgetSharedComponents.swift
+│       ├── NextAndTodayWidgetViews.swift
+│       └── WeekOverviewWidgetView.swift
+└── Tests/                                         # Swift Testing suite (165 tests)
 ```
 
 ---
 
-## Build & Tooling Requirements
-- **Compiler**: Apple Swift 6.1+
-- **Build Tool**: Swift Package Manager / Xcode 16+
-- **Packaging**: Universal binary (arm64 + x86_64), hardened runtime with sandboxing and Keychain entitlement.
+## Build, Test & Packaging
+
+```bash
+# Run unit tests (Swift Testing)
+CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
+swift test --disable-sandbox --package-path packages/core-engine
+
+CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
+swift test --disable-sandbox --package-path apps/macos
+
+# Build & sign ClassFlow.app + embedded ClassFlowWidgets.appex + DMG/ZIP in dist/
+CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh
+```

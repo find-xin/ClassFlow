@@ -120,35 +120,30 @@ public struct SyncSettingsTab: View {
             }
 
             Section("多端同步") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("状态")
-                            .font(.system(size: 13, weight: .medium))
-                        Text(syncStatusMessage ?? "就绪")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                HStack(spacing: 8) {
+                    Text(syncStatusMessage ?? "就绪")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+
+                    Spacer(minLength: 6)
+
+                    if isSyncing || isForcePulling {
+                        ProgressView()
+                            .controlSize(.small)
                     }
 
-                    Spacer()
-
-                    HStack(spacing: 8) {
-                        if isSyncing || isForcePulling {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-
-                        Button("从云端覆盖本地") {
-                            showForcePullConfirm = true
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(isSyncing || isForcePulling || !isConfigInputReady)
-
-                        Button("立即双向同步") {
-                            triggerSync()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+                    Button("覆盖本地") {
+                        showForcePullConfirm = true
                     }
+                    .buttonStyle(.bordered)
+                    .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+
+                    Button("立即双向同步") {
+                        triggerSync()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isSyncing || isForcePulling || !isConfigInputReady)
                 }
             }
         }

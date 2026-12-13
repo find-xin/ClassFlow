@@ -111,15 +111,21 @@ public final class FocusFloatingHUDController {
     }
 
     public func hide() {
-        guard panel?.isVisible == true || store.session != nil || store.targetMinutes != nil || dragStartMouseLocation != nil else {
+        guard panel != nil || store.session != nil || store.targetMinutes != nil || dragStartMouseLocation != nil else {
             return
         }
         dragStartMouseLocation = nil
         dragStartWindowOrigin = nil
-        // Clear session while hidden so TimelineView stops waking at 1Hz off-screen.
+        // Clear session and tear down the NSPanel/NSHostingView so WindowServer backing stores
+        // and 1Hz TimelineViews are completely released while hidden.
         store.session = nil
         store.targetMinutes = nil
-        panel?.orderOut(nil)
+        if let existingPanel = panel {
+            existingPanel.orderOut(nil)
+            existingPanel.contentView = nil
+            existingPanel.close()
+            panel = nil
+        }
     }
 
     private func showOrRefresh() {
@@ -303,13 +309,7 @@ private struct FocusMiniPillView: View {
     var body: some View {
         Group {
             if let session = store.session {
-                if session.pausedAt == nil {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        pillBody(session: session, now: context.date)
-                    }
-                } else {
-                    pillBody(session: session, now: Date())
-                }
+                pillShell(session: session)
             } else {
                 Color.clear
             }
@@ -320,18 +320,14 @@ private struct FocusMiniPillView: View {
         )
     }
 
-    private func pillBody(session: FocusSession, now: Date) -> some View {
+    private func pillShell(session: FocusSession) -> some View {
         let isPaused = session.pausedAt != nil
         let isCountUp = session.mode == .countUp
-        let primaryClock = FocusSession.formatClock(
-            isCountUp ? session.elapsedSeconds(at: now) : session.remainingSeconds(at: now)
-        )
-        let progress = min(1.0, max(0.0, session.progress(at: now)))
         let accent: Color = isPaused ? .orange : (isCountUp ? Color(hex: "#56A3A6") : Color.accentColor)
 
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
-                // Drag handle + live clock info (drag >= 5pt repositions the pill; tap opens Study)
+                // Drag handle + live clock info (only clock digits & progress bar tick at 1Hz)
                 HStack(spacing: 7) {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 10, weight: .semibold))
@@ -342,32 +338,11 @@ private struct FocusMiniPillView: View {
                         .fill(accent)
                         .frame(width: 8, height: 8)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Text(primaryClock)
-                                .font(.system(size: 15, weight: .bold, design: .monospaced))
-                                .monospacedDigit()
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-
-                            Text(isPaused ? "已暂停" : (isCountUp ? "正向" : "剩余"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(accent)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(accent.opacity(0.14))
-                                .clipShape(Capsule())
-                        }
-
-                        Text(secondaryLine(session: session, now: now))
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+                    FocusMiniPillClockReadout(
+                        session: session,
+                        targetMinutes: store.targetMinutes,
+                        accent: accent
+                    )
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -380,7 +355,7 @@ private struct FocusMiniPillView: View {
                 )
                 .help("拖动移动位置 · 点击打开专注页面")
 
-                // Action buttons kept in a dedicated non-draggable group with high layout priority
+                // Action buttons kept static outside the 1Hz TimelineView
                 HStack(spacing: 5) {
                     pillActionButton(
                         systemName: isPaused ? "play.fill" : "pause.fill",
@@ -408,14 +383,7 @@ private struct FocusMiniPillView: View {
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Bottom slim progress track without GeometryReader to avoid height drift
-            ZStack(alignment: .leading) {
-                Rectangle().fill(Color.primary.opacity(0.08))
-                Rectangle()
-                    .fill(accent)
-                    .scaleEffect(x: isCountUp ? 1.0 : max(0.001, CGFloat(progress)), y: 1, anchor: .leading)
-            }
-            .frame(height: 3)
+            FocusMiniPillProgressTrack(session: session, accent: accent)
         }
         .frame(
             width: FocusFloatingHUDController.pillWidth,
@@ -427,17 +395,6 @@ private struct FocusMiniPillView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(accent.opacity(0.28), lineWidth: 1)
         )
-    }
-
-    private func secondaryLine(session: FocusSession, now: Date) -> String {
-        let elapsed = FocusSession.formatCompactDuration(session.elapsedSeconds(at: now))
-        if session.mode == .countUp {
-            if let target = store.targetMinutes, target > 0 {
-                return "\(session.title) · 目标 \(target)m"
-            }
-            return session.title
-        }
-        return "已专注 \(elapsed) · \(session.title)"
     }
 
     private func pillActionButton(systemName: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
@@ -452,5 +409,92 @@ private struct FocusMiniPillView: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+private struct FocusMiniPillClockReadout: View {
+    let session: FocusSession
+    let targetMinutes: Int?
+    let accent: Color
+
+    var body: some View {
+        if session.pausedAt == nil {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                content(now: context.date)
+            }
+        } else {
+            content(now: Date())
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        let isPaused = session.pausedAt != nil
+        let isCountUp = session.mode == .countUp
+        let primaryClock = FocusSession.formatClock(
+            isCountUp ? session.elapsedSeconds(at: now) : session.remainingSeconds(at: now)
+        )
+        let secondaryText: String = {
+            let elapsed = FocusSession.formatCompactDuration(session.elapsedSeconds(at: now))
+            if isCountUp {
+                if let target = targetMinutes, target > 0 {
+                    return "\(session.title) · 目标 \(target)m"
+                }
+                return session.title
+            }
+            return "已专注 \(elapsed) · \(session.title)"
+        }()
+
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Text(primaryClock)
+                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Text(isPaused ? "已暂停" : (isCountUp ? "正向" : "剩余"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(accent.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+
+            Text(secondaryText)
+                .font(.system(size: 10.5))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+}
+
+private struct FocusMiniPillProgressTrack: View {
+    let session: FocusSession
+    let accent: Color
+
+    var body: some View {
+        if session.mode == .countUp || session.pausedAt != nil {
+            track(progress: session.mode == .countUp ? 1.0 : session.progress(at: Date()))
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                track(progress: session.progress(at: context.date))
+            }
+        }
+    }
+
+    private func track(progress: Double) -> some View {
+        let clamped = min(1.0, max(0.0, progress))
+        return ZStack(alignment: .leading) {
+            Rectangle().fill(Color.primary.opacity(0.08))
+            Rectangle()
+                .fill(accent)
+                .scaleEffect(x: max(0.001, CGFloat(clamped)), y: 1, anchor: .leading)
+        }
+        .frame(height: 3)
     }
 }

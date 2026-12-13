@@ -2,12 +2,38 @@ import SwiftUI
 import AppKit
 import ImageIO
 
+private struct DecodedWallpaper: @unchecked Sendable {
+    let image: NSImage
+    let costBytes: Int
+}
+
 @MainActor
 final class WallpaperImageCache {
     static let shared = WallpaperImageCache()
     private let cache = NSCache<NSString, NSImage>()
+    nonisolated(unsafe) private var pressureSource: DispatchSourceMemoryPressure?
 
-    init() { cache.countLimit = 1 }
+    init() {
+        cache.countLimit = 1
+        cache.totalCostLimit = 24 * 1024 * 1024
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            self?.clearCache()
+        }
+        source.resume()
+        pressureSource = source
+    }
+
+    deinit {
+        pressureSource?.cancel()
+        pressureSource = nil
+    }
+
+    func cachedImage(for path: String, maxPixelSize: Int = 4096) -> NSImage? {
+        let clampedMax = max(512, min(4096, maxPixelSize))
+        let key = "\(path)#\(clampedMax)" as NSString
+        return cache.object(forKey: key)
+    }
 
     func image(for path: String, maxPixelSize: Int = 4096) -> NSImage? {
         let clampedMax = max(512, min(4096, maxPixelSize))
@@ -15,27 +41,51 @@ final class WallpaperImageCache {
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        // Decode a display-sized image directly, without retaining the full-resolution bitmap.
+        guard let decoded = Self.decodeBitmap(path: path, maxPixelSize: clampedMax) else {
+            return nil
+        }
+        cache.setObject(decoded.image, forKey: key, cost: decoded.costBytes)
+        return decoded.image
+    }
+
+    func loadImageAsync(for path: String, maxPixelSize: Int = 4096) async -> NSImage? {
+        let clampedMax = max(512, min(4096, maxPixelSize))
+        if let cached = cachedImage(for: path, maxPixelSize: clampedMax) {
+            return cached
+        }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            Self.decodeBitmap(path: path, maxPixelSize: clampedMax)
+        }.value
+        guard let decoded else { return nil }
+        let key = "\(path)#\(clampedMax)" as NSString
+        cache.setObject(decoded.image, forKey: key, cost: decoded.costBytes)
+        return decoded.image
+    }
+
+    private nonisolated static func decodeBitmap(path: String, maxPixelSize: Int) -> DecodedWallpaper? {
+        // Decode a display-sized image directly without retaining the full-resolution bitmap.
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         let thumbnailOptions = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: clampedMax,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
             kCGImageSourceShouldCacheImmediately: true
         ] as CFDictionary
-        let img: NSImage
         if let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, sourceOptions),
            let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) {
-            img = NSImage(cgImage: pixels, size: .zero)
-        } else if let original = NSImage(contentsOfFile: path) {
-            // Retain support for formats that only AppKit can read.
-            img = original
-        } else {
-            return nil
+            let img = NSImage(cgImage: pixels, size: .zero)
+            let cost = max(1, pixels.width * pixels.height * 4)
+            return DecodedWallpaper(image: img, costBytes: cost)
         }
-        cache.setObject(img, forKey: key)
-        return img
+        if let original = NSImage(contentsOfFile: path) {
+            // Retain support for formats that only AppKit can read.
+            let rep = original.representations.first
+            let cost = max(1, (rep?.pixelsWide ?? Int(original.size.width)) * (rep?.pixelsHigh ?? Int(original.size.height)) * 4)
+            return DecodedWallpaper(image: original, costBytes: cost)
+        }
+        return nil
     }
+
     func clearCache() {
         cache.removeAllObjects()
     }
@@ -51,6 +101,8 @@ public struct WallpaperBackgroundView: View, Equatable {
     private let themeMode: String
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var asyncDecodedImage: NSImage? = nil
+    @State private var asyncDecodedPath: String? = nil
 
     public init(settings: AppSettings) {
         self.usePureColorBackground = settings.usePureColorBackground
@@ -78,12 +130,25 @@ public struct WallpaperBackgroundView: View, Equatable {
         return max(1280, min(2048, longest))
     }
 
+    private var resolvedCustomImage: NSImage? {
+        guard !usePureColorBackground, let customPath = customBackgroundPath else { return nil }
+        if let cached = WallpaperImageCache.shared.cachedImage(for: customPath, maxPixelSize: Self.displayMaxPixelSize) {
+            return cached
+        }
+        if asyncDecodedPath == customPath, let asyncDecodedImage {
+            return asyncDecodedImage
+        }
+        if ProcessInfo.processInfo.arguments.contains("--export-showcase") {
+            return WallpaperImageCache.shared.image(for: customPath, maxPixelSize: Self.displayMaxPixelSize)
+        }
+        return nil
+    }
+
     public var body: some View {
         Group {
             if usePureColorBackground {
                 isDarkMode ? Color(hex: "#0E1117") : Color(nsColor: .windowBackgroundColor)
-            } else if let customPath = customBackgroundPath,
-                      let nsImage = WallpaperImageCache.shared.image(for: customPath, maxPixelSize: Self.displayMaxPixelSize) {
+            } else if let nsImage = resolvedCustomImage {
                 Color.clear
                     .overlay(
                         Image(nsImage: nsImage)
@@ -97,21 +162,31 @@ public struct WallpaperBackgroundView: View, Equatable {
             }
         }
         .ignoresSafeArea()
-        .onAppear {
-            clearWallpaperCacheIfUnused()
+        .task(id: customBackgroundPath) {
+            await refreshCustomWallpaper()
         }
-        .onChange(of: customBackgroundPath) { _, _ in
-            clearWallpaperCacheIfUnused()
-        }
-        .onChange(of: usePureColorBackground) { _, _ in
-            clearWallpaperCacheIfUnused()
+        .onChange(of: usePureColorBackground) { _, pure in
+            if pure {
+                asyncDecodedImage = nil
+                asyncDecodedPath = nil
+                WallpaperImageCache.shared.clearCache()
+            } else {
+                Task { await refreshCustomWallpaper() }
+            }
         }
     }
 
-    private func clearWallpaperCacheIfUnused() {
-        if usePureColorBackground || customBackgroundPath == nil {
+    private func refreshCustomWallpaper() async {
+        guard !usePureColorBackground, let path = customBackgroundPath, !path.isEmpty else {
+            asyncDecodedImage = nil
+            asyncDecodedPath = nil
             WallpaperImageCache.shared.clearCache()
+            return
         }
+        let img = await WallpaperImageCache.shared.loadImageAsync(for: path, maxPixelSize: Self.displayMaxPixelSize)
+        guard !Task.isCancelled else { return }
+        asyncDecodedPath = path
+        asyncDecodedImage = img
     }
 
     @ViewBuilder

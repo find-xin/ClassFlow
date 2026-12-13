@@ -1,0 +1,161 @@
+# ClassFlow macOS 维护与架构开发手册
+
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 47 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+
+- 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
+- 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
+- 核心共享包：`packages/core-engine`（`ClassFlowCore`）
+
+---
+
+## 1. 目录与模块映射
+
+```text
+apps/macos/
+├── Package.swift
+├── Sources/
+│   ├── App/
+│   │   ├── MainEntry.swift                       # SwiftUI 入口与 `--export-showcase` / `--mcp` CLI 模式分发
+│   │   ├── ClassFlowApp.swift                    # AppDelegate 生命周期、MenuBarExtra、单实例主窗与原生 Settings 窗
+│   │   ├── AppState.swift                        # @Observable 状态容器、指纹计算、CoalescingDatabaseWriter 与 deinit 清理
+│   │   ├── AppState+Automation.swift             # 本地 MCP 邮箱分发器与分布式通知同步
+│   │   ├── AppState+CloudSync.swift              # S3 / WebDAV 增量云同步、Low Power Mode 降频、密钥联动
+│   │   ├── AppState+Focus.swift                  # App 级专注生命周期、单次提醒快路径 (syncFocusCompletionNotification)
+│   │   ├── AppState+NotificationsAndWindows.swift# 主窗可见性与显示休眠/唤醒门控、后台通知重构、Settings 窗唤醒
+│   │   ├── AppState+Timetable.swift              # 当前周发生项缓存、天级菜单栏缓存、调课/停课事务
+│   │   ├── AppState+WidgetsAndIO.swift           # 小组件快照异步写盘、.classflow / ICS / 教务 JSON 导入导出
+│   │   ├── MenuBarTimelinePolicy.swift           # DayMaterializedSchedule + O(N) partition 纯函数切片
+│   │   ├── MenuBarExtraController.swift          # 菜单栏伴侣视图与倒计时摘要
+│   │   ├── ShowcaseExporter.swift                # 无头 `--export-showcase` 渲染协调器与 README 生成
+│   │   ├── ShowcaseDemoFixtures.swift            # 隔离沙箱演示数据源（零用户数据侵入）
+│   │   └── ShowcaseCatalog.swift                 # 全应用截图目录与尺寸规格
+│   ├── Calendar/                                 # EventKit 系统日历读写与取消清理维护
+│   ├── MCP/                                      # stdio JSON-RPC 2.0 MCP Server (30 项工具) 与 Desktop Bridge
+│   ├── Notifications/                            # UserNotifications 调度、非抢焦点 HUD 与悬浮专注胶囊
+│   ├── Storage/                                  # LocalDatabase 原子 JSON 持久化、Keychain、SyncTombstone
+│   ├── Tunnel/                                   # Secure MCP Tunnel 子进程管理、共享 ephemeral URLSession 与指数退避
+│   ├── UI/
+│   │   ├── Components/                           # ClassFlowDesignSystem、Color+Hex、WallpaperBackgroundView（24MB 限额）
+│   │   ├── CourseDetail/                         # CoursePopoverView、CourseAddSheet、CourseEditSheet 等详情与编辑弹层
+│   │   ├── MainWindow/                           # MainWindowView、TimetableLayoutEngine、TimetableGridView、TimetableGridSubViews、
+│   │   │                                         # CourseCardView、TodayAgendaTimelineView、StudyFocusView、StudyFocusSubviews、
+│   │   │                                         # PomodoroStatisticsView、PomodoroStatisticsCharts、WakeUpHeaderView、WakeUpTabBar
+│   │   └── Settings/                             # SettingsView (530×530)、AISettingsTab、CalendarSettingsTab、
+│   │                                             # NotificationSettingsTab、SyncSettingsTab、WidgetSettingsTab 等
+│   ├── Utilities/
+│   │   ├── SharedFormatters.swift                # 线程安全 DateFormatter/ISO8601DateFormatter 静态缓存与时钟解析
+│   │   └── ScheduleImportHelper.swift            # 统一 NSOpenPanel 文件选择与 .classflow / ICS 导入触发器
+│   └── Widgets/                                  # 主 App 预览与 ClassFlowWidgets.appex 共用的唯一真源
+│       ├── ClassFlowWidgetData.swift             # App Group `widget_data.json` 读写与异步落盘工具
+│       ├── ClassFlowWidgetExtension.swift        # TimelineProvider 与 WidgetBundle（`#if WIDGET_EXTENSION` 标记 @main）
+│       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
+│       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图
+│       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图与 Canvas 网格小组件
+└── Tests/                                        # Swift Testing 套件（165 项自动化测试）
+```
+
+> 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
+
+---
+
+## 2. 编译与测试
+
+当前环境使用 Xcode Command Line Tools，单元测试全部基于 **Swift Testing**（`import Testing`，不使用 `XCTest`）。
+
+```bash
+# 核心业务包测试（80 项）
+CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
+SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
+swift test --disable-sandbox --package-path packages/core-engine
+
+# macOS 客户端与扩展测试（165 项）
+CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
+SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
+swift test --disable-sandbox --package-path apps/macos
+```
+
+### Swift 6 Strict Concurrency 约定
+- `@Observable` 类的全部存储属性必须声明在 `AppState.swift` 主类体中；按领域拆分的 `AppState+*.swift` 文件仅承载计算属性与方法扩展。
+- 非 `Sendable` 锁保护的静态格式化器（如 `ISO8601DateFormatter`、`NSObjectProtocol` 观察者令牌）使用 `nonisolated(unsafe)` 配合 `NSLock` 或 `deinit` 显式回收。
+- 后台图像解码使用可 `Sendable` 封装结构跨越并发边界返回至 `@MainActor`。
+
+---
+
+## 3. 打包、`ClassFlowWidgets.appex` 与校验
+
+`scripts/package_macos.sh` 从 `packages/core-engine/Sources/ClassFlowCore/ClassFlowVersion.swift` 读取语义版本号（`1.2.0`），结合脚本内置 `BUILD_NUMBER` 构建包含嵌入式 WidgetKit 扩展的签名包与 DMG 镜像。
+
+```bash
+# 安全打包到 dist/（绝不覆盖 /Applications/ClassFlow.app）
+CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh
+```
+
+### 扩展单源编译机制
+- `Package.swift` 中主目标编译 `Sources/Widgets/`（不定义 `WIDGET_EXTENSION`，不触发 `@main`）。
+- 打包脚本第 `[4/6]` 步直接以 `swiftc` 配合 `-DWIDGET_EXTENSION`、`-application-extension`、`-e _NSExtensionMain` 与 `-framework WidgetKit` 编译：
+  - `apps/macos/Sources/UI/Components/Color+Hex.swift`
+  - `apps/macos/Sources/Widgets/*.swift`
+- **关键 Mach-O 入口校验**：打包脚本自动检查 `otool -l` 的 `LC_MAIN entryoff` 是否与 `nm -nm` 的 `_NSExtensionMain` stub 地址一致，防止扩展主入口退化导致 `pluginkit` 无法识别。
+
+### 产物核验命令
+
+```bash
+plutil -lint dist/ClassFlow.app/Contents/Info.plist \
+             dist/ClassFlow.app/Contents/PlugIns/ClassFlowWidgets.appex/Contents/Info.plist
+plutil -extract CFBundleVersion raw dist/ClassFlow.app/Contents/Info.plist
+plutil -extract CFBundleVersion raw dist/ClassFlow.app/Contents/PlugIns/ClassFlowWidgets.appex/Contents/Info.plist
+
+codesign --verify --deep --strict --verbose=2 dist/ClassFlow.app
+hdiutil verify dist/ClassFlow-1.2.0-macOS-arm64.dmg
+(cd dist && shasum -a 256 -c ClassFlow-1.2.0-macOS-arm64.dmg.sha256 ClassFlow-1.2.0-macOS-arm64.zip.sha256)
+python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlow
+```
+
+---
+
+## 4. 性能、功耗与内存护栏
+
+1. **零轮询空闲调度与休眠门控**：
+   - `AppState+NotificationsAndWindows.swift` 监听 `NSWorkspace` 屏幕休眠/唤醒与主窗口遮挡事件；锁屏或关屏期间同步暂停 `ReminderCoordinator` 菜单栏滴答与 `TunnelManager` 云端就绪探测。
+   - `MenuBarTimelinePolicy.materializeDay(_:...)` 仅在天次、`dataVersion` 或时区变化时计算一次；每分钟翻转仅执行 O(N) `partition(_:at:calendar:)` 划分。
+2. **后台写盘与线程隔离**：
+   - 运行期数据库保存统一走 `CoalescingDatabaseWriter` 串行异步防抖落盘；通知重排与 `WidgetDataStore.saveAsync` 在 `Task.detached(priority: .utility)` 离主线程执行。
+   - `syncFocusCompletionNotification` 直接通过 `upsertFocusCompletionNotification` / `cancelNotifications(withIdentifiers:)` 定向增删专注兜底提醒，避免全量重建 60+ 系统通知。
+3. **视图隔离与渲染预算**：
+   - `TimetableGridView` 周视图与日视图共用 `TimetableLayoutEngine`；空槽点击/悬停每列仅用单个 SwiftUI `Canvas`；热力图采用单 `Canvas` + `.onContinuousHover` 替代上百个独立单元格视图。
+   - 专注 1Hz `TimelineView` 被隔离在 `FocusLiveClockView`（`StudyFocusSubviews.swift`）和 `FocusMiniPillClockReadout`（`FocusFloatingHUDController.swift`）叶子视图，仅在运行且可见时激活；`ReminderHUDController` 面板清空后即刻释放 `NSPanel` 与 `NSHostingView`。
+   - `WallpaperImageCache` 限制总成本 `24 MB`（最大边 2048px 缩略解码），响应 `DispatchSourceMemoryPressure` 警告及无窗口 5 秒后自动回收。
+4. **日历与日程投影优化**：
+   - `FastISODate`（`ClassFlowCore`）提供纯整数公历换算与锁保护静态格式化器，消除每行分配 `DateFormatter`；`CalendarEventRecurrence` 对非计数限制重复日程启用 `fromDay` 跳过历史年份迭代；`CalendarAlertPlan` 与 `CourseNotificationPlan` 按 `(semester, week)` 批量投影日程。
+5. **低电量模式适配**：
+   - `AppState+CloudSync.swift` 监听 `NSProcessInfoPowerStateDidChange`，在启用系统低电量模式时延长自动云同步间隔以减少后台网络唤醒。
+
+---
+
+## 5. 无头 UI 视觉回归图库 (`--export-showcase`)
+
+使用已签名 Release 应用导出全套界面与小组件参考图，供回归验收及 CachyOS 双端对齐（隔离临时库，不读写用户真实数据库与钥匙串）：
+
+```bash
+rm -rf docs/showcase/macos/*
+find docs -name ".DS_Store" -delete
+dist/ClassFlow.app/Contents/MacOS/ClassFlow --export-showcase docs/showcase/macos
+```
+
+若更新并发布展示图压缩包：
+
+```bash
+(cd docs/showcase && rm -f ../../dist/ClassFlow-1.2.0-macOS-Showcase.zip && \
+  zip -r -X ../../dist/ClassFlow-1.2.0-macOS-Showcase.zip macos -x "*/.DS_Store" "*.DS_Store")
+(cd dist && shasum -a 256 ClassFlow-1.2.0-macOS-Showcase.zip > ClassFlow-1.2.0-macOS-Showcase.zip.sha256)
+```
+
+---
+
+## 6. 数据路径与常见问题排查
+
+- **用户数据目录**：`~/Library/Application Support/ClassFlow/database.json`（损坏自动隔离备份至 `database.corrupted.<timestamp>.json`）。
+- **App Group 共享小组件快照**：`~/Library/Group Containers/group.com.classflow.shared/widget_data.json`（无签名扩展回落读取 App Support）。
+- **本地 MCP 桌面邮箱**：`~/Library/Application Support/ClassFlow/automation`（`0700` 权限，`DispatchSource` 监控，无定时轮询）。
+- **小组件未更新 / 系统列表未出现**：先核对 `dist/ClassFlow.app` 内 `ClassFlowWidgets.appex` 的 Mach-O 检查输出与签名完整性；安装到 `/Applications/ClassFlow.app` 后可在设置页「小组件」点击「立即刷新小组件」触发 `WidgetCenter.shared.reloadAllTimelines()`。
+- **沙箱编译/测试权限报错**：在受限沙箱运行 `swift test` 时附加 `CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache swift test --disable-sandbox ...`；执行 `scripts/package_macos.sh` Release 构建需允许系统模块缓存写入。

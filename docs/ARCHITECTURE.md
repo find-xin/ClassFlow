@@ -284,3 +284,15 @@ exports retain native series in folded X-properties and ordinary filtered VEVENT
 native round trips preserve UUIDs and exclusions without splitting the stored series. See
 [recurring event maintenance](RECURRING_EVENT_CLEANUP.md) for rollout, interfaces and verification
 boundaries. Local persistence remains JSON; this change does not imply a SQLite/Room migration.
+
+### macOS Build 47 Modularization, Single-Source WidgetKit & Energy Architecture (2026-12-13)
+
+- **State Modularization**: `AppState` keeps stored `@Observable` state in `AppState.swift` while separating domain methods into focused files (`AppState+Automation`, `AppState+CloudSync`, `AppState+Focus`, `AppState+NotificationsAndWindows`, `AppState+Timetable`, `AppState+WidgetsAndIO`).
+- **Single-Source WidgetKit**: Eliminated duplicated widget sources so in-app previews (`WidgetSettingsTab`), showcase exports (`ShowcaseCatalog`), and `ClassFlowWidgets.appex` compile from the exact same `apps/macos/Sources/Widgets/` files (guarded by `#if WIDGET_EXTENSION` for `@main`).
+- **Hot-Path & Energy Optimizations**:
+  - `FastISODate` (`ClassFlowCore`) provides lock-guarded ISO/date formatters across sync/models alongside `fromDay` historical recurrence skipping in `CalendarEventRecurrence` / `CalendarEventProjector`.
+  - `MenuBarTimelinePolicy.materializeDay(_:...)` caches daily schedule entries once per day/`dataVersion`/timezone and performs O(N) `partition(_:at:calendar:)` per minute tick.
+  - `NSWorkspace` display-sleep/wake observers gate `ReminderCoordinator` and `TunnelManager` (shared ephemeral `URLSession`, 60s ready polling, exponential probe backoff), while `NSProcessInfoPowerStateDidChange` throttles auto-sync in Low Power Mode.
+  - `WallpaperImageCache` enforces a `24 MB` budget, `DispatchSourceMemoryPressure` eviction, off-main bitmap decoding, and 5-second background window reclamation.
+  - Focus timer completion reminders use targeted `upsertFocusCompletionNotification` / `cancelNotifications(withIdentifiers:)` fast paths without rebuilding all 60+ scheduled system alerts.
+  - See [macOS Maintenance Guide](MACOS_MAINTENANCE.md) for the complete module map and verification workflow.

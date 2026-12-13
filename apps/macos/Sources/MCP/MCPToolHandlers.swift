@@ -40,9 +40,7 @@ public struct MCPToolHandlers: Sendable {
     private func updateWidgetPayload(_ payload: LocalDatabase.DatabasePayload) {
         guard let current = payload.semesters.first(where: { $0.isCurrent }) ?? payload.semesters.first else { return }
         let currentWeek = calculateCurrentWeek(for: current)
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        let todayStr = df.string(from: Date())
+        let todayStr = SharedFormatters.formatYYYYMMDD(Date())
 
         let currentCourses = payload.courses.filter { $0.semesterId == current.id }
         let currentEvents = payload.calendarEvents.filter {
@@ -86,7 +84,7 @@ public struct MCPToolHandlers: Sendable {
             nextClass: widgetToday.first,
             todayClasses: widgetToday,
             weekSchedule: [],
-            lastUpdated: ISO8601DateFormatter().string(from: Date())
+            lastUpdated: SharedFormatters.iso8601String(from: Date())
         )
         try? widgetStore.save(widgetPayload)
     }
@@ -97,9 +95,7 @@ public struct MCPToolHandlers: Sendable {
         let payload = database.load()
         let currentSem = payload.semesters.first(where: { $0.isCurrent }) ?? payload.semesters.first
         let currentWeek = currentSem != nil ? calculateCurrentWeek(for: currentSem!) : 1
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        let todayStr = df.string(from: Date())
+        let todayStr = SharedFormatters.formatYYYYMMDD(Date())
         let weekday = Calendar.current.component(.weekday, from: Date())
         let dayOfWeek = weekday == 1 ? 7 : (weekday - 1)
 
@@ -330,7 +326,7 @@ public struct MCPToolHandlers: Sendable {
                 "due_date": t.dueDate ?? "",
                 "notes": t.notes ?? "",
                 "total_focus_minutes": t.totalFocusMinutes,
-                "created_at": ISO8601DateFormatter().string(from: t.createdAt)
+                "created_at": SharedFormatters.iso8601String(from: t.createdAt)
             ]
         }
     }
@@ -586,9 +582,7 @@ public struct MCPToolHandlers: Sendable {
 
     private func calculateCurrentWeek(for semester: Semester) -> Int {
         let cal = Calendar.current
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        guard let sDate = df.date(from: String(semester.startDate.prefix(10))) else { return 1 }
+        guard let sDate = SharedFormatters.parseYYYYMMDD(String(semester.startDate.prefix(10))) else { return 1 }
         let now = Date()
         if now < sDate { return 1 }
         let diff = cal.dateComponents([.day], from: sDate, to: now).day ?? 0

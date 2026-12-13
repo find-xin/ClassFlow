@@ -14,8 +14,6 @@ public struct TodayAgendaTimelineView: View {
     @State private var isShowingWeekPicker: Bool = false
     @State private var taskFilter: TaskFilter = .inProgress
     @State private var popoverAnchorSource: String = "list"
-    @State private var hoveredScheduleId: String? = nil
-    @State private var hoveredTaskId: UUID? = nil
 
     public enum TaskFilter: String, CaseIterable, Identifiable {
         case inProgress = "待办中"
@@ -519,7 +517,11 @@ public struct TodayAgendaTimelineView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(selectedDayItems) { item in
-                        agendaClassCard(item)
+                        AgendaClassRowView(
+                            appState: appState,
+                            item: item,
+                            popoverAnchorSource: $popoverAnchorSource
+                        )
                     }
                 }
             }
@@ -527,11 +529,77 @@ public struct TodayAgendaTimelineView: View {
         .classFlowCard()
     }
 
-    private func agendaClassCard(_ item: TimelineItem) -> some View {
+    // MARK: - Right Column: Day Study ToDos & Tasks
+
+    private var dayTasksColumn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("学期待办")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.primary)
+
+                Spacer()
+
+                // Filter
+                Picker("", selection: $taskFilter) {
+                    ForEach(TaskFilter.allCases) { f in
+                        Text(f.rawValue).tag(f)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 170)
+            }
+
+            if filteredTasks.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 36))
+                        .foregroundColor(.secondary.opacity(0.4))
+                    Text(taskFilter == .completed ? "暂无已完成的任务" : "今日暂无待办任务")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+
+                    Button(action: {
+                        createSheetInitialMode = .task
+                        isShowingCreateTaskSheet = true
+                    }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                            Text("新建待办目标")
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                        .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, minHeight: 200)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+                )
+            } else {
+                LazyVStack(spacing: 9) {
+                    ForEach(filteredTasks) { task in
+                        AgendaTaskRowView(appState: appState, task: task)
+                    }
+                }
+            }
+        }
+        .classFlowCard()
+    }
+}
+
+private struct AgendaClassRowView: View {
+    @Bindable var appState: AppState
+    let item: TimelineItem
+    @Binding var popoverAnchorSource: String
+    @State private var isHovered: Bool = false
+
+    var body: some View {
         let themeColor = Color(hex: item.color, defaultColor: Color(hex: "#5B7FB5"))
 
-        return HStack(spacing: 12) {
-            // Time range column
+        HStack(spacing: 12) {
             VStack(alignment: .trailing, spacing: 2) {
                 if item.isAllDay {
                     Text("全天")
@@ -549,12 +617,10 @@ public struct TodayAgendaTimelineView: View {
             }
             .frame(width: 48)
 
-            // Vertical indicator
             RoundedRectangle(cornerRadius: 2.5)
                 .fill(item.status == .cancelled ? Color.secondary.opacity(0.35) : themeColor)
                 .frame(width: 4, height: 42)
 
-            // Content
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.title)
@@ -629,12 +695,10 @@ public struct TodayAgendaTimelineView: View {
         .padding(.vertical, 10)
         .classFlowInnerRow(
             cornerRadius: 12,
-            isHovered: hoveredScheduleId == item.id,
+            isHovered: isHovered,
             isSelected: appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "list"
         )
-        .onHover { hovering in
-            hoveredScheduleId = hovering ? item.id : (hoveredScheduleId == item.id ? nil : hoveredScheduleId)
-        }
+        .onHover { isHovered = $0 }
         .onTapGesture {
             popoverAnchorSource = "list"
             appState.selectedOccurrence = item
@@ -649,70 +713,15 @@ public struct TodayAgendaTimelineView: View {
             CourseDetailPopoverContent(appState: appState, item: item)
         }
     }
+}
 
-    // MARK: - Right Column: Day Study ToDos & Tasks
+private struct AgendaTaskRowView: View {
+    @Bindable var appState: AppState
+    let task: PomodoroTask
+    @State private var isHovered: Bool = false
 
-    private var dayTasksColumn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("学期待办")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.primary)
-
-                Spacer()
-
-                // Filter
-                Picker("", selection: $taskFilter) {
-                    ForEach(TaskFilter.allCases) { f in
-                        Text(f.rawValue).tag(f)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 170)
-            }
-
-            if filteredTasks.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "checklist")
-                        .font(.system(size: 36))
-                        .foregroundColor(.secondary.opacity(0.4))
-                    Text(taskFilter == .completed ? "暂无已完成的任务" : "今日暂无待办任务")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.secondary)
-
-                    Button(action: {
-                        createSheetInitialMode = .task
-                        isShowingCreateTaskSheet = true
-                    }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus")
-                            Text("新建待办目标")
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                        .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .frame(maxWidth: .infinity, minHeight: 200)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-                )
-            } else {
-                LazyVStack(spacing: 9) {
-                    ForEach(filteredTasks) { task in
-                        agendaTaskRow(task: task)
-                    }
-                }
-            }
-        }
-        .classFlowCard()
-    }
-
-    private func agendaTaskRow(task: PomodoroTask) -> some View {
+    var body: some View {
         HStack(spacing: 10) {
-            // Checkbox
             Button(action: {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                     appState.toggleTaskCompletion(id: task.id)
@@ -726,7 +735,6 @@ public struct TodayAgendaTimelineView: View {
             }
             .buttonStyle(.plain)
 
-            // Content
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(task.title)
@@ -744,7 +752,6 @@ public struct TodayAgendaTimelineView: View {
                             .clipShape(Capsule())
                     }
 
-                    // Priority
                     Text(task.priority.rawValue)
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundColor(Color(hex: task.priority.colorHex))
@@ -779,7 +786,6 @@ public struct TodayAgendaTimelineView: View {
             Spacer()
 
             if appState.settings.enableStudyModule && task.totalFocusMinutes > 0 {
-                // Focus minutes badge if already focused
                 HStack(spacing: 3) {
                     Image(systemName: "clock")
                         .font(.system(size: 10))
@@ -796,10 +802,8 @@ public struct TodayAgendaTimelineView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .classFlowInnerRow(cornerRadius: 10, isHovered: hoveredTaskId == task.id)
-        .onHover { hovering in
-            hoveredTaskId = hovering ? task.id : (hoveredTaskId == task.id ? nil : hoveredTaskId)
-        }
+        .classFlowInnerRow(cornerRadius: 10, isHovered: isHovered)
+        .onHover { isHovered = $0 }
         .onTapGesture {
             appState.startEditingPomodoroTask(task)
         }

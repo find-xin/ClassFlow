@@ -65,6 +65,7 @@ public protocol NotificationServiceProtocol: Sendable {
     func authorizationStatusRaw() async -> Int
     func cancelClassAlerts() async
     func cancelNotifications(withIdentifiers ids: [String]) async
+    func upsertFocusCompletionNotification(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async
     func cancelAll() async
     func deliverImmediateReminder(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async -> Bool
     func sendDiagnosticAlert() async -> Bool
@@ -79,6 +80,7 @@ public extension NotificationServiceProtocol {
     func scheduleSnooze(_ reminder: ScheduledReminder, options: NotificationScheduleOptions) async {}
     func authorizationStatusRaw() async -> Int { UNAuthorizationStatus.notDetermined.rawValue }
     func cancelNotifications(withIdentifiers ids: [String]) async {}
+    func upsertFocusCompletionNotification(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async {}
     func deliverImmediateReminder(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async -> Bool { false }
     func sendDiagnosticAlert() async -> Bool { false }
     func sendDiagnosticAlert(soundName: String, timeSensitive: Bool) async -> Bool {
@@ -340,6 +342,23 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
         center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
+    /// Targets only the active focus completion fallback notification without wiping/rescheduling
+    /// the entire class/event reminder queue.
+    public func upsertFocusCompletionNotification(
+        _ reminder: ScheduledReminder,
+        soundName: String,
+        timeSensitive: Bool
+    ) async {
+        guard let center, await checkAccess() else { return }
+        center.removePendingNotificationRequests(withIdentifiers: [reminder.id])
+        let request = makeRequest(for: reminder, soundName: soundName, timeSensitive: timeSensitive)
+        do {
+            try await center.add(request)
+        } catch {
+            NSLog("[NotificationService] Failed to upsert focus completion %@ (%@)", reminder.id, String(describing: type(of: error)))
+        }
+    }
+
     /// Cancels all pending notifications (including snoozes and legacy repeating requests).
     public func cancelAll() async {
         guard let center = center else { return }
@@ -475,16 +494,12 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
         let tasks = pending.filter { $0.identifier.hasPrefix("classflow_task_") }
         let briefings = pending.filter { $0.identifier.hasPrefix("classflow_daily_briefing") }
 
-        let iso = ISO8601DateFormatter()
         let eventDates = events.compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }.sorted()
 
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "MM-dd HH:mm"
         let upcomingSummary = pending
             .compactMap { req -> (Date, String)? in
                 guard let fire = (req.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() else { return nil }
-                return (fire, "\(df.string(from: fire)) · \(req.content.title)")
+                return (fire, "\(SharedFormatters.formatMonthDayClock(fire)) · \(req.content.title)")
             }
             .sorted { $0.0 < $1.0 }
             .prefix(5)
@@ -495,7 +510,7 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
             authorization: settings.authorizationStatus.rawValue,
             pendingCount: pending.count,
             calendarAlertCount: events.count,
-            nextCalendarAlerts: eventDates.prefix(5).map { iso.string(from: $0) },
+            nextCalendarAlerts: eventDates.prefix(5).map { SharedFormatters.iso8601String(from: $0) },
             plannedCalendarAlertCount: lastPlan?.planned,
             acceptedCalendarAlertCount: lastPlan?.accepted,
             alertStyle: settings.alertStyle.rawValue,
@@ -651,6 +666,15 @@ public final class MockNotificationService: @unchecked Sendable, NotificationSer
         cancelledNotificationIds.append(contentsOf: ids)
         let idSet = Set(ids)
         scheduledReminders.removeAll { idSet.contains($0.id) }
+    }
+
+    public func upsertFocusCompletionNotification(
+        _ reminder: ScheduledReminder,
+        soundName: String,
+        timeSensitive: Bool
+    ) async {
+        scheduledReminders.removeAll { $0.id == reminder.id }
+        scheduledReminders.append(reminder)
     }
 
     public func deliverImmediateReminder(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async -> Bool {

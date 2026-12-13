@@ -215,39 +215,9 @@ public struct WakeUpHeaderView: View {
         }
     }
 
-    private func ghostButton(systemName: String, helpText: String, action: @escaping () -> Void) -> some View {
-        GhostActionButton(systemName: systemName, helpText: helpText, action: action)
-    }
-
     @MainActor
     private func openImportDialog(allowedExtensions: [String]) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        let types = allowedExtensions.compactMap { UTType(filenameExtension: $0) }
-        if !types.isEmpty {
-            panel.allowedContentTypes = types
-        }
-        if panel.runModal() == .OK, let url = panel.url {
-            let ext = url.pathExtension.lowercased()
-            do {
-                if ext == "classflow" {
-                    let data = try Data(contentsOf: url)
-                    appState.stageClassFlowImport(from: data)
-                } else if ext == "ics" {
-                    let content = try String(contentsOf: url, encoding: .utf8)
-                    appState.importICS(content: content)
-                } else if ext == "json" {
-                    let content = try String(contentsOf: url, encoding: .utf8)
-                    appState.importOpenFormatJSON(content: content)
-                } else {
-                    appState.importErrorMessage = "不支持的文件格式（.\(ext)），请选择 .classflow、.ics 或 .json 文件。"
-                }
-            } catch {
-                appState.importErrorMessage = "读取文件失败：\(error.localizedDescription)"
-            }
-        }
+        ScheduleImportHelper.openImportDialog(appState: appState, allowedExtensions: allowedExtensions)
     }
 
     @MainActor
@@ -394,7 +364,6 @@ public struct PasteJSONImportSheet: View {
     @Bindable var appState: AppState
     @Binding var isPresented: Bool
     @State private var jsonText: String
-    @State private var previewInfo: String? = nil
     @State private var errorMessage: String? = nil
 
     public init(appState: AppState, isPresented: Binding<Bool>, initialText: String = "") {
@@ -453,29 +422,13 @@ public struct PasteJSONImportSheet: View {
                     Spacer()
 
                     Button("解析并导入") {
-                        guard let current = appState.currentSemester else {
-                            errorMessage = "请先选择或创建一个学期"
-                            return
-                        }
-                        let importer = OpenFormatCourseImporter()
-                        do {
-                            let result = try importer.parse(jsonString: jsonText, semesterId: current.id)
-                            for c in result.courses {
-                                appState.courses.append(c)
-                                if let data = try? JSONEncoder().encode(c) {
-                                    _ = appState.syncEngine.recordOperation(action: "INSERT", entityType: "course", entityId: c.id, payload: data)
-                                }
-                            }
-                            if let sec = result.parsedSections, !sec.isEmpty {
-                                var updated = current
-                                updated.sections = sec
-                                appState.updateSemester(updated)
-                            } else {
-                                appState.save()
-                            }
+                        errorMessage = nil
+                        appState.importErrorMessage = nil
+                        appState.importOpenFormatJSON(content: jsonText)
+                        if let importErr = appState.importErrorMessage {
+                            errorMessage = importErr
+                        } else {
                             isPresented = false
-                        } catch {
-                            errorMessage = "解析失败: \(error.localizedDescription)"
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -485,37 +438,6 @@ public struct PasteJSONImportSheet: View {
             .padding(16)
         }
         .frame(width: 480, height: 380)
-    }
-}
-
-private struct GhostActionButton: View {
-    let systemName: String
-    let helpText: String
-    let action: () -> Void
-
-    @State private var isHovered: Bool = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)
-                    .frame(width: 32, height: 32)
-
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundColor(.primary.opacity(isHovered ? 1.0 : 0.85))
-            }
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help(helpText)
-        .onHover { h in
-            withAnimation(.easeInOut(duration: 0.15)) {
-                isHovered = h
-            }
-        }
     }
 }
 

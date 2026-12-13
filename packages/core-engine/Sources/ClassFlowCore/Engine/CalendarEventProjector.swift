@@ -89,7 +89,8 @@ public struct CalendarEventProjector: Sendable {
         for originDay in occurrenceDayNumbers(
             event,
             firstMondayDay: context.firstMondayDay,
-            throughDay: context.lastDay
+            throughDay: context.lastDay,
+            fromDay: context.firstDay - span
         ) {
             let firstOffset = max(0, context.firstDay - originDay)
             let lastOffset = min(span, context.lastDay - originDay)

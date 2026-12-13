@@ -47,32 +47,36 @@ public struct MenuBarScheduleSnapshot: Sendable, Equatable {
 }
 
 public enum MenuBarTimelinePolicy {
-    public static func build(
+    public struct DayMaterializedSchedule: Sendable, Equatable {
+        public let todayDateString: String
+        public let currentWeek: Int
+        public let allDayItems: [TimelineItem]
+        public let entries: [MenuBarScheduleSnapshot.Entry]
+    }
+
+    /// Materializes today's schedule entries once per day / dataVersion / timezone.
+    public static func materializeDay(
         semester: Semester?,
         courses: [Course],
         events: [CalendarEvent],
         exceptions: [ScheduleException],
         allSemesters: [Semester],
-        now: Date = Date(),
+        date: Date = Date(),
         calendar: Calendar = .current
-    ) -> MenuBarScheduleSnapshot {
+    ) -> DayMaterializedSchedule {
         let calculator = WeekCalculator(timeZoneId: calendar.timeZone.identifier)
-        let today = calculator.formatDate(now)
+        let today = calculator.formatDate(date)
 
         guard let semester else {
-            return MenuBarScheduleSnapshot(
+            return DayMaterializedSchedule(
                 todayDateString: today,
                 currentWeek: 1,
                 allDayItems: [],
-                completed: [],
-                ongoing: nil,
-                concurrentOngoing: [],
-                next: nil,
-                later: []
+                entries: []
             )
         }
 
-        let rawWeek = calculator.weekIndex(for: now, semesterStartDate: semester.startDate)
+        let rawWeek = calculator.weekIndex(for: date, semesterStartDate: semester.startDate)
         let week = max(1, min(semester.totalWeeks, rawWeek))
         let sections = semester.sections.isEmpty ? Semester.standardDefaultSections : semester.sections
 
@@ -124,13 +128,27 @@ public enum MenuBarTimelinePolicy {
                 return $0.id < $1.id
             }
 
+        return DayMaterializedSchedule(
+            todayDateString: today,
+            currentWeek: week,
+            allDayItems: allDayItems,
+            entries: entries
+        )
+    }
+
+    /// O(N) partition of a pre-materialized daily schedule against the current wall-clock minute.
+    public static func partition(
+        _ day: DayMaterializedSchedule,
+        at now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> MenuBarScheduleSnapshot {
         let nowMinutes = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
 
         var completed: [MenuBarScheduleSnapshot.Entry] = []
         var ongoingAll: [MenuBarScheduleSnapshot.Entry] = []
         var upcomingAll: [MenuBarScheduleSnapshot.Entry] = []
 
-        for entry in entries {
+        for entry in day.entries {
             if entry.endMinutes <= nowMinutes {
                 completed.append(entry)
             } else if entry.startMinutes <= nowMinutes {
@@ -140,21 +158,37 @@ public enum MenuBarTimelinePolicy {
             }
         }
 
-        let primaryOngoing = ongoingAll.first
-        let concurrentOngoing = Array(ongoingAll.dropFirst())
-        let nextEntry = upcomingAll.first
-        let laterEntries = Array(upcomingAll.dropFirst())
-
         return MenuBarScheduleSnapshot(
-            todayDateString: today,
-            currentWeek: week,
-            allDayItems: allDayItems,
+            todayDateString: day.todayDateString,
+            currentWeek: day.currentWeek,
+            allDayItems: day.allDayItems,
             completed: completed,
-            ongoing: primaryOngoing,
-            concurrentOngoing: concurrentOngoing,
-            next: nextEntry,
-            later: laterEntries
+            ongoing: ongoingAll.first,
+            concurrentOngoing: Array(ongoingAll.dropFirst()),
+            next: upcomingAll.first,
+            later: Array(upcomingAll.dropFirst())
         )
+    }
+
+    public static func build(
+        semester: Semester?,
+        courses: [Course],
+        events: [CalendarEvent],
+        exceptions: [ScheduleException],
+        allSemesters: [Semester],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> MenuBarScheduleSnapshot {
+        let day = materializeDay(
+            semester: semester,
+            courses: courses,
+            events: events,
+            exceptions: exceptions,
+            allSemesters: allSemesters,
+            date: now,
+            calendar: calendar
+        )
+        return partition(day, at: now, calendar: calendar)
     }
 
     public static func formatDuration(_ minutes: Int) -> String {

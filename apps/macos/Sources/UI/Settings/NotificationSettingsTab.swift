@@ -271,7 +271,7 @@ public struct NotificationSettingsTab: View {
                     }
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Button(isTestingNotification ? "发送中…" : "测试通知") {
                         Task {
                             isTestingNotification = true
@@ -290,6 +290,8 @@ public struct NotificationSettingsTab: View {
                     Button("预览浮窗") {
                         appState.reminderCoordinator.previewHUD(soundName: appState.settings.notificationSoundName)
                     }
+
+                    Spacer(minLength: 4)
 
                     Button("刷新排期") {
                         Task {

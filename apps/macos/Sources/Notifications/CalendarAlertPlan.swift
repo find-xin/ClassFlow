@@ -35,8 +35,17 @@ struct CalendarAlertPlan: Equatable {
         let safeAllDayMinute = max(0, min(59, allDayAlertMinute))
         let calculator = WeekCalculator(timeZoneId: calendar.timeZone.identifier)
         let projector = CalendarEventProjector(timeZone: calendar.timeZone)
+        let nowDateStr = calculator.formatDate(now)
 
-        var plans: [CalendarAlertPlan] = []
+        struct EligibleEvent {
+            let event: CalendarEvent
+            let offset: Int
+            let horizonStr: String
+            let baseDate: String
+            let isRecurring: Bool
+        }
+        var groupedBySemester: [UUID: (semester: Semester, firstWeek: Int, lastWeek: Int, items: [EligibleEvent])] = [:]
+
         for event in events {
             let resolvedOffset: Int?
             if let explicit = event.alertMinutesBefore {
@@ -52,23 +61,48 @@ struct CalendarAlertPlan: Equatable {
                     ?? semesters.first,
                   let horizon = calendar.date(byAdding: .day, value: max(8, offset / 1440 + 8), to: now) else { continue }
 
-            let rawFirstWeek = calculator.weekIndex(for: calculator.formatDate(now), semesterStartDate: semester.startDate) ?? 1
-            let rawLastWeek = calculator.weekIndex(for: calculator.formatDate(horizon), semesterStartDate: semester.startDate) ?? rawFirstWeek
+            let horizonStr = calculator.formatDate(horizon)
+            let rawFirstWeek = calculator.weekIndex(for: nowDateStr, semesterStartDate: semester.startDate) ?? 1
+            let rawLastWeek = calculator.weekIndex(for: horizonStr, semesterStartDate: semester.startDate) ?? rawFirstWeek
             guard rawLastWeek >= 1 else { continue }
             let firstWeek = max(1, rawFirstWeek)
             let lastWeek = max(firstWeek, rawLastWeek)
-            var seen = Set<String>()
-            let base = event.startDate ?? String(event.startTime.prefix(10))
-            let validDates = Set(projector.occurrenceDates(event, semester: semester, through: calculator.formatDate(horizon)))
-            let isRecurring = CalendarEventProjector.normalizedFrequency(event.frequency) != "none"
 
-            for week in firstWeek...lastWeek {
-                for item in projector.project(event, semester: semester, week: week, exceptions: exceptions) where item.status != .cancelled {
-                    // Only the first day of a multi-day occurrence receives its reminder.
-                    guard validDates.contains(item.date),
-                          isRecurring || item.date == base,
-                          seen.insert(item.date).inserted else { continue }
+            let eligible = EligibleEvent(
+                event: event,
+                offset: offset,
+                horizonStr: horizonStr,
+                baseDate: event.startDate ?? String(event.startTime.prefix(10)),
+                isRecurring: CalendarEventProjector.normalizedFrequency(event.frequency) != "none"
+            )
+            if var existing = groupedBySemester[semester.id] {
+                existing.firstWeek = min(existing.firstWeek, firstWeek)
+                existing.lastWeek = max(existing.lastWeek, lastWeek)
+                existing.items.append(eligible)
+                groupedBySemester[semester.id] = existing
+            } else {
+                groupedBySemester[semester.id] = (semester, firstWeek, lastWeek, [eligible])
+            }
+        }
 
+        var plans: [CalendarAlertPlan] = []
+        for group in groupedBySemester.values {
+            let byEventId = Dictionary(uniqueKeysWithValues: group.items.map { ($0.event.id, $0) })
+            let batchEvents = group.items.map(\.event)
+            var seenByEvent: [UUID: Set<String>] = [:]
+
+            for week in group.firstWeek...group.lastWeek {
+                for item in projector.project(events: batchEvents, semester: group.semester, week: week, exceptions: exceptions) where item.status != .cancelled {
+                    guard let eventId = item.calendarEventId,
+                          let meta = byEventId[eventId],
+                          item.date <= meta.horizonStr,
+                          // Only the first day of a multi-day occurrence receives its reminder.
+                          item.recurrenceOriginDate == nil || item.date == item.recurrenceOriginDate,
+                          meta.isRecurring || item.date == meta.baseDate else { continue }
+                    guard seenByEvent[eventId, default: []].insert(item.date).inserted else { continue }
+
+                    let event = meta.event
+                    let offset = meta.offset
                     let fire: Date
                     let start: Date
                     let startClockText: String

@@ -122,3 +122,16 @@ ClassFlow Android utilizes an intuitive 3-tab bottom navigation structure:
 | **Small (2×2)** | Next Class | Next Class | Course name, room, start time countdown, progress ring |
 | **Medium (4×2)**| Today's Schedule | Today's Schedule | Timeline list of 3-4 classes for the current day |
 | **Large (4×4)** | Week Overview | Week Overview | Compact 7-column or 5-column mini timetable grid |
+| **ExtraLarge** | Week Overview Dual / Grid | — | Split Today Agenda + proportional Weekly Grid (`smart`), `coursesOnly`, or `focusedGrid` modes |
+
+---
+
+## 6. macOS Build 41–47 Visual Refinements (Aligned with CachyOS)
+
+- **Floating Bottom Capsule Bar**: Bottom mode navigation (`日程` / `课程` / `学习`) floats as a translucent capsule above content without a full-width opaque chrome strip.
+- **Compact Settings Window (`530×530`)**: Top header with explicit `完成` pill + centered capsule category bar (`通用`, `AI / ChatGPT`, `日历`, `通知`, `云同步`, `关于`), grouped inside `.classFlowFormCard(cornerRadius: 12)` containers with native `.windowBackgroundColor` backing.
+- **Course vs. Calendar Event Card Hierarchy**:
+  - Academic courses fill saturated/pastel gradient cards with adaptive contrast (`deepShade` on light solids, `Color.white.opacity(0.84)` on dark-mode dimmed non-current-week cards).
+  - Calendar events render as translucent pastel cards (`0.16` light / `0.30` dark) with a `3pt` saturated leading vertical bar (`CourseCardView`) and hover-aware luminance adjustment.
+  - Dark-mode Today header badge falls back to `#E86C62` with crisp white numerals when the configured accent would otherwise render dark-on-dark.
+- **Course-Over-Event Precedence**: Both the main Week Grid (`TimetableGridView`) and Weekly Widget (`WeekOverviewWidgetView`) suppress conflicting calendar events when an active course occupies the same time slot.

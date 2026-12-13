@@ -228,7 +228,7 @@ public struct MainWindowView: View {
 
                 WidgetSettingsTab(appState: appState)
             }
-            .frame(width: 580, height: 620)
+            .frame(width: 640, height: 640)
         }
         // Unified Entity Manager Sheet (课程、日程与待办统一管理)
         .sheet(isPresented: $appState.isShowingCourseList) {
@@ -345,7 +345,7 @@ public struct MainWindowView: View {
                         appState.startAddingCalendarEvent(dayOfWeek: dayOfWeek, section: section)
                     },
                     onQuickImport: {
-                        openImportDialog()
+                        ScheduleImportHelper.openImportDialog(appState: appState)
                     },
                     onPreviousWeek: {
                         appState.previousWeek()
@@ -391,7 +391,7 @@ public struct MainWindowView: View {
 
             HStack(spacing: 12) {
                 Button {
-                    openImportDialog()
+                    ScheduleImportHelper.openImportDialog(appState: appState)
                 } label: {
                     Text("一键导入")
                         .font(.system(size: 13, weight: .semibold))
@@ -412,37 +412,6 @@ public struct MainWindowView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @MainActor
-    private func openImportDialog() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        let types = ["classflow", "ics", "json"].compactMap { UTType(filenameExtension: $0) }
-        if !types.isEmpty {
-            panel.allowedContentTypes = types
-        }
-        if panel.runModal() == .OK, let url = panel.url {
-            let ext = url.pathExtension.lowercased()
-            do {
-                if ext == "classflow" {
-                    let data = try Data(contentsOf: url)
-                    appState.stageClassFlowImport(from: data)
-                } else if ext == "ics" {
-                    let content = try String(contentsOf: url, encoding: .utf8)
-                    appState.importICS(content: content)
-                } else if ext == "json" {
-                    let content = try String(contentsOf: url, encoding: .utf8)
-                    appState.importOpenFormatJSON(content: content)
-                } else {
-                    appState.importErrorMessage = "不支持的文件格式（.\(ext)），请选择 .classflow、.ics 或 .json 文件。"
-                }
-            } catch {
-                appState.importErrorMessage = "读取文件失败：\(error.localizedDescription)"
-            }
-        }
-    }
-
     // MARK: - Autocomplete Search Candidates
     private var existingCourseNames: [String] {
         Array(Set(appState.courses.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
@@ -457,12 +426,5 @@ public struct MainWindowView: View {
     private var existingClassrooms: [String] {
         let rooms = appState.courses.flatMap { $0.schedules.compactMap { $0.classroom?.trimmingCharacters(in: .whitespacesAndNewlines) } }
         return Array(Set(rooms.filter { !$0.isEmpty })).sorted()
-    }
-}
-
-// MARK: - Extension for Helper Access
-extension AppState {
-    public var timelineEngineWeekCalculator: WeekCalculator {
-        timelineEngine.weekCalculator
     }
 }

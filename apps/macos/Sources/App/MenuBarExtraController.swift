@@ -284,14 +284,12 @@ public struct MenuBarCompanionView: View {
             }
             .buttonStyle(.plain)
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule(style: .continuous)
-                        .fill(accent.opacity(0.16))
-                    Capsule(style: .continuous)
-                        .fill(accent)
-                        .frame(width: max(4, geo.size.width * progress))
-                }
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(accent.opacity(0.16))
+                Capsule(style: .continuous)
+                    .fill(accent)
+                    .scaleEffect(x: max(0.02, CGFloat(progress)), y: 1, anchor: .leading)
             }
             .frame(height: 2.5)
         }
@@ -498,30 +496,10 @@ public struct MenuBarCompanionView: View {
     // MARK: - Window & Selection Actions
 
     private func openPreferencesWindow() {
+        appState.openMainWindowAction = { openWindow(id: "main") }
         appState.openSettingsAction = { openSettings() }
-        let openNativeSettings = openSettings
-        NSApp.activate(ignoringOtherApps: true)
-        openNativeSettings()
         dismiss()
-
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(180))
-            NSApp.activate(ignoringOtherApps: true)
-            if let settingsWin = NSApp.windows.first(where: {
-                ($0.isVisible || $0.isMiniaturized) && (
-                    $0.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true ||
-                    $0.title == "设置" ||
-                    $0.title == "偏好设置" ||
-                    $0.title == "Settings"
-                )
-            }) {
-                if settingsWin.isMiniaturized { settingsWin.deminiaturize(nil) }
-                settingsWin.makeKeyAndOrderFront(nil)
-            } else {
-                openMainWindow()
-                appState.isShowingSettings = true
-            }
-        }
+        appState.openSettingsWindow()
     }
 
     private func openMainWindow() {

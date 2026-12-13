@@ -131,7 +131,7 @@ public final class SyncEngine: @unchecked Sendable {
             opId: UUID(),
             deviceId: deviceId,
             sequence: localSequence,
-            timestamp: ISO8601DateFormatter().string(from: Date()),
+            timestamp: FastISODate.iso8601String(),
             entityType: entityType,
             entityId: entityId,
             action: action,
@@ -391,7 +391,6 @@ public final class SyncEngine: @unchecked Sendable {
         var bestHasCourses = false
         var bestUpdatedAt: Date = .distantPast
         var bestCourseCount = -1
-        let isoFormatter = ISO8601DateFormatter()
 
         for (peerId, _) in registry.devices where peerId != deviceId {
             var peerManifest: DeviceSyncManifest? = nil
@@ -403,7 +402,7 @@ public final class SyncEngine: @unchecked Sendable {
                   let snap = try? decoder.decode(DeviceSnapshot.self, from: snapData) else { continue }
 
             let hasCourses = !snap.courses.isEmpty
-            let updatedAt = (peerManifest.flatMap { isoFormatter.date(from: $0.lastUpdated) }) ?? Date.distantPast
+            let updatedAt = (peerManifest.flatMap { FastISODate.parseISO8601($0.lastUpdated) }) ?? Date.distantPast
             let peerSeq = max(peerManifest?.latestSequence ?? 0, snap.sequence)
             let isBetter: Bool
             if bestSnapshot == nil {

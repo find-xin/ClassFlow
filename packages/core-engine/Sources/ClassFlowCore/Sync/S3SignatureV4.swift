@@ -43,17 +43,9 @@ public struct S3SignatureV4: Sendable {
         payload: Data?,
         requestDate: Date = Date()
     ) -> SignatureResult {
-        let dfTime = DateFormatter()
-        dfTime.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        dfTime.timeZone = TimeZone(secondsFromGMT: 0)
-        dfTime.locale = Locale(identifier: "en_US_POSIX")
-        let amzDate = dfTime.string(from: requestDate)
-
-        let dfDate = DateFormatter()
-        dfDate.dateFormat = "yyyyMMdd"
-        dfDate.timeZone = TimeZone(secondsFromGMT: 0)
-        dfDate.locale = Locale(identifier: "en_US_POSIX")
-        let dateStamp = dfDate.string(from: requestDate)
+        let utc = TimeZone(secondsFromGMT: 0) ?? .current
+        let amzDate = FastISODate.formatDate(requestDate, format: "yyyyMMdd'T'HHmmss'Z'", timeZone: utc)
+        let dateStamp = FastISODate.formatDate(requestDate, format: "yyyyMMdd", timeZone: utc)
 
         // 1. Payload SHA-256 hash
         let payloadData = payload ?? Data()

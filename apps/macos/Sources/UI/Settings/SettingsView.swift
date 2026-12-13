@@ -8,9 +8,11 @@ public struct SettingsView: View {
     @Bindable public var appState: AppState
     public var onDismiss: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedCategory: String = "general"
     @State private var visitedCategories: Set<String> = ["general"]
+    @State private var hoveredCategory: String? = nil
     @State private var copiedDiagnostics: Bool = false
     @State private var isConfirmingClearHistory: Bool = false
 
@@ -21,50 +23,99 @@ public struct SettingsView: View {
         self._visitedCategories = State(initialValue: [initialCategory])
     }
 
-    private let categories: [(id: String, name: String, icon: String)] = [
+    public static let preferredWidth: CGFloat = 530
+    public static let preferredHeight: CGFloat = 530
+
+    public static let categories: [(id: String, name: String, icon: String)] = [
         ("general", "通用", "gearshape"),
         ("ai", "AI / ChatGPT", "sparkles"),
-        ("calendar", "日历", "calendar.badge.clock"),
-        ("notifications", "通知", "bell.badge"),
-        ("sync", "云同步", "icloud.and.arrow.up"),
+        ("calendar", "日历", "calendar"),
+        ("notifications", "通知", "bell"),
+        ("sync", "云同步", "icloud"),
         ("about", "关于", "info.circle")
     ]
 
     public var body: some View {
         VStack(spacing: 0) {
-            // 1. Unified Navigation Header
-            ClassFlowSheetHeader(title: "偏好设置", onDismiss: onDismiss)
+            // 1. Clean CachyOS-aligned Header
+            HStack(alignment: .center) {
+                Text("偏好设置")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.primary)
 
-            // 2. Instant Segmented Category Bar (full capsule hit target, zero spring stutter)
-            HStack(spacing: 6) {
-                ForEach(categories, id: \.id) { cat in
+                Spacer()
+
+                Button {
+                    if let onDismiss {
+                        onDismiss()
+                    } else {
+                        dismiss()
+                    }
+                } label: {
+                    Text("完成")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color(red: 0.30, green: 0.62, blue: 0.96)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+
+            // 2. Centered Capsule Category Bar
+            HStack(spacing: 4) {
+                ForEach(Self.categories, id: \.id) { cat in
                     let isSelected = (selectedCategory == cat.id)
+                    let isHovered = (hoveredCategory == cat.id)
+                    let selectedBg = colorScheme == .dark
+                        ? Color.white.opacity(0.92)
+                        : Color(red: 0.13, green: 0.13, blue: 0.14)
+                    let unselectedBg = isHovered ? Color.primary.opacity(0.06) : Color.clear
+                    let selectedFg = colorScheme == .dark
+                        ? Color(red: 0.11, green: 0.11, blue: 0.12)
+                        : Color.white
+                    let unselectedFg = isHovered ? Color.primary : Color.primary.opacity(0.78)
 
                     Button(action: {
                         visitedCategories.insert(cat.id)
                         selectedCategory = cat.id
                     }) {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4.5) {
                             Image(systemName: cat.icon)
-                                .font(.system(size: 12))
+                                .font(.system(size: 11.5, weight: .medium))
                             Text(cat.name)
-                                .font(.system(size: 12.5, weight: isSelected ? .bold : .medium))
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .foregroundColor(isSelected ? .white : .primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .foregroundColor(isSelected ? selectedFg : unselectedFg)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                         .background(
                             Capsule()
-                                .fill(isSelected ? Color.accentColor : Color.clear)
+                                .fill(isSelected ? selectedBg : unselectedBg)
                         )
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .onHover { isInside in
+                        if isInside {
+                            hoveredCategory = cat.id
+                        } else if hoveredCategory == cat.id {
+                            hoveredCategory = nil
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
 
             Divider()
 
@@ -97,7 +148,8 @@ public struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 620, idealWidth: 640, minHeight: 540, idealHeight: 570)
+        .frame(width: Self.preferredWidth, height: Self.preferredHeight)
+        .background(Color(nsColor: .windowBackgroundColor))
         .alert("清空专注历史", isPresented: $isConfirmingClearHistory) {
             Button("取消", role: .cancel) {}
             Button("确认清空", role: .destructive) {
@@ -166,9 +218,32 @@ public struct SettingsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
+
+                    Divider().padding(.leading, 16)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("显示学习 / 专注模块")
+                                .font(.system(size: 14))
+                            Text("在底部标签中显示「学习」，并启用课程卡片一键专注")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $appState.settings.enableStudyModule)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .onChange(of: appState.settings.enableStudyModule) { _, enabled in
+                                if !enabled && appState.settings.selectedTab == "study" {
+                                    appState.settings.selectedTab = "timetable"
+                                }
+                                appState.save()
+                            }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
-                .background(Color(nsColor: .controlBackgroundColor))
-                .cornerRadius(12)
+                .classFlowFormCard(cornerRadius: 12)
             }
 
             // Quick Jump to Appearance and Profiles
@@ -233,8 +308,7 @@ public struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .background(Color(nsColor: .controlBackgroundColor))
-                .cornerRadius(12)
+                .classFlowFormCard(cornerRadius: 12)
             }
 
             // Data & History Management
@@ -264,8 +338,7 @@ public struct SettingsView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
-                .background(Color(nsColor: .controlBackgroundColor))
-                .cornerRadius(12)
+                .classFlowFormCard(cornerRadius: 12)
             }
         }
     }
@@ -343,8 +416,7 @@ public struct SettingsView: View {
                 Divider().padding(.leading, 16)
                 aboutRow(label: "开源协议", value: "Apache License 2.0")
             }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
+            .classFlowFormCard(cornerRadius: 12)
 
             // Actions Row
             HStack(spacing: 12) {

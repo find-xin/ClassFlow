@@ -28,7 +28,7 @@ public struct CalendarMapping: Codable, Sendable, Identifiable, Equatable, Hasha
         endSection: Int,
         externalEventId: String,
         contentHash: String,
-        lastSyncedAt: String = ISO8601DateFormatter().string(from: Date())
+        lastSyncedAt: String = FastISODate.iso8601String()
     ) {
         self.id = id
         self.semesterId = semesterId

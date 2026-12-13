@@ -5,6 +5,7 @@ import ClassFlowCore
 /// designed with WakeUp's pastel aesthetics and crisp typography.
 public struct CoursePopoverView: View {
     public let item: TimelineItem
+    public let showsSectionRange: Bool
     public let onEdit: () -> Void
     public let onReschedule: () -> Void
     public let onQuickCancel: () -> Void
@@ -19,6 +20,7 @@ public struct CoursePopoverView: View {
 
     public init(
         item: TimelineItem,
+        showsSectionRange: Bool? = nil,
         onEdit: @escaping () -> Void,
         onReschedule: @escaping () -> Void = {},
         onQuickCancel: @escaping () -> Void,
@@ -29,6 +31,7 @@ public struct CoursePopoverView: View {
         onClose: (() -> Void)? = nil
     ) {
         self.item = item
+        self.showsSectionRange = showsSectionRange ?? (item.sourceType == .course && item.startSection > 0)
         self.onEdit = onEdit
         self.onReschedule = onReschedule
         self.onQuickCancel = onQuickCancel
@@ -99,7 +102,7 @@ public struct CoursePopoverView: View {
                 let timeString: String = {
                     if item.isAllDay {
                         return "全天"
-                    } else if item.startSection > 0 && item.endSection > 0 {
+                    } else if showsSectionRange {
                         let secStr = item.startSection == item.endSection
                             ? "第 \(item.startSection) 节"
                             : "第 \(item.startSection)-\(item.endSection) 节"
@@ -386,6 +389,7 @@ public struct CourseDetailPopoverContent: View {
     public var body: some View {
         CoursePopoverView(
             item: item,
+            showsSectionRange: AgendaTimelinePolicy.showsSections(item, events: appState.calendarEvents),
             onEdit: {
                 if let courseId = item.courseId,
                    let course = appState.courses.first(where: { $0.id == courseId }) {

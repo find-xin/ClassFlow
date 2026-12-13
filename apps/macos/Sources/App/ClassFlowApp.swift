@@ -136,6 +136,7 @@ struct ClassFlowApp: App {
             SettingsView(appState: appState)
                 .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
         }
+        .windowResizability(.contentSize)
     }
 
     private func colorScheme(for theme: String) -> ColorScheme? {

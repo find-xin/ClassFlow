@@ -1,0 +1,425 @@
+import Foundation
+import WidgetKit
+import ClassFlowCore
+
+extension AppState {
+    // MARK: - Desktop Widgets
+
+    public func updateWidgetData(force: Bool = false) {
+        guard let current = currentSemester else { return }
+        let now = Date()
+        let todayStr = timelineEngine.weekCalculator.formatDate(now)
+        let weekNum = calculatedCurrentWeek
+
+        var weekOccurrences = timelineEngine.generateOccurrences(
+            semester: current,
+            courses: courses.filter { $0.semesterId == current.id },
+            exceptions: exceptions,
+            forWeek: weekNum,
+            activeWeek: weekNum
+        )
+
+        let weekDates = timelineEngine.weekCalculator.dateStringsInWeek(
+            weekNumber: weekNum,
+            semesterStartDate: current.startDate
+        )
+        let defaultSemId = semesters.first?.id
+        let currentEvents = calendarEvents.filter {
+            $0.semesterId == current.id || ($0.semesterId == nil && current.id == defaultSemId)
+        }
+
+        weekOccurrences.append(contentsOf: CalendarEventProjector().project(
+            events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
+
+        let cal = Calendar.current
+        let nowMinutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        let currentTimeStr = SharedFormatters.formatClock(nowMinutes)
+
+        let todayItems = weekOccurrences.filter { $0.date == todayStr && $0.status != .cancelled }.sorted {
+            ($0.startTime ?? "00:00") < ($1.startTime ?? "00:00")
+        }
+
+        let todayWidgetItems: [WidgetCourseItem] = todayItems.map { item in
+            let start = item.startTime ?? "00:00"
+            let end = item.endTime ?? "23:59"
+            let isOngoing = currentTimeStr >= start && currentTimeStr <= end
+
+            var minutesUntil: Int? = nil
+            if let startMins = SharedFormatters.parseClockMinutes(start) {
+                let diff = startMins - nowMinutes
+                if diff > 0 {
+                    minutesUntil = diff
+                }
+            }
+
+            return WidgetCourseItem(
+                id: item.id,
+                title: item.title,
+                location: item.location,
+                teacher: item.teacher,
+                startTime: start,
+                endTime: end,
+                startSection: item.startSection,
+                endSection: item.endSection,
+                colorHex: item.color,
+                isOngoing: isOngoing,
+                minutesUntilStart: minutesUntil,
+                isCourse: item.sourceType == .course
+            )
+        }
+
+        let nextItem = todayWidgetItems.first(where: { $0.isOngoing || ($0.minutesUntilStart != nil && $0.minutesUntilStart! >= 0) })
+
+        let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        let activeByDay = Dictionary(grouping: weekOccurrences.filter { $0.status != .cancelled }, by: \.dayOfWeek)
+        var weekSchedules: [WidgetDaySchedule] = []
+        for dayIdx in 1...7 {
+            let dateStr = (dayIdx <= weekDates.count) ? weekDates[dayIdx - 1] : ""
+            let sortedDayItems = (activeByDay[dayIdx] ?? []).sorted { lhs, rhs in
+                let lStart = lhs.startTime ?? "00:00"
+                let rStart = rhs.startTime ?? "00:00"
+                if lStart != rStart { return lStart < rStart }
+                if lhs.startSection != rhs.startSection { return lhs.startSection < rhs.startSection }
+                if lhs.sourceType != rhs.sourceType { return lhs.sourceType == .course && rhs.sourceType != .course }
+                return lhs.title < rhs.title
+            }
+            let dayCourses = sortedDayItems.map { item in
+                WidgetCourseItem(
+                    id: item.id,
+                    title: item.title,
+                    location: item.location,
+                    teacher: item.teacher,
+                    startTime: item.startTime ?? "",
+                    endTime: item.endTime ?? "",
+                    startSection: item.startSection,
+                    endSection: item.endSection,
+                    colorHex: item.color,
+                    isCourse: item.sourceType == .course
+                )
+            }
+            weekSchedules.append(
+                WidgetDaySchedule(
+                    id: dayIdx,
+                    dayName: dayNames[dayIdx - 1],
+                    dateString: dateStr,
+                    courses: dayCourses
+                )
+            )
+        }
+
+        let payload = WidgetTimelinePayload(
+            semesterName: current.name,
+            currentWeek: weekNum,
+            todayDateString: todayStr,
+            nextClass: nextItem,
+            todayClasses: todayWidgetItems,
+            weekSchedule: weekSchedules,
+            weekDisplayMode: settings.widgetWeekDisplayMode,
+            weekTimeRangeMode: settings.widgetWeekTimeRangeMode,
+            headerColorHex: settings.headerColorHex,
+            cardOpacity: settings.cardOpacity,
+            cardCornerRadius: settings.cardCornerRadius,
+            showAtPrefixForRoom: settings.showAtPrefixForRoom
+        )
+
+        var normalized = payload
+        normalized.lastUpdated = ""
+        if !force && normalized == lastWidgetContentPayload {
+            return
+        }
+        lastWidgetContentPayload = normalized
+
+        if Bundle.main.bundleIdentifier != nil && !database.isInMemoryWorkspace {
+            widgetDataStore.saveAsync(payload, reloadTimelines: true)
+        } else {
+            try? widgetDataStore.save(payload)
+        }
+    }
+
+    // MARK: - Deep Link Routing
+
+    public func handleDeepLink(_ url: URL) {
+        guard url.scheme == "classflow" else { return }
+        let host = url.host ?? ""
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        var queryParams: [String: String] = [:]
+        for item in components?.queryItems ?? [] {
+            queryParams[item.name] = item.value
+        }
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let targetId = queryParams["id"] ?? (!path.isEmpty ? path : "")
+
+        if host == "occurrence", !targetId.isEmpty {
+            if let occ = currentWeekOccurrences.first(where: { $0.id == targetId }) {
+                selectedOccurrence = occ
+                return
+            }
+            if let semester = currentSemester {
+                let currentCourses = courses.filter { $0.semesterId == semester.id }
+                let defaultSemId = semesters.first?.id
+                let currentEvents = calendarEvents.filter {
+                    $0.semesterId == semester.id || ($0.semesterId == nil && semester.id == defaultSemId)
+                }
+                for w in 1...semester.totalWeeks {
+                    var occs = timelineEngine.generateOccurrences(
+                        semester: semester,
+                        courses: currentCourses,
+                        exceptions: exceptions,
+                        forWeek: w,
+                        activeWeek: calculatedCurrentWeek,
+                        showNonCurrentWeekCourses: true
+                    )
+                    occs.append(contentsOf: CalendarEventProjector().project(
+                        events: currentEvents, semester: semester, week: w, exceptions: exceptions))
+                    if let occ = occs.first(where: { $0.id == targetId }) {
+                        selectedWeek = w
+                        selectedOccurrence = occ
+                        return
+                    }
+                }
+            }
+        } else if host == "add" {
+            startAddingCourse()
+        } else if host == "today" || host == "schedule" {
+            settings.selectedTab = "schedule"
+            jumpToCurrentWeek()
+        } else if host == "tab" {
+            let tabName = queryParams["name"] ?? queryParams["tab"] ?? "timetable"
+            switch tabName {
+            case "study":
+                settings.enableStudyModule = true
+                settings.selectedTab = "study"
+            case "schedule":
+                settings.selectedTab = "schedule"
+            case "timetable", "courses":
+                settings.selectedTab = "timetable"
+            case "settings":
+                openSettingsWindow()
+            default:
+                settings.selectedTab = "timetable"
+            }
+        } else if host == "week" {
+            if let weekStr = queryParams["number"] ?? queryParams["week"], let w = Int(weekStr) {
+                selectedWeek = max(1, min(w, currentSemester?.totalWeeks ?? 30))
+            }
+        } else if host == "focus" {
+            let action = queryParams["action"] ?? "start"
+            if action == "start" {
+                settings.enableStudyModule = true
+                settings.selectedTab = "study"
+                let minutes = max(1, min(360, Int(queryParams["minutes"] ?? "25") ?? 25))
+                if focusSession == nil {
+                    let activeTask = pomodoroTasks.first(where: { $0.id == activePomodoroTaskId })
+                    startFocusSession(
+                        taskId: activeTask?.id,
+                        title: activeTask?.title ?? "专注学习",
+                        mode: .pomodoro,
+                        durationMinutes: minutes,
+                        courseId: activeTask?.courseId,
+                        courseName: activeTask?.courseName
+                    )
+                }
+            } else if action == "stop" {
+                if focusSession != nil {
+                    completeActiveFocusSessionAndNotify()
+                }
+            }
+        } else if host == "sync" {
+            if let provider = createConfiguredStorageProvider() {
+                Task {
+                    _ = try? await self.executeCloudSync(storage: provider)
+                }
+            }
+        } else if host == "reload" {
+            load()
+        }
+
+        if let tab = queryParams["tab"], host != "tab" {
+            if tab == "study" {
+                settings.enableStudyModule = true
+                settings.selectedTab = "study"
+            } else if tab == "schedule" {
+                settings.selectedTab = "schedule"
+            } else if tab == "courses" || tab == "timetable" {
+                settings.selectedTab = "timetable"
+            }
+        }
+        if let weekStr = queryParams["week"], host != "week", let w = Int(weekStr) {
+            selectedWeek = max(1, min(w, currentSemester?.totalWeeks ?? 30))
+        }
+    }
+
+    // MARK: - Import & Export Operations
+
+    public func exportClassFlowBackup() throws -> Data {
+        try backupService.exportBackup(
+            semesters: semesters,
+            courses: courses,
+            exceptions: exceptions,
+            settings: [
+                "showWeekends": String(settings.showWeekends),
+                "themeMode": settings.themeMode
+            ],
+            calendarEvents: calendarEvents
+        )
+    }
+
+    public func exportCurrentSemesterICS() -> String? {
+        guard let current = currentSemester else { return nil }
+        let currentCourses = courses.filter { $0.semesterId == current.id }
+        do {
+            return try icsExporter.exportToICS(
+                semester: current,
+                courses: currentCourses,
+                exceptions: exceptions,
+                calendarEvents: calendarEvents.filter { $0.semesterId == current.id || ($0.semesterId == nil && current.id == semesters.first?.id) }
+            )
+        } catch { importErrorMessage = "日历导出失败：\(error.localizedDescription)"; return nil }
+    }
+
+    public func stageClassFlowImport(from data: Data) {
+        do {
+            let package = try backupService.importBackup(from: data)
+            let preview = backupService.generateImportPreview(package: package, existingCourses: courses)
+            self.stagedImportPackage = package
+            self.stagedImportPreview = preview
+            self.isShowingImportPreview = true
+        } catch {
+            self.importErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func commitClassFlowImport(mode: ImportPreviewSheet.ImportMode) {
+        guard let package = stagedImportPackage else { return }
+
+        switch mode {
+        case .merge:
+            for s in package.semesters {
+                if !semesters.contains(where: { $0.id == s.id }) {
+                    semesters.append(s)
+                }
+            }
+            for c in package.courses {
+                if !courses.contains(where: { $0.id == c.id }) {
+                    courses.append(c)
+                }
+            }
+            for event in package.calendarEvents {
+                if let index = calendarEvents.firstIndex(where: { $0.id == event.id }) {
+                    calendarEvents[index] = calendarEvents[index].preservingExclusions(from: event)
+                } else { calendarEvents.append(event) }
+            }
+            let existingExceptionIDs = Set(exceptions.map(\.id))
+            exceptions.append(contentsOf: package.exceptions.filter { !existingExceptionIDs.contains($0.id) })
+
+        case .replace:
+            self.semesters = package.semesters
+            self.courses = package.courses
+            self.exceptions = package.exceptions
+            if package.manifest.formatVersion >= 2 { self.calendarEvents = package.calendarEvents }
+            if let firstSem = semesters.first {
+                self.currentSemesterId = firstSem.id
+                self.selectedWeek = calculateCurrentWeek(for: firstSem)
+            }
+        }
+
+        save()
+        self.stagedImportPackage = nil
+        self.stagedImportPreview = nil
+        self.isShowingImportPreview = false
+    }
+
+    public func importICS(content: String) {
+        guard let current = currentSemester else { return }
+        let encoder = JSONEncoder()
+        do {
+            for event in try CalendarEventICSMetadata.events(content: content) {
+                if let index = calendarEvents.firstIndex(where: { $0.id == event.id }) {
+                    let updated = calendarEvents[index].preservingExclusions(from: event)
+                    calendarEvents[index] = updated
+                    if let data = try? encoder.encode(updated) {
+                        _ = syncEngine.recordOperation(action: "UPDATE", entityType: "calendarEvent", entityId: updated.id, payload: data)
+                    }
+                } else {
+                    var imported = event
+                    imported.semesterId = current.id
+                    calendarEvents.append(imported)
+                    if let data = try? encoder.encode(imported) {
+                        _ = syncEngine.recordOperation(action: "INSERT", entityType: "calendarEvent", entityId: imported.id, payload: data)
+                    }
+                }
+            }
+        } catch {
+            self.importErrorMessage = "日程系列元数据无效，未导入：\(error.localizedDescription)"
+            return
+        }
+        let events = icsImporter.parseICS(content: content)
+        let candidateCourses = icsImporter.convertToCourses(events: events, semester: current)
+        for c in candidateCourses {
+            courses.append(c)
+            if let data = try? encoder.encode(c) {
+                _ = syncEngine.recordOperation(action: "INSERT", entityType: "course", entityId: c.id, payload: data)
+            }
+        }
+        save()
+    }
+
+    public func importOpenFormatJSON(content: String) {
+        guard let current = currentSemester else {
+            self.importErrorMessage = "请先创建或选择一个学期后再导入课程"
+            return
+        }
+        let importer = OpenFormatCourseImporter()
+        do {
+            let result = try importer.parse(jsonString: content, semesterId: current.id)
+            let encoder = JSONEncoder()
+            for c in result.courses {
+                courses.append(c)
+                if let data = try? encoder.encode(c) {
+                    _ = syncEngine.recordOperation(action: "INSERT", entityType: "course", entityId: c.id, payload: data)
+                }
+            }
+            if let parsedSections = result.parsedSections, !parsedSections.isEmpty,
+               let idx = semesters.firstIndex(where: { $0.id == current.id }) {
+                var updated = semesters[idx]
+                updated.sections = parsedSections.sorted(by: { $0.section < $1.section })
+                let safeWeeks = max(1, updated.totalWeeks)
+                updated.totalWeeks = safeWeeks
+                if let startD = SharedFormatters.parseYYYYMMDD(updated.startDate),
+                   let endD = Calendar.current.date(byAdding: .weekOfYear, value: safeWeeks, to: startD) {
+                    updated.endDate = SharedFormatters.formatYYYYMMDD(endD)
+                }
+                semesters[idx] = updated
+                if let data = try? encoder.encode(updated) {
+                    _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: updated.id, payload: data)
+                }
+            }
+            save()
+        } catch {
+            self.importErrorMessage = "解析失败: \(error.localizedDescription)"
+        }
+    }
+
+    public func previewCalendarCancellationCleanup(removeRedundant: Bool = true) -> CalendarCancellationCleanup.Plan {
+        CalendarCancellationCleanup.preview(
+            events: calendarEvents,
+            exceptions: exceptions,
+            courseScheduleIDs: Set(courses.flatMap { $0.schedules.map(\.id) }),
+            removeRedundant: removeRedundant
+        )
+    }
+
+    public func applyCalendarCancellationCleanup(_ plan: CalendarCancellationCleanup.Plan) async throws {
+        await databaseWriter.flushAsync()
+        let before = try database.loadForAutomation()
+        try database.applyCalendarCancellationCleanup(plan)
+        // Use the same change journal as the desktop executor, then refresh all local consumers.
+        let after = try database.loadForAutomation()
+        recordAutomationChanges(before: before, after: after)
+        var persisted = after
+        persisted.syncSequence = syncEngine.latestSequence
+        try database.save(persisted)
+        load(preloadedPayload: persisted)
+        await scheduleNotifications()
+    }
+}

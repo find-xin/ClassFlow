@@ -88,7 +88,7 @@ public final class FloatingReminderHUDController: ReminderHUDPresenting {
             card.onDismiss()
         }
         if store.cards.isEmpty {
-            panel?.orderOut(nil)
+            teardownPanel()
         } else {
             showOrResizePanel()
         }
@@ -98,25 +98,20 @@ public final class FloatingReminderHUDController: ReminderHUDPresenting {
         for task in autoDismissTasks.values { task.cancel() }
         autoDismissTasks.removeAll()
         store.cards.removeAll()
-        panel?.orderOut(nil)
+        teardownPanel()
+    }
+
+    private func teardownPanel() {
+        if let existing = panel {
+            existing.orderOut(nil)
+            existing.contentView = nil
+            existing.close()
+            panel = nil
+        }
+        hostingView = nil
     }
 
     private func showOrResizePanel() {
-        let contentView = FloatingReminderStackView(
-            store: store,
-            onOpen: { [weak self] card in
-                card.onOpen()
-                self?.removeCardSilently(id: card.id)
-            },
-            onSnooze: { [weak self] card, minutes in
-                card.onSnooze(minutes)
-                self?.removeCardSilently(id: card.id)
-            },
-            onDismiss: { [weak self] card in
-                self?.dismiss(id: card.id)
-            }
-        )
-
         let cardWidth: CGFloat = 376
         let estimatedHeight = min(560, max(156, CGFloat(store.cards.count) * 168 + 16))
         let mouse = NSEvent.mouseLocation
@@ -136,9 +131,22 @@ public final class FloatingReminderHUDController: ReminderHUDPresenting {
 
         let panel = self.panel ?? makePanel()
         if let existingHosting = self.hostingView {
-            existingHosting.rootView = contentView
             existingHosting.frame = NSRect(origin: .zero, size: targetFrame.size)
         } else {
+            let contentView = FloatingReminderStackView(
+                store: store,
+                onOpen: { [weak self] card in
+                    card.onOpen()
+                    self?.removeCardSilently(id: card.id)
+                },
+                onSnooze: { [weak self] card, minutes in
+                    card.onSnooze(minutes)
+                    self?.removeCardSilently(id: card.id)
+                },
+                onDismiss: { [weak self] card in
+                    self?.dismiss(id: card.id)
+                }
+            )
             let newHosting = FirstMouseReminderHostingView(rootView: contentView)
             newHosting.sizingOptions = []
             newHosting.frame = NSRect(origin: .zero, size: targetFrame.size)
@@ -158,7 +166,7 @@ public final class FloatingReminderHUDController: ReminderHUDPresenting {
         autoDismissTasks.removeValue(forKey: id)
         store.cards.removeAll { $0.id == id }
         if store.cards.isEmpty {
-            panel?.orderOut(nil)
+            teardownPanel()
         } else {
             showOrResizePanel()
         }
@@ -247,107 +255,121 @@ private struct FloatingReminderCardView: View {
     var body: some View {
         let accent = Color(hex: reminder.colorHex)
 
-        TimelineView(.periodic(from: .now, by: 15)) { context in
-            HStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(accent)
-                    .frame(width: 4)
-                    .padding(.vertical, 12)
-                    .padding(.leading, 10)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    // Header row: Category pill + live countdown + close
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            Image(systemName: reminder.category.systemImage)
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(reminder.category.badgeText)
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundColor(accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(accent.opacity(0.14))
-                        .clipShape(Capsule())
-
-                        if let countdown = relativeCountdown(now: context.date) {
-                            Text(countdown)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(reminder.isStartAlert ? .red : .orange)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background((reminder.isStartAlert ? Color.red : Color.orange).opacity(0.13))
-                                .clipShape(Capsule())
-                        }
-
-                        Spacer(minLength: 4)
-
-                        Button(action: onDismiss) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundColor(.secondary)
-                                .frame(width: 22, height: 22)
-                                .background(Color.primary.opacity(0.06))
-                                .clipShape(Circle())
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("关闭提醒")
-                    }
-
-                    // Title & details
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(reminder.title)
-                            .font(.system(size: 14.5, weight: .bold))
-                            .foregroundColor(.primary)
-                            .lineLimit(2)
-
-                        if let subtitle = reminder.subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.primary.opacity(0.85))
-                                .lineLimit(1)
-                        }
-
-                        Text(reminder.body)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                    }
-
-                    // Actions
-                    HStack(spacing: 6) {
-                        if reminder.allowsSnooze {
-                            Button("稍后 5 分钟") { onSnooze(5) }
-                                .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: .secondary))
-                            Button("稍后 10 分钟") { onSnooze(10) }
-                                .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: .secondary))
-                        }
-                        Spacer(minLength: 4)
-                        Button("查看") { onOpen() }
-                            .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: accent))
-                        Button("知道了") { onDismiss() }
-                            .buttonStyle(ReminderPillButtonStyle(prominent: true, tint: accent))
-                    }
-                    .padding(.top, 2)
-                }
-                .padding(.horizontal, 12)
+        HStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(accent)
+                .frame(width: 4)
                 .padding(.vertical, 12)
+                .padding(.leading, 10)
+
+            VStack(alignment: .leading, spacing: 8) {
+                // Header row: Category pill + isolated countdown badge + close
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Image(systemName: reminder.category.systemImage)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(reminder.category.badgeText)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accent.opacity(0.14))
+                    .clipShape(Capsule())
+
+                    ReminderCountdownBadgeView(reminder: reminder)
+
+                    Spacer(minLength: 4)
+
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                            .frame(width: 22, height: 22)
+                            .background(Color.primary.opacity(0.06))
+                            .clipShape(Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("关闭提醒")
+                }
+
+                // Title & details
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(reminder.title)
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+
+                    if let subtitle = reminder.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.primary.opacity(0.85))
+                            .lineLimit(1)
+                    }
+
+                    Text(reminder.body)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
+
+                // Actions
+                HStack(spacing: 6) {
+                    if reminder.allowsSnooze {
+                        Button("稍后 5 分钟") { onSnooze(5) }
+                            .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: .secondary))
+                        Button("稍后 10 分钟") { onSnooze(10) }
+                            .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: .secondary))
+                    }
+                    Spacer(minLength: 4)
+                    Button("查看") { onOpen() }
+                        .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: accent))
+                    Button("知道了") { onDismiss() }
+                        .buttonStyle(ReminderPillButtonStyle(prominent: true, tint: accent))
+                }
+                .padding(.top, 2)
             }
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(accent.opacity(0.32), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 14, x: 0, y: 6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+        }
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+        )
+    }
+}
+
+private struct ReminderCountdownBadgeView: View {
+    let reminder: ScheduledReminder
+
+    var body: some View {
+        if reminder.category == .dailyBriefing || reminder.category == .focusComplete || reminder.eventStartDate == nil {
+            badgeLabel(for: reminder.startTimeText)
+        } else {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                badgeLabel(for: relativeCountdown(now: context.date))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func badgeLabel(for text: String?) -> some View {
+        if let text, !text.isEmpty {
+            Text(text)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(reminder.isStartAlert ? .red : .orange)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background((reminder.isStartAlert ? Color.red : Color.orange).opacity(0.13))
+                .clipShape(Capsule())
         }
     }
 
     private func relativeCountdown(now: Date) -> String? {
-        guard let start = reminder.eventStartDate, reminder.category != .dailyBriefing else {
-            return reminder.startTimeText
-        }
+        guard let start = reminder.eventStartDate else { return reminder.startTimeText }
         let deltaSeconds = start.timeIntervalSince(now)
         if deltaSeconds <= 45 && deltaSeconds >= -180 {
             return "现在开始"

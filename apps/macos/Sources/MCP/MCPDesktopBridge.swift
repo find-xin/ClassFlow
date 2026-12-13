@@ -93,8 +93,8 @@ enum MCPDesktopBridge {
 final class MCPDesktopCommandReceiver {
     private weak var app: AppState?
     private let directory: URL
-    private var observer: NSObjectProtocol?
-    private var watcher: DispatchSourceFileSystemObject?
+    nonisolated(unsafe) private var observer: NSObjectProtocol?
+    nonisolated(unsafe) private var watcher: DispatchSourceFileSystemObject?
     private var unacknowledgedRequests: Set<URL> = []
     private var isExecuting = false
     private var isStopped = false
@@ -112,6 +112,14 @@ final class MCPDesktopCommandReceiver {
         try? String(ProcessInfo.processInfo.processIdentifier).write(to: directory.appendingPathComponent("executor.pid"), atomically: true, encoding: .utf8)
         // A client may have written its request before launching the app.
         drain()
+    }
+
+    deinit {
+        watcher?.cancel()
+        watcher = nil
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
     }
 
     private func watchMailbox() {

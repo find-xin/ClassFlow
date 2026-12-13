@@ -58,9 +58,9 @@
 
 | 模块 / 特性 | 实现栈 | 测试覆盖 | 验证状态 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Core Engine** | Swift 6 Package | 79 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
-| **macOS Client** | SwiftUI + AppKit | 152 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 40），支持关窗后台服务常驻、单实例防重窗、直浮胶囊、Canvas 空槽、惰性页签与 [45 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
-| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 47 已合并至 `main`；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2737-迭代变更总览与-cachyos-双端对齐清单) |
+| **Core Engine** | Swift 6 Package | 80 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影（含历史跳过）、ICS 编解码、ZIP 备份包、S3/WebDAV 协议与 3-way 合并 |
+| **macOS Client** | SwiftUI + AppKit | 165 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 47），模块化 `AppState+*.swift`、休眠/低电量节能门控、统一 WidgetKit 单源、紧凑 `530×530` 设置窗与 [48 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
+| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 47 已合并至 `main`；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2747-迭代变更总览与-cachyos-双端对齐清单) |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
 | **ChatGPT 安全隧道** | Swift Native Subprocess | 进程与钥匙串测试通过 | `[VERIFIED]` | 管理 `tunnel-client` 进程，同时检查本地健康与云端控制平面，密钥存入 Keychain |
@@ -138,13 +138,14 @@ ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式�
 
 ## 5. 下载与安装
 
-### v1.2.0 最新修订（macOS 2026-12-12 build 37 / CachyOS 2026-12-07 build 47）
+### v1.2.0 最新修订（macOS 2026-12-13 build 47 / CachyOS 2026-12-07 build 47）
 
-macOS 客户端已升级至 **v1.2.0 build 37**（通知体系与悬浮提醒重塑、App 级专注引擎与桌面悬浮迷你胶囊、100% CPU 卡死根治、`FastISODate` 与异步合并落盘优化、日/周视图表头及全应用 UI 设计系统统一）；CachyOS / Arch Linux 保持 **build 47**，Android 最新预览版为 **build 27**。完整变更与对比参见 [发布说明](RELEASE_NOTES_v1.2.0.md) 与 [双端对齐清单](docs/CACHYOS_MACOS_PARITY.md)。
+macOS 客户端已升级至 **v1.2.0 build 47**（深层次性能/能耗重构：`fromDay` 跳过历史日程、天级菜单栏划分缓存、关屏/低电量门控与专注提醒快路径；统一 `Sources/Widgets/` 单源及 ExtraLarge 双视图；课程优先屏蔽同槽日程、紧凑 `530×530` 设置窗与深色模式对比度修复）；CachyOS / Arch Linux 为 **build 47**，Android 最新预览版为 **build 27**。完整变更与对比参见 [发布说明](RELEASE_NOTES_v1.2.0.md) 与 [双端对齐清单](docs/CACHYOS_MACOS_PARITY.md)。
 
 | 下载 | 版本与用途 |
 | --- | --- |
-| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 37，Apple Silicon，macOS 15.8+ |
+| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 47，Apple Silicon，macOS 15.8+ |
+| [macOS UI 展示图库 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip) | Build 47 全部 48 屏高分视觉截图与索引 |
 | [CachyOS / Arch Linux `.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-47-x86_64.pkg.tar.zst) | 1.2.0 build 47，Qt 6 + Kirigami 6 (`x86_64`) |
 | [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build27-preview.apk) | 1.2.0 build 27 预览，API 26+ |
 | [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 1.2.0，沿用已有开发签名 |
@@ -153,7 +154,7 @@ macOS 客户端已升级至 **v1.2.0 build 37**（通知体系与悬浮提醒重
 
 校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名，Android 预览包沿用已有开发签名。
 
-`[VERIFIED]` 核心引擎 79 项、macOS 145 项（Build 37 Release 0 警告、实机启动 0.0% CPU / 18.7 MB RSS）、ChatGPT 打包 4 项及 30 工具 MCP 协议校验通过；CachyOS build 47 已完成 CTest 与 `.pkg.tar.zst` 打包验证。`[UNVERIFIED]` macOS build 37 GUI 实机交互、CachyOS 后续双端特性追平、Android 真机同步及手环硬件验收仍需真机复核。
+`[VERIFIED]` 核心引擎 80 项、macOS 165 项（Build 47 Release + 嵌入式 `ClassFlowWidgets.appex` Mach-O 校验与深度签名通过）、30 工具 MCP 协议校验与 48 屏视觉导出通过；CachyOS build 47 已完成 CTest 与 `.pkg.tar.zst` 打包验证。`[UNVERIFIED]` macOS build 47 桌面小组件系统注册实机交互、CachyOS 后续双端特性追平、Android 真机同步及手环硬件验收仍需真机复核。
 
 ---
 
@@ -205,7 +206,9 @@ bash scripts/package_cachyos.sh
 
 新开 AI 对话时，复制 [项目接手提示词](docs/AI_HANDOFF_PROMPT.md)，并填写最后一行的具体任务。
 
-- **桌面展示与双端对照图库**：[macOS Build 40 完整 45 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-1.2.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
+- **桌面展示与双端对照图库**：[macOS Build 47 完整 48 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-1.2.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
+- 🍏 [macOS 维护与架构开发手册 (MACOS_MAINTENANCE.md)](docs/MACOS_MAINTENANCE.md)
+- 🐧 [CachyOS / Linux 维护手册 (LINUX_MAINTENANCE.md)](docs/LINUX_MAINTENANCE.md)
 - 📘 [系统架构设计 (ARCHITECTURE.md)](docs/ARCHITECTURE.md)
 - 🧠 [ChatGPT 与 AI 接管集成指南 (CHATGPT_INTEGRATION.md)](docs/CHATGPT_INTEGRATION.md)
 - 📋 [跨平台测试计划与验收报告 (TEST_PLAN.md)](docs/TEST_PLAN.md)

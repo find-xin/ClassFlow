@@ -1,3 +1,21 @@
+## 2026-12-13 修订（macOS build 47，深度性能/能耗优化、WidgetKit 单源统一与 48 屏 UI 展示包）
+
+- [macOS build 47 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）
+- **深度性能、功耗与内存优化（build 47）**：
+  - `ClassFlowCore` 新增 `FastISODate` 锁保护格式器并在 `CalendarEventRecurrence` / `CalendarEventProjector` 引入非计数重复日程历史跳过（`fromDay`），按 `(semester, week)` 批量投影课表与日程提醒。
+  - `MenuBarTimelinePolicy` 拆分为 `materializeDay` 天级日程缓存 + O(N) `partition`，分钟翻转零重复投影。
+  - `AppState` 接入 `NSWorkspace` 显示屏休眠/唤醒门控（熄屏即停 `ReminderCoordinator` 与 `TunnelManager` 轮询）及低电量模式云同步降频；`TunnelManager` 改用共享 `.ephemeral` `URLSession`、60s 就绪轮询与指数退避探测；专注提醒改用 `upsertFocusCompletionNotification` / `cancelNotifications` 定向快路径，避免每次开始/暂停重排 60+ 系统通知。
+  - `WallpaperImageCache` 增加 `24 MB` 预算、`DispatchSourceMemoryPressure` 告警清空及后台关窗 5s 自动释放；`FocusLiveClockView` 与 `ReminderHUDController` 面板退场即释放底层视图。
+- **工程结构化重构与 WidgetKit 单源统一（build 41–47）**：
+  - 彻底移除重复 `apps/macos/WidgetExtension/` 目录，应用内预览与 `.appex` 扩展共用 `apps/macos/Sources/Widgets/` 单一真源；拆分 `AppState+*.swift`（7 模块）、`TimetableLayoutEngine` / `TimetableGridSubViews`、`PomodoroStatisticsCharts`、`StudyFocusSubviews` 与 `Showcase*`，删除死代码与历史旧组件并补齐 `docs/MACOS_MAINTENANCE.md` 与 `apps/macos/README.md`。
+- **桌面小组件与全应用 UI 精修（build 41–47）**：
+  - 新增 ExtraLarge 巨幕周课表（智能双视图 / 仅课程 / 聚焦周表 3 模式 + `auto/fullDay` 时间轴），并与主窗口统一「课程优先屏蔽冲突日程」规则与日程左侧 `3pt` 竖条卡片样式；偏好设置窗口对齐 CachyOS 收紧至 `530×530` 顶部居中胶囊分类栏并恢复「显示学习 / 专注模块」开关；修复深色今日角标 `#E86C62`、浅色空槽高亮、深色非本周卡片文字及深色偏好设置窗背景对比度；导出包升级至 **48 屏**（新增 ExtraLarge 与模式对比截图）。
+- **CachyOS 双端对齐说明**：CachyOS / Arch Linux 端保留下方 2026-12-07 **build 47** 安装包，macOS Build 27–47 完整改动对照清单及截图索引详见 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2747-迭代变更总览与-cachyos-双端对齐清单)。
+
+`[VERIFIED]` 核心引擎 **80 项**、macOS **165 项**单元测试全部通过；`ClassFlowWidgets.appex` 单源构建与 Mach-O `_NSExtensionMain` 校验、`codesign --verify --deep --strict`、DMG `hdiutil verify`（`VALID`）、30 项 MCP stdio 工具及 **48/48 屏** 视觉导出通过。`[UNVERIFIED]` macOS build 47 桌面小组件系统注册实机交互、关窗长时续航及 CachyOS 后续双端特性追平仍待实机验收。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-12 修订（macOS build 40，含 45 屏完整 UI 展示包与后台常驻升级）
 
 - [macOS build 40 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 45 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含内置 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）

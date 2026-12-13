@@ -27,10 +27,12 @@ extension CalendarEventProjector {
     private static let dayFilteredFrequencies: Set<String> = ["daily", "workdays", "weekends"]
 
     /// Pure integer day-number recurrence enumeration (zero Date/DateFormatter/ICU allocations).
+    /// When `fromDay` is provided for non-count-limited recurrences, days before `fromDay` are skipped directly.
     func occurrenceDayNumbers(
         _ event: CalendarEvent,
         firstMondayDay: Int,
-        throughDay last: Int
+        throughDay last: Int,
+        fromDay: Int? = nil
     ) -> [Int] {
         guard let first = (event.startDate.flatMap(FastISODate.parseDayNumber))
             ?? FastISODate.parsePrefixDayNumber(event.startTime),
@@ -75,7 +77,7 @@ extension CalendarEventProjector {
         let applyCustomDaysFilter = Self.dayFilteredFrequencies.contains(frequency)
 
         var result: [Int] = []
-        var dayNum = first
+        var dayNum = (!isCountLimited && fromDay != nil) ? max(first, fromDay!) : first
         while dayNum <= effectiveLast {
             if isCountLimited && result.count >= maxCount { break }
             let day = FastISODate.weekdayISO(dayNumber: dayNum)

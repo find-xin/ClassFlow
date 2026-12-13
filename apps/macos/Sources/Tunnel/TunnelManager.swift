@@ -44,6 +44,10 @@ final class TunnelManager {
     @ObservationIgnored private var healthFile: URL?
     @ObservationIgnored private var lock: Int32 = -1
     @ObservationIgnored private var handledLaunch = false
+    @ObservationIgnored private var isDisplayAwake = true
+    @ObservationIgnored private var consecutiveNotReadyCount = 0
+
+    private static let sharedProbeSession: URLSession = URLSession(configuration: .ephemeral)
 
     init(defaults: UserDefaults = CloudSettings.defaults,
          secrets: any TunnelSecretStore = KeychainTunnelSecrets(),
@@ -51,7 +55,7 @@ final class TunnelManager {
          existingProfile: URL? = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/tunnel-client/classflow.yaml"),
          makeProcess: @escaping @MainActor () -> any TunnelChildProcess = { FoundationTunnelChild() },
          readiness: @escaping @Sendable (URL) async -> Bool = { url in await TunnelManager.probe(url) },
-         pollInterval: Duration = .seconds(2), readyPollInterval: Duration = .seconds(15)) {
+         pollInterval: Duration = .seconds(2), readyPollInterval: Duration = .seconds(60)) {
         self.defaults = defaults
         self.secrets = secrets
         self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -142,8 +146,9 @@ final class TunnelManager {
                         Task { @MainActor in self?.received(issue, token: token) }
                     })
                     guard self.generation == token else { child.terminate(); return }
+                    self.consecutiveNotReadyCount = 0
                     self.state = .connecting
-                    self.monitorTask = Task { [weak self] in await self?.monitor(token: token) }
+                    self.restartMonitorIfNeeded(token: token)
                 } catch {
                     guard self.generation == token else { return }
                     self.finishFailure(error.localizedDescription)
@@ -202,24 +207,51 @@ final class TunnelManager {
         }
     }
 
+    func setDisplayAwake(_ awake: Bool) {
+        guard isDisplayAwake != awake else { return }
+        isDisplayAwake = awake
+        if !awake {
+            monitorTask?.cancel()
+            monitorTask = nil
+        } else if runtime?.isRunning == true && (state == .connecting || state == .ready) {
+            consecutiveNotReadyCount = 0
+            restartMonitorIfNeeded(token: generation)
+        }
+    }
+
+    private func restartMonitorIfNeeded(token: UUID) {
+        monitorTask?.cancel()
+        monitorTask = nil
+        guard isDisplayAwake, generation == token, runtime?.isRunning == true else { return }
+        monitorTask = Task { [weak self] in await self?.monitor(token: token) }
+    }
+
     private func monitor(token: UUID) async {
         let readyMessage = "客户端已通过就绪检查，可以在 ChatGPT 中调用 ClassFlow。"
-        while !Task.isCancelled && generation == token && runtime?.isRunning == true {
+        while !Task.isCancelled && generation == token && runtime?.isRunning == true && isDisplayAwake {
             var ready = false
             if let healthFile, let text = try? String(contentsOf: healthFile, encoding: .utf8),
                let url = TunnelLaunchPlan.healthBaseURL(text) { ready = await readiness(url) }
             guard !Task.isCancelled, generation == token else { return }
             if ready {
+                consecutiveNotReadyCount = 0
                 if state != .ready { state = .ready }
                 if message != readyMessage { message = readyMessage }
             } else {
+                consecutiveNotReadyCount += 1
                 if state != .connecting { state = .connecting }
                 if message.isEmpty || message == readyMessage {
                     message = "隧道尚未连通 OpenAI；请检查网络、系统代理及隧道权限。"
                 }
             }
-            let interval = ready ? readyPollInterval : pollInterval
-            do { try await Task.sleep(for: interval, tolerance: interval / 10) }
+            let interval: Duration
+            if ready {
+                interval = readyPollInterval
+            } else {
+                let multiplier = min(15, 1 << min(max(0, consecutiveNotReadyCount - 1), 4))
+                interval = pollInterval * multiplier
+            }
+            do { try await Task.sleep(for: interval, tolerance: interval / 6) }
             catch { return }
         }
     }
@@ -272,15 +304,13 @@ final class TunnelManager {
 
     nonisolated static func probe(_ baseURL: URL) async -> Bool {
         guard TunnelLaunchPlan.healthBaseURL(baseURL.absoluteString) != nil else { return false }
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
         var components = URLComponents(url: baseURL.appendingPathComponent("health"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "details", value: "true")]
         guard let url = components?.url else { return false }
         var request = URLRequest(url: url)
         request.timeoutInterval = 2
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await sharedProbeSession.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200 && healthIsConnected(data)
         } catch { return false }
     }

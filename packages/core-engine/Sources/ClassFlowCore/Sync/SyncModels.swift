@@ -13,9 +13,7 @@ public enum SyncStatus: Sendable, Equatable {
         switch self {
         case .unconfigured: return "未配置云同步"
         case .synced(let date):
-            let df = DateFormatter()
-            df.dateFormat = "HH:mm"
-            return "已同步 (\(df.string(from: date)))"
+            return "已同步 (\(FastISODate.formatDate(date, format: "HH:mm")))"
         case .syncing: return "正在同步中..."
         case .waitingNetwork: return "等待网络连接"
         case .conflictDetected(let msg): return "检测到数据冲突: \(msg)"
@@ -41,7 +39,7 @@ public struct SyncOperation: Codable, Sendable, Identifiable, Equatable {
         opId: UUID = UUID(),
         deviceId: String,
         sequence: Int,
-        timestamp: String = ISO8601DateFormatter().string(from: Date()),
+        timestamp: String = FastISODate.iso8601String(),
         entityType: String,
         entityId: UUID,
         action: String,
@@ -76,7 +74,7 @@ public struct DeviceSyncManifest: Codable, Sendable, Equatable {
         deviceId: String,
         deviceName: String,
         clientVersion: String = "1.0.0",
-        lastUpdated: String = ISO8601DateFormatter().string(from: Date()),
+        lastUpdated: String = FastISODate.iso8601String(),
         latestSequence: Int,
         latestRevisionFile: String,
         snapshotFile: String? = nil
