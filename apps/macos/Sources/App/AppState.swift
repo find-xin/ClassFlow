@@ -63,6 +63,16 @@ public enum MainWindowSelectionPolicy {
 @Observable
 @MainActor
 public final class AppState {
+    public struct TimetableScrollRequest: Equatable, Sendable {
+        public let occurrence: TimelineItem
+        public let nonce: UUID
+
+        public init(occurrence: TimelineItem, nonce: UUID = UUID()) {
+            self.occurrence = occurrence
+            self.nonce = nonce
+        }
+    }
+
     public var semesters: [Semester] = [] {
         didSet { invalidateOccurrencesCache() }
     }
@@ -76,14 +86,21 @@ public final class AppState {
     public var calendarMappings: [CalendarMapping] = []
 
     public var currentSemesterId: UUID? {
-        didSet { invalidateOccurrencesCache() }
+        didSet {
+            guard currentSemesterId != oldValue else { return }
+            invalidateOccurrencesCache()
+        }
     }
     public var selectedWeek: Int = 1 {
-        didSet { invalidateOccurrencesCache() }
+        didSet {
+            guard selectedWeek != oldValue else { return }
+            invalidateOccurrencesCache()
+        }
     }
 
     // UI Presentation state
     public var selectedOccurrence: TimelineItem? = nil
+    public var pendingTimetableScrollRequest: TimetableScrollRequest? = nil
     public var editingCourse: Course? = nil
     public var editingOccurrence: TimelineItem? = nil
     public var editingCourseInitialMode: CourseEditSheet.EditMode = .fullCourse
@@ -165,6 +182,7 @@ public final class AppState {
     @ObservationIgnored nonisolated(unsafe) var autoSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var debouncedNotificationTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var wallpaperEvictionTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var pendingOccurrenceSelectionTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var distributedObservers: [NSObjectProtocol] = []
     @ObservationIgnored nonisolated(unsafe) var windowVisibilityObservers: [NSObjectProtocol] = []
     @ObservationIgnored nonisolated(unsafe) var workspaceSleepObservers: [NSObjectProtocol] = []
@@ -178,6 +196,8 @@ public final class AppState {
     @ObservationIgnored var lastWidgetScheduleFingerprint: Int? = nil
     @ObservationIgnored var lastScheduledNotificationFingerprint: Int? = nil
     @ObservationIgnored var notifiedFocusSessionIds: Set<UUID> = []
+    @ObservationIgnored var lastKnownCalendarDay: String = ""
+    @ObservationIgnored var lastKnownCurrentWeek: Int = 1
     @ObservationIgnored var lastMenuBarTickerEnabled: Bool? = nil
 
     @ObservationIgnored var _cachedOccurrences: [TimelineItem]? = nil
@@ -212,6 +232,7 @@ public final class AppState {
         autoSyncTask?.cancel()
         debouncedNotificationTask?.cancel()
         wallpaperEvictionTask?.cancel()
+        pendingOccurrenceSelectionTask?.cancel()
     }
 
     public init(
@@ -283,8 +304,13 @@ public final class AppState {
 
         if let current = semesters.first(where: { $0.isCurrent }) ?? semesters.first {
             self.currentSemesterId = current.id
-            if previousSemesterId != current.id { self.selectedWeek = calculateCurrentWeek(for: current) }
+            let resolvedWeek = calculateCurrentWeek(for: current)
+            self.lastKnownCurrentWeek = resolvedWeek
+            if previousSemesterId != current.id { self.selectedWeek = resolvedWeek }
+        } else {
+            self.lastKnownCurrentWeek = 1
         }
+        self.lastKnownCalendarDay = timelineEngine.weekCalculator.formatDate(Date())
         let domainFP = computeScheduleDomainFingerprint()
         lastScheduleDomainFingerprint = domainFP
         lastWidgetScheduleFingerprint = domainFP

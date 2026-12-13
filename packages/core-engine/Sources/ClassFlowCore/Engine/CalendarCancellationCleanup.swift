@@ -24,11 +24,6 @@ public enum CalendarCancellationCleanup {
         let owners = Dictionary(grouping: events.indices, by: { events[$0].id })
         let groups = Dictionary(grouping: exceptions.indices, by: { "\(exceptions[$0].scheduleId)/\(exceptions[$0].originalDate)" })
         let ids = Dictionary(grouping: exceptions.indices, by: { exceptions[$0].id })
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
         var updated = events
         var removedIndices = Set<Int>()
         var migrated = 0, duplicates = 0, skipped = 0
@@ -42,7 +37,7 @@ public enum CalendarCancellationCleanup {
                   !courseScheduleIDs.contains(first.scheduleId),
                   CalendarEventProjector.normalizedFrequency(events[owner[0]].frequency) != "none",
                   cancellations.count == indices.count,
-                  let date = formatter.date(from: first.originalDate), formatter.string(from: date) == first.originalDate,
+                  let dayNum = FastISODate.parseDayNumber(first.originalDate), FastISODate.formatDayNumber(dayNum) == first.originalDate,
                   cancellations.allSatisfy({ index in
                       let record = exceptions[index]
                       return record.targetDate == nil && record.targetDayOfWeek == nil && record.targetStartSection == nil && record.targetEndSection == nil && record.targetClassroom == nil &&

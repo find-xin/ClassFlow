@@ -15,7 +15,7 @@ if match is None:
 print(match.group(1))
 PYVERSION
 )
-BUILD_NUMBER="47"
+BUILD_NUMBER="49"
 BUNDLE_DIR="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${APP_VERSION}-macOS-arm64.dmg"
 

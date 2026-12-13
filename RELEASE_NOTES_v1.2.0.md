@@ -1,3 +1,22 @@
+## 2026-12-14 修订（macOS build 49，涵盖 build 48–49 小组件跨周翻转/深链滚动定位与全链路性能/结构化升级）
+
+- [macOS build 49 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）
+- **桌面小组件跨天/周一翻转与深链自动滚动定位（build 48–49）**：
+  - `WidgetTimelinePayload` 新增向后兼容的 `nextWeekNumber` / `nextWeekSchedule` 预打包，WidgetKit `upcomingTransitionDates` 恒定安排次日 `00:00` 刷新并由时间线策略钳位至零点 +5s；`WidgetWeekLayoutEngine.recomputeLivePayload` 在周一零点即使主 App 未启动也能自动晋升下周课表（离线超 14 天清理陈旧条目），主 App 同步接入 `AppState.handlePotentialDayRollover(now:)`。
+  - `TimetableGridView` 采用 macOS 15 `.scrollPosition($scrollPosition)` 与 `.onScrollGeometryChange`，点击小组件晚间卡片深链（`classflow://occurrence/...`）触发 `TimetableScrollRequest`（含 `nonce` 与隐藏周末自动回显）自动平滑滚动至目标课卡位置并锚定详情 Popover。
+- **全链路性能、能耗、内存与同步优化（build 49）**：
+  - `ClassFlowCore` 修复 `S3StorageProvider` / `WebDAVStorageProvider` 持久 `URLSession` 泄漏，统一为静态共享会话并预编译正则、预计算 Basic Auth 与复用 `FastISODate`；`CalendarEventRecurrence` 与 `TaskRecurrence` 引入 `maxResults` 早退与纯整数算术。
+  - `SyncEngine` 拆分为 `SyncEngine.swift` / `+Merge.swift` / `+Consolidation.swift`，改用文件名前缀序号跳过与 `lastPublishedStateFingerprint` 状态指纹，彻底消除多端空闲同步乒乓上传；`AppState+CloudSync` 捕获内存快照，避免 `@MainActor` 同步前 `flushSync()` + 读盘阻塞，并去掉 `LocalDatabase.save` 的 `.sortedKeys`。
+  - `FocusFloatingHUDController` 将时钟与进度条收敛进同一条受 `store.isDisplayAwake` 与暂停态门控的 1Hz `TimelineView`；`MenuBarCompanionView` 关闭弹窗即渲染空占位图；`TimetableLayoutEngine.parseTimeToMinutes` 免数组分配解析 UTF-8，`FocusTrendChartSection` 改用单 `Canvas` 替代 `GeometryReader`，`SubjectDonutChartSection` 改用整数 `dataSignature`，全应用零散 `DateFormatter` 收敛至 `SharedFormatters`（新增 `formatHHMM`）。
+- **代码结构模块化与深色模式/表单精修（build 49）**：
+  - 抽取跨表单共用的 `ScheduleRecurrenceSection`，拆分 `ScheduleEventFormView` / `ScheduleTaskFormView`、`TodayAgendaSubviews`（`Equatable` Hero 卡）、`StudyFocusSubviews`（时长预设与专注历史）、`MenuBarCompanionSubviews`、`UnifiedEntityRows`（共享编辑/删除热区）与 `WeekScrubberSlider` / `SemesterCardStrip`。
+  - 修复周几勾选按钮与议程 Hero「查看详情」按钮在深色模式下的对比度，为 `CourseAdd/EditSheet`、`Semester*`、`TimetableAppearanceSheet`、`SectionTimeEditSheet`、`PomodoroTaskCreateSheet`、`ScheduleItemCreateSheet`、`UnifiedEntityManagerSheet` 等统一补齐 `Color(nsColor: .windowBackgroundColor)`、`.classFlowFormCard()` 与 `ClassFlowFormHeader`。
+- **CachyOS 双端对齐说明**：CachyOS / Arch Linux 端仍保留下方 2026-12-07 的 **build 47** 安装包，macOS Build 27–49 完整改动对照清单及截图索引详见 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2749-迭代变更总览与-cachyos-双端对齐清单)。
+
+`[VERIFIED]` 核心引擎 **81 项**、macOS **169 项**单元测试全部通过；Build 49 `ClassFlowWidgets.appex` 单源构建与 Mach-O `_NSExtensionMain` 校验、`codesign --verify --deep --strict`、DMG `hdiutil verify`（`VALID`）、30 项 MCP stdio 工具及 **48/48 屏** 视觉导出通过。`[UNVERIFIED]` macOS build 49 桌面小组件系统注册实机跨天交互、关窗长时续航及 CachyOS 后续双端特性追平仍待实机验收。
+
+以下为历史记录，其中的版本、下载链接当时指向的内容及测试结果应按记录日期理解。
+
 ## 2026-12-13 修订（macOS build 47，深度性能/能耗优化、WidgetKit 单源统一与 48 屏 UI 展示包）
 
 - [macOS build 47 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）

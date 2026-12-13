@@ -216,18 +216,16 @@ struct FocusTrendChartSection: View {
                                 .foregroundColor(point.isCurrent ? .accentColor : .secondary)
                                 .frame(height: 12)
 
-                            GeometryReader { barProxy in
-                                let barHeight = CGFloat(point.minutes) / CGFloat(maxMinutes) * (barProxy.size.height - 4)
-                                VStack {
-                                    Spacer(minLength: 0)
-                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(
-                                            point.isCurrent
-                                                ? LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-                                                : LinearGradient(colors: [Color(hex: "#5B7FB5"), Color(hex: "#7A9FD3")], startPoint: .top, endPoint: .bottom)
-                                        )
-                                        .frame(height: max(4, barHeight))
-                                }
+                            let barHeight = CGFloat(point.minutes) / CGFloat(maxMinutes) * 106.0
+                            VStack {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(
+                                        point.isCurrent
+                                            ? LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                                            : LinearGradient(colors: [Color(hex: "#5B7FB5"), Color(hex: "#7A9FD3")], startPoint: .top, endPoint: .bottom)
+                                    )
+                                    .frame(height: max(4, barHeight))
                             }
                             .frame(height: 110)
 
@@ -240,41 +238,37 @@ struct FocusTrendChartSection: View {
                     }
                 }
 
-                GeometryReader { lineProxy in
-                    let w = lineProxy.size.width
-                    let h = lineProxy.size.height - 20
+                Canvas { context, size in
+                    let w = size.width
+                    let h = size.height - 20
                     let count = dataPoints.count
-                    if count > 1 {
-                        let stepX = w / CGFloat(count)
+                    guard count > 1 else { return }
+                    let stepX = w / CGFloat(count)
+                    let accent = Color(hex: "#E8A87C")
 
-                        Path { path in
-                            for (index, point) in dataPoints.enumerated() {
-                                let x = stepX * CGFloat(index) + stepX / 2
-                                let ratio = CGFloat(point.count) / CGFloat(maxCount)
-                                let y = h - (ratio * (h - 20))
-
-                                if index == 0 {
-                                    path.move(to: CGPoint(x: x, y: y))
-                                } else {
-                                    path.addLine(to: CGPoint(x: x, y: y))
-                                }
-                            }
+                    var path = Path()
+                    for (index, point) in dataPoints.enumerated() {
+                        let x = stepX * CGFloat(index) + stepX / 2
+                        let ratio = CGFloat(point.count) / CGFloat(maxCount)
+                        let y = h - (ratio * (h - 20))
+                        if index == 0 {
+                            path.move(to: CGPoint(x: x, y: y))
+                        } else {
+                            path.addLine(to: CGPoint(x: x, y: y))
                         }
-                        .stroke(
-                            Color(hex: "#E8A87C"),
-                            style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round, dash: [4, 3])
-                        )
+                    }
+                    context.stroke(
+                        path,
+                        with: .color(accent),
+                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round, dash: [4, 3])
+                    )
 
-                        ForEach(Array(dataPoints.enumerated()), id: \.offset) { index, point in
-                            let x = stepX * CGFloat(index) + stepX / 2
-                            let ratio = CGFloat(point.count) / CGFloat(maxCount)
-                            let y = h - (ratio * (h - 20))
-
-                            Circle()
-                                .fill(Color(hex: "#E8A87C"))
-                                .frame(width: 5, height: 5)
-                                .position(x: x, y: y)
-                        }
+                    for (index, point) in dataPoints.enumerated() {
+                        let x = stepX * CGFloat(index) + stepX / 2
+                        let ratio = CGFloat(point.count) / CGFloat(maxCount)
+                        let y = h - (ratio * (h - 20))
+                        let dotRect = CGRect(x: x - 2.5, y: y - 2.5, width: 5, height: 5)
+                        context.fill(Path(ellipseIn: dotRect), with: .color(accent))
                     }
                 }
                 .allowsHitTesting(false)
@@ -316,9 +310,8 @@ struct FocusTrendChartSection: View {
 
     private func computeTrendPoints(for period: PomodoroStatisticsView.TrendPeriod) -> [TrendDataPoint] {
         let cal = Calendar.current
-        let dfDay = PomodoroStatisticsView.DateFormatters.yyyyMMdd
         let now = Date()
-        let todayKey = dfDay.string(from: now)
+        let todayKey = SharedFormatters.formatYYYYMMDD(now)
 
         switch period {
         case .past7Days:
@@ -327,7 +320,7 @@ struct FocusTrendChartSection: View {
 
             for i in (0..<7).reversed() {
                 if let d = cal.date(byAdding: .day, value: -i, to: now) {
-                    let key = dfDay.string(from: d)
+                    let key = SharedFormatters.formatYYYYMMDD(d)
                     let mins = dailyMinutes[key] ?? 0
                     let count = dailyCounts[key] ?? 0
                     let label = dfLabel.string(from: d).replacingOccurrences(of: "周", with: "")
@@ -355,7 +348,7 @@ struct FocusTrendChartSection: View {
 
                     for dayOffset in 0..<7 {
                         if let d = cal.date(byAdding: .day, value: dayOffset, to: weekStart) {
-                            let key = dfDay.string(from: d)
+                            let key = SharedFormatters.formatYYYYMMDD(d)
                             totalMins += dailyMinutes[key] ?? 0
                             totalSessions += dailyCounts[key] ?? 0
                         }
@@ -407,6 +400,7 @@ struct FocusTrendChartSection: View {
 
 struct SubjectDonutChartSection: View {
     let records: [PomodoroRecord]
+    let dataSignature: Int
 
     @State private var selectedDonutRange: PomodoroStatisticsView.DonutTimeRange = .month
     @State private var hoveredDonutIndex: Int? = nil
@@ -548,7 +542,7 @@ struct SubjectDonutChartSection: View {
         .classFlowCard()
         .onAppear { rebuildDonut() }
         .onChange(of: selectedDonutRange) { _, _ in rebuildDonut() }
-        .onChange(of: records) { _, _ in rebuildDonut() }
+        .onChange(of: dataSignature) { _, _ in rebuildDonut() }
     }
 
     private func updateHoveredSlice(at location: CGPoint, size: CGSize) {

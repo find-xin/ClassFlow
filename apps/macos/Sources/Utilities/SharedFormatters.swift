@@ -8,6 +8,7 @@ public enum SharedFormatters {
     nonisolated(unsafe) private static var dateTimeCache: [String: DateFormatter] = [:]
     nonisolated(unsafe) private static var shortDateTimeCache: [String: DateFormatter] = [:]
     nonisolated(unsafe) private static var chineseDateCache: [String: DateFormatter] = [:]
+    nonisolated(unsafe) private static var hhmmCache: [String: DateFormatter] = [:]
 
     nonisolated(unsafe) private static let iso8601Formatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -133,5 +134,21 @@ public enum SharedFormatters {
     public static func formatClock(_ minutes: Int) -> String {
         let clamped = max(0, min(23 * 60 + 59, minutes))
         return String(format: "%02d:%02d", clamped / 60, clamped % 60)
+    }
+
+    public static func formatHHMM(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let key = timeZone.identifier
+        return lock.withLock {
+            let formatter = hhmmCache[key] ?? {
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "en_US_POSIX")
+                df.calendar = Calendar(identifier: .gregorian)
+                df.timeZone = timeZone
+                df.dateFormat = "HH:mm"
+                hhmmCache[key] = df
+                return df
+            }()
+            return formatter.string(from: date)
+        }
     }
 }

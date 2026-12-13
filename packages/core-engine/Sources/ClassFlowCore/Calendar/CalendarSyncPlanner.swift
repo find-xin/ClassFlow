@@ -111,11 +111,6 @@ public struct CalendarSyncPlanner: Sendable {
         existingMappings: [CalendarMapping],
         options: CalendarSyncOptions = CalendarSyncOptions()
     ) -> CalendarSyncPlan {
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
-        dateFormatter.timeZone = TimeZone.current
-
         // Map existing records by logical key
         var mappingDict: [String: CalendarMapping] = [:]
         for mapping in existingMappings where mapping.semesterId == semester.id {
@@ -142,8 +137,8 @@ public struct CalendarSyncPlanner: Sendable {
             let startStr = "\(item.date) \(startTimeStr)"
             let endStr = "\(item.date) \(endTimeStr)"
 
-            guard let startDate = dateFormatter.date(from: startStr),
-                  let endDate = dateFormatter.date(from: endStr) else {
+            guard let startDate = FastISODate.parseDate(startStr, format: "yyyy-MM-dd HH:mm"),
+                  let endDate = FastISODate.parseDate(endStr, format: "yyyy-MM-dd HH:mm") else {
                 continue
             }
 

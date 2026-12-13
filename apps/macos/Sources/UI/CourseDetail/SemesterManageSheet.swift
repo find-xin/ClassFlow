@@ -133,6 +133,7 @@ public struct SemesterManageSheet: View {
             .background(.bar)
         }
         .frame(width: 600, height: 440)
+        .background(Color(nsColor: .windowBackgroundColor))
         .sheet(isPresented: $isShowingNestedCreateSemester) {
             SemesterCreateSheet(appState: appState)
         }
@@ -169,18 +170,11 @@ private struct SemesterEditInlineSheet: View {
     @State private var startDate: Date
     @State private var totalWeeks: Int
 
-    private static let isoDateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "yyyy-MM-dd"
-        return df
-    }()
-
     init(semester: Semester, appState: AppState) {
         self.appState = appState
         self._semesterId = State(initialValue: semester.id)
         self._name = State(initialValue: semester.name)
-        self._startDate = State(initialValue: Self.isoDateFormatter.date(from: semester.startDate) ?? Date())
+        self._startDate = State(initialValue: SharedFormatters.parseYYYYMMDD(semester.startDate) ?? Date())
         self._totalWeeks = State(initialValue: max(1, semester.totalWeeks))
     }
 
@@ -228,13 +222,14 @@ private struct SemesterEditInlineSheet: View {
             .background(.bar)
         }
         .frame(width: 440, height: 310)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func saveChanges() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let idx = appState.semesters.firstIndex(where: { $0.id == semesterId }) else { return }
-        let dateStr = Self.isoDateFormatter.string(from: startDate)
+        let dateStr = SharedFormatters.formatYYYYMMDD(startDate)
 
         var sem = appState.semesters[idx]
         sem.name = trimmed

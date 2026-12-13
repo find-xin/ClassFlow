@@ -285,14 +285,18 @@ native round trips preserve UUIDs and exclusions without splitting the stored se
 [recurring event maintenance](RECURRING_EVENT_CLEANUP.md) for rollout, interfaces and verification
 boundaries. Local persistence remains JSON; this change does not imply a SQLite/Room migration.
 
-### macOS Build 47 Modularization, Single-Source WidgetKit & Energy Architecture (2026-12-13)
+### macOS Build 49 Modularization, Rollover, Deep-Link Scroll & Energy Architecture (2026-12-14)
 
-- **State Modularization**: `AppState` keeps stored `@Observable` state in `AppState.swift` while separating domain methods into focused files (`AppState+Automation`, `AppState+CloudSync`, `AppState+Focus`, `AppState+NotificationsAndWindows`, `AppState+Timetable`, `AppState+WidgetsAndIO`).
-- **Single-Source WidgetKit**: Eliminated duplicated widget sources so in-app previews (`WidgetSettingsTab`), showcase exports (`ShowcaseCatalog`), and `ClassFlowWidgets.appex` compile from the exact same `apps/macos/Sources/Widgets/` files (guarded by `#if WIDGET_EXTENSION` for `@main`).
+- **State & Sync Engine Modularization**:
+  - `AppState` keeps stored `@Observable` state in `AppState.swift` while separating domain methods into focused files (`AppState+Automation`, `AppState+CloudSync`, `AppState+Focus`, `AppState+NotificationsAndWindows`, `AppState+Timetable`, `AppState+WidgetsAndIO`).
+  - `ClassFlowCore` splits `SyncEngine` into `SyncEngine.swift`, `SyncEngine+Merge.swift`, and `SyncEngine+Consolidation.swift`, shares static `URLSession` instances across `S3StorageProvider` and `WebDAVStorageProvider`, adds revision-filename sequence prefix skipping, and tracks `lastPublishedStateFingerprint` to eliminate idle multi-device ping-pong uploads while still catching unqueued mutations.
+- **UI Component Deduplication**: Extracted `ScheduleRecurrenceSection` (`Components/`), `ScheduleEventFormView` / `ScheduleTaskFormView`, `TodayAgendaSubviews`, `StudyFocusSubviews` (duration presets & recent records), `MenuBarCompanionSubviews`, `UnifiedEntityRows`, and shared `WeekScrubberSlider` / `SemesterCardStrip` (`WakeUpWeekAndTimetableDrawer`).
+- **Single-Source WidgetKit & Rollover Continuity**:
+  - `apps/macos/Sources/Widgets/` compiles directly into both the main app preview/Showcase exporter and `ClassFlowWidgets.appex` (`#if WIDGET_EXTENSION`).
+  - `WidgetTimelinePayload` carries precomputed `nextWeekNumber` / `nextWeekSchedule`, `WidgetWeekLayoutEngine.upcomingTransitionDates` always schedules `00:00` midnight (clamped +5s in `ClassFlowWidgetExtension`), `recomputeLivePayload` promotes `nextWeekSchedule` across Sunday→Monday transitions, and `AppState.handlePotentialDayRollover(now:)` advances the main app across wake, focus, and midnight boundaries.
+  - `TimetableGridView` uses macOS 15 `.scrollPosition($scrollPosition)` and `.onScrollGeometryChange` driven by `TimetableScrollRequest` (`nonce`) so late-evening `classflow://occurrence/...` widget deep links scroll automatically into view and anchor the detail popover cleanly (falling back cleanly for hidden Saturday/Sunday slots).
 - **Hot-Path & Energy Optimizations**:
-  - `FastISODate` (`ClassFlowCore`) provides lock-guarded ISO/date formatters across sync/models alongside `fromDay` historical recurrence skipping in `CalendarEventRecurrence` / `CalendarEventProjector`.
-  - `MenuBarTimelinePolicy.materializeDay(_:...)` caches daily schedule entries once per day/`dataVersion`/timezone and performs O(N) `partition(_:at:calendar:)` per minute tick.
-  - `NSWorkspace` display-sleep/wake observers gate `ReminderCoordinator` and `TunnelManager` (shared ephemeral `URLSession`, 60s ready polling, exponential probe backoff), while `NSProcessInfoPowerStateDidChange` throttles auto-sync in Low Power Mode.
-  - `WallpaperImageCache` enforces a `24 MB` budget, `DispatchSourceMemoryPressure` eviction, off-main bitmap decoding, and 5-second background window reclamation.
-  - Focus timer completion reminders use targeted `upsertFocusCompletionNotification` / `cancelNotifications(withIdentifiers:)` fast paths without rebuilding all 60+ scheduled system alerts.
+  - `FastISODate` and `SharedFormatters` (including cached `HH:mm` / `yyyy-MM-dd` / ISO8601) remove per-row `DateFormatter` allocations across recurrence, calendar planners, ICS export, stats, and forms; `CalendarEventRecurrence` and `TaskRecurrence` add `maxResults` early exits and integer day arithmetic.
+  - `FocusFloatingHUDController` unifies its clock and progress bar under a single 1Hz `TimelineView` gated by `store.isDisplayAwake` and pause state; `MenuBarCompanionView` renders empty `Color.clear` when closed (`alwaysRender` defaults to `false`).
+  - `FocusTrendChartSection` renders trend lines with a single `Canvas` (no per-bar `GeometryReader`s), `SubjectDonutChartSection` keys off an integer `dataSignature`, `AppState+CloudSync` reads in-memory baselines instead of main-thread `flushSync()` + disk reload, and `LocalDatabase.save` omits `.sortedKeys`.
   - See [macOS Maintenance Guide](MACOS_MAINTENANCE.md) for the complete module map and verification workflow.

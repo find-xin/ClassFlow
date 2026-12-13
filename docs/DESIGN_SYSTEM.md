@@ -126,12 +126,13 @@ ClassFlow Android utilizes an intuitive 3-tab bottom navigation structure:
 
 ---
 
-## 6. macOS Build 41–47 Visual Refinements (Aligned with CachyOS)
+## 6. macOS Build 41–49 Visual Refinements (Aligned with CachyOS)
 
 - **Floating Bottom Capsule Bar**: Bottom mode navigation (`日程` / `课程` / `学习`) floats as a translucent capsule above content without a full-width opaque chrome strip.
-- **Compact Settings Window (`530×530`)**: Top header with explicit `完成` pill + centered capsule category bar (`通用`, `AI / ChatGPT`, `日历`, `通知`, `云同步`, `关于`), grouped inside `.classFlowFormCard(cornerRadius: 12)` containers with native `.windowBackgroundColor` backing.
+- **Compact Settings Window (`530×530`)**: Top header with `.classFlowPill(.primary)` `完成` pill + centered capsule category bar (`通用`, `AI / ChatGPT`, `日历`, `通知`, `云同步`, `关于`), grouped inside `.classFlowFormCard(cornerRadius: 12)` containers with native `.windowBackgroundColor` backing.
+- **Consistent Modal Sheets & Dark-Mode Surfaces**: All secondary creation/edit sheets (`ScheduleItemCreateSheet`, `PomodoroTaskCreateSheet`, `TimetableAppearanceSheet`, `SectionTimeEditSheet`, `UnifiedEntityManagerSheet`, `CourseAddSheet`/`CourseEditSheet`, `Semester*`, `TimetableProfile*`, `ImportPreviewSheet`) standardize on `Color(nsColor: .windowBackgroundColor)` backing, `Color.accentColor` selection rings/pills (replacing legacy `.selectedControlColor` / `Color.red`), `ClassFlowFormHeader`, and adaptive hairline borders instead of heavy card shadows.
 - **Course vs. Calendar Event Card Hierarchy**:
   - Academic courses fill saturated/pastel gradient cards with adaptive contrast (`deepShade` on light solids, `Color.white.opacity(0.84)` on dark-mode dimmed non-current-week cards).
   - Calendar events render as translucent pastel cards (`0.16` light / `0.30` dark) with a `3pt` saturated leading vertical bar (`CourseCardView`) and hover-aware luminance adjustment.
-  - Dark-mode Today header badge falls back to `#E86C62` with crisp white numerals when the configured accent would otherwise render dark-on-dark.
-- **Course-Over-Event Precedence**: Both the main Week Grid (`TimetableGridView`) and Weekly Widget (`WeekOverviewWidgetView`) suppress conflicting calendar events when an active course occupies the same time slot.
+  - Dark-mode Today header badge falls back to `#E86C62` with crisp white numerals when the configured accent would otherwise render dark-on-dark; Agenda hero "查看详情" pill uses adaptive `.controlBackgroundColor` fill for dark-mode legibility.
+- **Course-Over-Event Precedence & Deep-Link Scrolling**: Both the main Week Grid (`TimetableGridView`) and Weekly Widget (`WeekOverviewWidgetView`) suppress conflicting calendar events when an active course occupies the same time slot; tapping late-evening widget cards smoothly scrolls the grid into view via `TimetableScrollRequest`.

@@ -113,11 +113,7 @@ public struct ICSExporter: Sendable {
     }
 
     private func formatICSDate(_ date: Date) -> String {
-        let df = DateFormatter()
-        df.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        df.timeZone = TimeZone(secondsFromGMT: 0)
-        df.locale = Locale(identifier: "en_US_POSIX")
-        return df.string(from: date)
+        FastISODate.formatDate(date, format: "yyyyMMdd'T'HHmmss'Z'", timeZone: TimeZone(secondsFromGMT: 0)!)
     }
 
     private func escapeICS(_ string: String) -> String {

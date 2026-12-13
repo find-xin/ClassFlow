@@ -90,16 +90,10 @@ extension AppState {
             await self?.scheduleNotifications()
         }
         reminderCoordinator.onDayChanged = { [weak self] in
-            guard let self else { return }
-            self.invalidateOccurrencesCache()
-            if self.isViewingCurrentWeek {
-                let weekday = Calendar.current.component(.weekday, from: Date())
-                self.selectedDayOfWeek = weekday == 1 ? 7 : (weekday - 1)
-            }
-            self.updateWidgetData()
-            self.reminderCoordinator.restartMenuBarTicker()
+            self?.handlePotentialDayRollover()
         }
         reminderCoordinator.onMenuBarTick = { [weak self] in
+            self?.handlePotentialDayRollover()
             self?.refreshMenuBarCountdown()
         }
         reminderCoordinator.nextMenuBarSleepSeconds = { [weak self] now in
@@ -246,6 +240,9 @@ extension AppState {
                         if name == NSWindow.didBecomeMainNotification {
                             self?.closeDuplicateMainWindowsIfNeeded()
                         }
+                        if name == NSApplication.didBecomeActiveNotification || name == NSWindow.didBecomeMainNotification {
+                            self?.handlePotentialDayRollover()
+                        }
                         self?.updateMainWindowVisibility()
                     }
                 }
@@ -274,10 +271,34 @@ extension AppState {
         isDisplayAwake = awake
         reminderCoordinator.setDisplayAwake(awake)
         TunnelManager.shared.setDisplayAwake(awake)
+        FocusFloatingHUDController.shared.setDisplayAwake(awake)
         if awake {
+            handlePotentialDayRollover()
             refreshMenuBarCountdown()
         }
         updateMainWindowVisibility()
+    }
+
+    public func handlePotentialDayRollover(now: Date = Date()) {
+        let today = timelineEngine.weekCalculator.formatDate(now)
+        let newCurrentWeek = calculatedCurrentWeek
+        guard today != lastKnownCalendarDay || newCurrentWeek != lastKnownCurrentWeek else { return }
+
+        let wasViewingCurrent = (selectedWeek == lastKnownCurrentWeek || selectedWeek == newCurrentWeek)
+        lastKnownCalendarDay = today
+        lastKnownCurrentWeek = newCurrentWeek
+
+        invalidateOccurrencesCache()
+        if wasViewingCurrent {
+            selectedWeek = newCurrentWeek
+            let weekday = Calendar.current.component(.weekday, from: now)
+            selectedDayOfWeek = (weekday == 1) ? 7 : (weekday - 1)
+        }
+        updateWidgetData(force: true)
+        reminderCoordinator.restartMenuBarTicker()
+        Task { @MainActor [weak self] in
+            await self?.scheduleNotifications()
+        }
     }
 
     public func updateMainWindowVisibility() {
@@ -426,14 +447,11 @@ extension AppState {
             normalized = "timetable"
         }
 
-        let previousTab = settings.selectedTab
         if normalized == "study" {
             settings.selectedTab = settings.enableStudyModule ? "study" : "timetable"
         } else if ["timetable", "schedule"].contains(normalized) {
             settings.selectedTab = normalized
         }
-        let tabChanged = (settings.selectedTab != previousTab)
-        let wasVisible = primaryMainWindow()?.isVisible ?? false
 
         let resolvedDateStr: String? = {
             if let explicit = eventDateString, FastISODate.parseDayNumber(explicit) != nil {
@@ -466,13 +484,12 @@ extension AppState {
         bringMainWindowToFront()
 
         if let matched = matchedItem {
-            presentOccurrenceSelection(matched, deferred: Bundle.main.bundleIdentifier != nil && (tabChanged || !wasVisible))
+            ensureVisibleDisplayMode(forDayOfWeek: matched.dayOfWeek)
+            presentOccurrenceSelection(matched, scrollToItem: true, deferred: Bundle.main.bundleIdentifier != nil)
         }
     }
 
     public func openOccurrenceInTimetable(_ item: TimelineItem) {
-        let tabChanged = (settings.selectedTab != "timetable")
-        let wasVisible = primaryMainWindow()?.isVisible ?? false
         settings.selectedTab = "timetable"
         if let sem = currentSemester,
            let weekIdx = timelineEngine.weekCalculator.weekIndex(for: item.date, semesterStartDate: sem.startDate) {
@@ -481,16 +498,44 @@ extension AppState {
             jumpToCurrentWeek()
         }
         selectedDayOfWeek = item.dayOfWeek
+        ensureVisibleDisplayMode(forDayOfWeek: item.dayOfWeek)
         bringMainWindowToFront()
-        presentOccurrenceSelection(item, deferred: Bundle.main.bundleIdentifier != nil && (tabChanged || !wasVisible))
+        presentOccurrenceSelection(item, scrollToItem: true, deferred: Bundle.main.bundleIdentifier != nil)
     }
 
-    private func presentOccurrenceSelection(_ item: TimelineItem, deferred: Bool) {
+    public func clearPendingOccurrenceNavigation() {
+        pendingOccurrenceSelectionTask?.cancel()
+        pendingOccurrenceSelectionTask = nil
+        pendingTimetableScrollRequest = nil
+    }
+
+    private func ensureVisibleDisplayMode(forDayOfWeek dayOfWeek: Int) {
+        guard timetableDisplayMode == .week else { return }
+        let isHiddenSaturday = (dayOfWeek == 6 && (!settings.showWeekends || !settings.showSaturday))
+        let isHiddenSunday = (dayOfWeek == 7 && (!settings.showWeekends || !settings.showSunday))
+        if isHiddenSaturday || isHiddenSunday {
+            timetableDisplayMode = .day
+        }
+    }
+
+    private func presentOccurrenceSelection(_ item: TimelineItem, scrollToItem: Bool = true, deferred: Bool) {
+        pendingOccurrenceSelectionTask?.cancel()
+        pendingOccurrenceSelectionTask = nil
+
+        let request = TimetableScrollRequest(occurrence: item)
+        if scrollToItem {
+            pendingTimetableScrollRequest = request
+        }
+
         if deferred {
             selectedOccurrence = nil
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(160))
-                self?.selectedOccurrence = item
+            pendingOccurrenceSelectionTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(280))
+                guard !Task.isCancelled, let self else { return }
+                if scrollToItem, self.pendingTimetableScrollRequest?.nonce != request.nonce {
+                    return
+                }
+                self.selectedOccurrence = item
             }
         } else {
             selectedOccurrence = item

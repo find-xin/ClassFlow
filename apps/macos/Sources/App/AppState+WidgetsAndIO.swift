@@ -10,26 +10,27 @@ extension AppState {
         let now = Date()
         let todayStr = timelineEngine.weekCalculator.formatDate(now)
         let weekNum = calculatedCurrentWeek
-
-        var weekOccurrences = timelineEngine.generateOccurrences(
-            semester: current,
-            courses: courses.filter { $0.semesterId == current.id },
-            exceptions: exceptions,
-            forWeek: weekNum,
-            activeWeek: weekNum
-        )
-
-        let weekDates = timelineEngine.weekCalculator.dateStringsInWeek(
-            weekNumber: weekNum,
-            semesterStartDate: current.startDate
-        )
+        let semesterCourses = courses.filter { $0.semesterId == current.id }
         let defaultSemId = semesters.first?.id
         let currentEvents = calendarEvents.filter {
             $0.semesterId == current.id || ($0.semesterId == nil && current.id == defaultSemId)
         }
 
-        weekOccurrences.append(contentsOf: CalendarEventProjector().project(
-            events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
+        let weekOccurrences: [TimelineItem]
+        if selectedWeek == weekNum {
+            weekOccurrences = currentWeekOccurrences.filter { $0.isCurrentWeek || $0.sourceType == .calendarEvent }
+        } else {
+            var occs = timelineEngine.generateOccurrences(
+                semester: current,
+                courses: semesterCourses,
+                exceptions: exceptions,
+                forWeek: weekNum,
+                activeWeek: weekNum
+            )
+            occs.append(contentsOf: CalendarEventProjector().project(
+                events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
+            weekOccurrences = occs
+        }
 
         let cal = Calendar.current
         let nowMinutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
@@ -69,10 +70,84 @@ extension AppState {
         }
 
         let nextItem = todayWidgetItems.first(where: { $0.isOngoing || ($0.minutesUntilStart != nil && $0.minutesUntilStart! >= 0) })
+        let weekSchedules = buildWidgetWeekSchedule(forWeek: weekNum, semester: current, occurrences: weekOccurrences)
 
+        let nextWeekNum: Int?
+        let nextWeekScheds: [WidgetDaySchedule]?
+        if weekNum < current.totalWeeks {
+            let nWeek = weekNum + 1
+            var nextOccs = timelineEngine.generateOccurrences(
+                semester: current,
+                courses: semesterCourses,
+                exceptions: exceptions,
+                forWeek: nWeek,
+                activeWeek: nWeek
+            )
+            nextOccs.append(contentsOf: CalendarEventProjector().project(
+                events: currentEvents, semester: current, week: nWeek, exceptions: exceptions))
+            nextWeekNum = nWeek
+            nextWeekScheds = buildWidgetWeekSchedule(forWeek: nWeek, semester: current, occurrences: nextOccs)
+        } else {
+            nextWeekNum = nil
+            nextWeekScheds = nil
+        }
+
+        let payload = WidgetTimelinePayload(
+            semesterName: current.name,
+            currentWeek: weekNum,
+            todayDateString: todayStr,
+            nextClass: nextItem,
+            todayClasses: todayWidgetItems,
+            weekSchedule: weekSchedules,
+            nextWeekNumber: nextWeekNum,
+            nextWeekSchedule: nextWeekScheds,
+            weekDisplayMode: settings.widgetWeekDisplayMode,
+            weekTimeRangeMode: settings.widgetWeekTimeRangeMode,
+            headerColorHex: settings.headerColorHex,
+            cardOpacity: settings.cardOpacity,
+            cardCornerRadius: settings.cardCornerRadius,
+            showAtPrefixForRoom: settings.showAtPrefixForRoom
+        )
+
+        let normalized = canonicalWidgetContent(payload)
+        if !force && normalized == lastWidgetContentPayload {
+            return
+        }
+        lastWidgetContentPayload = normalized
+
+        if Bundle.main.bundleIdentifier != nil && !database.isInMemoryWorkspace {
+            widgetDataStore.saveAsync(payload, reloadTimelines: true)
+        } else {
+            try? widgetDataStore.save(payload)
+        }
+    }
+
+    private func canonicalWidgetContent(_ payload: WidgetTimelinePayload) -> WidgetTimelinePayload {
+        var normalized = payload
+        normalized.lastUpdated = ""
+        normalized.nextClass = nil
+        normalized.todayClasses = normalized.todayClasses.map { item in
+            var copy = item
+            copy.isOngoing = false
+            copy.minutesUntilStart = nil
+            return copy
+        }
+        return normalized
+    }
+
+    private func buildWidgetWeekSchedule(
+        forWeek weekNum: Int,
+        semester: Semester,
+        occurrences: [TimelineItem]
+    ) -> [WidgetDaySchedule] {
+        let weekDates = timelineEngine.weekCalculator.dateStringsInWeek(
+            weekNumber: weekNum,
+            semesterStartDate: semester.startDate
+        )
         let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
-        let activeByDay = Dictionary(grouping: weekOccurrences.filter { $0.status != .cancelled }, by: \.dayOfWeek)
+        let activeByDay = Dictionary(grouping: occurrences.filter { $0.status != .cancelled }, by: \.dayOfWeek)
         var weekSchedules: [WidgetDaySchedule] = []
+        weekSchedules.reserveCapacity(7)
         for dayIdx in 1...7 {
             let dateStr = (dayIdx <= weekDates.count) ? weekDates[dayIdx - 1] : ""
             let sortedDayItems = (activeByDay[dayIdx] ?? []).sorted { lhs, rhs in
@@ -106,34 +181,7 @@ extension AppState {
                 )
             )
         }
-
-        let payload = WidgetTimelinePayload(
-            semesterName: current.name,
-            currentWeek: weekNum,
-            todayDateString: todayStr,
-            nextClass: nextItem,
-            todayClasses: todayWidgetItems,
-            weekSchedule: weekSchedules,
-            weekDisplayMode: settings.widgetWeekDisplayMode,
-            weekTimeRangeMode: settings.widgetWeekTimeRangeMode,
-            headerColorHex: settings.headerColorHex,
-            cardOpacity: settings.cardOpacity,
-            cardCornerRadius: settings.cardCornerRadius,
-            showAtPrefixForRoom: settings.showAtPrefixForRoom
-        )
-
-        var normalized = payload
-        normalized.lastUpdated = ""
-        if !force && normalized == lastWidgetContentPayload {
-            return
-        }
-        lastWidgetContentPayload = normalized
-
-        if Bundle.main.bundleIdentifier != nil && !database.isInMemoryWorkspace {
-            widgetDataStore.saveAsync(payload, reloadTimelines: true)
-        } else {
-            try? widgetDataStore.save(payload)
-        }
+        return weekSchedules
     }
 
     // MARK: - Deep Link Routing
@@ -150,8 +198,11 @@ extension AppState {
         let targetId = queryParams["id"] ?? (!path.isEmpty ? path : "")
 
         if host == "occurrence", !targetId.isEmpty {
-            if let occ = currentWeekOccurrences.first(where: { $0.id == targetId }) {
-                selectedOccurrence = occ
+            let decodedId = targetId.removingPercentEncoding ?? targetId
+            let todayStr = timelineEngine.weekCalculator.formatDate(Date())
+
+            if let occ = currentWeekOccurrences.first(where: { $0.id == decodedId }) {
+                openOccurrenceInTimetable(occ)
                 return
             }
             if let semester = currentSemester {
@@ -171,13 +222,31 @@ extension AppState {
                     )
                     occs.append(contentsOf: CalendarEventProjector().project(
                         events: currentEvents, semester: semester, week: w, exceptions: exceptions))
-                    if let occ = occs.first(where: { $0.id == targetId }) {
-                        selectedWeek = w
-                        selectedOccurrence = occ
+                    if let occ = occs.first(where: { $0.id == decodedId }) {
+                        openOccurrenceInTimetable(occ)
                         return
                     }
                 }
             }
+
+            // Fallback when a widget snapshot predates a schedule refresh: match course/event UUID in current week.
+            let rawUUIDString = decodedId.hasPrefix("event_")
+                ? String(decodedId.dropFirst("event_".count))
+                : decodedId
+            let uuidToken = String(rawUUIDString.prefix(36))
+            if let targetUUID = UUID(uuidString: uuidToken) {
+                let candidates = currentWeekOccurrences.filter {
+                    $0.courseId == targetUUID || $0.calendarEventId == targetUUID
+                }
+                if let fallback = candidates.first(where: { $0.date == todayStr }) ?? candidates.first {
+                    openOccurrenceInTimetable(fallback)
+                    return
+                }
+            }
+
+            settings.selectedTab = "timetable"
+            bringMainWindowToFront()
+            return
         } else if host == "add" {
             startAddingCourse()
         } else if host == "today" || host == "schedule" {

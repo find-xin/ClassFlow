@@ -166,7 +166,14 @@ public struct NextClassWidgetView: View {
         .containerBackground(for: .widget) {
             WidgetFrostedBackground()
         }
-        .widgetURL(payload.nextClass != nil ? URL(string: "classflow://occurrence/\(payload.nextClass!.id)") : URL(string: "classflow://today"))
+        .widgetURL({
+            if let next = payload.nextClass,
+               let encoded = next.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+               let url = URL(string: "classflow://occurrence/\(encoded)") {
+                return url
+            }
+            return URL(string: "classflow://today")
+        }())
     }
 }
 

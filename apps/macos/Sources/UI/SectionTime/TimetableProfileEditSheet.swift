@@ -205,6 +205,7 @@ public struct TimetableProfileEditSheet: View {
             }
         }
         .frame(width: 480, height: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func addSection() {

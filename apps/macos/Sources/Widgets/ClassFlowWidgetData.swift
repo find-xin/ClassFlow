@@ -90,6 +90,8 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
     public var nextClass: WidgetCourseItem?
     public var todayClasses: [WidgetCourseItem]
     public var weekSchedule: [WidgetDaySchedule]
+    public var nextWeekNumber: Int?
+    public var nextWeekSchedule: [WidgetDaySchedule]?
     public var lastUpdated: String
     public var weekDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
     public var weekTimeRangeMode: String // "auto" or "fullDay"
@@ -125,6 +127,8 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         nextClass: WidgetCourseItem? = nil,
         todayClasses: [WidgetCourseItem] = [],
         weekSchedule: [WidgetDaySchedule] = [],
+        nextWeekNumber: Int? = nil,
+        nextWeekSchedule: [WidgetDaySchedule]? = nil,
         lastUpdated: String = WidgetTimelinePayload.iso8601Timestamp(),
         weekDisplayMode: String = "smart",
         weekTimeRangeMode: String = "auto",
@@ -139,6 +143,8 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         self.nextClass = nextClass
         self.todayClasses = todayClasses
         self.weekSchedule = weekSchedule
+        self.nextWeekNumber = nextWeekNumber
+        self.nextWeekSchedule = nextWeekSchedule
         self.lastUpdated = lastUpdated
         self.weekDisplayMode = Self.normalizedWeekDisplayMode(weekDisplayMode)
         self.weekTimeRangeMode = (weekTimeRangeMode == "fullDay") ? "fullDay" : "auto"
@@ -150,7 +156,7 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case semesterName, currentWeek, todayDateString, nextClass, todayClasses
-        case weekSchedule, lastUpdated, weekDisplayMode, weekTimeRangeMode
+        case weekSchedule, nextWeekNumber, nextWeekSchedule, lastUpdated, weekDisplayMode, weekTimeRangeMode
         case headerColorHex, cardOpacity, cardCornerRadius, showAtPrefixForRoom
     }
 
@@ -162,6 +168,8 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         self.nextClass = try container.decodeIfPresent(WidgetCourseItem.self, forKey: .nextClass)
         self.todayClasses = try container.decodeIfPresent([WidgetCourseItem].self, forKey: .todayClasses) ?? []
         self.weekSchedule = try container.decodeIfPresent([WidgetDaySchedule].self, forKey: .weekSchedule) ?? []
+        self.nextWeekNumber = try container.decodeIfPresent(Int.self, forKey: .nextWeekNumber)
+        self.nextWeekSchedule = try container.decodeIfPresent([WidgetDaySchedule].self, forKey: .nextWeekSchedule)
         self.lastUpdated = try container.decodeIfPresent(String.self, forKey: .lastUpdated) ?? ""
         let rawDisplay = try container.decodeIfPresent(String.self, forKey: .weekDisplayMode) ?? "smart"
         self.weekDisplayMode = Self.normalizedWeekDisplayMode(rawDisplay)
@@ -237,18 +245,22 @@ public enum WidgetWeekLayoutEngine {
     }
 
     public static func sortItemsChronologically(_ items: [WidgetCourseItem]) -> [WidgetCourseItem] {
-        items.sorted { lhs, rhs in
-            let lStart = parseMinutes(lhs.startTime) ?? (lhs.startSection * 60)
-            let rStart = parseMinutes(rhs.startTime) ?? (rhs.startSection * 60)
-            if lStart != rStart { return lStart < rStart }
-
-            let lEnd = parseMinutes(lhs.endTime) ?? (lhs.endSection * 60)
-            let rEnd = parseMinutes(rhs.endTime) ?? (rhs.endSection * 60)
-            if lEnd != rEnd { return lEnd < rEnd }
-
-            if lhs.isCourse != rhs.isCourse { return lhs.isCourse && !rhs.isCourse }
-            return lhs.title < rhs.title
-        }
+        guard items.count > 1 else { return items }
+        return items
+            .map { item in
+                (
+                    item: item,
+                    startMin: parseMinutes(item.startTime) ?? (item.startSection * 60),
+                    endMin: parseMinutes(item.endTime) ?? (item.endSection * 60)
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.startMin != rhs.startMin { return lhs.startMin < rhs.startMin }
+                if lhs.endMin != rhs.endMin { return lhs.endMin < rhs.endMin }
+                if lhs.item.isCourse != rhs.item.isCourse { return lhs.item.isCourse && !rhs.item.isCourse }
+                return lhs.item.title < rhs.item.title
+            }
+            .map(\.item)
     }
 
     public static func suppressingEventsOverlappingCourses(_ items: [WidgetCourseItem]) -> [WidgetCourseItem] {
@@ -528,12 +540,31 @@ public enum WidgetWeekLayoutEngine {
         let cal = Calendar.current
         let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let dateString = String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
-        if !payload.todayDateString.isEmpty && payload.todayDateString != dateString {
-            return payload
+        var working = payload
+
+        if !working.todayDateString.isEmpty && working.todayDateString != dateString {
+            if let matchedDay = working.weekSchedule.first(where: { $0.dateString == dateString }) {
+                working.todayDateString = dateString
+                working.todayClasses = matchedDay.courses
+            } else if let nextWeek = working.nextWeekSchedule,
+                      let matchedDay = nextWeek.first(where: { $0.dateString == dateString }) {
+                working.currentWeek = working.nextWeekNumber ?? (working.currentWeek + 1)
+                working.weekSchedule = nextWeek
+                working.nextWeekSchedule = nil
+                working.nextWeekNumber = nil
+                working.todayDateString = dateString
+                working.todayClasses = matchedDay.courses
+            } else {
+                // Offline snapshot has aged beyond the bundled 14-day window; clear stale day classes.
+                working.todayDateString = dateString
+                working.todayClasses = []
+                working.nextClass = nil
+                return working
+            }
         }
 
         let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-        let filteredToday = suppressingEventsOverlappingCourses(payload.todayClasses)
+        let filteredToday = suppressingEventsOverlappingCourses(working.todayClasses)
         let updatedToday = sortItemsChronologically(filteredToday).map { item in
             var copy = item
             let bounds = rawMinutes(for: item)
@@ -550,40 +581,63 @@ public enum WidgetWeekLayoutEngine {
             return copy
         }
 
-        var updated = payload
-        updated.todayClasses = updatedToday
-        updated.nextClass = updatedToday.first(where: { $0.isOngoing || ($0.minutesUntilStart ?? -1) >= 0 })
-        return updated
+        working.todayClasses = updatedToday
+        working.nextClass = updatedToday.first(where: { $0.isOngoing || ($0.minutesUntilStart ?? -1) >= 0 })
+        return working
     }
 
     public static func upcomingTransitionDates(
         for payload: WidgetTimelinePayload,
         from now: Date,
-        maxCount: Int = 6
+        maxCount: Int = 8
     ) -> [Date] {
         guard maxCount > 0 else { return [] }
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: now)
-        let horizon = now.addingTimeInterval(4 * 3600)
+        let nextDayStart = cal.date(byAdding: .day, value: 1, to: dayStart)
+        let horizon = now.addingTimeInterval(6 * 3600)
 
         var candidates: [Date] = [now]
         var seenSeconds: Set<Int> = [Int(now.timeIntervalSince1970)]
+
+        func appendCandidate(_ candidate: Date) {
+            guard candidate > now else { return }
+            let secKey = Int(candidate.timeIntervalSince1970)
+            if seenSeconds.insert(secKey).inserted {
+                candidates.append(candidate)
+            }
+        }
 
         for item in payload.todayClasses {
             for timeStr in [item.startTime, item.endTime] {
                 guard let mins = parseMinutes(timeStr), mins < 1440 else { continue }
                 if let candidate = cal.date(byAdding: .minute, value: mins, to: dayStart),
-                   candidate > now,
                    candidate <= horizon {
-                    let secKey = Int(candidate.timeIntervalSince1970)
-                    if seenSeconds.insert(secKey).inserted {
-                        candidates.append(candidate)
-                    }
+                    appendCandidate(candidate)
                 }
             }
         }
 
-        return Array(candidates.sorted().prefix(maxCount))
+        // Always include the next midnight boundary so Day / Sunday->Monday rollovers fire at 00:00 sharp.
+        if let nextDayStart {
+            appendCandidate(nextDayStart)
+        }
+
+        let sorted = candidates.sorted()
+        guard sorted.count > maxCount else { return sorted }
+
+        var sliced = Array(sorted.prefix(maxCount - 1))
+        if let nextDayStart, nextDayStart > now {
+            let midnightSec = Int(nextDayStart.timeIntervalSince1970)
+            if !sliced.contains(where: { Int($0.timeIntervalSince1970) == midnightSec }) {
+                sliced.append(nextDayStart)
+            } else if sorted.count >= maxCount {
+                sliced.append(sorted[maxCount - 1])
+            }
+        } else if sorted.count >= maxCount {
+            sliced.append(sorted[maxCount - 1])
+        }
+        return sliced.sorted()
     }
 }
 
@@ -616,10 +670,10 @@ public struct WidgetDataStore: Sendable {
         return urls
     }
 
+    private static let sharedEncoder: JSONEncoder = JSONEncoder()
+
     public func save(_ payload: WidgetTimelinePayload) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(payload)
+        let data = try Self.sharedEncoder.encode(payload)
 
         for url in candidateURLs {
             let folder = url.deletingLastPathComponent()

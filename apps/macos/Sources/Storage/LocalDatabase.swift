@@ -153,7 +153,6 @@ public struct LocalDatabase: Sendable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(payload)
         try data.write(to: fileURL, options: .atomic)
     }

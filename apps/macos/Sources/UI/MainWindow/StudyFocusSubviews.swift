@@ -285,3 +285,134 @@ struct StudyTaskRowView: View {
         }
     }
 }
+
+struct StudyDurationPresetsBar: View {
+    @Binding var focusDurationMinutes: Int
+    let onDurationChanged: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach([15, 25, 45, 60], id: \.self) { mins in
+                Button(action: {
+                    focusDurationMinutes = mins
+                    onDurationChanged(mins)
+                }) {
+                    Text("\(mins)m")
+                        .font(.system(size: 12, weight: focusDurationMinutes == mins ? .bold : .medium))
+                        .foregroundColor(focusDurationMinutes == mins ? .white : .primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(focusDurationMinutes == mins ? Color.accentColor : Color.primary.opacity(0.06))
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 3) {
+                TextField("45", value: $focusDurationMinutes, format: .number)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .frame(width: 38)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+                    .onSubmit {
+                        let clamped = max(1, min(360, focusDurationMinutes))
+                        focusDurationMinutes = clamped
+                        onDurationChanged(clamped)
+                    }
+
+                Text("m")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+}
+
+struct StudyRecentRecordsCard: View {
+    let records: [PomodoroRecord]
+    let onClearHistory: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text("最近专注记录")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.primary)
+                Spacer()
+                Text("共记录 \(records.count) 次专注")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+
+                if !records.isEmpty {
+                    Button(role: .destructive, action: onClearHistory) {
+                        Text("清空历史")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.red.opacity(0.85))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            VStack(spacing: 8) {
+                ForEach(records.prefix(5)) { rec in
+                    focusRecordRow(record: rec)
+                }
+            }
+        }
+        .classFlowCard()
+    }
+
+    private func focusRecordRow(record: PomodoroRecord) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "clock.badge.checkmark.fill")
+                .font(.system(size: 14))
+                .foregroundColor(.accentColor)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.taskTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary)
+
+                if let cName = record.courseName {
+                    Text(cName)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Spacer()
+
+            Text(record.focusMode.rawValue)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.06))
+                .clipShape(Capsule())
+
+            Text("\(record.durationMinutes) 分钟")
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .foregroundColor(.primary)
+
+            Text(SharedFormatters.formatHHMM(record.completedAt))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .classFlowInnerRow(cornerRadius: 10)
+    }
+}

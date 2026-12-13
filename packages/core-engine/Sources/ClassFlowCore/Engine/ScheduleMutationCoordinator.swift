@@ -59,9 +59,10 @@ public struct ScheduleMutationCoordinator: Sendable {
                 originalDate: occurrenceDate,
                 exceptionType: exceptionType,
                 targetDate: {
-                    let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd"; formatter.locale = Locale(identifier: "en_US_POSIX")
-                    guard let original = formatter.date(from: occurrenceDate), let target = Calendar.current.date(byAdding: .day, value: updatedDayOfWeek - originalSchedule.dayOfWeek, to: original) else { return occurrenceDate }
-                    return formatter.string(from: target)
+                    if let dayNum = FastISODate.parseDayNumber(occurrenceDate) {
+                        return FastISODate.formatDayNumber(dayNum + updatedDayOfWeek - originalSchedule.dayOfWeek)
+                    }
+                    return occurrenceDate
                 }(),
                 targetDayOfWeek: updatedDayOfWeek,
                 targetStartSection: updatedStartSection,

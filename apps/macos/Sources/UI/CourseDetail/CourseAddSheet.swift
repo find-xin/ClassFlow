@@ -400,6 +400,7 @@ public struct CourseAddSheet: View {
             }
         }
         .frame(width: 500, height: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func scheduleIndex(for id: UUID) -> Int {

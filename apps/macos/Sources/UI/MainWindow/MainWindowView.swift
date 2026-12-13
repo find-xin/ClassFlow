@@ -14,15 +14,8 @@ public struct MainWindowView: View {
         self.appState = appState
     }
 
-    private static let isoDateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        df.locale = Locale(identifier: "en_US_POSIX")
-        return df
-    }()
-
     private var todayDateString: String {
-        Self.isoDateFormatter.string(from: Date())
+        SharedFormatters.formatYYYYMMDD(Date())
     }
 
     public var body: some View {
@@ -333,6 +326,7 @@ public struct MainWindowView: View {
                     isViewingCurrentWeek: appState.isViewingCurrentWeek,
                     isWindowVisible: appState.isMainWindowVisible && isActive,
                     onSelectOccurrence: { item in
+                        appState.clearPendingOccurrenceNavigation()
                         appState.selectedOccurrence = item
                     },
                     onSelectDayOfWeek: { day in
@@ -362,8 +356,10 @@ public struct MainWindowView: View {
                     onToday: {
                         appState.selectToday()
                     },
-                    selectedOccurrenceId: appState.selectedOccurrence?.id,
+                    selectedOccurrenceId: isActive ? appState.selectedOccurrence?.id : nil,
+                    scrollRequest: appState.pendingTimetableScrollRequest,
                     onDismissSelection: {
+                        appState.clearPendingOccurrenceNavigation()
                         appState.selectedOccurrence = nil
                     },
                     popoverContent: { item in

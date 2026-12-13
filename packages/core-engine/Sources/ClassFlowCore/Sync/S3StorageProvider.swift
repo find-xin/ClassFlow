@@ -45,6 +45,8 @@ public final class S3StorageProvider: StorageProvider, @unchecked Sendable {
     private let signer: S3SignatureV4
     private let session: URLSession
 
+    private static let sharedSession: URLSession = makeDefaultSession()
+
     public static func makeDefaultSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 15
@@ -60,7 +62,7 @@ public final class S3StorageProvider: StorageProvider, @unchecked Sendable {
             region: config.region,
             service: "s3"
         )
-        self.session = session ?? Self.makeDefaultSession()
+        self.session = session ?? Self.sharedSession
     }
 
     public func validateConfiguration() -> ConfigurationValidationResult {

@@ -723,5 +723,87 @@ struct SyncEngineTests {
         #expect(droidCourses[0].schedules.map(\.id) == [afternoonTue.id, afternoonFri.id])
         #expect(droidTomb.contains { $0.entityId == morningTue.id.uuidString })
     }
+
+    @Test("Idle multi-device sync does not bump sequence or re-upload snapshots and skips already-seen revision files")
+    func testIdleSyncNoPingPongAndPrefixRevisionSkip() async throws {
+        let storage = MockStorageProvider()
+        let engineA = SyncEngine(deviceId: "dev_a", deviceName: "Mac")
+        let engineB = SyncEngine(deviceId: "dev_b", deviceName: "Android")
+
+        let semId = UUID()
+        let course = Course(id: UUID(), semesterId: semId, name: "计算机网络", schedules: [])
+        var coursesA = [course]
+        var exA: [ScheduleException] = []
+        var semA = [Semester(id: semId, name: "秋季学期", startDate: "2026-09-01", endDate: "2027-01-20")]
+        var evA: [CalendarEvent] = []
+        var taskA: [PomodoroTask] = []
+        var recA: [PomodoroRecord] = []
+        var profA: [TimetableProfile] = []
+        var tombA: [SyncTombstone] = []
+
+        let s1 = try await engineA.executeSync(
+            storage: storage, courses: &coursesA, exceptions: &exA, semesters: &semA,
+            calendarEvents: &evA, pomodoroTasks: &taskA, pomodoroRecords: &recA,
+            timetableProfiles: &profA, tombstones: &tombA
+        )
+        #expect(s1.snapshotPublished == true)
+
+        // Device B pulls snapshot on first sync (bootstrap publishes once)
+        var coursesB: [Course] = []
+        var exB: [ScheduleException] = []
+        var semB: [Semester] = []
+        var evB: [CalendarEvent] = []
+        var taskB: [PomodoroTask] = []
+        var recB: [PomodoroRecord] = []
+        var profB: [TimetableProfile] = []
+        var tombB: [SyncTombstone] = []
+
+        let sb1 = try await engineB.executeSync(
+            storage: storage, courses: &coursesB, exceptions: &exB, semesters: &semB,
+            calendarEvents: &evB, pomodoroTasks: &taskB, pomodoroRecords: &recB,
+            timetableProfiles: &profB, tombstones: &tombB
+        )
+        #expect(sb1.snapshotPublished == true)
+        #expect(coursesB.count == 1)
+
+        // Idle second round on both devices: neither should re-upload snapshots
+        let s2 = try await engineA.executeSync(
+            storage: storage, courses: &coursesA, exceptions: &exA, semesters: &semA,
+            calendarEvents: &evA, pomodoroTasks: &taskA, pomodoroRecords: &recA,
+            timetableProfiles: &profA, tombstones: &tombA
+        )
+        #expect(s2.snapshotPublished == false)
+        #expect(s2.uploadedOperationsCount == 0)
+
+        let sb2 = try await engineB.executeSync(
+            storage: storage, courses: &coursesB, exceptions: &exB, semesters: &semB,
+            calendarEvents: &evB, pomodoroTasks: &taskB, pomodoroRecords: &recB,
+            timetableProfiles: &profB, tombstones: &tombB
+        )
+        #expect(sb2.snapshotPublished == false)
+        #expect(sb2.uploadedOperationsCount == 0)
+        #expect(sb2.downloadedPeerOperationsCount == 0)
+
+        // Now Device A records one operation (seq 2); Device B should only fetch new revision (> snapshot seq 1)
+        let extraCourse = Course(id: UUID(), semesterId: semId, name: "操作系统", schedules: [])
+        coursesA.append(extraCourse)
+        let data = try JSONEncoder().encode(extraCourse)
+        _ = engineA.recordOperation(action: "UPSERT", entityType: "course", entityId: extraCourse.id, payload: data)
+
+        let s3 = try await engineA.executeSync(
+            storage: storage, courses: &coursesA, exceptions: &exA, semesters: &semA,
+            calendarEvents: &evA, pomodoroTasks: &taskA, pomodoroRecords: &recA,
+            timetableProfiles: &profA, tombstones: &tombA
+        )
+        #expect(s3.snapshotPublished == true)
+
+        let sb3 = try await engineB.executeSync(
+            storage: storage, courses: &coursesB, exceptions: &exB, semesters: &semB,
+            calendarEvents: &evB, pomodoroTasks: &taskB, pomodoroRecords: &recB,
+            timetableProfiles: &profB, tombstones: &tombB
+        )
+        #expect(sb3.snapshotPublished == false)
+        #expect(coursesB.count == 2)
+    }
 }
 

@@ -119,6 +119,7 @@ public struct TimetableProfilesSheet: View {
             }
         }
         .frame(width: 480, height: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $profileToEdit) { profile in
             TimetableProfileEditSheet(
                 profile: profile,

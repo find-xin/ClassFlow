@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 47 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 49 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -25,33 +25,35 @@ apps/macos/
 │   │   ├── AppState+Timetable.swift              # 当前周发生项缓存、天级菜单栏缓存、调课/停课事务
 │   │   ├── AppState+WidgetsAndIO.swift           # 小组件快照异步写盘、.classflow / ICS / 教务 JSON 导入导出
 │   │   ├── MenuBarTimelinePolicy.swift           # DayMaterializedSchedule + O(N) partition 纯函数切片
-│   │   ├── MenuBarExtraController.swift          # 菜单栏伴侣视图与倒计时摘要
+│   │   ├── MenuBarExtraController.swift          # 菜单栏伴侣视图（关闭即空视图）
+│   │   ├── MenuBarCompanionSubviews.swift        # 专注倒计时横幅、紧凑列表行与底栏按钮子视图
 │   │   ├── ShowcaseExporter.swift                # 无头 `--export-showcase` 渲染协调器与 README 生成
 │   │   ├── ShowcaseDemoFixtures.swift            # 隔离沙箱演示数据源（零用户数据侵入）
 │   │   └── ShowcaseCatalog.swift                 # 全应用截图目录与尺寸规格
 │   ├── Calendar/                                 # EventKit 系统日历读写与取消清理维护
 │   ├── MCP/                                      # stdio JSON-RPC 2.0 MCP Server (30 项工具) 与 Desktop Bridge
-│   ├── Notifications/                            # UserNotifications 调度、非抢焦点 HUD 与悬浮专注胶囊
+│   ├── Notifications/                            # UserNotifications 调度、非抢焦点 HUD 与单 1Hz TimelineView 悬浮胶囊
 │   ├── Storage/                                  # LocalDatabase 原子 JSON 持久化、Keychain、SyncTombstone
 │   ├── Tunnel/                                   # Secure MCP Tunnel 子进程管理、共享 ephemeral URLSession 与指数退避
 │   ├── UI/
-│   │   ├── Components/                           # ClassFlowDesignSystem、Color+Hex、WallpaperBackgroundView（24MB 限额）
+│   │   ├── Components/                           # ClassFlowDesignSystem、ScheduleRecurrenceSection、Color+Hex、WallpaperBackgroundView
 │   │   ├── CourseDetail/                         # CoursePopoverView、CourseAddSheet、CourseEditSheet 等详情与编辑弹层
 │   │   ├── MainWindow/                           # MainWindowView、TimetableLayoutEngine、TimetableGridView、TimetableGridSubViews、
-│   │   │                                         # CourseCardView、TodayAgendaTimelineView、StudyFocusView、StudyFocusSubviews、
-│   │   │                                         # PomodoroStatisticsView、PomodoroStatisticsCharts、WakeUpHeaderView、WakeUpTabBar
+│   │   │                                         # CourseCardView、TodayAgendaTimelineView/Subviews、StudyFocusView/Subviews、
+│   │   │                                         # ScheduleItemCreateSheet (+ Event/TaskFormView)、UnifiedEntityManagerSheet/Rows、
+│   │   │                                         # PomodoroStatisticsView/Charts、WakeUpHeaderView、WakeUpWeekAndTimetableDrawer、WakeUpTabBar
 │   │   └── Settings/                             # SettingsView (530×530)、AISettingsTab、CalendarSettingsTab、
 │   │                                             # NotificationSettingsTab、SyncSettingsTab、WidgetSettingsTab 等
 │   ├── Utilities/
-│   │   ├── SharedFormatters.swift                # 线程安全 DateFormatter/ISO8601DateFormatter 静态缓存与时钟解析
+│   │   ├── SharedFormatters.swift                # 线程安全 DateFormatter (`yyyy-MM-dd`/`HH:mm`/ISO) 静态缓存与时钟解析
 │   │   └── ScheduleImportHelper.swift            # 统一 NSOpenPanel 文件选择与 .classflow / ICS 导入触发器
 │   └── Widgets/                                  # 主 App 预览与 ClassFlowWidgets.appex 共用的唯一真源
-│       ├── ClassFlowWidgetData.swift             # App Group `widget_data.json` 读写与异步落盘工具
-│       ├── ClassFlowWidgetExtension.swift        # TimelineProvider 与 WidgetBundle（`#if WIDGET_EXTENSION` 标记 @main）
+│       ├── ClassFlowWidgetData.swift             # `nextWeekSchedule` 跨周预打包与零点/周一离线翻转引擎 `recomputeLivePayload`
+│       ├── ClassFlowWidgetExtension.swift        # 零点钳位 TimelineProvider 与 WidgetBundle（`#if WIDGET_EXTENSION`）
 │       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
-│       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图
+│       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图（含 `%`-编码 `classflow://occurrence/...` 深链）
 │       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图与 Canvas 网格小组件
-└── Tests/                                        # Swift Testing 套件（165 项自动化测试）
+└── Tests/                                        # Swift Testing 套件（169 项自动化测试）
 ```
 
 > 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
@@ -63,12 +65,12 @@ apps/macos/
 当前环境使用 Xcode Command Line Tools，单元测试全部基于 **Swift Testing**（`import Testing`，不使用 `XCTest`）。
 
 ```bash
-# 核心业务包测试（80 项）
+# 核心业务包测试（81 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine
 
-# macOS 客户端与扩展测试（165 项）
+# macOS 客户端与扩展测试（169 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path apps/macos
@@ -122,12 +124,15 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - 运行期数据库保存统一走 `CoalescingDatabaseWriter` 串行异步防抖落盘；通知重排与 `WidgetDataStore.saveAsync` 在 `Task.detached(priority: .utility)` 离主线程执行。
    - `syncFocusCompletionNotification` 直接通过 `upsertFocusCompletionNotification` / `cancelNotifications(withIdentifiers:)` 定向增删专注兜底提醒，避免全量重建 60+ 系统通知。
 3. **视图隔离与渲染预算**：
-   - `TimetableGridView` 周视图与日视图共用 `TimetableLayoutEngine`；空槽点击/悬停每列仅用单个 SwiftUI `Canvas`；热力图采用单 `Canvas` + `.onContinuousHover` 替代上百个独立单元格视图。
-   - 专注 1Hz `TimelineView` 被隔离在 `FocusLiveClockView`（`StudyFocusSubviews.swift`）和 `FocusMiniPillClockReadout`（`FocusFloatingHUDController.swift`）叶子视图，仅在运行且可见时激活；`ReminderHUDController` 面板清空后即刻释放 `NSPanel` 与 `NSHostingView`。
+   - `TimetableGridView` 周视图与日视图共用 `TimetableLayoutEngine`；空槽点击/悬停每列仅用单个 SwiftUI `Canvas`；`FocusTrendChartSection` 与热力图采用 `Canvas` 替代多余 `GeometryReader`；`SubjectDonutChartSection` 改用紧整数 `dataSignature` 触发重算。
+   - 专注 1Hz `TimelineView` 被隔离在 `FocusLiveClockView`（`StudyFocusSubviews.swift`）和 `FocusFloatingHUDController` 共享单一 `TimelineView`（受 `store.isDisplayAwake` 与暂停态双重门控）；`MenuBarCompanionView` 关闭弹窗时渲染空视图；`ReminderHUDController` 面板清空后即刻释放 `NSPanel` 与 `NSHostingView`。
+   - `TimetableGridView` 启用 macOS 15 `.scrollPosition($scrollPosition)` 与 `.onScrollGeometryChange`，点击小组件晚间卡片深链时经 `TimetableScrollRequest`（含 `nonce`）平滑自动滚动至目标位置并展开弹窗。
    - `WallpaperImageCache` 限制总成本 `24 MB`（最大边 2048px 缩略解码），响应 `DispatchSourceMemoryPressure` 警告及无窗口 5 秒后自动回收。
-4. **日历与日程投影优化**：
-   - `FastISODate`（`ClassFlowCore`）提供纯整数公历换算与锁保护静态格式化器，消除每行分配 `DateFormatter`；`CalendarEventRecurrence` 对非计数限制重复日程启用 `fromDay` 跳过历史年份迭代；`CalendarAlertPlan` 与 `CourseNotificationPlan` 按 `(semester, week)` 批量投影日程。
-5. **低电量模式适配**：
+4. **核心引擎与云同步优化**：
+   - `SyncEngine` 已按职责拆分为 `SyncEngine.swift`、`SyncEngine+Merge.swift` 与 `SyncEngine+Consolidation.swift`，共享静态 `URLSession`（S3/WebDAV），启用文件前缀序号跳过与 `lastPublishedStateFingerprint` 状态指纹防空闲乒乓上传，同时 `AppState+CloudSync` 捕获内存快照消除 `@MainActor` 同步前 `flushSync()` 阻塞。
+   - `FastISODate` / `SharedFormatters` 提供锁保护静态格式器消除每行 `DateFormatter` 分配；`CalendarEventRecurrence` 对非计数重复日程启用 `fromDay` 跳过与 `maxResults` 提前终止；`TaskRecurrence.next` 改用纯整数日历算术。
+5. **跨天/跨周小组件与低电量门控**：
+   - `WidgetTimelinePayload` 携带预计算 `nextWeekNumber` / `nextWeekSchedule`，`WidgetWeekLayoutEngine.upcomingTransitionDates` 恒定包含次日 `00:00` 并经 `ClassFlowWidgetExtension` 钳位至零点 +5s；`recomputeLivePayload` 在周一零点即使 App 未唤醒也自动晋升下周课表；主 App 通过 `AppState.handlePotentialDayRollover(now:)` 同步刷新周次/星期与小组件。
    - `AppState+CloudSync.swift` 监听 `NSProcessInfoPowerStateDidChange`，在启用系统低电量模式时延长自动云同步间隔以减少后台网络唤醒。
 
 ---

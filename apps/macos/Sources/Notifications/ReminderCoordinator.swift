@@ -59,6 +59,7 @@ public final class ReminderCoordinator {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                self?.onDayChanged?()
                 self?.onMenuBarTick?()
                 self?.pollDue(now: Date())
                 await self?.onRefreshRequested?()

@@ -1241,4 +1241,127 @@ struct NotificationExperienceTests {
         try? await Task.sleep(for: .milliseconds(30))
         #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }) == false)
     }
+
+    @Test("Widget deep link switches to timetable, sets scroll request nonce, and handles hidden weekend day")
+    @MainActor
+    func widgetDeepLinkRoutesToTimetableWithScrollRequest() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-deeplink-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        let semStart = try #require(df.date(from: "2026-10-19"))
+        let semEnd = try #require(df.date(from: "2027-02-07"))
+
+        let db = LocalDatabase(customURL: root.appendingPathComponent("db.json"))
+        let app = AppState(
+            database: db,
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")),
+            reminderCoordinator: ReminderCoordinator(hudPresenter: SpyReminderHUDPresenter())
+        )
+        let semester = Semester(
+            name: "2026 秋",
+            startDate: df.string(from: semStart),
+            endDate: df.string(from: semEnd),
+            totalWeeks: 16,
+            isCurrent: true,
+            sections: Semester.standardDefaultSections
+        )
+        app.semesters = [semester]
+        app.currentSemesterId = semester.id
+
+        // Sunday evening course in week 3
+        let lateCourse = Course(
+            semesterId: semester.id,
+            name: "深度学习研讨",
+            schedules: [
+                CourseSchedule(
+                    dayOfWeek: 7,
+                    startSection: 11,
+                    endSection: 12,
+                    classroom: "科研楼 501",
+                    weekPattern: .all
+                )
+            ]
+        )
+        app.addCourse(lateCourse)
+
+        let week3Occs = app.timelineEngine.generateOccurrences(
+            semester: semester,
+            courses: [lateCourse],
+            exceptions: [],
+            forWeek: 3,
+            activeWeek: 3
+        )
+        let targetOcc = try #require(week3Occs.first)
+        let encodedId = try #require(targetOcc.id.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed))
+        let deepLinkURL = try #require(URL(string: "classflow://occurrence/\(encodedId)"))
+
+        // Start on a different tab, wrong week/day, and weekends hidden
+        app.settings.selectedTab = "schedule"
+        app.settings.showWeekends = false
+        app.timetableDisplayMode = .week
+        app.selectedWeek = 1
+        app.selectedDayOfWeek = 1
+
+        app.handleDeepLink(deepLinkURL)
+
+        #expect(app.settings.selectedTab == "timetable")
+        #expect(app.selectedWeek == 3)
+        #expect(app.selectedDayOfWeek == 7)
+        #expect(app.timetableDisplayMode == .day)
+        #expect(app.selectedOccurrence?.id == targetOcc.id)
+        let firstNonce = try #require(app.pendingTimetableScrollRequest?.nonce)
+        #expect(app.pendingTimetableScrollRequest?.occurrence.id == targetOcc.id)
+
+        // Repeated deep link to the same item emits a fresh nonce so ScrollView scrolls again if user scrolled away
+        app.handleDeepLink(deepLinkURL)
+        let secondNonce = try #require(app.pendingTimetableScrollRequest?.nonce)
+        #expect(secondNonce != firstNonce)
+    }
+
+    @Test("Day rollover advances selectedWeek and selectedDayOfWeek across Sunday to Monday boundary")
+    @MainActor
+    func dayRolloverAdvancesWeekAndWeekday() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("classflow-rollover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let app = AppState(
+            database: LocalDatabase(customURL: root.appendingPathComponent("db.json")),
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json")),
+            reminderCoordinator: ReminderCoordinator(hudPresenter: SpyReminderHUDPresenter())
+        )
+        var semester = try #require(app.currentSemester)
+        let cal = Calendar.current
+        let now = Date()
+        let comps = cal.dateComponents([.year, .month, .day], from: now)
+        let todayDayNum = FastISODate.daysFromCivil(
+            year: comps.year ?? 1970,
+            month: comps.month ?? 1,
+            day: comps.day ?? 1
+        )
+        let todayWeekday = FastISODate.weekdayISO(dayNumber: todayDayNum)
+        // Configure semester startDate so `now` falls in Week 2 (7 days after last Monday minus todayWeekday offset).
+        let week1MondayDayNum = todayDayNum - (todayWeekday - 1) - 7
+        semester.startDate = FastISODate.formatDayNumber(week1MondayDayNum)
+        app.updateSemester(semester)
+
+        // Simulate state still sitting at yesterday (Week 1) before midnight rollover
+        app.lastKnownCalendarDay = FastISODate.formatDayNumber(todayDayNum - 1)
+        app.lastKnownCurrentWeek = 1
+        app.selectedWeek = 1
+        app.selectedDayOfWeek = 7
+
+        app.handlePotentialDayRollover(now: now)
+
+        #expect(app.lastKnownCalendarDay == FastISODate.formatDayNumber(todayDayNum))
+        #expect(app.lastKnownCurrentWeek == 2)
+        #expect(app.selectedWeek == 2)
+        #expect(app.selectedDayOfWeek == todayWeekday)
+    }
 }

@@ -47,7 +47,7 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
             return
         }
 
-        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: now, maxCount: 6)
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: now, maxCount: 8)
         let entries = dates.map { entryDate in
             ClassFlowWidgetEntry(
                 date: entryDate,
@@ -55,9 +55,19 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
             )
         }
 
-        let fallbackNext = Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
-        let refreshAnchor = max(fallbackNext, (dates.last ?? now).addingTimeInterval(60))
+        let fallbackNext = calNextRefresh(from: now)
+        let anchorCandidate = max(fallbackNext, (dates.last ?? now).addingTimeInterval(60))
+        let nextMidnight = Calendar.current.nextDate(
+            after: now,
+            matching: DateComponents(hour: 0, minute: 0, second: 5),
+            matchingPolicy: .nextTime
+        ) ?? anchorCandidate
+        let refreshAnchor = min(anchorCandidate, nextMidnight)
         completion(Timeline(entries: entries, policy: .after(refreshAnchor)))
+    }
+
+    private func calNextRefresh(from now: Date) -> Date {
+        Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
     }
 
     public static func makeEmptyPayload() -> WidgetTimelinePayload {

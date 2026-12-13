@@ -25,11 +25,15 @@ public struct TimetableGridView: View {
     public let onNextDay: (() -> Void)?
     public let onToday: (() -> Void)?
     public let selectedOccurrenceId: String?
+    public let scrollRequest: AppState.TimetableScrollRequest?
     public let isWindowVisible: Bool
     public let onDismissSelection: (() -> Void)?
     public let popoverContent: ((TimelineItem) -> AnyView)?
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var lastHandledScrollNonce: UUID? = nil
+    @State private var scrollViewportHeight: CGFloat = 0
     let periodSpacing: CGFloat = 4
     private let dayNames = ["一", "二", "三", "四", "五", "六", "日"]
 
@@ -55,6 +59,7 @@ public struct TimetableGridView: View {
         onNextDay: (() -> Void)? = nil,
         onToday: (() -> Void)? = nil,
         selectedOccurrenceId: String? = nil,
+        scrollRequest: AppState.TimetableScrollRequest? = nil,
         onDismissSelection: (() -> Void)? = nil,
         popoverContent: ((TimelineItem) -> AnyView)? = nil
     ) {
@@ -79,6 +84,7 @@ public struct TimetableGridView: View {
         self.onNextDay = onNextDay
         self.onToday = onToday
         self.selectedOccurrenceId = selectedOccurrenceId
+        self.scrollRequest = scrollRequest
         self.onDismissSelection = onDismissSelection
         self.popoverContent = popoverContent
     }
@@ -167,27 +173,41 @@ public struct TimetableGridView: View {
                 timetableHeaderRow(axisWidth: axisWidth, columnWidth: columnWidth)
                 allDayRow(axisWidth: axisWidth, columnWidth: columnWidth)
 
-                ScrollViewReader { scrollProxy in
-                    ScrollView(.vertical, showsIndicators: true) {
-                        let itemsByDay: [Int: [TimelineItem]] = {
-                            var grouped: [Int: [TimelineItem]] = [:]
-                            for item in occurrences where !item.isAllDay {
-                                grouped[item.dayOfWeek, default: []].append(item)
-                            }
-                            return grouped
-                        }()
+                ScrollView(.vertical, showsIndicators: true) {
+                    let itemsByDay: [Int: [TimelineItem]] = {
+                        var grouped: [Int: [TimelineItem]] = [:]
+                        for item in occurrences where !item.isAllDay {
+                            grouped[item.dayOfWeek, default: []].append(item)
+                        }
+                        return grouped
+                    }()
 
-                        ZStack(alignment: .topLeading) {
-                            HStack(alignment: .top, spacing: 4) {
-                                SectionAxisView(
+                    ZStack(alignment: .topLeading) {
+                        HStack(alignment: .top, spacing: 4) {
+                            SectionAxisView(
+                                sections: sections,
+                                periodHeight: dynamicPeriodHeight,
+                                showTime: settings.showSectionTimeInAxis
+                            )
+                            .frame(width: axisWidth)
+
+                            if displayMode == .day {
+                                let dayOfWeek = selectedDayOfWeek
+                                let dayItems = itemsByDay[dayOfWeek] ?? []
+                                let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
+
+                                dayColumn(
+                                    dayOfWeek: dayOfWeek,
+                                    items: dayItems,
                                     sections: sections,
-                                    periodHeight: dynamicPeriodHeight,
-                                    showTime: settings.showSectionTimeInAxis
+                                    isToday: isToday,
+                                    isLightSolidBackground: isLightSolidBackground,
+                                    columnWidth: columnWidth,
+                                    periodHeight: dynamicPeriodHeight
                                 )
-                                .frame(width: axisWidth)
-
-                                if displayMode == .day {
-                                    let dayOfWeek = selectedDayOfWeek
+                                .frame(width: columnWidth)
+                            } else {
+                                ForEach(visibleDays, id: \.self) { dayOfWeek in
                                     let dayItems = itemsByDay[dayOfWeek] ?? []
                                     let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
 
@@ -201,65 +221,71 @@ public struct TimetableGridView: View {
                                         periodHeight: dynamicPeriodHeight
                                     )
                                     .frame(width: columnWidth)
-                                } else {
-                                    ForEach(visibleDays, id: \.self) { dayOfWeek in
-                                        let dayItems = itemsByDay[dayOfWeek] ?? []
-                                        let isToday = (dayOfWeek - 1 < dateStrings.count) && (dateStrings[dayOfWeek - 1] == todayDateString)
-
-                                        dayColumn(
-                                            dayOfWeek: dayOfWeek,
-                                            items: dayItems,
-                                            sections: sections,
-                                            isToday: isToday,
-                                            isLightSolidBackground: isLightSolidBackground,
-                                            columnWidth: columnWidth,
-                                            periodHeight: dynamicPeriodHeight
-                                        )
-                                        .frame(width: columnWidth)
-                                    }
                                 }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .frame(width: max(availableWidth, totalContentWidth), alignment: .leading)
-
-                            if occurrences.isEmpty {
-                                VStack(spacing: 12) {
-                                    Text(hasAnyCoursesInSemester ? "本周暂无课程或日程" : "当前学期还没有课程")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.primary.opacity(0.75))
-
-                                    HStack(spacing: 10) {
-                                        if hasAnyCoursesInSemester && !isViewingCurrentWeek {
-                                            Button(action: { onToday?() }) {
-                                                Text("回到本周")
-                                                    .font(.system(size: 13, weight: .medium))
-                                                    .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-
-                                        if !hasAnyCoursesInSemester {
-                                            Button(action: onQuickImport) {
-                                                Text("一键导入课表")
-                                                    .font(.system(size: 13, weight: .medium))
-                                                    .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                                .frame(width: max(availableWidth, totalContentWidth), height: min(360, CGFloat(sections.count) * (dynamicPeriodHeight + periodSpacing)))
                             }
                         }
-                        .padding(.bottom, 72)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .frame(width: max(availableWidth, totalContentWidth), alignment: .leading)
+
+                        if occurrences.isEmpty {
+                            VStack(spacing: 12) {
+                                Text(hasAnyCoursesInSemester ? "本周暂无课程或日程" : "当前学期还没有课程")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(.primary.opacity(0.75))
+
+                                HStack(spacing: 10) {
+                                    if hasAnyCoursesInSemester && !isViewingCurrentWeek {
+                                        Button(action: { onToday?() }) {
+                                            Text("回到本周")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    if !hasAnyCoursesInSemester {
+                                        Button(action: onQuickImport) {
+                                            Text("一键导入课表")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .classFlowPill(.material, horizontalPadding: 18, verticalPadding: 7.5)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .frame(width: max(availableWidth, totalContentWidth), height: min(360, CGFloat(sections.count) * (dynamicPeriodHeight + periodSpacing)))
+                        }
                     }
-                    .onChange(of: selectedOccurrenceId) { _, targetId in
-                        if let targetId {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                scrollProxy.scrollTo(targetId, anchor: .center)
-                            }
-                        }
+                    .padding(.bottom, 72)
+                }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.height }) { _, newHeight in
+                    if newHeight > 0 {
+                        scrollViewportHeight = newHeight
+                    }
+                }
+                .onAppear {
+                    performScrollIfNeeded(
+                        sections: sections,
+                        periodHeight: dynamicPeriodHeight,
+                        fallbackViewportHeight: max(120, availableHeight - headerOverhead)
+                    )
+                }
+                .onChange(of: scrollRequest?.nonce) { _, _ in
+                    performScrollIfNeeded(
+                        sections: sections,
+                        periodHeight: dynamicPeriodHeight,
+                        fallbackViewportHeight: max(120, availableHeight - headerOverhead)
+                    )
+                }
+                .onChange(of: isWindowVisible) { _, visible in
+                    if visible {
+                        performScrollIfNeeded(
+                            sections: sections,
+                            periodHeight: dynamicPeriodHeight,
+                            fallbackViewportHeight: max(120, availableHeight - headerOverhead)
+                        )
                     }
                 }
             }
@@ -272,6 +298,28 @@ public struct TimetableGridView: View {
                         if displayMode == .day { onPreviousDay?() } else { onPreviousWeek?() }
                     }
                 )
+            }
+        }
+    }
+
+    private func performScrollIfNeeded(
+        sections: [SectionTime],
+        periodHeight: CGFloat,
+        fallbackViewportHeight: CGFloat
+    ) {
+        guard isWindowVisible, let req = scrollRequest, req.nonce != lastHandledScrollNonce else { return }
+        lastHandledScrollNonce = req.nonce
+        let effectiveViewport = scrollViewportHeight > 60 ? scrollViewportHeight : max(120, fallbackViewportHeight)
+        let targetY = Self.targetScrollOffsetY(
+            for: req.occurrence,
+            sections: sections,
+            periodHeight: periodHeight,
+            periodSpacing: periodSpacing,
+            viewportHeight: effectiveViewport
+        )
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.20)) {
+                scrollPosition.scrollTo(y: targetY)
             }
         }
     }
@@ -429,7 +477,7 @@ public struct TimetableGridView: View {
             columnWidth: columnWidth,
             periodHeight: periodHeight,
             periodSpacing: periodSpacing,
-            selectedOccurrenceId: selectedOccurrenceId
+            selectedOccurrenceId: selectedOccurrenceId ?? scrollRequest?.occurrence.id
         )
 
         ZStack(alignment: .topLeading) {
@@ -468,7 +516,6 @@ public struct TimetableGridView: View {
                 )
                 .equatable()
                 .frame(width: layout.cardWidth)
-                .id(layout.item.id)
                 .popover(isPresented: occurrencePopoverBinding(for: layout.item), arrowEdge: edge) {
                     if let builder = popoverContent {
                         builder(layout.item)
@@ -486,8 +533,9 @@ public struct TimetableGridView: View {
 
     @ViewBuilder
     private func currentTimeIndicator(sections: [SectionTime], periodHeight: CGFloat, totalWidth: CGFloat) -> some View {
-        let firstStart = sections.first.flatMap { Self.parseTimeToMinutes($0.startTime) } ?? 480
-        let lastEnd = sections.last.flatMap { Self.parseTimeToMinutes($0.endTime) } ?? 1290
+        let sectionRanges = Self.sectionMinuteRanges(for: sections)
+        let firstStart = sectionRanges.first?.start ?? 480
+        let lastEnd = sectionRanges.last?.end ?? 1290
 
         if isWindowVisible {
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -495,7 +543,7 @@ public struct TimetableGridView: View {
                     date: context.date,
                     firstStart: firstStart,
                     lastEnd: lastEnd,
-                    sections: sections,
+                    sectionRanges: sectionRanges,
                     periodHeight: periodHeight,
                     totalWidth: totalWidth
                 )
@@ -505,7 +553,7 @@ public struct TimetableGridView: View {
                 date: Date(),
                 firstStart: firstStart,
                 lastEnd: lastEnd,
-                sections: sections,
+                sectionRanges: sectionRanges,
                 periodHeight: periodHeight,
                 totalWidth: totalWidth
             )
@@ -517,14 +565,14 @@ public struct TimetableGridView: View {
         date: Date,
         firstStart: Int,
         lastEnd: Int,
-        sections: [SectionTime],
+        sectionRanges: [(start: Int, end: Int)],
         periodHeight: CGFloat,
         totalWidth: CGFloat
     ) -> some View {
         let cal = Calendar.current
         let currentMinutes = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
         if currentMinutes >= firstStart && currentMinutes <= lastEnd {
-            let yPos = Self.yOffset(forMinutes: currentMinutes, sections: sections, periodHeight: periodHeight, periodSpacing: periodSpacing)
+            let yPos = Self.yOffset(forMinutes: currentMinutes, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
             HStack(spacing: 0) {
                 Circle()
                     .fill(Color.accentColor)

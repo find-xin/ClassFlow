@@ -76,27 +76,43 @@ extension TimetableGridView {
     }
 
     static func parseTimeToMinutes(_ timeStr: String) -> Int? {
-        let bytes = Array(timeStr.utf8)
-        if bytes.count >= 5, bytes[2] == 0x3A,
-           bytes[0] >= 0x30 && bytes[0] <= 0x39,
-           bytes[1] >= 0x30 && bytes[1] <= 0x39,
-           bytes[3] >= 0x30 && bytes[3] <= 0x39,
-           bytes[4] >= 0x30 && bytes[4] <= 0x39 {
-            return (Int(bytes[0] - 0x30) * 10 + Int(bytes[1] - 0x30)) * 60
-                + (Int(bytes[3] - 0x30) * 10 + Int(bytes[4] - 0x30))
+        let utf8 = timeStr.utf8
+        if utf8.count >= 5 {
+            var idx = utf8.startIndex
+            let b0 = utf8[idx]; idx = utf8.index(after: idx)
+            let b1 = utf8[idx]; idx = utf8.index(after: idx)
+            let b2 = utf8[idx]; idx = utf8.index(after: idx)
+            let b3 = utf8[idx]; idx = utf8.index(after: idx)
+            let b4 = utf8[idx]
+            if b2 == 0x3A,
+               b0 >= 0x30, b0 <= 0x39,
+               b1 >= 0x30, b1 <= 0x39,
+               b3 >= 0x30, b3 <= 0x39,
+               b4 >= 0x30, b4 <= 0x39 {
+                return (Int(b0 - 0x30) * 10 + Int(b1 - 0x30)) * 60
+                    + (Int(b3 - 0x30) * 10 + Int(b4 - 0x30))
+            }
         }
         return SharedFormatters.parseClockMinutes(timeStr)
     }
 
-    static func yOffset(forMinutes minutes: Int, sections: [SectionTime], periodHeight: CGFloat, periodSpacing: CGFloat) -> CGFloat {
-        let secTimes = sections.compactMap { s -> (start: Int, end: Int)? in
+    static func sectionMinuteRanges(for sections: [SectionTime]) -> [(start: Int, end: Int)] {
+        sections.compactMap { s in
             guard let sM = parseTimeToMinutes(s.startTime), let eM = parseTimeToMinutes(s.endTime) else { return nil }
             return (sM, eM)
         }
-        return yOffset(forMinutes: minutes, sectionRanges: secTimes, periodHeight: periodHeight, periodSpacing: periodSpacing)
     }
 
-    private static func yOffset(
+    static func yOffset(forMinutes minutes: Int, sections: [SectionTime], periodHeight: CGFloat, periodSpacing: CGFloat) -> CGFloat {
+        yOffset(
+            forMinutes: minutes,
+            sectionRanges: sectionMinuteRanges(for: sections),
+            periodHeight: periodHeight,
+            periodSpacing: periodSpacing
+        )
+    }
+
+    static func yOffset(
         forMinutes minutes: Int,
         sectionRanges secTimes: [(start: Int, end: Int)],
         periodHeight: CGFloat,
@@ -228,40 +244,25 @@ extension TimetableGridView {
             }
         }
 
-        var sectionRanges: [(start: Int, end: Int)] = []
-        sectionRanges.reserveCapacity(sections.count)
-        var sectionIndexByNumber: [Int: Int] = [:]
-        for (idx, s) in sections.enumerated() {
-            sectionIndexByNumber[s.section] = idx
-            if let sM = parseTimeToMinutes(s.startTime), let eM = parseTimeToMinutes(s.endTime) {
-                sectionRanges.append((sM, eM))
-            }
-        }
+        let sectionLookup = buildSectionLookup(sections)
 
         var metrics: [ItemMetric] = []
         metrics.reserveCapacity(displayItems.count)
         for item in displayItems {
-            var yTop: CGFloat = 0
-            var yBottom: CGFloat = 0
-
-            if let sTime = item.startTime, let eTime = item.endTime,
-               let sM = parseTimeToMinutes(sTime), let eM = parseTimeToMinutes(eTime), eM > sM {
-                yTop = yOffset(forMinutes: sM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
-                yBottom = yOffset(forMinutes: eM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
-                let minH: CGFloat = 28
-                if yBottom - yTop < minH {
-                    yBottom = yTop + minH
-                }
-            } else {
-                let sIdx = sectionIndexByNumber[item.startSection] ?? max(0, min(sections.count - 1, item.startSection - 1))
-                let eIdx = sectionIndexByNumber[item.endSection] ?? max(sIdx, min(sections.count - 1, item.endSection - 1))
-                yTop = CGFloat(sIdx) * (periodHeight + periodSpacing)
-                let span = CGFloat(eIdx - sIdx + 1)
-                let h = span * periodHeight + (span - 1) * periodSpacing
-                yBottom = yTop + h
-            }
-
-            metrics.append(ItemMetric(item: item, yTop: yTop, yBottom: yBottom, height: max(24, yBottom - yTop)))
+            let range = yRange(
+                for: item,
+                sectionsCount: sections.count,
+                sectionRanges: sectionLookup.ranges,
+                sectionIndexByNumber: sectionLookup.indexByNumber,
+                periodHeight: periodHeight,
+                periodSpacing: periodSpacing
+            )
+            metrics.append(ItemMetric(
+                item: item,
+                yTop: range.yTop,
+                yBottom: range.yBottom,
+                height: max(24, range.yBottom - range.yTop)
+            ))
         }
 
         let sorted = metrics.sorted {
@@ -337,5 +338,74 @@ extension TimetableGridView {
         }
 
         return result
+    }
+
+    private static func buildSectionLookup(_ sections: [SectionTime]) -> (ranges: [(start: Int, end: Int)], indexByNumber: [Int: Int]) {
+        var ranges: [(start: Int, end: Int)] = []
+        ranges.reserveCapacity(sections.count)
+        var indexByNumber: [Int: Int] = [:]
+        for (idx, s) in sections.enumerated() {
+            indexByNumber[s.section] = idx
+            if let sM = parseTimeToMinutes(s.startTime), let eM = parseTimeToMinutes(s.endTime) {
+                ranges.append((sM, eM))
+            }
+        }
+        return (ranges, indexByNumber)
+    }
+
+    private static func yRange(
+        for item: TimelineItem,
+        sectionsCount: Int,
+        sectionRanges: [(start: Int, end: Int)],
+        sectionIndexByNumber: [Int: Int],
+        periodHeight: CGFloat,
+        periodSpacing: CGFloat
+    ) -> (yTop: CGFloat, yBottom: CGFloat) {
+        if let sTime = item.startTime, let eTime = item.endTime,
+           let sM = parseTimeToMinutes(sTime), let eM = parseTimeToMinutes(eTime), eM > sM {
+            let yTop = yOffset(forMinutes: sM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
+            var yBottom = yOffset(forMinutes: eM, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
+            let minH: CGFloat = 28
+            if yBottom - yTop < minH {
+                yBottom = yTop + minH
+            }
+            return (yTop, yBottom)
+        }
+        let sIdx = sectionIndexByNumber[item.startSection] ?? max(0, min(sectionsCount - 1, item.startSection - 1))
+        let eIdx = sectionIndexByNumber[item.endSection] ?? max(sIdx, min(sectionsCount - 1, item.endSection - 1))
+        let yTop = CGFloat(sIdx) * (periodHeight + periodSpacing)
+        let span = CGFloat(eIdx - sIdx + 1)
+        let h = span * periodHeight + (span - 1) * periodSpacing
+        return (yTop, yTop + h)
+    }
+
+    /// Computes vertical scroll offset (`y`) so a deep-linked or reminder-opened occurrence
+    /// centers comfortably in the visible viewport above the floating bottom tab bar.
+    public static func targetScrollOffsetY(
+        for item: TimelineItem,
+        sections: [SectionTime],
+        periodHeight: CGFloat,
+        periodSpacing: CGFloat,
+        viewportHeight: CGFloat,
+        bottomPadding: CGFloat = 72
+    ) -> CGFloat {
+        guard !item.isAllDay, !sections.isEmpty, viewportHeight > 0 else { return 0 }
+
+        let lookup = buildSectionLookup(sections)
+        let range = yRange(
+            for: item,
+            sectionsCount: sections.count,
+            sectionRanges: lookup.ranges,
+            sectionIndexByNumber: lookup.indexByNumber,
+            periodHeight: periodHeight,
+            periodSpacing: periodSpacing
+        )
+
+        let totalGridHeight = CGFloat(sections.count) * periodHeight + CGFloat(max(0, sections.count - 1)) * periodSpacing
+        let totalContentHeight = 8 + totalGridHeight + bottomPadding
+        let cardCenterY = 4 + (range.yTop + range.yBottom) / 2
+        let usableHeight = max(80, viewportHeight - 48)
+        let maxScrollY = max(0, totalContentHeight - viewportHeight)
+        return min(maxScrollY, max(0, cardCenterY - usableHeight / 2))
     }
 }

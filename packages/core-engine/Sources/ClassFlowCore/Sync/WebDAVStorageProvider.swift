@@ -39,6 +39,25 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
 
     public let config: Configuration
     private let session: URLSession
+    private let basicAuthHeader: String?
+
+    private static let sharedSession: URLSession = makeDefaultSession()
+    private static let gmtTimeZone = TimeZone(secondsFromGMT: 0)!
+    private static let responseBlockRegex = try! NSRegularExpression(
+        pattern: "(?s)<(?:[a-zA-Z0-9_]+:)?response>(.*?)</(?:[a-zA-Z0-9_]+:)?response>",
+        options: .caseInsensitive
+    )
+    private static let hrefTagRegex = makeTagRegex("href")
+    private static let lengthTagRegex = makeTagRegex("getcontentlength")
+    private static let modifiedTagRegex = makeTagRegex("getlastmodified")
+    private static let etagTagRegex = makeTagRegex("getetag")
+
+    private static func makeTagRegex(_ tag: String) -> NSRegularExpression {
+        try! NSRegularExpression(
+            pattern: "<(?:[a-zA-Z0-9_]+:)?\(tag)[^>]*>(.*?)</(?:[a-zA-Z0-9_]+:)?\(tag)>",
+            options: [.caseInsensitive, .dotMatchesLineSeparators]
+        )
+    }
 
     public static func makeDefaultSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
@@ -49,7 +68,9 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
 
     public init(config: Configuration, session: URLSession? = nil) {
         self.config = config
-        self.session = session ?? Self.makeDefaultSession()
+        self.session = session ?? Self.sharedSession
+        let authString = "\(config.username):\(config.password)"
+        self.basicAuthHeader = authString.data(using: .utf8).map { "Basic \($0.base64EncodedString())" }
     }
 
     // MARK: - Validation & Connectivity
@@ -272,10 +293,11 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
         let contentType = httpResp.value(forHTTPHeaderField: "Content-Type")
         var lastModified: Date? = nil
         if let lmStr = httpResp.value(forHTTPHeaderField: "Last-Modified") {
-            let df = DateFormatter()
-            df.locale = Locale(identifier: "en_US_POSIX")
-            df.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-            lastModified = df.date(from: lmStr)
+            lastModified = FastISODate.parseDate(
+                lmStr,
+                format: "EEE, dd MMM yyyy HH:mm:ss zzz",
+                timeZone: Self.gmtTimeZone
+            )
         }
 
         return StorageObjectMetadata(
@@ -306,10 +328,8 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     // MARK: - Internal Helpers
 
     private func applyAuthorization(to request: inout URLRequest) {
-        let authString = "\(config.username):\(config.password)"
-        guard let authData = authString.data(using: .utf8) else { return }
-        let base64 = authData.base64EncodedString()
-        request.setValue("Basic \(base64)", forHTTPHeaderField: "Authorization")
+        guard let basicAuthHeader else { return }
+        request.setValue(basicAuthHeader, forHTTPHeaderField: "Authorization")
     }
 
     private func buildURL(for relativePath: String) -> URL {
@@ -327,15 +347,12 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     /// Fast regex-based XML parser for standard RFC 4918 multistatus responses.
     private func parseWebDAVPropfindXML(_ xml: String, basePath: String) -> [StorageObjectSummary] {
         var summaries: [StorageObjectSummary] = []
-
-        // Split by <D:response> or <d:response> or <response>
-        let responsePattern = "(?s)<(?:[a-zA-Z0-9_]+:)?response>(.*?)</(?:[a-zA-Z0-9_]+:)?response>"
-        guard let regex = try? NSRegularExpression(pattern: responsePattern, options: .caseInsensitive) else {
-            return []
-        }
-
         let nsString = xml as NSString
-        let matches = regex.matches(in: xml, options: [], range: NSRange(location: 0, length: nsString.length))
+        let matches = Self.responseBlockRegex.matches(
+            in: xml,
+            options: [],
+            range: NSRange(location: 0, length: nsString.length)
+        )
 
         for match in matches {
             guard match.numberOfRanges > 1 else { continue }
@@ -347,20 +364,21 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
             }
 
             // Extract href
-            let href = extractXMLTag(tag: "href", from: block) ?? ""
+            let href = extractXMLTag(using: Self.hrefTagRegex, from: block) ?? ""
             if href.isEmpty { continue }
 
             // Extract content length
-            let lengthStr = extractXMLTag(tag: "getcontentlength", from: block) ?? "0"
+            let lengthStr = extractXMLTag(using: Self.lengthTagRegex, from: block) ?? "0"
             let size = Int64(lengthStr) ?? 0
 
             // Extract last modified
             var lastModified: Date? = nil
-            if let lmStr = extractXMLTag(tag: "getlastmodified", from: block) {
-                let df = DateFormatter()
-                df.locale = Locale(identifier: "en_US_POSIX")
-                df.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-                lastModified = df.date(from: lmStr)
+            if let lmStr = extractXMLTag(using: Self.modifiedTagRegex, from: block) {
+                lastModified = FastISODate.parseDate(
+                    lmStr,
+                    format: "EEE, dd MMM yyyy HH:mm:ss zzz",
+                    timeZone: Self.gmtTimeZone
+                )
             }
 
             // Clean key name relative to basePath
@@ -370,18 +388,14 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
                 key: key,
                 size: size,
                 lastModified: lastModified,
-                etag: extractXMLTag(tag: "getetag", from: block)
+                etag: extractXMLTag(using: Self.etagTagRegex, from: block)
             ))
         }
 
         return summaries
     }
 
-    private func extractXMLTag(tag: String, from text: String) -> String? {
-        let pattern = "<(?:[a-zA-Z0-9_]+:)?\(tag)[^>]*>(.*?)</(?:[a-zA-Z0-9_]+:)?\(tag)>"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
-            return nil
-        }
+    private func extractXMLTag(using regex: NSRegularExpression, from text: String) -> String? {
         let ns = text as NSString
         if let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)), match.numberOfRanges > 1 {
             return ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)

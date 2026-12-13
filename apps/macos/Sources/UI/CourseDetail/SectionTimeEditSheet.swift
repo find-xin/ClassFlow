@@ -23,25 +23,13 @@ public struct SectionTimeEditSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // 1. Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("上课时间设置")
-                        .font(.headline)
-                    Text("当前课表: \(targetSemester.name) (共 \(sections.count) 节)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding()
-            .background(.bar)
-
-            Divider()
+            ClassFlowFormHeader(
+                title: "上课时间设置",
+                confirmTitle: "保存并应用",
+                confirmEnabled: !sections.isEmpty,
+                onCancel: { dismiss() },
+                onConfirm: saveSections
+            )
 
             // 2. Preset & Quick Auto-Generator Toolbar
             HStack(spacing: 12) {
@@ -122,27 +110,19 @@ public struct SectionTimeEditSheet: View {
 
             Divider()
 
-            // 4. Footer Actions
+            // 4. Footer Info
             HStack {
-                Text("提示: 时间格式为 24小时制 HH:mm (如 08:30)。保存后即刻更新课表坐标轴。")
+                Text("当前课表：\(targetSemester.name) (共 \(sections.count) 节) · 24小时制 HH:mm，保存后即刻更新课表坐标轴")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
-
-                Button("取消") {
-                    dismiss()
-                }
-                .buttonStyle(.bordered)
-
-                Button("保存并应用") {
-                    saveSections()
-                }
-                .buttonStyle(.borderedProminent)
             }
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
             .background(.bar)
         }
         .frame(width: 520, height: 480)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             loadExistingSections()
         }

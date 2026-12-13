@@ -17,7 +17,6 @@ public struct UnifiedEntityManagerSheet: View {
     @State private var selectedTab: Tab = .courses
     @State private var searchText: String = ""
 
-    // Deletion states
     @State private var courseToDelete: Course? = nil
     @State private var isShowingDeleteCourseConfirm: Bool = false
 
@@ -36,47 +35,49 @@ public struct UnifiedEntityManagerSheet: View {
         appState.currentSemester?.id
     }
 
-    private var currentCourses: [Course] {
+    private func filteredCourses(query: String) -> [Course] {
         guard let semId = currentSemId else { return [] }
         let all = appState.courses.filter { $0.semesterId == semId }
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if q.isEmpty { return all }
+        guard !query.isEmpty else { return all }
         return all.filter {
-            $0.name.lowercased().contains(q) ||
-            ($0.teacher?.lowercased().contains(q) ?? false) ||
-            $0.schedules.contains { ($0.classroom?.lowercased().contains(q) ?? false) }
+            $0.name.localizedCaseInsensitiveContains(query) ||
+            ($0.teacher?.localizedCaseInsensitiveContains(query) ?? false) ||
+            $0.schedules.contains { ($0.classroom?.localizedCaseInsensitiveContains(query) ?? false) }
         }
     }
 
-    private var currentSchedules: [CalendarEvent] {
+    private func filteredSchedules(query: String) -> [CalendarEvent] {
         let defaultSemId = appState.semesters.first?.id
         let all = appState.calendarEvents.filter {
             $0.semesterId == currentSemId || ($0.semesterId == nil && currentSemId == defaultSemId)
         }
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if q.isEmpty { return all }
+        guard !query.isEmpty else { return all }
         return all.filter {
-            $0.title.lowercased().contains(q) ||
-            ($0.location?.lowercased().contains(q) ?? false) ||
-            ($0.description?.lowercased().contains(q) ?? false) ||
-            ($0.frequency?.lowercased().contains(q) ?? false)
+            $0.title.localizedCaseInsensitiveContains(query) ||
+            ($0.location?.localizedCaseInsensitiveContains(query) ?? false) ||
+            ($0.description?.localizedCaseInsensitiveContains(query) ?? false) ||
+            ($0.frequency?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
 
-    private var currentTasks: [PomodoroTask] {
+    private func filteredTasks(query: String) -> [PomodoroTask] {
         let all = appState.currentSemesterPomodoroTasks
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if q.isEmpty { return all }
+        guard !query.isEmpty else { return all }
         return all.filter {
-            $0.title.lowercased().contains(q) ||
-            ($0.courseName?.lowercased().contains(q) ?? false) ||
-            ($0.notes?.lowercased().contains(q) ?? false)
+            $0.title.localizedCaseInsensitiveContains(query) ||
+            ($0.courseName?.localizedCaseInsensitiveContains(query) ?? false) ||
+            ($0.notes?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
 
     private let dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
     public var body: some View {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let courses = filteredCourses(query: query)
+        let schedules = filteredSchedules(query: query)
+        let tasks = filteredTasks(query: query)
+
         VStack(spacing: 0) {
             // 1. Unified Navigation Header
             ClassFlowSheetHeader(
@@ -90,7 +91,7 @@ public struct UnifiedEntityManagerSheet: View {
                         Text(addBtnTitle)
                     }
                     .font(.system(size: 13, weight: .bold))
-                    .classFlowPill(.primary, horizontalPadding: 12, verticalPadding: 5.5)
+                    .classFlowPill(.tinted, horizontalPadding: 12, verticalPadding: 5.5)
                 }
                 .buttonStyle(.plain)
             }
@@ -98,9 +99,9 @@ public struct UnifiedEntityManagerSheet: View {
             // 2. Tab Segmented Control
             HStack {
                 Picker("", selection: $selectedTab) {
-                    Text("课程 (\(currentCourses.count))").tag(Tab.courses)
-                    Text("日程 (\(currentSchedules.count))").tag(Tab.schedules)
-                    Text("待办 (\(currentTasks.count))").tag(Tab.tasks)
+                    Text("课程 (\(courses.count))").tag(Tab.courses)
+                    Text("日程 (\(schedules.count))").tag(Tab.schedules)
+                    Text("待办 (\(tasks.count))").tag(Tab.tasks)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -141,15 +142,16 @@ public struct UnifiedEntityManagerSheet: View {
             Group {
                 switch selectedTab {
                 case .courses:
-                    coursesListView
+                    coursesListView(courses)
                 case .schedules:
-                    schedulesListView
+                    schedulesListView(schedules)
                 case .tasks:
-                    tasksListView
+                    tasksListView(tasks)
                 }
             }
         }
         .frame(width: 560, height: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
         // Confirmation dialogs
         .confirmationDialog(
             "确定要删除这门课程吗？",
@@ -227,8 +229,8 @@ public struct UnifiedEntityManagerSheet: View {
     // MARK: - 1. Courses List View
 
     @ViewBuilder
-    private var coursesListView: some View {
-        if currentCourses.isEmpty {
+    private func coursesListView(_ courses: [Course]) -> some View {
+        if courses.isEmpty {
             emptyStateView(
                 icon: "books.vertical",
                 title: searchText.isEmpty ? "当前学期尚未添加任何课程" : "未找到匹配的课程",
@@ -238,8 +240,23 @@ public struct UnifiedEntityManagerSheet: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(currentCourses) { c in
-                        courseCardRow(c)
+                    ForEach(courses) { c in
+                        CourseEntityCardRow(
+                            course: c,
+                            dayNames: dayNames,
+                            onEdit: {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    appState.editingCourseInitialMode = .fullCourse
+                                    appState.editingOccurrence = nil
+                                    appState.editingCourse = c
+                                }
+                            },
+                            onDelete: {
+                                courseToDelete = c
+                                isShowingDeleteCourseConfirm = true
+                            }
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
@@ -248,126 +265,11 @@ public struct UnifiedEntityManagerSheet: View {
         }
     }
 
-    private func courseCardRow(_ c: Course) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(hex: c.color, defaultColor: Color(hex: "#5B7FB5")))
-                .frame(width: 5, height: 50)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(c.name)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.primary)
-
-                    if let credit = c.credit, credit > 0 {
-                        let creditText = credit.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(credit)) 学分" : "\(credit) 学分"
-                        Text(creditText)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.12))
-                            .clipShape(Capsule())
-                    }
-
-                    if let notes = c.notes, !notes.isEmpty {
-                        Text(notes)
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06))
-                            .clipShape(Capsule())
-                            .lineLimit(1)
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    if let teacher = c.teacher, !teacher.isEmpty {
-                        Label(teacher, systemImage: "person")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
-                    }
-
-                    Text("\(c.schedules.count) 个上课时段")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary.opacity(0.85))
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(c.schedules) { s in
-                        let dayName = (s.dayOfWeek >= 1 && s.dayOfWeek <= 7) ? dayNames[s.dayOfWeek - 1] : "周\(s.dayOfWeek)"
-                        let room = (s.classroom?.isEmpty ?? true) ? "未指定教室" : "@\(s.classroom ?? "")"
-                        let slotLabel: String = {
-                            if let cs = s.customStartTime, let ce = s.customEndTime, !cs.isEmpty, !ce.isEmpty {
-                                return "\(cs)-\(ce)"
-                            }
-                            return s.startSection == s.endSection ? "第\(s.startSection)节" : "第\(s.startSection)-\(s.endSection)节"
-                        }()
-                        HStack(spacing: 6) {
-                            Text("\(dayName) \(slotLabel) (\(s.weekPattern.summary))")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundColor(.primary.opacity(0.8))
-                            Text("•").font(.system(size: 10)).foregroundColor(.secondary)
-                            Text(room).font(.system(size: 11)).foregroundColor(.secondary)
-                        }
-                    }
-                }
-                .padding(.top, 2)
-            }
-
-            Spacer()
-
-            HStack(spacing: 8) {
-                Button(action: {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        appState.editingCourseInitialMode = .fullCourse
-                        appState.editingOccurrence = nil
-                        appState.editingCourse = c
-                    }
-                }) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.05))
-                        .clipShape(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("编辑课程")
-
-                Button(action: {
-                    courseToDelete = c
-                    isShowingDeleteCourseConfirm = true
-                }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.red.opacity(0.85))
-                        .frame(width: 28, height: 28)
-                        .background(Color.red.opacity(0.08))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("删除课程")
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
-        )
-    }
-
     // MARK: - 2. Schedules List View
 
     @ViewBuilder
-    private var schedulesListView: some View {
-        if currentSchedules.isEmpty {
+    private func schedulesListView(_ schedules: [CalendarEvent]) -> some View {
+        if schedules.isEmpty {
             emptyStateView(
                 icon: "calendar",
                 title: searchText.isEmpty ? "当前学期尚未添加任何日程" : "未找到匹配的日程",
@@ -377,8 +279,22 @@ public struct UnifiedEntityManagerSheet: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(currentSchedules) { ev in
-                        scheduleCardRow(ev)
+                    ForEach(schedules) { ev in
+                        ScheduleEntityCardRow(
+                            event: ev,
+                            frequencyLabel: frequencyName(ev.frequency),
+                            timePart: timePart,
+                            onEdit: {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    appState.startEditingCalendarEvent(ev)
+                                }
+                            },
+                            onDelete: {
+                                eventToDelete = ev
+                                isShowingDeleteEventConfirm = true
+                            }
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
@@ -387,133 +303,11 @@ public struct UnifiedEntityManagerSheet: View {
         }
     }
 
-    private func scheduleCardRow(_ ev: CalendarEvent) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(hex: ev.color, defaultColor: Color(hex: "#FF5A5F")))
-                .frame(width: 5, height: 50)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(ev.title)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.primary)
-
-                    let freqLabel = frequencyName(ev.frequency)
-                    Text(freqLabel)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Color(hex: "#34C759"))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color(hex: "#34C759").opacity(0.12))
-                        .clipShape(Capsule())
-
-                }
-                if let notes = ev.description, !notes.isEmpty {
-                    Text(notes)
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-
-                HStack(spacing: 10) {
-                    let timeInfo: String = {
-                        if ev.isAllDay { return "全天日程" }
-                        if let s = ev.startSection, let e = ev.endSection {
-                            return "第\(s)-\(e)节 (\(timePart(ev.startTime)) ~ \(timePart(ev.endTime)))"
-                        }
-                        return "\(timePart(ev.startTime)) ~ \(timePart(ev.endTime))"
-                    }()
-
-                    Label(timeInfo, systemImage: "clock")
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundColor(.secondary)
-
-                    if let loc = ev.location, !loc.isEmpty {
-                        Label(loc, systemImage: "mappin.and.ellipse")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    let isRecurring = CalendarEventProjector.normalizedFrequency(ev.frequency) != "none"
-                    let effectiveEndDate: String? = (isRecurring && ev.endRepeatType == "untilDate") ? ev.endRepeatUntil : ev.endDate
-                    if let sDate = ev.startDate {
-                        if let uDate = effectiveEndDate, !uDate.isEmpty, uDate != sDate {
-                            Text("日期范围：\(sDate) ~ \(uDate)")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(.secondary.opacity(0.85))
-                        } else {
-                            Text("起始日期：\(sDate)")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(.secondary.opacity(0.75))
-                        }
-                    } else if let uDate = effectiveEndDate, !uDate.isEmpty {
-                        Text("截止日期：\(uDate)")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.secondary.opacity(0.85))
-                    }
-
-                    if let weeks = ev.customWeeks, !weeks.isEmpty {
-                        Text("•").font(.system(size: 10)).foregroundColor(.secondary)
-                        Text("指定周次：\(WeekPattern.custom(Array(weeks)).summary)")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.secondary.opacity(0.85))
-                    }
-                }
-            }
-
-            Spacer()
-
-            HStack(spacing: 8) {
-                Button(action: {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        appState.startEditingCalendarEvent(ev)
-                    }
-                }) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.05))
-                        .clipShape(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("编辑日程")
-
-                Button(action: {
-                    eventToDelete = ev
-                    isShowingDeleteEventConfirm = true
-                }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.red.opacity(0.85))
-                        .frame(width: 28, height: 28)
-                        .background(Color.red.opacity(0.08))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("删除日程")
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
-        )
-    }
-
     // MARK: - 3. Tasks List View
 
     @ViewBuilder
-    private var tasksListView: some View {
-        if currentTasks.isEmpty {
+    private func tasksListView(_ tasks: [PomodoroTask]) -> some View {
+        if tasks.isEmpty {
             emptyStateView(
                 icon: "checklist",
                 title: searchText.isEmpty ? "当前学期尚未添加任何待办" : "未找到匹配的待办",
@@ -523,102 +317,29 @@ public struct UnifiedEntityManagerSheet: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(currentTasks) { t in
-                        taskCardRow(t)
+                    ForEach(tasks) { t in
+                        TaskEntityCardRow(
+                            task: t,
+                            onToggleComplete: {
+                                appState.toggleTaskCompletion(id: t.id)
+                            },
+                            onEdit: {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                    appState.startEditingPomodoroTask(t)
+                                }
+                            },
+                            onDelete: {
+                                taskToDelete = t
+                                isShowingDeleteTaskConfirm = true
+                            }
+                        )
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             }
         }
-    }
-
-    private func taskCardRow(_ t: PomodoroTask) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            // Checkbox for task completion (uses toggleTaskCompletion so recurring tasks spawn next occurrence)
-            Button(action: {
-                appState.toggleTaskCompletion(id: t.id)
-            }) {
-                Image(systemName: t.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundColor(t.isCompleted ? Color(hex: "#34C759") : .secondary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text(t.title)
-                        .font(.system(size: 14.5, weight: .bold))
-                        .strikethrough(t.isCompleted)
-                        .foregroundColor(t.isCompleted ? .secondary : .primary)
-
-                    if let course = t.courseName, !course.isEmpty {
-                        Text(course)
-                            .font(.system(size: 10))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06))
-                            .clipShape(Capsule())
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    if let due = t.dueDate, !due.isEmpty {
-                        Label("截止: \(due)", systemImage: "clock")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-
-                    Label("\(t.effectiveTargetMinutes) 分钟 (\(t.estimatedPomodoros) 番茄)", systemImage: "timer")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Spacer()
-
-            HStack(spacing: 8) {
-                Button(action: {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        appState.startEditingPomodoroTask(t)
-                    }
-                }) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(Color.primary.opacity(0.05))
-                        .clipShape(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("编辑待办")
-
-                Button(action: {
-                    taskToDelete = t
-                    isShowingDeleteTaskConfirm = true
-                }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.red.opacity(0.85))
-                        .frame(width: 28, height: 28)
-                        .background(Color.red.opacity(0.08))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("删除待办")
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .shadow(color: Color.black.opacity(0.04), radius: 4, y: 2)
-        )
     }
 
     // MARK: - Helpers
@@ -668,11 +389,4 @@ public struct UnifiedEntityManagerSheet: View {
         }
         return String(dt.prefix(5))
     }
-
-    private static let isoDateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "yyyy-MM-dd"
-        return df
-    }()
 }

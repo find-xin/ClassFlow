@@ -127,6 +127,7 @@ public struct ImportPreviewSheet: View {
             .padding(.vertical, 12)
         }
         .frame(width: 480, height: 480)
+        .background(Color(nsColor: .windowBackgroundColor))
         .confirmationDialog("确认清空并覆盖现有课表数据？", isPresented: $isConfirmingReplace, titleVisibility: .visible) {
             Button("确认覆盖导入", role: .destructive) {
                 onConfirm(.replace)

@@ -340,7 +340,7 @@ struct WidgetExtensionTests {
         #expect(recomputed.nextClass?.id == "c_now")
 
         let transitions = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: baseDate, maxCount: 6)
-        #expect(transitions.count == 4) // baseDate + 15:00 + 16:15 + 17:50
+        #expect(transitions.count == 5) // baseDate + 15:00 + 16:15 + 17:50 + midnight (00:00)
         #expect(transitions.first == baseDate)
     }
 
@@ -464,5 +464,75 @@ struct WidgetExtensionTests {
 
         #expect(content.contains("-application-extension"))
         #expect(content.contains("-Xlinker -e -Xlinker _NSExtensionMain"))
+    }
+
+    @Test
+    func recomputeLivePayloadHandlesMidWeekAndSundayToMondayRollover() throws {
+        let cal = Calendar.current
+
+        let sunItem = WidgetCourseItem(
+            id: "course_sun", title: "周日研讨", location: "B201", teacher: nil,
+            startTime: "10:00", endTime: "11:30", startSection: 3, endSection: 4, colorHex: "#5B7FB5"
+        )
+        let wedItem = WidgetCourseItem(
+            id: "course_wed", title: "周三操作系统", location: "A415", teacher: nil,
+            startTime: "14:00", endTime: "15:35", startSection: 5, endSection: 6, colorHex: "#56A3A6"
+        )
+        let nextMonItem = WidgetCourseItem(
+            id: "course_mon", title: "周一机器学习", location: "C102", teacher: nil,
+            startTime: "08:30", endTime: "10:05", startSection: 1, endSection: 2, colorHex: "#E05A47"
+        )
+
+        let week15 = [
+            WidgetDaySchedule(id: 3, dayName: "周三", dateString: "2026-12-09", courses: [wedItem]),
+            WidgetDaySchedule(id: 7, dayName: "周日", dateString: "2026-12-13", courses: [sunItem])
+        ]
+        let week16 = [
+            WidgetDaySchedule(id: 1, dayName: "周一", dateString: "2026-12-14", courses: [nextMonItem])
+        ]
+
+        let payload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 15,
+            todayDateString: "2026-12-09",
+            nextClass: wedItem,
+            todayClasses: [wedItem],
+            weekSchedule: week15,
+            nextWeekNumber: 16,
+            nextWeekSchedule: week16
+        )
+
+        // 1. Mid-week rollover (Wed 12-09 -> Sun 12-13 09:30 within current weekSchedule)
+        let sunMorning = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 9, minute: 30)))
+        let midWeek = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: sunMorning)
+        #expect(midWeek.currentWeek == 15)
+        #expect(midWeek.todayDateString == "2026-12-13")
+        #expect(midWeek.todayClasses.map(\.id) == ["course_sun"])
+        #expect(midWeek.nextClass?.id == "course_sun")
+        #expect(midWeek.nextClass?.minutesUntilStart == 30)
+
+        // 2. Sunday -> Monday rollover (12-13 -> 12-14 08:00 promotes nextWeekSchedule & nextWeekNumber)
+        let monMorning = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 8, minute: 0)))
+        let rolledOver = WidgetWeekLayoutEngine.recomputeLivePayload(midWeek, at: monMorning)
+        #expect(rolledOver.currentWeek == 16)
+        #expect(rolledOver.todayDateString == "2026-12-14")
+        #expect(rolledOver.weekSchedule == week16)
+        #expect(rolledOver.todayClasses.map(\.id) == ["course_mon"])
+        #expect(rolledOver.nextClass?.id == "course_mon")
+        #expect(rolledOver.nextClass?.minutesUntilStart == 30)
+
+        // 3. Stale >14 day gap clears stale classes
+        let farFuture = try #require(cal.date(from: DateComponents(year: 2027, month: 1, day: 10, hour: 9, minute: 0)))
+        let staleCleared = WidgetWeekLayoutEngine.recomputeLivePayload(rolledOver, at: farFuture)
+        #expect(staleCleared.todayDateString == "2027-01-10")
+        #expect(staleCleared.todayClasses.isEmpty)
+        #expect(staleCleared.nextClass == nil)
+
+        // 4. upcomingTransitionDates always includes midnight (next day 00:00)
+        let localCal = Calendar.current
+        let lateEvening = try #require(localCal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 15)))
+        let transitions = WidgetWeekLayoutEngine.upcomingTransitionDates(for: midWeek, from: lateEvening)
+        let expectedMidnight = localCal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 0, minute: 0))
+        #expect(transitions.contains(expectedMidnight!))
     }
 }

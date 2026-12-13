@@ -26,16 +26,14 @@ public struct PomodoroStatisticsView: View {
 
     public init(appState: AppState) {
         self.appState = appState
+        _cachedAnalytics = State(initialValue: Self.computeAnalytics(
+            records: appState.pomodoroRecords,
+            tasks: appState.currentSemesterPomodoroTasks
+        ))
     }
 
     // MARK: - Thread-Safe Cached DateFormatters
     enum DateFormatters {
-        static let yyyyMMdd: DateFormatter = {
-            let df = DateFormatter()
-            df.dateFormat = "yyyy-MM-dd"
-            df.calendar = Calendar.current
-            return df
-        }()
         static let monthOnly: DateFormatter = {
             let df = DateFormatter()
             df.dateFormat = "M月"
@@ -86,18 +84,9 @@ public struct PomodoroStatisticsView: View {
         public let heatmapWeeks: [HeatmapWeekItem]
     }
 
-    @State private var cachedAnalytics: AnalyticsSnapshot? = nil
+    @State private var cachedAnalytics: AnalyticsSnapshot
 
-    private var currentAnalytics: AnalyticsSnapshot {
-        if let existing = cachedAnalytics {
-            return existing
-        }
-        return computeAnalytics()
-    }
-
-    private func computeAnalytics() -> AnalyticsSnapshot {
-        let records = appState.pomodoroRecords
-        let tasks = appState.currentSemesterPomodoroTasks
+    private static func computeAnalytics(records: [PomodoroRecord], tasks: [PomodoroTask]) -> AnalyticsSnapshot {
         let calendar = Calendar.current
         let now = Date()
         let todayComps = calendar.dateComponents([.year, .month, .day], from: now)
@@ -202,7 +191,7 @@ public struct PomodoroStatisticsView: View {
     // MARK: - Body
 
     public var body: some View {
-        let stats = currentAnalytics
+        let stats = cachedAnalytics
 
         return VStack(alignment: .leading, spacing: 20) {
             // 1. Metric Overview Cards
@@ -249,23 +238,21 @@ public struct PomodoroStatisticsView: View {
                 )
                 .frame(maxWidth: .infinity)
 
-                SubjectDonutChartSection(records: appState.pomodoroRecords)
+                SubjectDonutChartSection(
+                    records: appState.pomodoroRecords,
+                    dataSignature: stats.totalPomodoros ^ (stats.totalMinutes << 16)
+                )
                     .frame(maxWidth: .infinity)
             }
         }
-        .onAppear {
-            if cachedAnalytics == nil {
-                cachedAnalytics = computeAnalytics()
-            }
-        }
         .onChange(of: appState.pomodoroRecords) { _, _ in
-            cachedAnalytics = computeAnalytics()
+            cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
         .onChange(of: appState.pomodoroTasks) { _, _ in
-            cachedAnalytics = computeAnalytics()
+            cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
         .onChange(of: appState.currentSemesterId) { _, _ in
-            cachedAnalytics = computeAnalytics()
+            cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
     }
 

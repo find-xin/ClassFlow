@@ -117,7 +117,10 @@ public struct StudyFocusView: View {
 
                         // 3. Recent Focus Sessions Log (专注记录时间轴)
                         if !appState.pomodoroRecords.isEmpty {
-                            recentRecordsCard
+                            StudyRecentRecordsCard(
+                                records: appState.pomodoroRecords,
+                                onClearHistory: { isConfirmingClearHistory = true }
+                            )
                         }
                     }
                 }
@@ -171,7 +174,13 @@ public struct StudyFocusView: View {
             arenaTopControls
             radialClockView
             if appState.focusSession == nil && !isRunning && focusMode == .pomodoro && timerState == .idle {
-                durationPresetsBar
+                StudyDurationPresetsBar(
+                    focusDurationMinutes: $focusDurationMinutes,
+                    onDurationChanged: { mins in
+                        appState.settings.preferredFocusMinutes = mins
+                        appState.save()
+                    }
+                )
             }
             Text(quotes[quoteIndex])
                 .font(.system(size: 12, weight: .medium, design: .serif))
@@ -333,56 +342,6 @@ public struct StudyFocusView: View {
                 .padding(.vertical, 4)
                 .background(timerPhaseColor.opacity(0.12))
                 .clipShape(Capsule())
-        }
-    }
-
-    private var durationPresetsBar: some View {
-        HStack(spacing: 8) {
-            let presets = [15, 25, 45, 60]
-            ForEach(presets, id: \.self) { mins in
-                Button(action: {
-                    focusDurationMinutes = mins
-                    appState.settings.preferredFocusMinutes = mins
-                    appState.save()
-                }) {
-                    Text("\(mins)m")
-                        .font(.system(size: 12, weight: focusDurationMinutes == mins ? .bold : .medium))
-                        .foregroundColor(focusDurationMinutes == mins ? .white : .primary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(focusDurationMinutes == mins ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Direct input textfield for custom duration
-            HStack(spacing: 3) {
-                TextField("45", value: $focusDurationMinutes, format: .number)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .frame(width: 38)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-                    .onSubmit {
-                        focusDurationMinutes = max(1, min(360, focusDurationMinutes))
-                        appState.settings.preferredFocusMinutes = focusDurationMinutes
-                        appState.save()
-                    }
-
-                Text("m")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -557,7 +516,8 @@ public struct StudyFocusView: View {
                 .buttonStyle(.plain)
             }
 
-            if filteredTasks.isEmpty {
+            let tasks = filteredTasks
+            if tasks.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 32))
@@ -570,7 +530,7 @@ public struct StudyFocusView: View {
                 .padding(.vertical, 28)
             } else {
                 LazyVStack(spacing: 10) {
-                    ForEach(filteredTasks) { task in
+                    ForEach(tasks) { task in
                         StudyTaskRowView(
                             task: task,
                             appState: appState,
@@ -584,91 +544,6 @@ public struct StudyFocusView: View {
         }
         .classFlowCard()
     }
-
-    // MARK: - Recent Records Card
-
-    private var recentRecordsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Text("最近专注记录")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.primary)
-                Spacer()
-                Text("共记录 \(appState.pomodoroRecords.count) 次专注")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-
-                if !appState.pomodoroRecords.isEmpty {
-                    Button(role: .destructive) {
-                        isConfirmingClearHistory = true
-                    } label: {
-                        Text("清空历史")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.red.opacity(0.85))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            VStack(spacing: 8) {
-                ForEach(appState.pomodoroRecords.prefix(5)) { rec in
-                    focusRecordRow(record: rec)
-                }
-            }
-        }
-        .classFlowCard()
-    }
-
-    private func focusRecordRow(record: PomodoroRecord) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "clock.badge.checkmark.fill")
-                .font(.system(size: 14))
-                .foregroundColor(.accentColor)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.taskTitle)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.primary)
-
-                if let cName = record.courseName {
-                    Text(cName)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Spacer()
-
-            Text(record.focusMode.rawValue)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.06))
-                .clipShape(Capsule())
-
-            Text("\(record.durationMinutes) 分钟")
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .foregroundColor(.primary)
-
-            Text(Self.recordTimeFormatter.string(from: record.completedAt))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(.secondary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .classFlowInnerRow(cornerRadius: 10)
-    }
-
-    private static let recordTimeFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "HH:mm"
-        return df
-    }()
 
     private var timerPhaseColor: Color {
         if isFocusSessionPaused || (isInBreakPhase && !isRunning) {
@@ -783,9 +658,7 @@ public struct StudyFocusView: View {
     }
 
     private func harvestPomodoro() {
-        if let session = appState.focusSession {
-            let actualMinutes = max(1, session.elapsedSeconds(at: Date()) / 60)
-            let _ = actualMinutes
+        if appState.focusSession != nil {
             do {
                 try appState.finishFocusSession()
                 appState.syncFloatingFocusPill()

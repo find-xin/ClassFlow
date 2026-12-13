@@ -123,10 +123,9 @@ public struct ScheduleItemCreateSheet: View {
     @State private var startTimeStr: String = "09:00"
     @State private var endTimeStr: String = "10:30"
     @State private var frequency: EventFrequency = .none
-    @State private var intervalWeeks: Int = 1
     @State private var customDaysOfWeek: Set<Int> = [1, 2, 3, 4, 5]
     @State private var customWeeks: Set<Int> = Set(1...16)
-    @State private var endRepeatType: String = "never" // "never", "untilDate", "count"
+    @State private var endRepeatType: String = "never"
     @State private var endRepeatUntil: Date = Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()
     @State private var endRepeatCount: Int = 10
     @State private var excludedDates: [String] = []
@@ -147,20 +146,6 @@ public struct ScheduleItemCreateSheet: View {
     @State private var targetMinutes: Int = 45
     @State private var taskNotes: String = ""
 
-    private static let isoDateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "yyyy-MM-dd"
-        return df
-    }()
-
-    private static let isoDateTimeFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "yyyy-MM-dd HH:mm"
-        return df
-    }()
-
     private let colors = [
         "#FF5A5F", "#5B7FB5", "#56A3A6", "#E37B75",
         "#8E7DBE", "#E8A87C", "#7BB38E", "#457B9D"
@@ -173,6 +158,11 @@ public struct ScheduleItemCreateSheet: View {
 
     private var maxSemesterWeeks: Int {
         appState.currentSemester?.totalWeeks ?? 20
+    }
+
+    private var currentSemesterCourses: [Course] {
+        guard let currentSem = appState.currentSemester else { return appState.courses }
+        return appState.courses.filter { $0.semesterId == currentSem.id }
     }
 
     public init(
@@ -205,20 +195,20 @@ public struct ScheduleItemCreateSheet: View {
             self._alertOption = State(initialValue: AlertOption(minutesBefore: ev.alertMinutesBefore))
             self._excludedDates = State(initialValue: ev.excludedDates)
 
-            let df = Self.isoDateFormatter
-            if let sDate = ev.startDate, let d = df.date(from: sDate) {
+            if let sDate = ev.startDate, let d = SharedFormatters.parseYYYYMMDD(sDate) {
                 self._eventDate = State(initialValue: d)
                 self._eventEndDate = State(initialValue: d)
-            } else if let prefix10 = ev.startTime.split(separator: " ").first.map(String.init), let d = df.date(from: prefix10) {
+            } else if let prefix10 = ev.startTime.split(separator: " ").first.map(String.init),
+                      let d = SharedFormatters.parseYYYYMMDD(prefix10) {
                 self._eventDate = State(initialValue: d)
                 self._eventEndDate = State(initialValue: d)
             }
 
-            if let eDate = ev.endDate, let d = df.date(from: eDate) {
+            if let eDate = ev.endDate, let d = SharedFormatters.parseYYYYMMDD(eDate) {
                 self._eventEndDate = State(initialValue: d)
             }
 
-            if let until = ev.endRepeatUntil, let d = df.date(from: until) {
+            if let until = ev.endRepeatUntil, let d = SharedFormatters.parseYYYYMMDD(until) {
                 self._endRepeatUntil = State(initialValue: d)
             }
 
@@ -244,16 +234,15 @@ public struct ScheduleItemCreateSheet: View {
             self._customWeeks = State(initialValue: clampedWeeks.isEmpty ? Set(1...max(1, maxWeeks)) : clampedWeeks)
             self._endRepeatType = State(initialValue: tk.endRepeatType ?? "never")
             self._endRepeatCount = State(initialValue: max(1, tk.endRepeatCount ?? 10))
-            let df = Self.isoDateFormatter
-            if let s = tk.startDate, let d = df.date(from: s) {
+            if let s = tk.startDate, let d = SharedFormatters.parseYYYYMMDD(s) {
                 self._hasStartDate = State(initialValue: true)
                 self._taskStartDate = State(initialValue: d)
             }
-            if let until = tk.endRepeatUntil, let d = df.date(from: until) {
+            if let until = tk.endRepeatUntil, let d = SharedFormatters.parseYYYYMMDD(until) {
                 self._endRepeatUntil = State(initialValue: d)
             }
-            let dfDue = Self.isoDateTimeFormatter
-            if let due = tk.dueDate, let d = dfDue.date(from: due) ?? df.date(from: String(due.prefix(10))) {
+            if let due = tk.dueDate,
+               let d = SharedFormatters.parseDateTime(due) ?? SharedFormatters.parseYYYYMMDD(String(due.prefix(10))) {
                 self._hasDueDate = State(initialValue: true)
                 self._taskDueDate = State(initialValue: d)
             } else {
@@ -275,11 +264,10 @@ public struct ScheduleItemCreateSheet: View {
                     weekNumber: appState.selectedWeek,
                     semesterStartDate: sem.startDate
                 )
-                if targetDay - 1 < weekDates.count {
-                    if let targetDate = Self.isoDateFormatter.date(from: weekDates[targetDay - 1]) {
-                        self._eventDate = State(initialValue: targetDate)
-                        self._eventEndDate = State(initialValue: targetDate)
-                    }
+                if targetDay - 1 < weekDates.count,
+                   let targetDate = SharedFormatters.parseYYYYMMDD(weekDates[targetDay - 1]) {
+                    self._eventDate = State(initialValue: targetDate)
+                    self._eventEndDate = State(initialValue: targetDate)
                 }
             }
         }
@@ -306,7 +294,6 @@ public struct ScheduleItemCreateSheet: View {
                     Text(editingEvent != nil ? "编辑日程" : "编辑待办")
                         .font(.system(size: 15, weight: .bold))
                 } else {
-                    // Mode Picker (日程 vs 待办)
                     Picker("", selection: $mode) {
                         ForEach(ItemMode.allCases) { m in
                             Text(m.rawValue).tag(m)
@@ -340,27 +327,60 @@ public struct ScheduleItemCreateSheet: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if mode == .event {
-                        eventFormView
+                        ScheduleEventFormView(
+                            eventTitle: $eventTitle,
+                            eventDate: $eventDate,
+                            eventEndDate: $eventEndDate,
+                            isAllDay: $isAllDay,
+                            timeMode: $timeMode,
+                            startSection: $startSection,
+                            endSection: $endSection,
+                            startTimeStr: $startTimeStr,
+                            endTimeStr: $endTimeStr,
+                            frequency: $frequency,
+                            customDaysOfWeek: $customDaysOfWeek,
+                            customWeeks: $customWeeks,
+                            endRepeatType: $endRepeatType,
+                            endRepeatUntil: $endRepeatUntil,
+                            endRepeatCount: $endRepeatCount,
+                            excludedDates: $excludedDates,
+                            location: $location,
+                            alertOption: $alertOption,
+                            eventColor: $eventColor,
+                            eventNotes: $eventNotes,
+                            availableSections: availableSections,
+                            maxSemesterWeeks: maxSemesterWeeks,
+                            colors: colors,
+                            editingEvent: editingEvent
+                        )
                     } else {
-                        taskFormView
+                        ScheduleTaskFormView(
+                            taskTitle: $taskTitle,
+                            selectedCourseId: $selectedCourseId,
+                            hasStartDate: $hasStartDate,
+                            taskStartDate: $taskStartDate,
+                            hasDueDate: $hasDueDate,
+                            taskDueDate: $taskDueDate,
+                            taskFrequency: $taskFrequency,
+                            customDaysOfWeek: $customDaysOfWeek,
+                            customWeeks: $customWeeks,
+                            endRepeatType: $endRepeatType,
+                            endRepeatUntil: $endRepeatUntil,
+                            endRepeatCount: $endRepeatCount,
+                            taskPriority: $taskPriority,
+                            targetMinutes: $targetMinutes,
+                            taskNotes: $taskNotes,
+                            courses: currentSemesterCourses,
+                            maxSemesterWeeks: maxSemesterWeeks,
+                            showFocusEstimation: appState.settings.enableStudyModule
+                        )
                     }
                 }
                 .padding(20)
             }
         }
         .frame(width: 480, height: 580)
-    }
-
-    private static func parseClockMinutes(_ text: String) -> Int? {
-        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
-        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
-              (0...23).contains(h), (0...59).contains(m) else { return nil }
-        return h * 60 + m
-    }
-
-    private static func normalizedClock(_ text: String) -> String? {
-        guard let mins = parseClockMinutes(text) else { return nil }
-        return String(format: "%02d:%02d", mins / 60, mins % 60)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var canSave: Bool {
@@ -368,8 +388,8 @@ public struct ScheduleItemCreateSheet: View {
             guard !eventTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             if frequency == .customWeeks && customWeeks.isEmpty { return false }
             if !isAllDay && timeMode == .byTime {
-                guard let s = Self.parseClockMinutes(startTimeStr),
-                      let e = Self.parseClockMinutes(endTimeStr),
+                guard let s = SharedFormatters.parseClockMinutes(startTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      let e = SharedFormatters.parseClockMinutes(endTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)),
                       e > s else { return false }
             }
             return true
@@ -377,599 +397,6 @@ public struct ScheduleItemCreateSheet: View {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             if taskFrequency == .customWeeks && customWeeks.isEmpty { return false }
             return true
-        }
-    }
-
-    // MARK: - Event Form (Mac Native Calendar Inspired)
-
-    private var eventFormView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Title & Color
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    TextField("日程标题 (如：学院例会 / 期中考试)", text: $eventTitle)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15, weight: .medium))
-
-                    Circle()
-                        .fill(Color(hex: eventColor))
-                        .frame(width: 18, height: 18)
-                }
-                .padding(14)
-
-                Divider()
-
-                // Color Picker Row
-                HStack(spacing: 8) {
-                    Text("标记颜色")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    CompactColorPickerRow(selectedHex: $eventColor, presets: colors)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-
-            // Date & Time Configuration
-            VStack(spacing: 0) {
-                // Date & All-Day Checkbox on same line (Native macOS Calendar style)
-                HStack {
-                    Text(frequency == .none ? "日期" : "起始日期")
-                        .font(.system(size: 13, weight: .medium))
-                    DatePicker("", selection: $eventDate, displayedComponents: .date)
-                        .labelsHidden()
-                    Spacer()
-                    Toggle("全天日程", isOn: $isAllDay)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 13))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-
-                if frequency == .none && isAllDay {
-                    Divider()
-                    HStack {
-                        Text("结束日期")
-                            .font(.system(size: 13, weight: .medium))
-                        DatePicker("", selection: $eventEndDate, displayedComponents: .date)
-                            .labelsHidden()
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                }
-
-                if !isAllDay {
-                    Divider()
-
-                    // Time Mode Picker (按作息节次 vs 按具体时间)
-                    HStack {
-                        Text("时间模式")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                        Spacer()
-                        Picker("", selection: $timeMode) {
-                            ForEach(EventTimeMode.allCases) { tm in
-                                Text(tm.rawValue).tag(tm)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 170)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-
-                    Divider()
-
-                    if timeMode == .bySection {
-                        // By Section
-                        HStack(spacing: 8) {
-                            Text("节次范围")
-                                .font(.system(size: 13))
-                            Spacer()
-                            Picker("", selection: $startSection) {
-                                ForEach(availableSections) { s in
-                                    Text("第 \(s.section) 节 (\(s.startTime))").tag(s.section)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .onChange(of: startSection) { _, newStart in
-                                if endSection < newStart {
-                                    endSection = newStart
-                                }
-                            }
-
-                            Text("至")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-
-                            Picker("", selection: $endSection) {
-                                ForEach(availableSections.filter { $0.section >= startSection }) { s in
-                                    Text("第 \(s.section) 节 (\(s.endTime))").tag(s.section)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    } else {
-                        // By Exact Time
-                        HStack(spacing: 8) {
-                            Text("单次起止时间")
-                                .font(.system(size: 13))
-                            Spacer()
-                            TextField("09:00", text: $startTimeStr)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 72)
-                            Text("至")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            TextField("10:30", text: $endTimeStr)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 72)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    }
-                }
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-
-            // Recurrence & Reminder Card (Mac Calendar inspired)
-            VStack(spacing: 0) {
-                // Frequency
-                HStack {
-                    Text("重复频次")
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Picker("", selection: $frequency) {
-                        ForEach(EventFrequency.allCases) { f in
-                            Text(f.rawValue).tag(f)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                if frequency == .customDays || frequency == .customWeeks {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 10) {
-                        if frequency == .customDays {
-                            // 生效星期 (日..六 segmented strip)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("生效星期")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                                HStack(spacing: 4) {
-                                    let dayLabels = [
-                                        (7, "日"), (1, "一"), (2, "二"), (3, "三"),
-                                        (4, "四"), (5, "五"), (6, "六")
-                                    ]
-                                    ForEach(dayLabels, id: \.0) { day, name in
-                                        let isSelected = customDaysOfWeek.contains(day)
-                                        Button(action: {
-                                            if isSelected {
-                                                if customDaysOfWeek.count > 1 {
-                                                    customDaysOfWeek.remove(day)
-                                                }
-                                            } else {
-                                                customDaysOfWeek.insert(day)
-                                            }
-                                        }) {
-                                            Text(name)
-                                                .font(.system(size: 12, weight: isSelected ? .bold : .regular))
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 6)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .fill(isSelected ? Color(nsColor: .selectedControlColor).opacity(0.8) : Color(nsColor: .textBackgroundColor).opacity(0.6))
-                                                )
-                                                .foregroundColor(isSelected ? .white : .primary)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .contentShape(Rectangle())
-                                    }
-                                }
-                            }
-                        } else if frequency == .customWeeks {
-                            // 学期生效周次 (按课表实际设置周数)
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text("学期生效周次 (共 \(maxSemesterWeeks) 周)")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    Text("已选 \(customWeeks.count) 周")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                }
-                                WeekMatrixPickerView(selectedWeeks: $customWeeks, maxWeeks: maxSemesterWeeks, accentColor: Color(hex: eventColor))
-                            }
-                        }
-                    }
-                    .padding(12)
-                }
-
-                if frequency != .none {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 10) {
-                        // 重复终止条件设置
-                        HStack {
-                            Text("重复终止条件")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Picker("", selection: $endRepeatType) {
-                                Text("从不终止 (一直重复)").tag("never")
-                                Text("按日期终止 (指定最后一天)").tag("untilDate")
-                                Text("按次数终止 (达到次数后)").tag("count")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-
-                        if endRepeatType == "untilDate" {
-                            HStack {
-                                Text("最后重复日期:")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                DatePicker("", selection: $endRepeatUntil, displayedComponents: .date)
-                                    .labelsHidden()
-                            }
-                        } else if endRepeatType == "count" {
-                            HStack {
-                                Text("发生次数:")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Stepper("共重复 \(endRepeatCount) 次后停止", value: $endRepeatCount, in: 1...100)
-                                    .font(.system(size: 12))
-                            }
-                        }
-                    }
-                    .padding(12)
-                }
-
-                if editingEvent != nil && !excludedDates.isEmpty {
-                    Divider()
-                    HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("已单独跳过 \(excludedDates.count) 个日期")
-                                .font(.system(size: 12, weight: .medium))
-                            let preview = excludedDates.prefix(3).joined(separator: "、")
-                            let suffix = excludedDates.count > 3 ? " 等" : ""
-                            Text(preview + suffix)
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button("恢复全部") {
-                            withAnimation {
-                                excludedDates = []
-                            }
-                        }
-                        .font(.system(size: 12))
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                }
-
-                Divider()
-
-                // Alert Reminder
-                HStack {
-                    Text("提醒通知")
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Picker("", selection: $alertOption) {
-                        ForEach(AlertOption.allCases.filter { $0 != .custom || editingEvent?.alertMinutesBefore != nil }) { opt in
-                            Text(opt == .custom ? "提前 \(editingEvent?.alertMinutesBefore ?? 0) 分钟" : opt.rawValue).tag(opt)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-
-            // Location & Notes
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "mappin.and.ellipse")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 12))
-                    TextField("地点 / 线上会议房间号 (选填)", text: $location)
-                        .textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                HStack(spacing: 8) {
-                    Image(systemName: "note.text")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 12))
-                    TextField("备注说明 (选填)", text: $eventNotes, axis: .vertical)
-                        .lineLimit(3...8)
-                        .textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-        }
-    }
-
-    // MARK: - Task Form (Tasks / ToDo)
-
-    private var taskFormView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Task Title
-            VStack(spacing: 0) {
-                TextField("待办事项名称 (如：完成编译原理大作业)", text: $taskTitle)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
-                    .padding(14)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-
-            // Course Linkage & Priority
-            VStack(spacing: 0) {
-                HStack {
-                    Text("关联课程")
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Picker("", selection: $selectedCourseId) {
-                        Text("无关联课程").tag(UUID?.none)
-                        ForEach(appState.courses) { c in
-                            Text(c.name).tag(UUID?.some(c.id))
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                HStack {
-                    Text("优先级")
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Picker("", selection: $taskPriority) {
-                        Text("普通").tag(TaskPriority.low)
-                        Text("重要").tag(TaskPriority.medium)
-                        Text("紧急").tag(TaskPriority.high)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 170)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                HStack {
-                    Toggle("设置开始日期", isOn: $hasStartDate)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    if hasStartDate {
-                        DatePicker("", selection: $taskStartDate, displayedComponents: .date)
-                            .labelsHidden()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                HStack {
-                    Toggle("设置截止时间", isOn: $hasDueDate)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    if hasDueDate {
-                        DatePicker("", selection: $taskDueDate, displayedComponents: [.date, .hourAndMinute])
-                            .labelsHidden()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                HStack {
-                    Text("重复频次")
-                        .font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Picker("", selection: $taskFrequency) {
-                        ForEach(EventFrequency.allCases) { freq in
-                            Text(freq.rawValue).tag(freq)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-
-                if taskFrequency == .customDays || taskFrequency == .customWeeks {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 10) {
-                        if taskFrequency == .customDays {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("生效星期")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                                HStack(spacing: 4) {
-                                    let dayLabels = [
-                                        (7, "日"), (1, "一"), (2, "二"), (3, "三"),
-                                        (4, "四"), (5, "五"), (6, "六")
-                                    ]
-                                    ForEach(dayLabels, id: \.0) { day, name in
-                                        let isSelected = customDaysOfWeek.contains(day)
-                                        Button(action: {
-                                            if isSelected {
-                                                if customDaysOfWeek.count > 1 {
-                                                    customDaysOfWeek.remove(day)
-                                                }
-                                            } else {
-                                                customDaysOfWeek.insert(day)
-                                            }
-                                        }) {
-                                            Text(name)
-                                                .font(.system(size: 12, weight: isSelected ? .bold : .regular))
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 6)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .fill(isSelected ? Color(nsColor: .selectedControlColor).opacity(0.8) : Color(nsColor: .textBackgroundColor).opacity(0.6))
-                                                )
-                                                .foregroundColor(isSelected ? .white : .primary)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .contentShape(Rectangle())
-                                    }
-                                }
-                            }
-                        } else if taskFrequency == .customWeeks {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text("学期生效周次 (共 \(maxSemesterWeeks) 周)")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    Text("已选 \(customWeeks.count) 周")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                }
-                                WeekMatrixPickerView(selectedWeeks: $customWeeks, maxWeeks: maxSemesterWeeks, accentColor: Color(hex: eventColor))
-                            }
-                        }
-                    }
-                    .padding(12)
-                }
-
-                if taskFrequency != .none {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("重复终止条件")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Picker("", selection: $endRepeatType) {
-                                Text("从不终止 (一直重复)").tag("never")
-                                Text("按日期终止 (指定最后一天)").tag("untilDate")
-                                Text("按次数终止 (达到次数后)").tag("count")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-
-                        if endRepeatType == "untilDate" {
-                            HStack {
-                                Text("最后重复日期:")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                DatePicker("", selection: $endRepeatUntil, displayedComponents: .date)
-                                    .labelsHidden()
-                            }
-                        } else if endRepeatType == "count" {
-                            HStack {
-                                Text("发生次数:")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Stepper("共重复 \(endRepeatCount) 次后停止", value: $endRepeatCount, in: 1...100)
-                                    .font(.system(size: 12))
-                            }
-                        }
-                    }
-                    .padding(12)
-                }
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
-
-            // Focus Estimation (Only shown if study module is enabled)
-            if appState.settings.enableStudyModule {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        Text("预计专注时长")
-                            .font(.system(size: 13, weight: .medium))
-                        Spacer()
-                        TextField("45", value: $targetMinutes, format: .number)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 52)
-                            .multilineTextAlignment(.center)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        Text("分钟")
-                            .font(.system(size: 12.5))
-                            .foregroundColor(.secondary)
-                        Stepper("", value: $targetMinutes, in: 5...480, step: 15)
-                            .labelsHidden()
-                    }
-
-                    HStack(spacing: 8) {
-                        ForEach([15, 30, 45, 60, 90, 120], id: \.self) { mins in
-                            Button(action: { targetMinutes = mins }) {
-                                Text("\(mins)m")
-                                    .font(.system(size: 11.5, weight: targetMinutes == mins ? .bold : .regular))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        Capsule()
-                                            .fill(targetMinutes == mins ? Color.accentColor : Color(nsColor: .textBackgroundColor).opacity(0.6))
-                                    )
-                                    .foregroundColor(targetMinutes == mins ? .white : .primary)
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(14)
-                .background(Color(nsColor: .controlBackgroundColor))
-                .cornerRadius(12)
-            }
-
-            // Task Notes
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "note.text")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 12))
-                    TextField("待办详情与备忘说明 (选填)", text: $taskNotes, axis: .vertical)
-                        .lineLimit(3...8)
-                        .textFieldStyle(.plain)
-                }
-                .padding(14)
-            }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
         }
     }
 
@@ -985,8 +412,7 @@ public struct ScheduleItemCreateSheet: View {
     }
 
     private func saveCalendarEvent() {
-        let df = Self.isoDateFormatter
-        let datePart = df.string(from: eventDate)
+        let datePart = SharedFormatters.formatYYYYMMDD(eventDate)
 
         let resolvedStart: String
         let resolvedEnd: String
@@ -1004,11 +430,10 @@ public struct ScheduleItemCreateSheet: View {
             resolvedStart = "\(datePart) \(sTime)"
             resolvedEnd = "\(datePart) \(eTime)"
         } else {
-            let normStart = Self.normalizedClock(startTimeStr) ?? "09:00"
-            let normEnd = Self.normalizedClock(endTimeStr) ?? "10:30"
+            let normStart = SharedFormatters.parseClockMinutes(startTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)).map(SharedFormatters.formatClock) ?? "09:00"
+            let normEnd = SharedFormatters.parseClockMinutes(endTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)).map(SharedFormatters.formatClock) ?? "10:30"
             resolvedStart = "\(datePart) \(normStart)"
             resolvedEnd = "\(datePart) \(normEnd)"
-            // Dynamically match start & end sections for accurate section-based queries
             let startMatch = availableSections.first(where: { $0.endTime >= normStart })?.section ?? 1
             let endMatch = availableSections.last(where: { $0.startTime <= normEnd })?.section ?? startMatch
             resolvedStartSec = min(startMatch, endMatch)
@@ -1016,11 +441,11 @@ public struct ScheduleItemCreateSheet: View {
         }
 
         let safeEndDate = max(eventDate, eventEndDate)
-        let resolvedEndDate = (frequency == .none && isAllDay) ? df.string(from: safeEndDate) : nil
+        let resolvedEndDate = (frequency == .none && isAllDay) ? SharedFormatters.formatYYYYMMDD(safeEndDate) : nil
         let trimmedLoc = location.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = eventNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedEndRepeatType = (frequency != .none) ? endRepeatType : "never"
-        let resolvedEndRepeatUntil = (frequency != .none && endRepeatType == "untilDate") ? df.string(from: max(eventDate, endRepeatUntil)) : nil
+        let resolvedEndRepeatUntil = (frequency != .none && endRepeatType == "untilDate") ? SharedFormatters.formatYYYYMMDD(max(eventDate, endRepeatUntil)) : nil
         let resolvedEndRepeatCount = (frequency != .none && endRepeatType == "count") ? max(1, endRepeatCount) : nil
 
         if let existing = editingEvent {
@@ -1081,13 +506,10 @@ public struct ScheduleItemCreateSheet: View {
     }
 
     private func saveTask() {
-        let dfDate = Self.isoDateFormatter
-        let dfDue = Self.isoDateTimeFormatter
-
         let clampedMinutes = max(5, min(480, targetMinutes))
-        let startStr = hasStartDate ? dfDate.string(from: taskStartDate) : nil
+        let startStr = hasStartDate ? SharedFormatters.formatYYYYMMDD(taskStartDate) : nil
         let effectiveDueDate = hasStartDate ? max(taskStartDate, taskDueDate) : taskDueDate
-        let dueStr = hasDueDate ? dfDue.string(from: effectiveDueDate) : nil
+        let dueStr = hasDueDate ? SharedFormatters.formatDateTime(effectiveDueDate) : nil
 
         let matchedCourse = appState.courses.first(where: { $0.id == selectedCourseId })
         let trimmedNotes = taskNotes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1107,7 +529,7 @@ public struct ScheduleItemCreateSheet: View {
             updated.customDaysOfWeek = (taskFrequency == .customDays) ? customDaysOfWeek : nil
             updated.customWeeks = (taskFrequency == .customWeeks) ? customWeeks : nil
             updated.endRepeatType = (taskFrequency != .none) ? endRepeatType : "never"
-            updated.endRepeatUntil = (taskFrequency != .none && endRepeatType == "untilDate") ? dfDate.string(from: endRepeatUntil) : nil
+            updated.endRepeatUntil = (taskFrequency != .none && endRepeatType == "untilDate") ? SharedFormatters.formatYYYYMMDD(endRepeatUntil) : nil
             updated.endRepeatCount = (taskFrequency != .none && endRepeatType == "count") ? max(1, endRepeatCount) : nil
             appState.updatePomodoroTask(updated)
         } else {
@@ -1130,7 +552,7 @@ public struct ScheduleItemCreateSheet: View {
                 customDaysOfWeek: (taskFrequency == .customDays) ? customDaysOfWeek : nil,
                 customWeeks: (taskFrequency == .customWeeks) ? customWeeks : nil,
                 endRepeatType: (taskFrequency != .none) ? endRepeatType : "never",
-                endRepeatUntil: (taskFrequency != .none && endRepeatType == "untilDate") ? dfDate.string(from: endRepeatUntil) : nil,
+                endRepeatUntil: (taskFrequency != .none && endRepeatType == "untilDate") ? SharedFormatters.formatYYYYMMDD(endRepeatUntil) : nil,
                 endRepeatCount: (taskFrequency != .none && endRepeatType == "count") ? endRepeatCount : nil
             )
             appState.addPomodoroTask(newTask)

@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 47
+**Current Release Build**: v1.2.0 Build 49
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
@@ -26,31 +26,33 @@ apps/macos/
 │   │   ├── AppState+Timetable.swift               # Week occurrence cache, day-level menu bar cache, schedule edits
 │   │   ├── AppState+WidgetsAndIO.swift            # Async widget snapshot updates, `.classflow` / ICS / JSON import-export
 │   │   ├── MenuBarTimelinePolicy.swift            # `DayMaterializedSchedule` + O(N) `partition`
-│   │   ├── MenuBarExtraController.swift           # Menu bar companion popover
+│   │   ├── MenuBarExtraController.swift           # Menu bar companion popover (empty body while closed)
+│   │   ├── MenuBarCompanionSubviews.swift         # Focus countdown banner, compact rows & footer buttons
 │   │   └── Showcase*.swift                        # Isolated `--export-showcase` fixtures, catalog & renderer (48 screens)
 │   ├── Calendar/                                  # EventKit sync & historical cancellation cleanup
 │   ├── MCP/                                       # 30-tool stdio MCP server & desktop IPC bridge
-│   ├── Notifications/                             # UserNotifications scheduler, non-focus HUDs & focus pill
+│   ├── Notifications/                             # UserNotifications scheduler, non-focus HUDs & display-gated 1Hz pill
 │   ├── Storage/                                   # Atomic `LocalDatabase` JSON persistence & macOS Keychain
 │   ├── Tunnel/                                    # Secure MCP Tunnel process monitor, shared URLSession & backoff
 │   ├── UI/
-│   │   ├── Components/                            # `ClassFlowDesignSystem`, `Color+Hex`, `WallpaperBackgroundView`
+│   │   ├── Components/                            # `ClassFlowDesignSystem`, `ScheduleRecurrenceSection`, `Color+Hex`, `WallpaperBackgroundView`
 │   │   ├── CourseDetail/                          # `CoursePopoverView`, `CourseAddSheet`, `CourseEditSheet`, etc.
 │   │   ├── MainWindow/                            # `MainWindowView`, `TimetableLayoutEngine`, `TimetableGridView`,
-│   │   │                                          # `TimetableGridSubViews`, `CourseCardView`, `TodayAgendaTimelineView`,
-│   │   │                                          # `StudyFocusView`, `StudyFocusSubviews`, `PomodoroStatistics*`,
-│   │   │                                          # `WakeUpHeaderView`, `WakeUpTabBar`
+│   │   │                                          # `TimetableGridSubViews`, `CourseCardView`, `TodayAgendaTimelineView/Subviews`,
+│   │   │                                          # `StudyFocusView/Subviews`, `ScheduleItemCreateSheet` (+ FormViews),
+│   │   │                                          # `UnifiedEntityManagerSheet/Rows`, `PomodoroStatistics*`,
+│   │   │                                          # `WakeUpHeaderView`, `WakeUpWeekAndTimetableDrawer`, `WakeUpTabBar`
 │   │   └── Settings/                              # `SettingsView` (`530×530`) & 6 category tabs
 │   ├── Utilities/
 │   │   ├── SharedFormatters.swift                 # Lock-guarded cached formatters & clock helpers
 │   │   └── ScheduleImportHelper.swift             # Unified `NSOpenPanel` `.classflow` / ICS importer
 │   └── Widgets/                                   # Single source of truth for in-app previews & `.appex` extension
-│       ├── ClassFlowWidgetData.swift
-│       ├── ClassFlowWidgetExtension.swift         # `#if WIDGET_EXTENSION` `@main` WidgetBundle
+│       ├── ClassFlowWidgetData.swift              # Live rollover engine (`nextWeekSchedule`) & Widget store
+│       ├── ClassFlowWidgetExtension.swift         # `#if WIDGET_EXTENSION` `@main` WidgetBundle (midnight-clamped reload)
 │       ├── WidgetSharedComponents.swift
-│       ├── NextAndTodayWidgetViews.swift
+│       ├── NextAndTodayWidgetViews.swift          # Small / Medium widgets (`classflow://occurrence/...` deep links)
 │       └── WeekOverviewWidgetView.swift
-└── Tests/                                         # Swift Testing suite (165 tests)
+└── Tests/                                         # Swift Testing suite (169 tests)
 ```
 
 ---

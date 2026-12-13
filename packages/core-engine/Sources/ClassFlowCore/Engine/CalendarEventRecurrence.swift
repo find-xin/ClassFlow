@@ -28,11 +28,13 @@ extension CalendarEventProjector {
 
     /// Pure integer day-number recurrence enumeration (zero Date/DateFormatter/ICU allocations).
     /// When `fromDay` is provided for non-count-limited recurrences, days before `fromDay` are skipped directly.
+    /// When `maxResults` is set on a non-count-limited call, stops once `maxResults` unexcluded matches are collected.
     func occurrenceDayNumbers(
         _ event: CalendarEvent,
         firstMondayDay: Int,
         throughDay last: Int,
-        fromDay: Int? = nil
+        fromDay: Int? = nil,
+        maxResults: Int? = nil
     ) -> [Int] {
         guard let first = (event.startDate.flatMap(FastISODate.parseDayNumber))
             ?? FastISODate.parsePrefixDayNumber(event.startTime),
@@ -75,11 +77,15 @@ extension CalendarEventProjector {
         let customDaysSet = event.customDaysOfWeek.flatMap { $0.isEmpty ? nil : Set($0) }
         let customWeeksSet = event.customWeeks.flatMap { $0.isEmpty ? nil : Set($0) }
         let applyCustomDaysFilter = Self.dayFilteredFrequencies.contains(frequency)
+        let excludedSet: Set<Int> = event.excludedDates.isEmpty
+            ? []
+            : Set(event.excludedDates.compactMap(FastISODate.parseDayNumber))
 
         var result: [Int] = []
         var dayNum = (!isCountLimited && fromDay != nil) ? max(first, fromDay!) : first
         while dayNum <= effectiveLast {
             if isCountLimited && result.count >= maxCount { break }
+            if !isCountLimited, let maxResults, result.count >= maxResults { break }
             let day = FastISODate.weekdayISO(dayNumber: dayNum)
             var matches: Bool
             switch frequency {
@@ -112,12 +118,15 @@ extension CalendarEventProjector {
                 }
             }
             if matches {
-                result.append(dayNum)
+                if isCountLimited || !excludedSet.contains(dayNum) {
+                    result.append(dayNum)
+                }
             }
             dayNum += 1
         }
-        if event.excludedDates.isEmpty { return result }
-        let excluded = Set(event.excludedDates.compactMap(FastISODate.parseDayNumber))
-        return result.filter { !excluded.contains($0) }
+        if isCountLimited && !excludedSet.isEmpty {
+            return result.filter { !excludedSet.contains($0) }
+        }
+        return result
     }
 }

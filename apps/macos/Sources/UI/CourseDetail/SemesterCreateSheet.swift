@@ -11,13 +11,6 @@ public struct SemesterCreateSheet: View {
     @State private var totalWeeks: Int = 20
     @State private var selectedPreset: SectionPreset = .standard
 
-    private static let isoDateFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "yyyy-MM-dd"
-        return df
-    }()
-
     public enum SectionPreset: String, CaseIterable, Identifiable {
         case standard = "高校标准作息 (08:30开始)"
         case early = "早八作息 (08:00开始)"
@@ -103,6 +96,7 @@ public struct SemesterCreateSheet: View {
             }
         }
         .frame(width: 440, height: 340)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             if semesterName.isEmpty {
                 semesterName = "新学期课表 \(appState.semesters.count + 1)"
@@ -114,7 +108,7 @@ public struct SemesterCreateSheet: View {
         let trimmed = semesterName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        let dateStr = Self.isoDateFormatter.string(from: startDate)
+        let dateStr = SharedFormatters.formatYYYYMMDD(startDate)
 
         let sections: [SectionTime]
         switch selectedPreset {

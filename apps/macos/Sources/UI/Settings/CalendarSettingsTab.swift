@@ -203,26 +203,9 @@ public struct CalendarSettingsTab: View {
         }
     }
 
-    private static let syncDisplayFormatter: DateFormatter = {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.timeZone = .autoupdatingCurrent
-        df.dateFormat = "yyyy-MM-dd HH:mm"
-        return df
-    }()
-
-    private static let isoParserLock = NSLock()
-    nonisolated(unsafe) private static let isoParser: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        return f
-    }()
-
     private static func formattedSyncTime(_ iso: String) -> String {
-        let parsed: Date? = isoParserLock.withLock {
-            isoParser.date(from: iso)
-        }
-        guard let date = parsed else { return iso }
-        return syncDisplayFormatter.string(from: date)
+        guard let date = SharedFormatters.date(fromISO8601: iso) else { return iso }
+        return SharedFormatters.formatDateTime(date)
     }
 
     private func performClearCalendar() {

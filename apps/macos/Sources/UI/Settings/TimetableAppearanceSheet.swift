@@ -31,8 +31,13 @@ public struct TimetableAppearanceSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            headerView
-            Divider()
+            ClassFlowFormHeader(
+                title: "课表外观",
+                cancelTitle: "恢复默认",
+                confirmTitle: "完成",
+                onCancel: resetAppearanceDefaults,
+                onConfirm: { isPresented = false }
+            )
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     skinSection
@@ -43,6 +48,7 @@ public struct TimetableAppearanceSheet: View {
             }
         }
         .frame(width: 520, height: 680)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: appState.settings) { _, _ in
             let wantsWeekends = appState.settings.showSaturday || appState.settings.showSunday
             if appState.settings.showWeekends != wantsWeekends {
@@ -62,41 +68,6 @@ public struct TimetableAppearanceSheet: View {
     }
 
     // MARK: - Subviews
-
-    private var headerView: some View {
-        HStack {
-            Button(action: resetAppearanceDefaults) {
-                Text("恢复默认")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Text("课表外观")
-                .font(.system(size: 16, weight: .bold))
-
-            Spacer()
-
-            Button(action: { isPresented = false }) {
-                Text("完成")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.accentColor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(.bar)
-    }
 
     private var skinSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -122,11 +93,11 @@ public struct TimetableAppearanceSheet: View {
 
                                 if isSelected {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(Color.red, lineWidth: 2.5)
+                                        .strokeBorder(Color.accentColor, lineWidth: 2.5)
 
                                     ZStack {
                                         Circle()
-                                            .fill(Color.red)
+                                            .fill(Color.accentColor)
                                             .frame(width: 20, height: 20)
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 10, weight: .bold))
@@ -227,8 +198,7 @@ public struct TimetableAppearanceSheet: View {
 
                 settingToggle(title: "显示非本周课程", isOn: $appState.settings.showNonCurrentWeekCourses)
             }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
+            .classFlowFormCard(cornerRadius: 12)
         }
     }
 
@@ -317,8 +287,7 @@ public struct TimetableAppearanceSheet: View {
 
                 settingToggle(title: "课程文字颜色叠加格子颜色", isOn: $appState.settings.cardTextBlendCardColor)
             }
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(12)
+            .classFlowFormCard(cornerRadius: 12)
         }
     }
 

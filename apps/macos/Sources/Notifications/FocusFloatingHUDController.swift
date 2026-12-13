@@ -38,6 +38,7 @@ public final class FocusFloatingHUDController {
     fileprivate final class Store {
         var session: FocusSession? = nil
         var targetMinutes: Int? = nil
+        var isDisplayAwake: Bool = true
     }
 
     private let store = Store()
@@ -88,6 +89,11 @@ public final class FocusFloatingHUDController {
         let clampedX = min(max(proposed.origin.x, minX), maxX)
         let clampedY = min(max(proposed.origin.y, minY), maxY)
         return NSRect(x: clampedX, y: clampedY, width: pillWidth, height: pillHeight)
+    }
+
+    public func setDisplayAwake(_ awake: Bool) {
+        guard store.isDisplayAwake != awake else { return }
+        store.isDisplayAwake = awake
     }
 
     public func sync(session: FocusSession?, targetMinutes: Int?, enabled: Bool) {
@@ -324,10 +330,39 @@ private struct FocusMiniPillView: View {
         let isPaused = session.pausedAt != nil
         let isCountUp = session.mode == .countUp
         let accent: Color = isPaused ? .orange : (isCountUp ? Color(hex: "#56A3A6") : Color.accentColor)
+        let shouldTick = store.isDisplayAwake && !isPaused
 
-        return VStack(spacing: 0) {
+        return Group {
+            if shouldTick {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    pillShellContent(session: session, isPaused: isPaused, isCountUp: isCountUp, accent: accent, now: context.date)
+                }
+            } else {
+                pillShellContent(session: session, isPaused: isPaused, isCountUp: isCountUp, accent: accent, now: Date())
+            }
+        }
+        .frame(
+            width: FocusFloatingHUDController.pillWidth,
+            height: FocusFloatingHUDController.pillHeight
+        )
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(accent.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    private func pillShellContent(
+        session: FocusSession,
+        isPaused: Bool,
+        isCountUp: Bool,
+        accent: Color,
+        now: Date
+    ) -> some View {
+        VStack(spacing: 0) {
             HStack(spacing: 8) {
-                // Drag handle + live clock info (only clock digits & progress bar tick at 1Hz)
+                // Drag handle + live clock info driven by single shared 1Hz TimelineView
                 HStack(spacing: 7) {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 10, weight: .semibold))
@@ -341,7 +376,8 @@ private struct FocusMiniPillView: View {
                     FocusMiniPillClockReadout(
                         session: session,
                         targetMinutes: store.targetMinutes,
-                        accent: accent
+                        accent: accent,
+                        now: now
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -355,7 +391,6 @@ private struct FocusMiniPillView: View {
                 )
                 .help("拖动移动位置 · 点击打开专注页面")
 
-                // Action buttons kept static outside the 1Hz TimelineView
                 HStack(spacing: 5) {
                     pillActionButton(
                         systemName: isPaused ? "play.fill" : "pause.fill",
@@ -383,18 +418,8 @@ private struct FocusMiniPillView: View {
             .padding(.trailing, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            FocusMiniPillProgressTrack(session: session, accent: accent)
+            FocusMiniPillProgressTrack(session: session, accent: accent, now: now)
         }
-        .frame(
-            width: FocusFloatingHUDController.pillWidth,
-            height: FocusFloatingHUDController.pillHeight
-        )
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(accent.opacity(0.28), lineWidth: 1)
-        )
     }
 
     private func pillActionButton(systemName: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
@@ -416,18 +441,9 @@ private struct FocusMiniPillClockReadout: View {
     let session: FocusSession
     let targetMinutes: Int?
     let accent: Color
+    let now: Date
 
     var body: some View {
-        if session.pausedAt == nil {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                content(now: context.date)
-            }
-        } else {
-            content(now: Date())
-        }
-    }
-
-    private func content(now: Date) -> some View {
         let isPaused = session.pausedAt != nil
         let isCountUp = session.mode == .countUp
         let primaryClock = FocusSession.formatClock(
@@ -444,7 +460,7 @@ private struct FocusMiniPillClockReadout: View {
             return "已专注 \(elapsed) · \(session.title)"
         }()
 
-        return VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Text(primaryClock)
                     .font(.system(size: 15, weight: .bold, design: .monospaced))
@@ -476,20 +492,12 @@ private struct FocusMiniPillClockReadout: View {
 private struct FocusMiniPillProgressTrack: View {
     let session: FocusSession
     let accent: Color
+    let now: Date
 
     var body: some View {
-        if session.mode == .countUp || session.pausedAt != nil {
-            track(progress: session.mode == .countUp ? 1.0 : session.progress(at: Date()))
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                track(progress: session.progress(at: context.date))
-            }
-        }
-    }
-
-    private func track(progress: Double) -> some View {
+        let progress = session.mode == .countUp ? 1.0 : session.progress(at: now)
         let clamped = min(1.0, max(0.0, progress))
-        return ZStack(alignment: .leading) {
+        ZStack(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.08))
             Rectangle()
                 .fill(accent)

@@ -32,7 +32,6 @@ extension AppState {
         }
         cloudSyncInProgress = true
         defer { cloudSyncInProgress = false }
-        flushPendingSaves()
         syncEngine.queueInitialDataIfNeeded(
             courses: courses,
             exceptions: exceptions,
@@ -42,7 +41,13 @@ extension AppState {
             pomodoroRecords: pomodoroRecords,
             timetableProfiles: timetableProfiles
         )
-        let baseline = try database.loadForAutomation()
+        let baselineCourses = courses
+        let baselineExceptions = exceptions
+        let baselineSemesters = semesters
+        let baselineCalendarEvents = calendarEvents
+        let baselinePomodoroTasks = pomodoroTasks
+        let baselinePomodoroRecords = pomodoroRecords
+        let baselineProfiles = timetableProfiles
         var localCourses = courses
         var localExceptions = exceptions
         var localSemesters = semesters
@@ -64,23 +69,23 @@ extension AppState {
             tombstones: &localTombstones
         )
         // Network awaits allow UI/MCP edits on the main actor. Rebase those edits before saving.
-        localCourses = try LocalSyncRebase.merge(baseline: baseline.courses, local: courses, remote: localCourses)
-        localExceptions = try LocalSyncRebase.merge(baseline: baseline.exceptions, local: exceptions, remote: localExceptions)
-        localSemesters = try LocalSyncRebase.merge(baseline: baseline.semesters, local: semesters, remote: localSemesters)
-        localCalendarEvents = try LocalSyncRebase.merge(baseline: baseline.calendarEvents, local: calendarEvents, remote: localCalendarEvents)
+        localCourses = try LocalSyncRebase.merge(baseline: baselineCourses, local: courses, remote: localCourses)
+        localExceptions = try LocalSyncRebase.merge(baseline: baselineExceptions, local: exceptions, remote: localExceptions)
+        localSemesters = try LocalSyncRebase.merge(baseline: baselineSemesters, local: semesters, remote: localSemesters)
+        localCalendarEvents = try LocalSyncRebase.merge(baseline: baselineCalendarEvents, local: calendarEvents, remote: localCalendarEvents)
         let exclusionSources = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         localCalendarEvents = localCalendarEvents.map { event in exclusionSources[event.id].map { event.preservingExclusions(from: $0) } ?? event }
-        localPomodoroTasks = try LocalSyncRebase.merge(baseline: baseline.pomodoroTasks, local: pomodoroTasks, remote: localPomodoroTasks)
-        localPomodoroRecords = try LocalSyncRebase.merge(baseline: baseline.pomodoroRecords, local: pomodoroRecords, remote: localPomodoroRecords)
-        localProfiles = try LocalSyncRebase.merge(baseline: baseline.timetableProfiles, local: timetableProfiles, remote: localProfiles)
+        localPomodoroTasks = try LocalSyncRebase.merge(baseline: baselinePomodoroTasks, local: pomodoroTasks, remote: localPomodoroTasks)
+        localPomodoroRecords = try LocalSyncRebase.merge(baseline: baselinePomodoroRecords, local: pomodoroRecords, remote: localPomodoroRecords)
+        localProfiles = try LocalSyncRebase.merge(baseline: baselineProfiles, local: timetableProfiles, remote: localProfiles)
         // Requeue only concurrent local edits, carrying the merged record so peer fields survive.
-        requeueLocalSyncEdits(baseline: baseline.courses, local: courses, merged: localCourses, type: "course")
-        requeueLocalSyncEdits(baseline: baseline.exceptions, local: exceptions, merged: localExceptions, type: "exception")
-        requeueLocalSyncEdits(baseline: baseline.semesters, local: semesters, merged: localSemesters, type: "semester")
-        requeueLocalSyncEdits(baseline: baseline.calendarEvents, local: calendarEvents, merged: localCalendarEvents, type: "calendarEvent")
-        requeueLocalSyncEdits(baseline: baseline.pomodoroTasks, local: pomodoroTasks, merged: localPomodoroTasks, type: "pomodoroTask")
-        requeueLocalSyncEdits(baseline: baseline.pomodoroRecords, local: pomodoroRecords, merged: localPomodoroRecords, type: "pomodoroRecord")
-        requeueLocalSyncEdits(baseline: baseline.timetableProfiles, local: timetableProfiles, merged: localProfiles, type: "timetableProfile")
+        requeueLocalSyncEdits(baseline: baselineCourses, local: courses, merged: localCourses, type: "course")
+        requeueLocalSyncEdits(baseline: baselineExceptions, local: exceptions, merged: localExceptions, type: "exception")
+        requeueLocalSyncEdits(baseline: baselineSemesters, local: semesters, merged: localSemesters, type: "semester")
+        requeueLocalSyncEdits(baseline: baselineCalendarEvents, local: calendarEvents, merged: localCalendarEvents, type: "calendarEvent")
+        requeueLocalSyncEdits(baseline: baselinePomodoroTasks, local: pomodoroTasks, merged: localPomodoroTasks, type: "pomodoroTask")
+        requeueLocalSyncEdits(baseline: baselinePomodoroRecords, local: pomodoroRecords, merged: localPomodoroRecords, type: "pomodoroRecord")
+        requeueLocalSyncEdits(baseline: baselineProfiles, local: timetableProfiles, merged: localProfiles, type: "timetableProfile")
         localTombstones += tombstones.filter { local in !localTombstones.contains(where: { $0.entityId == local.entityId && $0.deletedAt == local.deletedAt }) }
         self.courses = localCourses
         self.exceptions = localExceptions

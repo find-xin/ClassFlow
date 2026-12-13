@@ -54,11 +54,7 @@ public struct SettingsView: View {
                 } label: {
                     Text("完成")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(Color(red: 0.30, green: 0.62, blue: 0.96)))
-                        .contentShape(Capsule())
+                        .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)

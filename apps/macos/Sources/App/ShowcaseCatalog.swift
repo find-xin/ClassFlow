@@ -163,7 +163,7 @@ enum ShowcaseCatalog {
             size: CGSize(width: 360, height: 590), darkMode: false, studioBackdrop: true
         ) { state, _, _ in
             AnyView(
-                MenuBarCompanionView(appState: state)
+                MenuBarCompanionView(appState: state, alwaysRender: true)
                     .frame(width: 300)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -178,7 +178,7 @@ enum ShowcaseCatalog {
             size: CGSize(width: 360, height: 590), darkMode: true, studioBackdrop: true
         ) { state, _, _ in
             AnyView(
-                MenuBarCompanionView(appState: state)
+                MenuBarCompanionView(appState: state, alwaysRender: true)
                     .frame(width: 300)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
