@@ -35,14 +35,19 @@ Item {
     readonly property real blockScale: Math.min(dense ? 1.2 : 1.5, scale)
     readonly property real chromeScale: dense ? Math.min(1.2, scale) : Math.min(1.6, scale)
     readonly property real axisWidth: Math.round((dense ? 23 : 33) * chromeScale)
+    // macOS keeps a 4pt gutter between the hour labels and the day columns;
+    // the hour rules start after that gutter instead of under the labels.
+    readonly property real axisGap: Math.round(4 * scale)
     readonly property real columnSpacing: Math.round((dense ? 3 : 4) * scale)
-    readonly property real headerHeight: Math.round((dense ? 31 : 35) * scale)
+    readonly property real headerHeight: Math.round(30 * scale)
     readonly property real topMinutes: startMinutes
     readonly property real bottomMinutes: endMinutes
     readonly property real minuteSpan: Math.max(60, bottomMinutes - topMinutes)
-    readonly property real verticalPadding: Math.round(7 * scale)
+    // macOS maps the time range across the full grid height; the first and last
+    // hour rules sit on the grid edges instead of being inset by extra padding.
+    readonly property real verticalPadding: 0
     readonly property int columnCount: Math.max(1, days.length)
-    readonly property real columnsWidth: Math.max(40, width - axisWidth)
+    readonly property real columnsWidth: Math.max(40, width - axisWidth - axisGap)
     readonly property real columnWidth: Math.max(8, (columnsWidth - columnSpacing * (columnCount - 1)) / columnCount)
     readonly property var hourTicks: {
         var out = []
@@ -94,7 +99,7 @@ Item {
 
     function yFor(minutes) {
         var fraction = Math.max(0, Math.min(1, (minutes - topMinutes) / minuteSpan))
-        return verticalPadding + fraction * Math.max(0, gridArea.height - verticalPadding * 2)
+        return verticalPadding + fraction * Math.max(0, gridArea.height - 1)
     }
 
     function isLight(color) {
@@ -269,12 +274,12 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: Math.round(5 * chromeScale)
+        spacing: Math.round(2 * chromeScale)
 
         Row {
             Layout.fillWidth: true
             Layout.preferredHeight: root.headerHeight
-            spacing: 0
+            spacing: root.axisGap
 
             Item {
                 width: root.axisWidth
@@ -365,27 +370,15 @@ Item {
             clip: true
 
             Repeater {
-                model: root.columnCount + 1
-                delegate: Rectangle {
-                    required property int index
-                    x: root.axisWidth + index * (root.columnWidth + root.columnSpacing) - root.columnSpacing / 2
-                    y: 0
-                    width: 1
-                    height: gridArea.height
-                    color: Qt.rgba(root.primaryColor.r, root.primaryColor.g, root.primaryColor.b, 0.045)
-                }
-            }
-
-            Repeater {
                 model: root.days
                 delegate: Rectangle {
                     required property var modelData
                     required property int index
-                    x: root.axisWidth + index * (root.columnWidth + root.columnSpacing)
+                    x: root.axisWidth + root.axisGap + index * (root.columnWidth + root.columnSpacing)
                     y: 0
                     width: root.columnWidth
                     height: gridArea.height
-                    radius: Math.round(5 * root.scale)
+                    radius: Math.round(4 * root.scale)
                     color: modelData.date === root.todayDate
                            ? Qt.rgba(root.primaryColor.r, root.primaryColor.g, root.primaryColor.b, 0.035)
                            : Qt.rgba(root.primaryColor.r, root.primaryColor.g, root.primaryColor.b, 0.014)
@@ -397,8 +390,12 @@ Item {
                 delegate: Item {
                     required property int modelData
                     required property int index
-                    x: root.axisWidth
-                    y: root.yFor(modelData * 60)
+                    readonly property real lineY: root.yFor(modelData * 60)
+                    readonly property real labelHeight: Math.round(10 * root.scale)
+                    readonly property real labelY: Math.min(Math.max(0, root.yFor(modelData * 60) - labelHeight / 2),
+                                                           Math.max(0, gridArea.height - labelHeight))
+                    x: root.axisWidth + root.axisGap
+                    y: lineY
                     width: root.columnsWidth
                     height: 1
 
@@ -409,9 +406,11 @@ Item {
                                        (index === 0 || index === root.hourTicks.length - 1) ? 0.10 : 0.06)
                     }
                     PlasmaComponents.Label {
-                        x: -root.axisWidth
-                        y: Math.round(-5 * root.scale)
+                        x: -(root.axisWidth + root.axisGap)
+                        y: Math.round(labelY - lineY)
                         width: root.axisWidth - Math.round(4 * root.scale)
+                        height: labelHeight
+                        verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignRight
                         text: root.dense
                               ? (modelData < 10 ? ("0" + modelData) : String(modelData))
@@ -430,7 +429,7 @@ Item {
                     required property var modelData
                     required property int index
 
-                    x: root.axisWidth + index * (root.columnWidth + root.columnSpacing)
+                    x: root.axisWidth + root.axisGap + index * (root.columnWidth + root.columnSpacing)
                     y: 0
                     width: root.columnWidth
                     height: gridArea.height
@@ -599,7 +598,8 @@ Item {
                     if (!root.todayDate) return 0
                     for (var i = 0; i < root.days.length; ++i) {
                         if (root.days[i].date === root.todayDate)
-                            return root.axisWidth + i * (root.columnWidth + root.columnSpacing)
+                            return root.axisWidth + root.axisGap
+                                   + i * (root.columnWidth + root.columnSpacing)
                     }
                     return 0
                 }

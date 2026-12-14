@@ -173,21 +173,21 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 开工先读：
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
-2. docs/PROJECT_HANDOVER.md（重点看 build 82–87 记录与第 7 节）
-3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.7 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 87 提交；若有未提交改动先阅读再动
+2. docs/PROJECT_HANDOVER.md（重点看 build 82–88 记录与第 7 节）
+3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.8 节
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 88 提交；若有未提交改动先阅读再动
 
 当前状态（2026-12-15）：
-- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 87 已完成并提交。
-- 已安装 classflow 1.2.0-87；最新包 dist/classflow-1.2.0-87-x86_64.pkg.tar.zst，SHA-256 e2b71ca1324c7df8952af7b31be0feaa084731d739d826caa5160ab64c60852f。
-- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 648×648 / 656×432）、plasmawindowed、包内 --widget-data / MCP 校验通过。
-- 桌面 Plasma applet（Applet-103）当前 656×432（2560×1440 高分屏），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。
+- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 88 已完成并提交。
+- 已安装 classflow 1.2.0-88；最新包 dist/classflow-1.2.0-88-x86_64.pkg.tar.zst，SHA-256 dd3259d14a8faabcb3b7bbe26d2ee57678c69d714ee5c9c3ac6852c3b807fc9d。
+- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。
+- 桌面 Plasma applet（Applet-103）当前 656×320 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×400），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88 未改动该几何。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，无需等待 60 秒轮询。
-- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节。
+- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线。
 
 环境约定（重要）：
 - 构建：cd apps/cachyos && cmake -S . -B build && cmake --build build -j$(nproc)；系统 Kirigami 已升到 6.33，旧 build 目录链接失败时先重新 cmake 配置；headless 用 build-headless。
-- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 87）；结束后 dist/ 只保留 build 64 和最新版。
+- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 88）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
 - 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何。
 - 已授权：构建、本机安装、重启 plasmashell、验证；禁止发布任何产物。用户不想反复输密码，也不要询问密码。
@@ -196,7 +196,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 视觉目标与用户偏好：
 - Plasma widget 要尽量贴近 macOS 小组件的 Small / Medium / Large / XL 四个 family；用户参考截图在 ~/.config/QQ/nt_qq_eba975cde56ffc381169d193ba762a60/nt_data/Pic/2026-12/Thumb/。
-- 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 最新 QML 离屏）；49b 为安装后 656×432 渲染。
+- 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 最新 QML 离屏）；49b 为最新 656×320 离屏渲染。
 - 用户反复反馈目前偏“基础显示”，后续只调排版/间距/颜色/字体渲染细节，不要推翻 7 日 focusedGrid 布局方向，也不要恢复 5 日/议程替代（仅 <520×250 才回退 compactAgenda）。
 - 改 QML 后跑 qmllint -I /usr/lib/qt6/qml，并用离屏 QML 在 648×308 等尺寸截图自查；widget 翻转逻辑可跑 ctest -R WidgetRolloverQmlTest。
 
@@ -206,7 +206,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 - 菜单栏关闭态空视图、SyncEngine 三模块拆分仍未移植；跨午夜翻转已改为预载数据本地切换。
 
 接下来可做的事（按优先级）：
-1. 等用户对当前 656×432 widget 的视觉反馈；若仍不满意，只调排版/间距/颜色。
+1. 等用户对当前 656×320 widget 的视觉反馈；若仍不满意，只调排版/间距/颜色。
 2. 对 widget 做不同字体/缩放下的截图回归。
 3. 真实第三方 WebDAV 服务器兼容性验证。
 4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.7 的映射增量移植。
@@ -610,6 +610,15 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **UI 细节**：今日卡使用课程色 0.12/0.22 半透明底 + 3pt 强调竖条；今日无课时显示「今日暂无课程或日程」，有已完成记录时显示「今日安排已结束」；周条显示每日课程色点；XL 网格按 8:00–22:00 时间比例排布课程块。
 - **验证**：GUI CTest 47/47、headless CTest 30/30；`qmllint`（Plasma 组件逐文件）、fresh-data offscreen、`--widget-data`、包内 offscreen、MCP 30 工具传输与 SHA-256 均通过；Widget Large/XL 已用真实 widget JSON 在离屏 QML 中渲染验证。
 - **交付包**：`dist/classflow-1.2.0-62-x86_64.pkg.tar.zst`（SHA-256 `0359c7932aaabf0ad7db67bfca6b47ff7fbf42a6a5e6f87c43aa44ee8744d733`），未安装、未发布。
+
+#### 2026-12-15 小组件视觉留白与 7 日网格对齐（build 88）
+
+- **用户反馈**：build 87 安装到桌面后的 widget 仍显得偏「基础显示」；本轮只调整排版、间距与网格观感，不改变 7 日 `focusedGrid`、四尺寸映射和 Applet 几何。
+- **外框留白**：`WidgetCard.qml` 卡面从贴边 2px 改为 8px 外边距（给软阴影留出空间）、圆角 24→20；全宽网格内容改为左/右 28、上/下 26 留白。648×308 下标题、周条、08:00 线、16:00 线与 7 列宽度均与 macOS 参考对齐（内容区从 14px 扩到 26–28px，列宽约 75–76px）。
+- **网格重排（`WidgetWeekGrid.qml`）**：移除 7 列之间的 1px 竖向表格线，只保留圆角日列底色与水平小时线；补上 macOS 的 4pt 时间轴/日列间距；时间范围映射到完整网格高度（移除上下 7px 内缩），首尾小时线贴网格边缘，时间标签按 macOS 方式在顶/底裁剪；日列圆角 5→4；网格头部高度统一 30、垂直间距减为 2/4，保证加留白后 648×308 / 656×320 仍完整显示 08:00–16:00。
+- **回归**：Small / Medium / Large / XL 与 648×648 dense Large 全部复测；648×308、656×320、656×432、560×274、715×354 均无溢出或裁切。
+- **验证**：GUI CTest **52/52**、headless CTest **34/34**；`qmllint` 5 个 Plasma QML；qml6 离屏 648×308 / 656×320 / 656×432 / 560×274 / 648×648 / 715×354 / 364×382 / 364×170 / 170×170；安装 `1.2.0-88` 后重启 plasmashell，真实桌面 Applet-103 仍为 656×320（2048×1152 逻辑 @1.25，物理 820×400），未删除重加。
+- **交付包**：`dist/classflow-1.2.0-88-x86_64.pkg.tar.zst`（SHA-256 `dd3259d14a8faabcb3b7bbe26d2ee57678c69d714ee5c9c3ac6852c3b807fc9d`），已本机安装，未发布。
 
 #### 2026-12-15 小组件 14 天预载与跨午夜翻转、视觉细节对齐和 WebDAV 真 HTTP 回环测试（build 85–87）
 

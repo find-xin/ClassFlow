@@ -231,3 +231,11 @@
 - **视觉细节**：footer 阈值对齐 macOS（教室 ≥24pt、时间 ≥28pt、起止 ≥66pt）、课程 `deepShade`、课程 Bold / 日程 DemiBold、2.5pt 事件条、课程顶部高光与 0.5pt 描边；宽高比 ≥1.25 的横向 XL slot 使用完整时刻轴与起止时间。
 - **WebDAV 真 HTTP 回环**：`M2WebDAVTest.LiveHttpServerRecursiveMkcolAndPathPrefixRoundtrip` 在回环地址启动严格 WebDAV 服务器，验证 Basic Auth、409 → 递归 MKCOL（405 容错）→ PUT 重试、GET/HEAD/PROPFIND/DELETE 与嵌套 `pathPrefix`；第三方服务仍为 `[UNVERIFIED]`。
 - **自动化回归**：新增 `WidgetPayloadPreloadsNextWeekForLocalMidnightRollover` 与 `WidgetRolloverQmlTest`；GUI CTest **52/52**、headless **34/34**；`1.2.0-87` 已安装并重启 plasmashell。
+
+### 13.8 CachyOS build 88：7 日网格视觉留白与时间轴对齐
+
+- **反馈与范围**：build 87 的桌面 widget 仍偏「基础显示」；只调整排版、间距与网格观感，保留 7 日 `focusedGrid` 方向、四尺寸 family 映射与 Applet 尺寸（656×320 逻辑像素，屏幕逻辑 2048×1152 @1.25）。
+- **外框与留白**：WidgetCard 卡面改为 8px 外边距 + 半径 20，给软阴影留出空间；全宽网格内容左右留白 28、上下 26，标题/日期/网格线位置对齐 648×308 macOS 参考（参考卡面约 26px 内边距、7 列约 75px 宽（按 648 宽截图比例））。
+- **网格细节**：移除日列之间的 1px 竖向表格线（macOS 只有圆角日列底色与水平小时线）；补上 4pt 时间轴与日列间距；时间范围映射到完整网格高度（不再上下内缩 7px），首尾小时线贴网格边缘，时间标签在顶/底按 macOS 方式裁剪；列背景圆角 4；网格头部高度收紧到 30、垂直间距减为 2/4，以便增加外框留白后 08:00–16:00 仍完整显示。
+- **兼容性**：Small/Medium/Large/XL 四族与 648×648 dense Large 回归通过；648×308、656×320、656×432、560×274 不裁切。
+- **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint` 5 文件；qml6 离屏 648×308 / 656×320 / 656×432 / 560×274 / 648×648 / 715×354 / 364×382 / 364×170 / 170×170；安装 `1.2.0-88` 并重启 plasmashell，Applet-103 仍为 656×320，无需删除重加。

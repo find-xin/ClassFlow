@@ -449,16 +449,18 @@ Item {
         anchors.margins: -4
         z: -1
         radius: card.radius + 4
-        blur: 10
-        color: root.darkTheme ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.16)
-        offset: Qt.vector2d(0, 6)
+        blur: 12
+        color: root.darkTheme ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.14)
+        offset: Qt.vector2d(0, 5)
     }
 
     Rectangle {
         id: card
         anchors.fill: parent
-        anchors.margins: 2
-        radius: 24
+        // Leave room for the soft shadow inside the applet so the widget reads
+        // as a floating macOS-style card instead of a full-bleed panel.
+        anchors.margins: 8
+        radius: 20
         border.width: 1
         border.color: root.darkTheme ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0.07, 0.09, 0.13, 0.06)
         gradient: Gradient {
@@ -755,18 +757,18 @@ Item {
     // ===== ExtraLarge full-width grid (coursesOnly / focusedGrid) =====
     Item {
         anchors.fill: parent
-        anchors.leftMargin: Math.round(12 * root.fullGridScale)
-        anchors.rightMargin: Math.round(12 * root.fullGridScale)
-        anchors.topMargin: Math.round(12 * root.fullGridScale)
+        anchors.leftMargin: Math.round(28 * root.fullGridScale)
+        anchors.rightMargin: Math.round(28 * root.fullGridScale)
+        anchors.topMargin: Math.round(26 * root.fullGridScale)
                   + (root.layoutMode === "large" ? Math.round(8 * root.fullGridScale) : 0)
-        anchors.bottomMargin: Math.round(12 * root.fullGridScale)
-                     + (root.layoutMode === "large" ? Math.round(24 * root.fullGridScale) : 0)
+        anchors.bottomMargin: Math.round(26 * root.fullGridScale)
+                     + (root.layoutMode === "large" ? Math.round(16 * root.fullGridScale) : 0)
         visible: (root.layoutMode === "large" || root.layoutMode === "xl")
                  && root.fullGridMode && root.gridReadable
 
         ColumnLayout {
             anchors.fill: parent
-            spacing: Math.round(6 * root.fullGridScale)
+            spacing: Math.round(4 * root.fullGridScale)
 
             WidgetHeaderBar {
                 Layout.fillWidth: true
