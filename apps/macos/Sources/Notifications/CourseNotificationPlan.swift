@@ -118,6 +118,7 @@ enum CourseNotificationPlan {
         tasks: [PomodoroTask],
         semesters: [Semester],
         exceptions: [ScheduleException],
+        sections: [SectionTime] = [],
         hour: Int,
         minute: Int,
         now: Date = Date(),
@@ -125,12 +126,16 @@ enum CourseNotificationPlan {
     ) -> [ScheduledReminder] {
         guard (0...23).contains(hour), (0...59).contains(minute) else { return [] }
         let activeCourses = eligible(courseOccurrences)
-        let projectedEvents = projectEventsForBriefing(
-            events: events,
-            semesters: semesters,
-            exceptions: exceptions,
-            now: now,
-            calendar: calendar
+        let projectedEvents = CourseEventConflictResolver.suppressingEventOccurrences(
+            projectEventsForBriefing(
+                events: events,
+                semesters: semesters,
+                exceptions: exceptions,
+                now: now,
+                calendar: calendar
+            ),
+            courseOccurrences: courseOccurrences,
+            sections: sections
         )
         let pendingTasks = tasks.filter { !$0.isCompleted }
 

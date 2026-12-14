@@ -173,34 +173,7 @@ extension TimetableGridView {
     }
 
     static func itemsOverlap(_ a: TimelineItem, _ b: TimelineItem, sections: [SectionTime] = []) -> Bool {
-        func minutesRange(for item: TimelineItem) -> (start: Int, end: Int)? {
-            if let s = item.startTime, let e = item.endTime,
-               let sm = parseTimeToMinutes(s), let em = parseTimeToMinutes(e), em > sm {
-                return (sm, em)
-            }
-            var firstMatch: SectionTime?
-            var lastMatch: SectionTime?
-            for sec in sections where sec.section >= item.startSection && sec.section <= item.endSection {
-                if firstMatch == nil { firstMatch = sec }
-                lastMatch = sec
-            }
-            if let first = firstMatch, let last = lastMatch,
-               let sm = parseTimeToMinutes(first.startTime), let em = parseTimeToMinutes(last.endTime), em > sm {
-                return (sm, em)
-            }
-            if let s = item.startTime, let sm = parseTimeToMinutes(s) {
-                return (sm, sm + 45)
-            }
-            return nil
-        }
-
-        if let aMin = minutesRange(for: a), let bMin = minutesRange(for: b) {
-            return (aMin.start < bMin.end) && (bMin.start < aMin.end)
-        }
-
-        let aRange = min(a.startSection, a.endSection)...max(a.startSection, a.endSection)
-        let bRange = min(b.startSection, b.endSection)...max(b.startSection, b.endSection)
-        return aRange.overlaps(bRange)
+        TimelineItemOverlap.itemsOverlap(a, b, sections: sections)
     }
 
     static func computeDayLayout(

@@ -21,12 +21,23 @@ object ReminderPlan {
         for (week in currentWeek..minOf(semester.totalWeeks, currentWeek + 2)) {
             // Project each entity independently: the screen projection merges similarly named
             // cards, which must never erase an independent reminder.
-            val items = (if (courseEnabled) courses else emptyList()).flatMap { course ->
+            val courseItems = if (courseEnabled) courses.flatMap { course ->
                 TimelineProjection.projectOccurrences(listOf(course), emptyList(), week, currentWeek,
                     sections, semester.totalWeeks, false, semester.startDate, exceptions)
-            } + alertEvents.flatMap { event ->
+            } else emptyList()
+            val eventItems = alertEvents.flatMap { event ->
                 TimelineProjection.projectOccurrences(emptyList(), listOf(event), week, currentWeek,
                     sections, semester.totalWeeks, false, semester.startDate, exceptions)
+            }
+            // Match the timetable canvas: a current-week course suppresses a timed event that
+            // occupies the same slot, so only the course reminder is delivered.
+            val activeCourses = courseItems.filter {
+                it.isCurrentWeek && it.status != OccurrenceStatus.CANCELLED
+            }
+            val items = courseItems + eventItems.filter { event ->
+                activeCourses.none { course ->
+                    course.date == event.date && overlapsInTime(event, course)
+                }
             }
             for (item in items) {
                 if (!item.isCurrentWeek || item.status == OccurrenceStatus.CANCELLED || item.isAllDay) continue
@@ -43,5 +54,22 @@ object ReminderPlan {
             }
         }
         return plans.distinctBy { it.key }.sortedBy { it.fireAt }
+    }
+
+    /// Mirrors the timetable's active-course precedence for timed reminders.
+    private fun overlapsInTime(a: TimelineItem, b: TimelineItem): Boolean {
+        val aStart = parseMinutes(a.startTime) ?: return false
+        val aEnd = parseMinutes(a.endTime) ?: return false
+        val bStart = parseMinutes(b.startTime) ?: return false
+        val bEnd = parseMinutes(b.endTime) ?: return false
+        return aStart < bEnd && bStart < aEnd
+    }
+
+    private fun parseMinutes(raw: String?): Int? {
+        if (raw == null || raw.length < 5) return null
+        val hour = raw.substring(0, 2).toIntOrNull() ?: return null
+        val minute = raw.substring(3, 5).toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        return hour * 60 + minute
     }
 }

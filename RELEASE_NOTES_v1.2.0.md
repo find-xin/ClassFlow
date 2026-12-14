@@ -1,3 +1,19 @@
+## 2026-12-14 修订（macOS build 51 / Android build 28，课程冲突时通知只保留课程）
+
+- [macOS build 51 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip) · [Android build 28 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build28-preview.apk)（SHA-256 校验见 `SHA256SUMS.txt`）
+- **课程优先通知过滤（build 51 / Android 28）**：
+  - 新增 `CourseEventConflictResolver`，通知规划复用课表画布的同一套时间/节次重叠规则：同一天内与当前周课程时间重叠的定时日程，不再生成日程提醒；课程提醒本身不受影响。
+  - 每日行程概览同步过滤冲突日程，避免“页面只显示课程、早间概览却统计了被隐藏的日程”。
+  - 全天日程仍保留提醒（页面将其显示在全天行，而非课程槽位）；仅相邻不重叠的日程、跨天日程与空闲时段日程正常提醒。
+  - Android `ReminderPlan` 接入同一规则；关闭课程提醒时不再有课程冲突来源，日程提醒恢复。
+- **回归测试**：新增 macOS `CourseEventConflictResolverTests` 4 项（重叠/相邻/跨天/全天、节次回退、通知计划与每日概览）与 Android `ReminderPlanTest.overlappingCourseSuppressesEventReminderOnly`；`ClassFlowCore` **87 项**、macOS **180 项**、Android app **91 项 + adapter 2 项**全部通过。
+- **打包验证**：Build 51 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过；Android build 28 `assembleRelease`、`versionCode=28`、APK v2 签名校验通过。
+- **CachyOS 双端对齐说明**：CachyOS 端仍为 **build 47**；通知课程优先规则已记入 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md) 待后续 `NotificationService.cpp` 追平。
+
+`[VERIFIED]` 核心引擎 **87 项**、macOS **180 项**、Android app **91 项 + adapter 2 项**测试全部通过；Build 51 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` macOS 实机通知权限下的实际送达、Android 真机通知、CachyOS 端追平仍待真机验收。
+
+---
+
 ## 2026-12-14 修订（macOS build 50，小组件自适应文字排版、潜藏 Bug 加固与模块拆分）
 
 - [macOS build 50 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）

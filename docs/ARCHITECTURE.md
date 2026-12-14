@@ -316,3 +316,11 @@ boundaries. Local persistence remains JSON; this change does not imply a SQLite/
   - macOS appearance reset now requires confirmation (Esc no longer resets defaults), the paste-JSON importer is an isolated sheet with bounded height, and Keychain credential reads move off the main actor.
 - **UI & Module Refinement**: `PomodoroStatisticsCharts.swift` (651 lines) is split into `FocusTrendChartCard`, `SubjectDonutChartCard`, and `FocusHeatmapCard`; `CourseFormComponents` / `CourseScheduleDraft` deduplicate `CourseAddSheet` and `CourseEditSheet`; `TodayAgendaHeaderView`, `WakeUpQuickGridPopover`, and `ScheduleDisplayFormatters` extract shared header/grid/formatting logic.
 - **Verification**: macOS `176` tests and `ClassFlowCore` `87` tests pass; widget typography budget, midnight entry-date recompute, recursive WebDAV MKCOL, mid-upload SyncEngine queueing, and ZIP header bounds have dedicated regression tests. CachyOS parity notes remain in [CACHYOS_MACOS_PARITY.md](CACHYOS_MACOS_PARITY.md).
+
+### macOS Build 51 / Android Build 28 Course-Priority Notifications (2026-12-14)
+
+- **One Overlap Rule for Canvas and Reminders**:
+  - `Utilities/TimelineItemOverlap.swift` is a nonisolated time/section overlap rule. `TimetableGridView.itemsOverlap` delegates to it, and `Notifications/CourseEventConflictResolver` uses the same implementation so background reminder planning cannot drift from the visible timetable.
+  - `CalendarAlertPlan.make` and `CourseNotificationPlan.unifiedBriefings` accept current-week `courseOccurrences` plus `sections`. A timed event that overlaps a course on the same date produces no event reminder and is omitted from the daily briefing count; all-day events, adjacent slots, cross-day events, and free periods remain.
+  - Android `ReminderPlan.build` applies the same precedence per projected week; disabling course alerts removes the suppression source so event reminders resume.
+- **Verification**: macOS `180` tests, `ClassFlowCore` `87` tests, and Android app `91` + adapter `2` tests pass, including dedicated overlap, adjacent-boundary, all-day, section-fallback, and briefing-count regressions.

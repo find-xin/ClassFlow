@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 50
+**Current Release Build**: v1.2.0 Build 51
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
@@ -45,6 +45,7 @@ apps/macos/
 │   │   └── Settings/                              # `SettingsView` (`530×530`) & 6 category tabs
 │   ├── Utilities/
 │   │   ├── SharedFormatters.swift                 # Lock-guarded cached formatters & clock helpers
+│   │   ├── TimelineItemOverlap.swift              # Shared nonisolated time/section overlap rule
 │   │   └── ScheduleImportHelper.swift             # Unified `NSOpenPanel` `.classflow` / ICS importer
 │   └── Widgets/                                   # Single source of truth for in-app previews & `.appex` extension
 │       ├── WidgetModels.swift                     # Payload/course/day models + `WidgetGridCardTypography`
@@ -55,7 +56,7 @@ apps/macos/
 │       ├── WidgetSharedComponents.swift
 │       ├── NextAndTodayWidgetViews.swift          # Small / Medium widgets (`classflow://occurrence/...` deep links)
 │       └── WeekOverviewWidgetView.swift
-└── Tests/                                         # Swift Testing suite (176 tests)
+└── Tests/                                         # Swift Testing suite (180 tests)
 ```
 
 ---

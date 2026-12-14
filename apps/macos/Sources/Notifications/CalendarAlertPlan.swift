@@ -21,6 +21,8 @@ struct CalendarAlertPlan: Equatable {
         events: [CalendarEvent],
         semesters: [Semester],
         exceptions: [ScheduleException],
+        courseOccurrences: [TimelineItem] = [],
+        sections: [SectionTime] = [],
         now: Date = Date(),
         limit: Int = 30,
         defaultAlertMinutes: Int? = nil,
@@ -97,6 +99,11 @@ struct CalendarAlertPlan: Equatable {
                           item.recurrenceOriginDate == nil || item.date == item.recurrenceOriginDate,
                           meta.isRecurring || item.date == meta.baseDate else { continue }
                     guard seenByEvent[eventId, default: []].insert(item.date).inserted else { continue }
+                    guard !CourseEventConflictResolver.isSuppressed(
+                        event: item,
+                        courseOccurrences: courseOccurrences,
+                        sections: sections
+                    ) else { continue }
 
                     let event = meta.event
                     let offset = meta.offset
