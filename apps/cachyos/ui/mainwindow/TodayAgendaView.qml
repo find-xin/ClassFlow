@@ -65,18 +65,18 @@ Item {
         // ===== Top header =====
         Item {
             width: parent.width
-            height: 72
+            height: 62
 
             Row {
                 anchors.left: parent.left
                 anchors.leftMargin: agendaRoot.leftInset
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 14
+                spacing: 8
 
                 Text {
                     text: agendaRoot.selectedDateTitle()
                     font.family: Theme.fontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: 14
                     font.weight: Font.Bold
                     color: Theme.chromeText
                     anchors.verticalCenter: parent.verticalCenter
@@ -88,17 +88,17 @@ Item {
 
                     GhostIconButton {
                         iconName: "chevron-left"
-                        iconSize: 12
-                        buttonSize: 26
+                        iconSize: 10
+                        buttonSize: 24
                         iconColor: Theme.chromeText
                         enabled: appState.selectedWeek > 1
                         onClicked: appState.previousWeek()
                     }
 
                     Rectangle {
-                        width: weekPillRow.implicitWidth + 22
-                        height: 28
-                        radius: 14
+                        width: weekPillRow.implicitWidth + 14
+                        height: 24
+                        radius: 12
                         color: Theme.darkMode ? Qt.rgba(0.12, 0.13, 0.15, 0.92)
                                               : Qt.rgba(1, 1, 1, 0.88)
                         border.width: 0.5
@@ -111,8 +111,8 @@ Item {
                             Text {
                                 text: "第 " + appState.selectedWeek + " 周"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
                                 color: Theme.textPrimary
                             }
                             AppIcon {
@@ -133,8 +133,8 @@ Item {
 
                     GhostIconButton {
                         iconName: "chevron-right"
-                        iconSize: 12
-                        buttonSize: 26
+                        iconSize: 10
+                        buttonSize: 24
                         iconColor: Theme.chromeText
                         enabled: appState.selectedWeek < appState.totalWeeks
                         onClicked: appState.nextWeek()
@@ -146,23 +146,24 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 10
+                spacing: 8
 
                 PillButton {
                     visible: !agendaRoot.selectedDayIsToday
                     text: "回到今日"
-                    variant: "material"
-                    fontSize: 12
-                    horizontalPadding: 11
-                    verticalPadding: 5
+                    variant: "tinted"
+                    fontSize: 11
+                    horizontalPadding: 7
+                    verticalPadding: 4
+                    minimumHeight: 22
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: appState.jumpToCurrentWeek()
                 }
 
                 Rectangle {
                     width: daySelectorRow.implicitWidth + 6
-                    height: 48
-                    radius: 12
+                    height: 40
+                    radius: 10
                     color: Theme.darkMode ? Qt.rgba(0.12, 0.13, 0.15, 0.92)
                                           : Qt.rgba(1, 1, 1, 0.90)
                     border.width: 0.5
@@ -182,13 +183,13 @@ Item {
                                 readonly property bool selected: modelData.dayOfWeek === appState.selectedDayOfWeek
                                 readonly property bool today: !!modelData.isToday
 
-                                width: 54
-                                height: 44
+                                width: 52
+                                height: 36
 
                                 Rectangle {
                                     anchors.fill: parent
                                     anchors.margins: 2
-                                    radius: 8
+                                    radius: 7
                                     color: dayPill.selected
                                            ? Theme.alpha(Theme.accent, 0.16)
                                            : (dayPill.today ? Theme.alpha(Theme.accent, 0.08) : "transparent")
@@ -204,7 +205,7 @@ Item {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: "周" + Theme.weekdaysShort(dayPill.modelData.dayOfWeek)
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: 13
+                                        font.pixelSize: 11
                                         font.weight: dayPill.selected ? Font.DemiBold : Font.Medium
                                         color: dayPill.selected ? Theme.accent
                                                : (dayPill.today ? Theme.textPrimary : Theme.textSecondary)
@@ -215,7 +216,7 @@ Item {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: dayPill.modelData.shortDate || ""
                                         font.family: Theme.monoFamily
-                                        font.pixelSize: 10
+                                        font.pixelSize: 9
                                         font.weight: dayPill.selected ? Font.DemiBold : Font.Normal
                                         color: dayPill.selected ? Theme.accent : Theme.textSecondary
                                         opacity: 0.86
@@ -233,11 +234,11 @@ Item {
                 }
 
                 PillButton {
-                    text: "新建日程/待办"
+                    text: "新建"
                     variant: "material"
                     iconName: "plus"
-                    iconSize: 12
-                    fontSize: 13
+                    iconSize: 11
+                    fontSize: 12
                     horizontalPadding: 14
                     verticalPadding: 7
                     anchors.verticalCenter: parent.verticalCenter
@@ -250,7 +251,7 @@ Item {
         ScrollView {
             id: agendaScroll
             width: parent.width
-            height: parent.height - 72
+            height: parent.height - 62
             clip: true
             contentWidth: availableWidth
             contentHeight: agendaColumn.implicitHeight + 96
@@ -329,8 +330,8 @@ Item {
                                 Text {
                                     text: "今日即将开始 / 正在进行"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
                                     color: Qt.rgba(1, 1, 1, 0.92)
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
@@ -344,7 +345,7 @@ Item {
                                        ? "开始时间: " : "开课时间: ")
                                       + (agendaRoot.heroItem ? (agendaRoot.heroItem.startTime || "") : "")
                                 font.family: Theme.monoFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 12
                                 font.weight: Font.Medium
                                 color: Qt.rgba(1, 1, 1, 0.88)
                             }
@@ -365,7 +366,7 @@ Item {
                                 Text {
                                     text: agendaRoot.heroItem ? (agendaRoot.heroItem.title || "") : ""
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 24
+                                    font.pixelSize: 22
                                     font.weight: Font.Bold
                                     color: "#FFFFFF"
                                     elide: Text.ElideRight
@@ -512,8 +513,8 @@ Item {
                     // Left schedule card
                     Rectangle {
                         width: (parent.width - 18) / 2
-                        height: Math.max(340, dayListColumn.implicitHeight + 40)
-                        radius: 20
+                        height: Math.max(300, dayListColumn.implicitHeight + 40)
+                        radius: 16
                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.96)
                         border.width: 0.5
                         border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.50)
@@ -534,7 +535,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: Theme.weekdaysLong(appState.selectedDayOfWeek) + " 课程日程"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 17
+                                    font.pixelSize: 15
                                     font.weight: Font.Bold
                                     color: Theme.textPrimary
                                 }
@@ -551,7 +552,7 @@ Item {
                                         Text {
                                             text: "全周课表"
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 12
+                                            font.pixelSize: 11
                                             font.weight: Font.Medium
                                             color: Theme.textPrimary
                                             opacity: 0.8
@@ -585,8 +586,8 @@ Item {
                                         required property var modelData
 
                                         width: parent.width
-                                        height: 68
-                                        radius: 14
+                                        height: 62
+                                        radius: 12
                                         color: agendaRowMouse.containsMouse
                                                ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.98))
                                                : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.90))
@@ -613,8 +614,8 @@ Item {
                                                     anchors.right: parent.right
                                                     text: modelData.isAllDay ? "全天" : (modelData.startTime || "--:--")
                                                     font.family: Theme.monoFamily
-                                                    font.pixelSize: 15
-                                                    font.weight: Font.DemiBold
+                                                    font.pixelSize: 13
+                                                    font.weight: Font.Bold
                                                     color: Theme.textPrimary
                                                 }
                                                 Text {
@@ -622,7 +623,7 @@ Item {
                                                     visible: !modelData.isAllDay
                                                     text: modelData.endTime || ""
                                                     font.family: Theme.monoFamily
-                                                    font.pixelSize: 11
+                                                    font.pixelSize: 10
                                                     font.weight: Font.Medium
                                                     color: Theme.textSecondary
                                                 }
@@ -630,7 +631,7 @@ Item {
 
                                             Rectangle {
                                                 width: 4
-                                                height: 46
+                                                height: 42
                                                 radius: 2
                                                 color: modelData.color || Theme.accent
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -647,8 +648,8 @@ Item {
                                                     Text {
                                                         text: modelData.title || ""
                                                         font.family: Theme.fontFamily
-                                                        font.pixelSize: 15
-                                                        font.weight: Font.DemiBold
+                                                        font.pixelSize: 14
+                                                        font.weight: Font.Bold
                                                         color: Theme.textPrimary
                                                     }
 
@@ -664,8 +665,8 @@ Item {
                                                             anchors.centerIn: parent
                                                             text: "日程"
                                                             font.family: Theme.fontFamily
-                                                            font.pixelSize: 11
-                                                            font.weight: Font.DemiBold
+                                                            font.pixelSize: 10
+                                                            font.weight: Font.Bold
                                                             color: Theme.greenAccent
                                                         }
                                                     }
@@ -780,8 +781,8 @@ Item {
                     // Right tasks card
                     Rectangle {
                         width: (parent.width - 18) / 2
-                        height: Math.max(340, taskListColumn.implicitHeight + 40)
-                        radius: 20
+                        height: Math.max(300, taskListColumn.implicitHeight + 40)
+                        radius: 16
                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.96)
                         border.width: 0.5
                         border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.50)
@@ -802,7 +803,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "学期待办"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 17
+                                    font.pixelSize: 15
                                     font.weight: Font.Bold
                                     color: Theme.textPrimary
                                 }

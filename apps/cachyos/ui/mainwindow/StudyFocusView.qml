@@ -198,16 +198,16 @@ Item {
                     Rectangle {
                         width: parent.width
                         height: Math.max(540, focusCardContent.implicitHeight + 48)
-                        radius: 22
+                        radius: 16
                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
                         border.width: 0.5
                         border.color: Qt.rgba(1, 1, 1, 0.42)
 
                         Column {
                             id: focusCardContent
-                            x: 24
+                            x: 22
                             y: 20
-                            width: parent.width - 48
+                            width: parent.width - 44
                             spacing: 16
 
                             // top controls
@@ -641,17 +641,17 @@ Item {
                     // Task list card
                     Rectangle {
                         width: parent.width
-                        height: Math.max(170, taskCardContent.implicitHeight + 40)
-                        radius: 20
+                        height: Math.max(170, taskCardContent.implicitHeight + 36)
+                        radius: 16
                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
                         border.width: 0.5
                         border.color: Qt.rgba(1, 1, 1, 0.42)
 
                         Column {
                             id: taskCardContent
-                            x: 20
-                            y: 20
-                            width: parent.width - 40
+                            x: 18
+                            y: 18
+                            width: parent.width - 36
                             spacing: 14
 
                             Item {
@@ -711,7 +711,7 @@ Item {
 
                                         width: parent.width
                                         height: 56
-                                        radius: 12
+                                        radius: 11
                                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.54)
 
                                         Row {
@@ -912,112 +912,158 @@ Item {
                         visible: (appState.pomodoroRecordsModel || []).length > 0
                         width: parent.width
                         height: Math.max(120, recentContent.implicitHeight + 36)
-                        radius: 20
+                        radius: 16
                         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
                         border.width: 0.5
                         border.color: Qt.rgba(1, 1, 1, 0.42)
 
                         Column {
                             id: recentContent
-                            x: 20
+                            x: 18
                             y: 18
-                            width: parent.width - 40
-                            spacing: 10
+                            width: parent.width - 36
+                            spacing: 14
 
                             Item {
                                 width: parent.width
-                                height: 24
+                                height: 22
 
                                 Text {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "最近专注记录"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 16
+                                    font.pixelSize: 15
                                     font.weight: Font.Bold
                                     color: Theme.textPrimary
                                 }
 
                                 Text {
-                                    anchors.right: parent.right
+                                    anchors.right: clearHistoryButton.visible ? clearHistoryButton.left : parent.right
+                                    anchors.rightMargin: clearHistoryButton.visible ? 8 : 0
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "共记录 " + (appState.focusAnalytics.totalPomodoros || 0) + " 次专注"
+                                    text: "共记录 " + (appState.pomodoroRecordsModel || []).length + " 次专注"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     color: Theme.textSecondary
                                 }
+
+                                Item {
+                                    id: clearHistoryButton
+                                    visible: (appState.pomodoroRecordsModel || []).length > 0
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: clearHistoryLabel.implicitWidth + 8
+                                    height: 22
+
+                                    Text {
+                                        id: clearHistoryLabel
+                                        anchors.centerIn: parent
+                                        text: "清空历史"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        font.weight: Font.Medium
+                                        color: Qt.rgba(1, 0.23, 0.19, 0.85)
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: clearFocusHistoryDialog.open()
+                                    }
+                                }
                             }
 
-                            Repeater {
-                                model: (appState.pomodoroRecordsModel || []).slice(0, 5)
+                            Column {
+                                width: parent.width
+                                spacing: 8
 
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    width: parent.width
-                                    height: 44
-                                    radius: 10
-                                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.55)
+                                Repeater {
+                                    model: (appState.pomodoroRecordsModel || []).slice(0, 5)
 
-                                    Row {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 9
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool hasCourse: !!(modelData.courseName || "").length
+                                        width: parent.width
+                                        height: hasCourse ? 46 : 34
+                                        radius: 11
+                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.56)
+                                        border.width: 0.5
+                                        border.color: Theme.alpha(Theme.textPrimary, 0.05)
 
-                                        AppIcon {
-                                            name: "circle-check"
-                                            iconSize: 15
-                                            color: Theme.accent
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            spacing: 10
 
-                                        Column {
-                                            width: parent.width - 15 - 160 - 90
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            spacing: 1
+                                            AppIcon {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                name: "circle-check"
+                                                iconSize: 14
+                                                color: Theme.accent
+                                            }
+
+                                            Column {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                spacing: 2
+
+                                                Text {
+                                                    text: modelData.taskTitle || "自由专注"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 13
+                                                    font.weight: Font.DemiBold
+                                                    color: Theme.textPrimary
+                                                    elide: Text.ElideRight
+                                                    width: parent.width
+                                                }
+                                                Text {
+                                                    visible: hasCourse
+                                                    text: modelData.courseName || ""
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    color: Theme.textSecondary
+                                                    elide: Text.ElideRight
+                                                    width: parent.width
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                width: modeText.implicitWidth + 12
+                                                height: 18
+                                                radius: 9
+                                                color: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.06)
+
+                                                Text {
+                                                    id: modeText
+                                                    anchors.centerIn: parent
+                                                    text: modelData.focusMode || "番茄钟"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Medium
+                                                    color: Theme.textSecondary
+                                                }
+                                            }
+
                                             Text {
-                                                text: modelData.taskTitle || "自由专注"
-                                                font.family: Theme.fontFamily
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: (modelData.durationMinutes || 0) + " 分钟"
+                                                font.family: Theme.monoFamily
                                                 font.pixelSize: 13
-                                                font.weight: Font.DemiBold
+                                                font.weight: Font.Bold
                                                 color: Theme.textPrimary
-                                                elide: Text.ElideRight
-                                                width: parent.width
                                             }
+
                                             Text {
-                                                visible: !!(modelData.courseName || "").length
-                                                text: modelData.courseName || ""
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 10
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: modelData.timeText || ""
+                                                font.family: Theme.monoFamily
+                                                font.pixelSize: 11
                                                 color: Theme.textSecondary
-                                                elide: Text.ElideRight
-                                                width: parent.width
                                             }
-                                        }
-
-                                        Text {
-                                            text: modelData.focusMode || "番茄钟"
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 10
-                                            color: Theme.textSecondary
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
-
-                                        Text {
-                                            text: (modelData.durationMinutes || 0) + " 分钟"
-                                            font.family: Theme.monoFamily
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                            color: Theme.textPrimary
-                                            anchors.verticalCenter: parent.verticalCenter
-                                        }
-
-                                        Text {
-                                            text: modelData.timeText || ""
-                                            font.family: Theme.monoFamily
-                                            font.pixelSize: 11
-                                            color: Theme.textSecondary
-                                            anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
                                 }
@@ -1047,6 +1093,19 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    ConfirmDialog {
+        id: clearFocusHistoryDialog
+        titleText: "清空专注历史"
+        messageText: "将清空全部 " + (appState.pomodoroRecordsModel || []).length + " 条专注记录并同步至云端，此操作无法撤销。"
+        actions: [
+            { text: "确认清空", value: "clear", destructive: true },
+            { text: "取消", value: "cancel" }
+        ]
+        onActionTriggered: function(value) {
+            if (value === "clear") appState.clearPomodoroRecords()
         }
     }
 

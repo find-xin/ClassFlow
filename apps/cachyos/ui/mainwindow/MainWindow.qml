@@ -43,6 +43,7 @@ ApplicationWindow {
     onActiveTabChanged: {
         if (activeTab === "schedule") agendaLoaded = true
         if (activeTab === "study") studyLoaded = true
+        popover.close()
     }
 
     onVisibilityChanged: function() { appState.setUiSurfaceVisible(mainWin.visible && mainWin.visibility !== Window.Minimized) }
@@ -87,41 +88,47 @@ ApplicationWindow {
         popover.item = item
         popover.arrowEdge = edge
         popover.open()
-        var pw = popover.width
-        var ph = popover.height
-        var margin = 12
-        var x = rect.x + rect.width / 2 - pw / 2
-        var y = rect.y + rect.height / 2 - ph / 2
-        if (edge === "left") {
-            x = rect.x - pw - margin
-            y = rect.y + rect.height / 2 - ph / 2
-            if (x < margin) {
-                edge = "right"
-                x = rect.x + rect.width + margin
-            }
-        } else if (edge === "right") {
-            x = rect.x + rect.width + margin
-            y = rect.y + rect.height / 2 - ph / 2
-            if (x + pw > mainWin.width - margin) {
-                edge = "left"
+        // The popup height is only known after its content loader has laid out;
+        // position on the next tick so the arrow points at the clicked card and
+        // the panel stays inside the window.
+        Qt.callLater(function() {
+            if (!popover.visible) return
+            var pw = popover.width
+            var ph = popover.height
+            var margin = 12
+            var x = rect.x + rect.width / 2 - pw / 2
+            var y = rect.y + rect.height / 2 - ph / 2
+            if (edge === "left") {
                 x = rect.x - pw - margin
-            }
-        } else if (edge === "top") {
-            y = rect.y - ph - margin
-            if (y < margin) {
-                edge = "bottom"
-                y = rect.y + rect.height + margin
-            }
-        } else {
-            y = rect.y + rect.height + margin
-            if (y + ph > mainWin.height - 72) {
-                edge = "top"
+                y = rect.y + rect.height / 2 - ph / 2
+                if (x < margin) {
+                    edge = "right"
+                    x = rect.x + rect.width + margin
+                }
+            } else if (edge === "right") {
+                x = rect.x + rect.width + margin
+                y = rect.y + rect.height / 2 - ph / 2
+                if (x + pw > mainWin.width - margin) {
+                    edge = "left"
+                    x = rect.x - pw - margin
+                }
+            } else if (edge === "top") {
                 y = rect.y - ph - margin
+                if (y < margin) {
+                    edge = "bottom"
+                    y = rect.y + rect.height + margin
+                }
+            } else {
+                y = rect.y + rect.height + margin
+                if (y + ph > mainWin.height - 72) {
+                    edge = "top"
+                    y = rect.y - ph - margin
+                }
             }
-        }
-        popover.arrowEdge = edge
-        popover.x = Math.max(margin, Math.min(mainWin.width - pw - margin, x))
-        popover.y = Math.max(margin, Math.min(mainWin.height - ph - 72, y))
+            popover.arrowEdge = edge
+            popover.x = Math.max(margin, Math.min(mainWin.width - pw - margin, x))
+            popover.y = Math.max(margin, Math.min(mainWin.height - ph - 72, y))
+        })
     }
 
     function openLazyDialog(loader, callback) {

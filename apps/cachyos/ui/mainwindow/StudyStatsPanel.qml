@@ -223,7 +223,7 @@ Column {
     Rectangle {
         width: parent.width
         height: 242
-        radius: 18
+        radius: 16
         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
         border.width: 0.5
         border.color: Qt.rgba(1, 1, 1, 0.42)
@@ -366,7 +366,7 @@ Column {
         Rectangle {
             width: (parent.width - 16) / 2
             height: 260
-            radius: 18
+            radius: 16
             color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
             border.width: 0.5
             border.color: Qt.rgba(1, 1, 1, 0.42)
@@ -499,7 +499,7 @@ Column {
         Rectangle {
             width: (parent.width - 16) / 2
             height: 260
-            radius: 18
+            radius: 16
             color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
             border.width: 0.5
             border.color: Qt.rgba(1, 1, 1, 0.42)

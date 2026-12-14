@@ -7,11 +7,11 @@ import ClassFlow
 Popup {
     id: root
 
-    width: 340
+    width: 348
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    padding: 20
+    padding: 16
 
     property var item: ({})
     property bool contentLoaded: false
@@ -43,14 +43,14 @@ Popup {
             height: 12
             rotation: 45
             radius: 2
-            color: Theme.darkMode ? "#1C1C1E" : "#F8F4F0"
+            color: Theme.darkMode ? "#1D1D1F" : "#F2F2F3"
             border.width: 0.75
             border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.55)
 
-            x: root.arrowEdge === "left" ? -5
-               : (root.arrowEdge === "right" ? root.width - 7 : root.width / 2 - 6)
-            y: root.arrowEdge === "top" ? -5
-               : (root.arrowEdge === "bottom" ? root.height - 7 : root.height / 2 - 6)
+            x: root.arrowEdge === "right" ? -5
+               : (root.arrowEdge === "left" ? root.width - 7 : root.width / 2 - 6)
+            y: root.arrowEdge === "bottom" ? -5
+               : (root.arrowEdge === "top" ? root.height - 7 : root.height / 2 - 6)
         }
 
         GlassPanel { anchors.fill: parent; panelRadius: 16; shadowBlur: 34; shadowOffsetY: 12 }
@@ -58,14 +58,14 @@ Popup {
         Rectangle {
             anchors.fill: parent
             radius: 16
-            color: Theme.darkMode ? "#1C1C1E" : "#F8F4F0"
+            color: Theme.darkMode ? "#1D1D1F" : "#F2F2F3"
         }
     }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
 
     contentItem: Item {
-        implicitWidth: root.width - 40
+        implicitWidth: root.width - 32
         implicitHeight: popoverLoader.item ? popoverLoader.item.implicitHeight : 140
 
         Loader {
@@ -74,7 +74,7 @@ Popup {
             width: parent.width
             sourceComponent: Column {
                 width: popoverLoader.width
-                spacing: 12
+                spacing: 14
 
         // Header
         Item {
@@ -92,7 +92,7 @@ Popup {
                     Text {
                         text: root.item.title || ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 17
+                        font.pixelSize: 16
                         font.weight: Font.Bold
                         color: Theme.textPrimary
                         wrapMode: Text.Wrap
@@ -151,9 +151,9 @@ Popup {
             Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
-                width: 9
-                height: 38
-                radius: 4.5
+                width: 8
+                height: 28
+                radius: 4
                 color: root.themeColor
             }
         }
@@ -163,23 +163,23 @@ Popup {
         // Details
         Column {
             width: parent.width
-            spacing: 12
+            spacing: 8
 
             RowLayout {
                 width: parent.width
                 spacing: 10
                 AppIcon {
                     name: "clock"
-                    iconSize: 16
+                    iconSize: 12
                     color: Theme.textSecondary
                     iconOpacity: 0.9
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
-                    Layout.preferredWidth: 38
+                    Layout.preferredWidth: 32
                     text: "时间"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.textSecondary
                 }
@@ -190,7 +190,7 @@ Popup {
                              + root.startTimeText + " ~ " + root.endTimeText + ")")
                           : (root.startTimeText + " ~ " + root.endTimeText)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: Theme.textPrimary
                     wrapMode: Text.Wrap
                 }
@@ -202,16 +202,16 @@ Popup {
                 spacing: 10
                 AppIcon {
                     name: "map-pin"
-                    iconSize: 16
+                    iconSize: 12
                     color: Theme.textSecondary
                     iconOpacity: 0.9
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
-                    Layout.preferredWidth: 38
-                    text: "地点"
+                    Layout.preferredWidth: 32
+                    text: root.isEvent ? "地点" : "教室"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.textSecondary
                 }
@@ -219,7 +219,7 @@ Popup {
                     Layout.fillWidth: true
                     text: root.item.location || ""
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: Theme.textPrimary
                     wrapMode: Text.Wrap
                 }
@@ -231,16 +231,16 @@ Popup {
                 spacing: 10
                 AppIcon {
                     name: "graduation-cap"
-                    iconSize: 16
+                    iconSize: 12
                     color: Theme.textSecondary
                     iconOpacity: 0.9
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
-                    Layout.preferredWidth: 38
+                    Layout.preferredWidth: 32
                     text: "学分"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.textSecondary
                 }
@@ -251,7 +251,7 @@ Popup {
                         return (Math.abs(credit - Math.round(credit)) < 0.001 ? String(Math.round(credit)) : String(credit)) + " 学分"
                     }
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: Theme.textPrimary
                 }
             }
@@ -261,16 +261,16 @@ Popup {
                 spacing: 10
                 AppIcon {
                     name: "calendar-days"
-                    iconSize: 16
+                    iconSize: 12
                     color: Theme.textSecondary
                     iconOpacity: 0.9
                     Layout.alignment: Qt.AlignVCenter
                 }
                 Text {
-                    Layout.preferredWidth: 38
+                    Layout.preferredWidth: 32
                     text: "日期"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.textSecondary
                 }
@@ -278,7 +278,7 @@ Popup {
                     Layout.fillWidth: true
                     text: (root.item.date || "") + " (第 " + (root.item.weekNumber || 1) + " 周)"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: Theme.textPrimary
                     wrapMode: Text.Wrap
                 }
@@ -290,25 +290,27 @@ Popup {
                 spacing: 10
                 AppIcon {
                     name: "sticky-note"
-                    iconSize: 16
+                    iconSize: 12
                     color: Theme.textSecondary
                     iconOpacity: 0.9
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 2
                 }
                 Text {
-                    Layout.preferredWidth: 38
+                    Layout.preferredWidth: 32
+                    Layout.alignment: Qt.AlignTop
                     text: "备注"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.textSecondary
                 }
                 Text {
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
                     text: root.item.notes || ""
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     color: Theme.textPrimary
                     wrapMode: Text.Wrap
                 }
@@ -319,7 +321,7 @@ Popup {
         Rectangle {
             visible: root.cancelled
             width: parent.width
-            height: 34
+            height: 28
             radius: 8
             color: Qt.rgba(1, 0.62, 0.04, 0.12)
 
@@ -349,28 +351,13 @@ Popup {
                     }
                 }
 
-                Text {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "恢复上课"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    color: Theme.tealAccent
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.requestRestore(root.item)
-                    }
-                }
             }
         }
 
         Rectangle {
             visible: root.item.hasConflict === true
             width: parent.width
-            height: 34
+            height: 28
             radius: 8
             color: Qt.rgba(1, 0.62, 0.04, 0.10)
 
@@ -385,7 +372,7 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
-                    text: "该时间段与其他课程发生重叠冲突"
+                    text: "该时间段与其他安排存在重叠"
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     color: Theme.textPrimary
@@ -400,9 +387,19 @@ Popup {
             visible: !root.isEvent && !root.cancelled
                      && appState.settingsMap.enableStudyModule !== false
             width: parent.width
-            height: 38
+            height: 32
             radius: 8
-            color: focusMouse.pressed ? Qt.darker(Theme.accent, 1.12) : Theme.accent
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: focusMouse.pressed ? Qt.darker(Theme.accent, 1.08) : Theme.accent
+                }
+                GradientStop {
+                    position: 1.0
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                                   focusMouse.pressed ? 0.74 : 0.82)
+                }
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -410,11 +407,11 @@ Popup {
                 anchors.rightMargin: 10
                 spacing: 7
 
-                AppIcon { name: "timer"; iconSize: 14; color: "#FFFFFF" }
+                AppIcon { name: "timer"; iconSize: 12; color: "#FFFFFF" }
                 Text {
                     text: "开启课程专注"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: 12
                     font.weight: Font.DemiBold
                     color: "#FFFFFF"
                 }
@@ -422,15 +419,16 @@ Popup {
                 Rectangle {
                     Layout.alignment: Qt.AlignVCenter
                     width: focusTag.implicitWidth + 12
-                    height: 20
-                    radius: 10
+                    height: 18
+                    radius: 9
                     color: Qt.rgba(1, 1, 1, 0.20)
                     Text {
                         id: focusTag
                         anchors.centerIn: parent
                         text: "番茄钟"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
                         color: "#FFFFFF"
                     }
                 }
@@ -449,13 +447,13 @@ Popup {
         // Normal actions
         Item {
             width: parent.width
-            height: 36
+            height: 30
 
             Rectangle {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                width: 40
-                height: 34
+                width: 36
+                height: 30
                 radius: 8
                 color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : "#FFFFFF"
                 border.width: 0.75
@@ -465,9 +463,9 @@ Popup {
                     id: trashButton
                     anchors.centerIn: parent
                     iconName: "trash-2"
-                    iconSize: 16
+                    iconSize: 14
                     iconColor: Theme.redAccent
-                    buttonSize: 32
+                    buttonSize: 28
                     onClicked: root.requestConfirmDelete(root.item)
                 }
             }
@@ -481,13 +479,13 @@ Popup {
                     visible: !root.isEvent && root.cancelled
                     text: "恢复本次上课"
                     variant: "success"
-                    fontSize: 13
-                    horizontalPadding: 12
-                    verticalPadding: 6
-                    minimumHeight: 32
-                    cornerRadius: 8
+                    fontSize: 12
+                    horizontalPadding: 10
+                    verticalPadding: 4
+                    minimumHeight: 28
+                    cornerRadius: 6
                     iconName: "rotate-ccw"
-                    iconSize: 12
+                    iconSize: 11
                     onClicked: root.requestRestore(root.item)
                 }
 
@@ -495,13 +493,13 @@ Popup {
                     visible: !root.isEvent && !root.cancelled
                     text: "临时调课"
                     variant: "material"
-                    fontSize: 13
-                    horizontalPadding: 12
-                    verticalPadding: 6
-                    minimumHeight: 32
-                    cornerRadius: 8
+                    fontSize: 12
+                    horizontalPadding: 10
+                    verticalPadding: 4
+                    minimumHeight: 28
+                    cornerRadius: 6
                     iconName: "arrow-left-right"
-                    iconSize: 12
+                    iconSize: 11
                     onClicked: root.requestReschedule(root.item)
                 }
 
@@ -509,24 +507,24 @@ Popup {
                     visible: !root.isEvent && !root.cancelled
                     text: "本次停课"
                     variant: "material"
-                    fontSize: 13
-                    horizontalPadding: 12
-                    verticalPadding: 6
-                    minimumHeight: 32
-                    cornerRadius: 8
+                    fontSize: 12
+                    horizontalPadding: 10
+                    verticalPadding: 4
+                    minimumHeight: 28
+                    cornerRadius: 6
                     onClicked: root.requestConfirmStop(root.item)
                 }
 
                 PillButton {
                     text: root.isEvent ? "编辑日程" : "编辑"
                     variant: "primary"
-                    fontSize: 13
-                    horizontalPadding: 14
-                    verticalPadding: 6
-                    minimumHeight: 32
-                    cornerRadius: 8
+                    fontSize: 12
+                    horizontalPadding: 12
+                    verticalPadding: 5
+                    minimumHeight: 28
+                    cornerRadius: 6
                     iconName: "pencil"
-                    iconSize: 12
+                    iconSize: 11
                     onClicked: root.requestEdit(root.item)
                 }
             }

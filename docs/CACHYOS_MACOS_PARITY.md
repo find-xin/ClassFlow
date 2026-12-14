@@ -211,7 +211,7 @@
 ### 13.5 macOS Build 48–49 / 四尺寸 Widget family（build 87）
 
 - macOS 注册 3 个 Widget kind，但呈现 4 个 family：Small = `NextClassWidgetView`，Medium = `TodayClassesWidgetView`，Large/XL = `WeekOverviewWidgetView`；Large smart = `smartLargeView`，XL smart = `smartExtraLargeView`，Large/XL focusedGrid = `proportionalGridView`。
-- Linux 默认 `widgetWeekDisplayMode` 为 `focusedGrid`；Large/XL 都渲染完整 7 日网格。当前桌面 Applet-103 为 656×432（2560×1440 高分屏；参考 648×308），横向槽使用完整时刻轴与起止时间。
+- Linux 默认 `widgetWeekDisplayMode` 为 `focusedGrid`；Large/XL 都渲染完整 7 日网格。当前桌面 Applet-103 为 656×320 逻辑像素（逻辑屏 2048×1152 @1.25，物理 820×400；参考 648×308），横向槽使用完整时刻轴与起止时间。
 - WidgetCard 为不透明白色大圆角卡片；事件 = 淡色底 + 3pt 强调条 + 主题深色文字，课程 = 实色底 + 白/深色文字；Inter 字体随包提供，中文回退 Noto Sans CJK。
 - Medium/Small 保持 macOS 的日期柱 + 3 条今日卡 / 下一节卡片；今日列表按 `prioritizeTodayItems` 优先进行中与下一项，并显示「+ 后续还有 N 项」。
 - **真机验证**：`plasmawindowed` 载入真实 plasmoid，656×432 的 7 日全宽网格；时间窗口按当前时间在 08–16 / 12–20 / 16–24 间滑动。
@@ -239,3 +239,11 @@
 - **网格细节**：移除日列之间的 1px 竖向表格线（macOS 只有圆角日列底色与水平小时线）；补上 4pt 时间轴与日列间距；时间范围映射到完整网格高度（不再上下内缩 7px），首尾小时线贴网格边缘，时间标签在顶/底按 macOS 方式裁剪；列背景圆角 4；网格头部高度收紧到 30、垂直间距减为 2/4，以便增加外框留白后 08:00–16:00 仍完整显示。
 - **兼容性**：Small/Medium/Large/XL 四族与 648×648 dense Large 回归通过；648×308、656×320、656×432、560×274 不裁切。
 - **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint` 5 文件；qml6 离屏 648×308 / 656×320 / 656×432 / 560×274 / 648×648 / 715×354 / 364×382 / 364×170 / 170×170；安装 `1.2.0-88` 并重启 plasmashell，Applet-103 仍为 656×320，无需删除重加。
+
+### 13.9 CachyOS build 89：主窗口逐屏视觉对齐（popover / 伴侣 / 最近专注记录）
+
+- **课程详情 popover**：`arrowEdge` 改为「弹出层所在卡片侧」，背景箭头画在对侧边缘；`cardRectForItem` 返回映射后的窗口坐标（计入滚动与工具栏），`placePopoverForItem` 下一帧再定位；切换底部 tab 自动关闭。视觉按 macOS `CoursePopoverView`：348 宽/16 内边距、标题 16/明细 12/标签列 32、8px 行距、备注顶对齐、8×28 色条、32px 渐变专注按钮、28px 底部按钮、28px 提示条、中性灰底。
+- **托盘伴侣**：按 macOS `MenuBarCompanionView` 对齐字号与间距（11–13pt、卡片内边距 10、焦点横幅 86、紧凑行 34），页脚改为蓝色胶囊「打开主课表」+ 24×24 图标按钮 + 自适应退出按钮，隐藏空副标题，中性灰底。
+- **最近专注记录**：按 macOS `StudyRecentRecordsCard` 重写：圆角 16/内边距 18/列距 14、标题 15、records 计数、红色「清空历史」+ 确认框、RowLayout 行（模式胶囊、13pt 等宽粗体时长、11pt 时间、按是否有课程动态行高 34/46、圆角 11 细边框）。
+- **其余同步**：课表轴宽 44 与表头字号、日程页头部/卡片/行高、设置页标题/分类/滚动区、快速操作 popover 300×232、卡片冲突角标、popover 中性灰底、学习/统计卡片圆角 16。
+- **验证**：GUI CTest **52/52**、headless **34/34**；隔离实例真机截图覆盖课程 popover、托盘伴侣、学习最近记录、设置、日程、课表；安装 `1.2.0-89` 并重启 plasmashell（主程序用户服务也已重启加载新版本），Applet-103 仍为 656×320。

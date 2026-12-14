@@ -79,7 +79,7 @@ Window {
             // Header
             Item {
                 width: parent.width
-                height: 56
+                height: 48
 
                 MouseArea {
                     anchors.fill: parent
@@ -93,7 +93,7 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "偏好设置"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: 16
                     font.weight: Font.Bold
                     color: Theme.textPrimary
                 }
@@ -104,9 +104,9 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "完成"
                     variant: "primary"
-                    fontSize: 15
-                    horizontalPadding: 16
-                    verticalPadding: 6
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
                     onClicked: dlg.visible = false
                 }
 
@@ -122,7 +122,7 @@ Window {
             // Category pills
             Item {
                 width: parent.width
-                height: 48
+                height: 38
 
                 Row {
                     anchors.centerIn: parent
@@ -144,8 +144,8 @@ Window {
                             iconName: modelData.icon
                             iconSize: 12
                             variant: dlg.selectedCategory === modelData.id ? "dark" : "plain"
-                            fontSize: 13
-                            horizontalPadding: 12
+                            fontSize: 12
+                            horizontalPadding: 10
                             verticalPadding: 5
                             onClicked: dlg.selectedCategory = modelData.id
                         }
@@ -165,7 +165,7 @@ Window {
             ScrollView {
                 id: contentScroll
                 width: parent.width
-                height: parent.height - 104
+                height: parent.height - 86
                 clip: true
                 background: Rectangle {
                     color: Theme.darkMode ? "#15161A" : "#F2F2F7"
@@ -197,9 +197,9 @@ Window {
                             Text {
                                 text: "外观与显示"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                             }
 
@@ -270,9 +270,9 @@ Window {
                             Text {
                                 text: "快速定制"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -370,9 +370,9 @@ Window {
                             Text {
                                 text: "数据管理"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -416,9 +416,9 @@ Window {
                             Text {
                                 text: "本地 MCP 服务"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                             }
 
@@ -526,9 +526,9 @@ Window {
                             Text {
                                 text: "Waybar / Hyprpanel 状态模块"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -570,9 +570,9 @@ Window {
                             Text {
                                 text: "重复日程取消记录维护"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                             }
 
@@ -654,9 +654,9 @@ Window {
                             Text {
                                 text: "日历设置"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -721,9 +721,9 @@ Window {
                             Text {
                                 text: "系统通知权限"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                             }
 
@@ -761,9 +761,9 @@ Window {
                             Text {
                                 text: "提醒方式与提示音"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -875,9 +875,9 @@ Window {
                             Text {
                                 text: "即将上课提醒"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -941,9 +941,9 @@ Window {
                             Text {
                                 text: "日程与待办提醒"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -1062,9 +1062,9 @@ Window {
                             Text {
                                 text: "每日行程摘要"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -1133,9 +1133,9 @@ Window {
                             Text {
                                 text: "提醒调度操作"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: Theme.textPrimary
+                                color: Theme.textSecondary
                                 leftPadding: 2
                                 topPadding: 4
                             }

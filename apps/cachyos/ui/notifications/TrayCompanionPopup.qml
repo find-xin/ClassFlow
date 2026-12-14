@@ -12,7 +12,7 @@ Window {
     objectName: "companionWindow"
 
     width: 300
-    height: Math.min(568, Math.max(96, (contentLoader.item ? contentLoader.item.implicitHeight : 120) + 32))
+    height: Math.min(568, Math.max(96, (contentLoader.item ? contentLoader.item.implicitHeight : 120) + 28))
     minimumWidth: 300
     maximumWidth: 300
     transientParent: null
@@ -53,8 +53,8 @@ Window {
     }
 
     readonly property var snap: appState.companionSnapshot
-    readonly property color surfaceColor: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.99)
-                                                         : Qt.rgba(0.988, 0.980, 0.969, 0.99)
+    readonly property color surfaceColor: Theme.darkMode ? Qt.rgba(0.165, 0.165, 0.173, 0.99)
+                                                         : Qt.rgba(0.949, 0.949, 0.957, 0.99)
 
     function compactDuration(totalSeconds) {
         var total = Math.max(0, totalSeconds)
@@ -101,7 +101,7 @@ Window {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: 12
+            anchors.margins: 10
             sourceComponent: Column {
                 id: mainColumn
                 width: contentLoader.width
@@ -111,14 +111,14 @@ Window {
             Item {
                 visible: appState.focusHasSession
                 width: parent.width
-                height: 98
+                height: 86
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 10
-                    color: Theme.alpha(Theme.accent, 0.14)
+                    radius: 9
+                    color: Theme.alpha(Theme.accent, 0.10)
                     border.width: 0.75
-                    border.color: Theme.alpha(Theme.accent, 0.30)
+                    border.color: Theme.alpha(Theme.accent, 0.22)
                 }
 
                 MouseArea {
@@ -141,8 +141,8 @@ Window {
 
                         AppIcon {
                             name: appState.focusIsPaused ? "pause" : "timer"
-                            iconSize: 13
-                            color: Theme.accent
+                            iconSize: 12
+                            color: appState.focusIsPaused ? Theme.amberAccent : Theme.accent
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
@@ -154,7 +154,7 @@ Window {
                                 width: parent.width
                                 text: appState.activeTaskTitle
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 12
                                 font.weight: Font.DemiBold
                                 color: Theme.textPrimary
                                 elide: Text.ElideRight
@@ -163,7 +163,7 @@ Window {
                                 width: parent.width
                                 text: popupWin.focusSubtitle
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                                 color: Theme.textSecondary
                                 elide: Text.ElideRight
                             }
@@ -174,17 +174,17 @@ Window {
                         Text {
                             text: (appState.focusIsPaused ? "已暂停 " : "") + appState.focusDisplayTime
                             font.family: Theme.monoFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 13
                             font.weight: Font.Bold
-                            color: Theme.accent
+                            color: appState.focusIsPaused ? Theme.amberAccent : Theme.accent
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
 
                     Rectangle {
                         width: parent.width
-                        height: 3
-                        radius: 1.5
+                        height: 2.5
+                        radius: 1.25
                         color: Theme.alpha(Theme.accent, 0.16)
 
                         Rectangle {
@@ -196,7 +196,7 @@ Window {
                         }
                     }
 
-                    Row {
+                    RowLayout {
                         width: parent.width
                         spacing: 6
 
@@ -204,13 +204,13 @@ Window {
                             text: appState.focusIsPaused ? "继续" : "暂停"
                             iconName: appState.focusIsPaused ? "play" : "pause"
                             variant: "material"
-                            fillColor: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.06)
-                            colorOverride: Theme.accent
-                            fontSize: 12
-                            iconSize: 11
-                            horizontalPadding: 10
-                            verticalPadding: 4
-                            minimumHeight: 28
+                            fillColor: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.14 : 0.08)
+                            colorOverride: Theme.textPrimary
+                            fontSize: 11
+                            iconSize: 9
+                            horizontalPadding: 8
+                            verticalPadding: 3
+                            minimumHeight: 22
                             onClicked: appState.focusIsPaused ? appState.resumeFocus() : appState.pauseFocus()
                         }
 
@@ -218,29 +218,29 @@ Window {
                             text: "结算"
                             iconName: "check"
                             variant: "material"
-                            fillColor: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.06)
+                            fillColor: Theme.alpha(Theme.greenAccent, 0.14)
                             colorOverride: Theme.greenAccent
-                            fontSize: 12
-                            iconSize: 11
-                            horizontalPadding: 10
-                            verticalPadding: 4
-                            minimumHeight: 28
+                            fontSize: 11
+                            iconSize: 9
+                            horizontalPadding: 8
+                            verticalPadding: 3
+                            minimumHeight: 22
                             onClicked: appState.stopFocus(true)
                         }
 
-                        Item { width: Math.max(1, parent.width - 220); height: 1 }
+                        Item { Layout.fillWidth: true }
 
                         PillButton {
                             text: "隐藏浮窗"
                             iconName: "panel-top"
                             variant: "material"
-                            fillColor: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.06)
+                            fillColor: Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.05)
                             colorOverride: Theme.textSecondary
-                            fontSize: 12
-                            iconSize: 11
-                            horizontalPadding: 10
-                            verticalPadding: 4
-                            minimumHeight: 28
+                            fontSize: 11
+                            iconSize: 9
+                            horizontalPadding: 7
+                            verticalPadding: 3
+                            minimumHeight: 22
                             onClicked: appState.hideFocusPillForSession()
                         }
                     }
@@ -251,7 +251,7 @@ Window {
             Item {
                 visible: (snap.allDayItems || []).length > 0
                 width: parent.width
-                height: 40
+                height: 32
 
                 Rectangle {
                     anchors.fill: parent
@@ -261,8 +261,8 @@ Window {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 9
-                    anchors.rightMargin: 9
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
                     spacing: 6
 
                     AppIcon {
@@ -287,7 +287,7 @@ Window {
                             return titles.join("、")
                         }
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: 11
                         font.weight: Font.Medium
                         color: Theme.textPrimary
                         width: parent.width - 70
@@ -317,23 +317,23 @@ Window {
 
                 Item {
                     width: parent.width
-                    height: 28
+                    height: 26
 
                     Rectangle {
                         anchors.fill: parent
                         radius: 8
-                        color: Qt.rgba(0, 0, 0, Theme.darkMode ? 0.16 : 0.03)
+                        color: Qt.rgba(0, 0, 0, Theme.darkMode ? 0.16 : 0.035)
                     }
 
                     Row {
                         anchors.fill: parent
-                        anchors.leftMargin: 9
-                        anchors.rightMargin: 8
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
                         spacing: 6
 
                         AppIcon {
                             name: "circle-check"
-                            iconSize: 11
+                            iconSize: 10
                             color: Theme.textSecondary
                             iconOpacity: 0.75
                             anchors.verticalCenter: parent.verticalCenter
@@ -383,7 +383,7 @@ Window {
                 ScrollView {
                     visible: popupWin.showCompleted
                     width: parent.width
-                    height: Math.min(148, (snap.completed || []).length * 38)
+                    height: Math.min(148, (snap.completed || []).length * 34)
                     clip: true
                     contentWidth: availableWidth
                     contentHeight: completedColumn.implicitHeight
@@ -416,15 +416,15 @@ Window {
                 Rectangle {
                     anchors.fill: parent
                     radius: 10
-                    color: Theme.alpha(ongoingCard.accent, Theme.darkMode ? 0.16 : 0.09)
+                    color: Theme.alpha(ongoingCard.accent, Theme.darkMode ? 0.14 : 0.09)
                     border.width: 0.75
-                    border.color: Theme.alpha(ongoingCard.accent, 0.22)
+                    border.color: Theme.alpha(ongoingCard.accent, 0.20)
                 }
 
                 Column {
                     id: ongoingContent
                     x: 10
-                    y: 9
+                    y: 10
                     width: parent.width - 20
                     spacing: 6
 
@@ -501,7 +501,7 @@ Window {
                             Text {
                                 text: ongoingCard.entry.title || ""
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 15
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
                                 color: Theme.textPrimary
                                 wrapMode: Text.Wrap
@@ -510,6 +510,7 @@ Window {
                                 width: parent.width
                             }
                             Text {
+                                visible: text.length > 0
                                 text: {
                                     var base = ongoingCard.entry.subtitleText || ""
                                     if ((snap.concurrentCount || 0) > 0) {
@@ -530,7 +531,7 @@ Window {
                             width: 96
                             text: ongoingCard.entry.timeRangeText || ""
                             font.family: Theme.monoFamily
-                            font.pixelSize: 13
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                             color: Theme.textPrimary
                             opacity: 0.8
@@ -542,8 +543,8 @@ Window {
 
                     Rectangle {
                         width: parent.width
-                        height: 3
-                        radius: 1.5
+                        height: 2.5
+                        radius: 1.25
                         color: Theme.alpha(ongoingCard.accent, 0.16)
 
                         Rectangle {
@@ -570,7 +571,7 @@ Window {
                 id: nextCard
                 visible: !!snap.hasNext
                 width: parent.width
-                height: nextContent.implicitHeight + 18
+                height: nextContent.implicitHeight + 20
 
                 readonly property var entry: snap.next || ({})
                 readonly property bool soon: (entry.startsInMinutes || 999) <= 20
@@ -589,9 +590,9 @@ Window {
                 Column {
                     id: nextContent
                     x: 10
-                    y: 8
+                    y: 10
                     width: parent.width - 20
-                    spacing: 4
+                    spacing: 5
 
                     RowLayout {
                         width: parent.width
@@ -609,7 +610,7 @@ Window {
                             text: (nextCard.soon ? "即将开始 · " : "下一项 · ")
                                   + (nextCard.entry.startsInText || "") + "后"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                             color: nextCard.soon ? Theme.amberAccent : Theme.textSecondary
                             elide: Text.ElideRight
@@ -618,7 +619,7 @@ Window {
                             Layout.preferredWidth: 86
                             text: nextCard.entry.timeRangeText || ""
                             font.family: Theme.monoFamily
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                             color: Theme.textSecondary
                             horizontalAlignment: Text.AlignRight
@@ -629,7 +630,7 @@ Window {
                     Text {
                         text: nextCard.entry.title || ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 15
+                        font.pixelSize: 13
                         font.weight: Font.DemiBold
                         color: Theme.textPrimary
                         width: parent.width
@@ -639,9 +640,10 @@ Window {
                     }
 
                     Text {
+                        visible: text.length > 0
                         text: nextCard.entry.subtitleText || ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: 11
                         color: Theme.textSecondary
                         width: parent.width
                         elide: Text.ElideRight
@@ -671,18 +673,18 @@ Window {
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 7
-                        color: Qt.rgba(0, 0, 0, Theme.darkMode ? 0.14 : 0.03)
+                        radius: 8
+                        color: Qt.rgba(0, 0, 0, Theme.darkMode ? 0.14 : 0.035)
                     }
 
                     Row {
                         anchors.fill: parent
-                        anchors.leftMargin: 9
-                        anchors.rightMargin: 9
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
                         spacing: 6
                         AppIcon {
                             name: "clock"
-                            iconSize: 11
+                            iconSize: 10
                             color: Theme.textSecondary
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -713,8 +715,8 @@ Window {
 
                 ScrollView {
                     width: parent.width
-                    height: Math.min(148, ((snap.laterCount || 0) <= 2 || popupWin.showLater
-                                            ? (snap.later || []).length : 0) * 38)
+                    height: Math.min(184, ((snap.laterCount || 0) <= 2 || popupWin.showLater
+                                            ? (snap.later || []).length : 0) * 34)
                     visible: height > 0
                     clip: true
                     contentWidth: availableWidth
@@ -739,7 +741,7 @@ Window {
             Item {
                 visible: !snap.hasOngoing && !snap.hasNext
                 width: parent.width
-                height: 64
+                height: 56
 
                 Rectangle {
                     anchors.fill: parent
@@ -767,7 +769,7 @@ Window {
                         Text {
                             text: (snap.completedCount || 0) > 0 ? "今日安排已全部完成" : "今日暂无安排"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 13
                             font.weight: Font.DemiBold
                             color: Theme.textPrimary
                         }
@@ -776,7 +778,7 @@ Window {
                                   ? "已完成 " + snap.completedCount + " 项"
                                   : "点击下方 + 快速添加"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             color: Theme.textSecondary
                         }
                     }
@@ -787,57 +789,45 @@ Window {
                 width: parent.width
                 height: 1
                 color: Theme.separator
+                opacity: 0.4
             }
 
             // Footer
-            Row {
+            RowLayout {
                 width: parent.width
-                height: 40
+                height: 26
                 spacing: 6
 
-                Item {
-                    width: openMainLabel.implicitWidth + 6
-                    height: 32
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    Text {
-                        id: openMainLabel
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "打开主课表"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 14
-                        font.weight: Font.Medium
-                        color: Theme.textPrimary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            popupWin.visible = false
-                            popupWin.requestOpenMainWindow()
-                        }
+                PillButton {
+                    text: "打开主课表"
+                    variant: "primary"
+                    fontSize: 12
+                    horizontalPadding: 11
+                    verticalPadding: 4
+                    minimumHeight: 24
+                    Layout.alignment: Qt.AlignVCenter
+                    onClicked: {
+                        popupWin.visible = false
+                        popupWin.requestOpenMainWindow()
                     }
                 }
 
-                Item { width: Math.max(1, parent.width - openMainLabel.implicitWidth - 6 - 32 - 32 - 48 - 24); height: 1 }
+                Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    width: 32
-                    height: 32
-                    radius: 8
+                    width: 24
+                    height: 24
+                    radius: 6
+                    Layout.alignment: Qt.AlignVCenter
                     color: plusMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.035))
-                    anchors.verticalCenter: parent.verticalCenter
+                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
+                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
 
                     AppIcon {
                         anchors.centerIn: parent
                         name: "plus"
-                        iconSize: 15
-                        color: Theme.textSecondary
+                        iconSize: 12
+                        color: plusMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                     }
                     MouseArea {
                         id: plusMouse
@@ -852,19 +842,19 @@ Window {
                 }
 
                 Rectangle {
-                    width: 32
-                    height: 32
-                    radius: 8
+                    width: 24
+                    height: 24
+                    radius: 6
+                    Layout.alignment: Qt.AlignVCenter
                     color: settingsMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.035))
-                    anchors.verticalCenter: parent.verticalCenter
+                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
+                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
 
                     AppIcon {
                         anchors.centerIn: parent
                         name: "settings"
-                        iconSize: 15
-                        color: Theme.textSecondary
+                        iconSize: 12
+                        color: settingsMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                     }
                     MouseArea {
                         id: settingsMouse
@@ -880,21 +870,22 @@ Window {
 
                 Rectangle {
                     id: quitButton
-                    width: 48
-                    height: 32
-                    radius: 7
+                    width: quitLabel.implicitWidth + 16
+                    height: 24
+                    radius: 6
+                    Layout.alignment: Qt.AlignVCenter
                     color: quitMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.035))
-                    anchors.verticalCenter: parent.verticalCenter
+                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
+                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
 
                     Text {
+                        id: quitLabel
                         anchors.centerIn: parent
                         text: "退出"
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
                         font.weight: Font.Medium
-                        color: Theme.textSecondary
+                        color: quitMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
                     }
 
                     MouseArea {
@@ -919,7 +910,7 @@ Window {
         Item {
             id: rowRoot
             width: parent ? parent.width : 280
-            height: 38
+            height: 34
 
             Rectangle {
                 anchors.fill: parent
@@ -927,27 +918,28 @@ Window {
                 color: rowMouse.containsMouse ? Theme.hoverFill : "transparent"
             }
 
-            Row {
+            RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 6
-                anchors.rightMargin: 6
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
                 spacing: 7
 
                 Rectangle {
-                    width: 5
-                    height: 22
-                    radius: 2.5
+                    Layout.preferredWidth: 6.5
+                    Layout.preferredHeight: 6.5
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: 3.25
                     color: modelData.color || Theme.accent
-                    anchors.verticalCenter: parent.verticalCenter
                 }
                 Column {
-                    width: parent.width - 100
-                    anchors.verticalCenter: parent.verticalCenter
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
                     spacing: 1
                     Text {
                         text: modelData.title || ""
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
+                        font.weight: Font.Medium
                         color: Theme.textPrimary
                         width: parent.width
                         elide: Text.ElideRight
@@ -963,11 +955,11 @@ Window {
                     }
                 }
                 Text {
+                    Layout.alignment: Qt.AlignVCenter
                     text: modelData.timeRangeText || ""
                     font.family: Theme.monoFamily
                     font.pixelSize: 10
                     color: Theme.textSecondary
-                    anchors.verticalCenter: parent.verticalCenter
                 }
             }
 
@@ -978,12 +970,11 @@ Window {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     popupWin.visible = false
-                    popupWin.requestOpenMainWindow()
+                    popupWin.requestOpenOccurrence(modelData)
                 }
             }
         }
     }
-
 
     Window {
         id: companionDismissLayer

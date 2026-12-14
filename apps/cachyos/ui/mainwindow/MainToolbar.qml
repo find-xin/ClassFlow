@@ -90,7 +90,7 @@ Item {
                           + (appState.selectedWeek === appState.currentWeekOfSemester
                              ? " · 周" + Theme.weekdaysShort(appState.todayWeekday) : "")
                     font.family: Theme.fontFamily
-                    font.pixelSize: 21
+                    font.pixelSize: 20
                     font.weight: Font.Bold
                     color: Theme.chromeText
                 }
@@ -249,7 +249,7 @@ Item {
                 radius: 2
                 x: Math.max(22, Math.min(weekPopup.width - 36, titleButton.width / 2 - 7))
                 y: -6
-                color: Theme.darkMode ? "#1D1C1D" : "#F9F5F0"
+                color: Theme.darkMode ? "#2B2B2D" : "#F2F2F3"
                 border.width: 0.75
                 border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.55)
             }
@@ -259,8 +259,8 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 16
-                color: Theme.darkMode ? Qt.rgba(0.11, 0.11, 0.12, 1)
-                                      : Qt.rgba(0.975, 0.960, 0.945, 1)
+                color: Theme.darkMode ? Qt.rgba(0.169, 0.169, 0.176, 1)
+                                      : Qt.rgba(0.949, 0.949, 0.957, 1)
             }
         }
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
@@ -637,8 +637,8 @@ Item {
         property bool contentLoaded: false
         x: parent.width - width - 18
         y: 50
-        width: 320
-        height: 244
+        width: 300
+        height: 232
         padding: 0
         modal: false
         focus: true
@@ -651,7 +651,7 @@ Item {
                 height: 14
                 rotation: 45
                 radius: 3
-                color: Theme.darkMode ? "#1C1C1E" : "#F7F3EF"
+                color: Theme.darkMode ? "#2B2B2D" : "#F2F2F3"
                 border.width: 0.75
                 border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.55)
                 x: parent.width - 57
@@ -663,7 +663,7 @@ Item {
                 panelRadius: 16
                 shadowBlur: 34
                 shadowOffsetY: 12
-                panelColor: Theme.darkMode ? "#1C1C1E" : "#F7F3EF"
+                panelColor: Theme.darkMode ? "#2B2B2D" : "#F2F2F3"
             }
         }
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
@@ -694,14 +694,14 @@ Item {
                         id: quickItem
                         required property var modelData
 
-                        width: 84
-                        height: 76
+                        width: 78
+                        height: 74
 
                         Rectangle {
                             id: circle
-                            width: 42
-                            height: 42
-                            radius: 21
+                            width: 44
+                            height: 44
+                            radius: 22
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.top: parent.top
                             color: quickMouse.containsMouse

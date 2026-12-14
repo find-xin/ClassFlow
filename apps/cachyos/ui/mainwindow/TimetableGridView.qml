@@ -26,7 +26,7 @@ Item {
     readonly property var allDayItems: appState.allDayItemsModel
     readonly property bool dayMode: appState.displayMode === "day"
     readonly property int horizontalPadding: 10
-    readonly property real axisWidth: 52
+    readonly property real axisWidth: 44
     readonly property real columnSpacing: 4
 
     readonly property var visibleDays: {
@@ -134,9 +134,12 @@ Item {
             var p = gridCanvas.mapToItem(null, gridCanvas.width / 2, 180)
             return { x: p.x - 80, y: p.y, width: 160, height: 60 }
         }
-        var x = columnX(card.columnIndex) + (card.xOffset || 0)
-        return { x: x, y: 4 + (card.topOffset || 0), width: card.cardWidth,
-                 height: card.cardHeight, centerX: x + card.cardWidth / 2 }
+        var localX = columnX(card.columnIndex) + (card.xOffset || 0)
+        // Return window coordinates: the card model lives in gridCanvas content
+        // space, so a raw local offset ignores the toolbar height and scroll.
+        var windowPoint = gridCanvas.mapToItem(null, localX, 4 + (card.topOffset || 0))
+        return { x: windowPoint.x, y: windowPoint.y, width: card.cardWidth,
+                 height: card.cardHeight, centerX: windowPoint.x + card.cardWidth / 2 }
     }
 
     function scrollToCardById(itemId) {
@@ -259,15 +262,15 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: headerRoot.headerMonth
                             font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
+                            font.pixelSize: 13
+                            font.weight: Font.Bold
                             color: Theme.chromeText
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "月"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: 11
                             font.weight: Font.Medium
                             color: Theme.chromeTextSecondary
                         }
@@ -304,7 +307,7 @@ Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: Theme.weekdaysShort(headerCell.modelData.dayOfWeek)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 12
                                 font.weight: headerCell.filled ? Font.DemiBold : Font.Medium
                                 color: Theme.chromeText
                                 opacity: headerCell.filled ? 1.0 : 0.80
@@ -329,7 +332,7 @@ Item {
                                     anchors.centerIn: parent
                                     text: gridRoot.dayNumber(headerCell.modelData.date)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 12
+                                    font.pixelSize: 11
                                     font.weight: headerCell.filled || headerCell.outlinedToday ? Font.Bold : Font.Normal
                                     color: headerCell.filled
                                            ? (Theme.isLightHex(settings.headerColorHex || "#1F1F1F")
@@ -476,8 +479,8 @@ Item {
                                     text: modelData.number <= 0 ? "早"
                                           : (modelData.number >= 90 ? "晚" : String(modelData.number))
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
+                                    font.pixelSize: 13
+                                    font.weight: Font.Bold
                                     color: Theme.chromeText
                                     opacity: 0.92
                                 }

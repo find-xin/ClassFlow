@@ -208,20 +208,24 @@ Item {
 
     Rectangle {
         visible: root.item.hasConflict === true && !root.cancelled
-        width: 16
-        height: 16
-        radius: 8
-        color: Qt.rgba(0, 0, 0, 0.34)
+        width: 13
+        height: 13
+        radius: 6.5
+        color: Theme.amberAccent
+        border.width: 0.75
+        border.color: Qt.rgba(1, 1, 1, 0.85)
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: 3
+        anchors.margins: 4
         z: 5
 
-        AppIcon {
+        Text {
             anchors.centerIn: parent
-            name: "alert-triangle"
-            iconSize: 10
-            color: Theme.amberAccent
+            text: "!"
+            font.family: Theme.fontFamily
+            font.pixelSize: 9
+            font.weight: Font.Black
+            color: "#FFFFFF"
         }
     }
 

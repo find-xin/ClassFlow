@@ -40,7 +40,7 @@ QtObject {
     readonly property color groupBg: darkMode ? Qt.rgba(1, 1, 1, 0.08) : "#F2F2F7"
     readonly property color rowBg: darkMode ? Qt.rgba(1, 1, 1, 0.05) : "#FFFFFF"
     readonly property color controlBg: darkMode ? Qt.rgba(1, 1, 1, 0.10) : "#E9E9EE"
-    readonly property color popoverBg: darkMode ? "#1B1C20" : "#FCFBFD"
+    readonly property color popoverBg: darkMode ? "#2B2B2D" : "#F2F2F3"
     readonly property color glassCard: darkMode ? Qt.rgba(0.16, 0.17, 0.20, 0.88) : Qt.rgba(1, 1, 1, 0.82)
     readonly property color contentCard: darkMode ? Qt.rgba(0.16, 0.17, 0.20, 0.84) : Qt.rgba(1, 1, 1, 0.70)
     readonly property color separator: darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.08)

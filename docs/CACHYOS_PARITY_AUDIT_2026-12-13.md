@@ -4,6 +4,8 @@
 > 审查方式：启动真实 `build/classflow`（隔离 `XDG_DATA_HOME`），通过真实 Qt 窗口截图与 macOS 参考图并排检查；无法稳定截图的托盘/小组件按源码与运行日志审查。
 > 本机实机截图保存在 [`docs/showcase/cachyos-2026-12-13/`](showcase/cachyos-2026-12-13/)，可直接与 macOS 参考图并排查看。
 >
+> **build 89 重新核对（2026-12-15）**：用户复核后确认 10–13 的弹出层/伴侣、学习页最近专注记录、课表表头、日程头部、设置页标题等仍与 macOS 不一致（部分「FIXED」结论过宽）。build 89 已按 macOS 源码重做这些区域：课程 popover 箭头方向与锚点、伴侣页脚/字号、最近专注记录、课表/日程/设置排版，详见 `CACHYOS_MACOS_PARITY.md` 13.9 与 `PROJECT_HANDOVER.md` build 89 记录。本表其余条目的结论在下一轮逐页复核前仅供参考。
+>
 > 状态说明：
 > - `[FIXED]` 本轮已修改并重新截图确认。
 > - `[VERIFIED]` 结构/尺寸与参考一致，本轮无需修改。
