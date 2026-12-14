@@ -2,7 +2,7 @@ import QtQuick
 import ClassFlow
 
 /// Seamless WakeUp-inspired wallpaper. Presets mirror macOS exactly; custom
-/// photos are decoded asynchronously by WallpaperCache (longest edge <= 4096px).
+/// photos are decoded asynchronously by WallpaperCache (longest edge <= 2048px).
 Item {
     id: root
 
@@ -86,6 +86,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: customBg.visible
-        color: root.darkMode ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.10)
+        // Keep the photo vivid; legibility is handled by the local frosted
+        // header band and the axis rail instead of a full-window grey veil.
+        color: root.darkMode ? Qt.rgba(0, 0, 0, 0.32) : Qt.rgba(0, 0, 0, 0.10)
     }
 }

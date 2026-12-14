@@ -1,6 +1,6 @@
 #include "core/storage/LocalDatabase.h"
-#include "mcp/MCPHandlers.h"
-#include "mcp/MCPServer.h"
+#include "mcp/handlers/MCPHandlers.h"
+#include "mcp/transport/MCPServer.h"
 
 #include <iostream>
 #include <string>

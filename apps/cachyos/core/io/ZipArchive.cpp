@@ -76,6 +76,7 @@ std::vector<uint8_t> ZipArchive::createArchive(const std::map<std::string, std::
 }
 
 std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<uint8_t>& data) {
+    static constexpr zip_uint64_t kMaxEntryBytes = 128ull * 1024ull * 1024ull;
     if (data.empty()) {
         throw std::runtime_error("Empty ZIP archive");
     }
@@ -104,6 +105,11 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
         if (zip_stat_index(za, static_cast<zip_uint64_t>(i), 0, &st) != 0) continue;
         std::string name = st.name ? st.name : "";
         if (name.empty() || name.back() == '/') continue;
+        if (st.size > kMaxEntryBytes) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP entry exceeds 128 MB limit: " + name);
+        }
 
         zip_file_t* zf = zip_fopen_index(za, static_cast<zip_uint64_t>(i), 0);
         if (!zf) {

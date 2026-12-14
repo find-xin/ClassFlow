@@ -42,14 +42,14 @@ Column {
 
     Component.onCompleted: loadSyncForm()
 
-    spacing: 10
+    spacing: 16
 
     Text {
         text: "云同步服务 (BYOC)"
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
-        color: Theme.textSecondary
+        color: Theme.textPrimary
         leftPadding: 2
     }
 
@@ -57,12 +57,12 @@ Column {
         width: parent.width
         height: 54
         radius: 12
-        color: Theme.groupBg
+        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
         SettingRow {
             anchors.fill: parent
-            leftPadding: 16
-            rightPadding: 16
+            leftPadding: 18
+            rightPadding: 18
             title: "同步驱动"
             SegmentedControl {
                 options: ["关闭", "WebDAV", "S3 兼容"]
@@ -79,9 +79,9 @@ Column {
         visible: syncTab.syncProvider === "s3"
         text: "S3 对象存储配置"
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
-        color: Theme.textSecondary
+        color: Theme.textPrimary
         leftPadding: 2
         topPadding: 4
     }
@@ -91,7 +91,7 @@ Column {
         width: parent.width
         height: s3FormColumn.implicitHeight
         radius: 12
-        color: Theme.groupBg
+        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
         Column {
             id: s3FormColumn
@@ -99,8 +99,8 @@ Column {
 
             SettingRow {
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: syncTab.syncProvider === "webdav" ? "WebDAV 服务地址" : "Endpoint 服务地址"
                 ValueField {
                     width: 300
@@ -110,13 +110,13 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             SettingRow {
                 visible: syncTab.syncProvider === "s3"
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: "Region 区域代号"
                 ValueField {
                     width: 220
@@ -136,8 +136,8 @@ Column {
             SettingRow {
                 visible: syncTab.syncProvider === "s3"
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: "存储桶 Bucket"
                 ValueField {
                     width: 220
@@ -146,12 +146,12 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             SettingRow {
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: "存储路径前缀"
                 ValueField {
                     width: 260
@@ -160,12 +160,12 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             SettingRow {
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: syncTab.syncProvider === "webdav" ? "用户名" : "Access Key (AK)"
                 ValueField {
                     width: 300
@@ -177,12 +177,12 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             SettingRow {
                 width: parent.width
-                leftPadding: 16
-                rightPadding: 16
+                leftPadding: 18
+                rightPadding: 18
                 title: syncTab.syncProvider === "webdav" ? "应用密码 (存入钥匙串)" : "Secret Key (SK)"
                 subtitle: appState.keychainAvailable
                           ? "已通过 org.freedesktop.secrets 加密保存；留空保留原密钥"
@@ -196,7 +196,7 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             Item {
                 width: parent.width
@@ -227,9 +227,9 @@ Column {
     Text {
         text: "连接诊断与授权验证"
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
-        color: Theme.textSecondary
+        color: Theme.textPrimary
         leftPadding: 2
         topPadding: 4
     }
@@ -238,7 +238,7 @@ Column {
         width: parent.width
         height: 56
         radius: 12
-        color: Theme.groupBg
+        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
         Row {
             anchors.left: parent.left
@@ -284,9 +284,9 @@ Column {
     Text {
         text: "云同步策略 (Remote Save 两步选择)"
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
-        color: Theme.textSecondary
+        color: Theme.textPrimary
         leftPadding: 2
         topPadding: 4
     }
@@ -295,7 +295,7 @@ Column {
         width: parent.width
         height: syncPolicyColumn.implicitHeight
         radius: 12
-        color: Theme.groupBg
+        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
         Column {
             id: syncPolicyColumn
@@ -311,7 +311,7 @@ Column {
                 }
             }
 
-            Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
             SettingRow {
                 width: parent.width
@@ -340,9 +340,9 @@ Column {
     Text {
         text: "多端同步"
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: 14
         font.weight: Font.DemiBold
-        color: Theme.textSecondary
+        color: Theme.textPrimary
         leftPadding: 2
         topPadding: 4
     }

@@ -52,7 +52,12 @@ std::vector<std::string> CalendarEventProjector::occurrenceDates(
     }
 
     WeekCalculator calculator(timeZoneId_);
-    auto firstMonday = calculator.mondayOfFirstWeek(semester.startDate);
+    std::chrono::sys_days firstMonday{};
+    try {
+        firstMonday = calculator.mondayOfFirstWeek(semester.startDate);
+    } catch (const std::exception&) {
+        return {};
+    }
     auto fastWeekIndex = [&](std::chrono::sys_days d) -> int {
         int wd = isoDayOfWeek(d);
         auto monday = addDays(d, -(wd - 1));

@@ -56,13 +56,19 @@ target_link_libraries(classflow_core PUBLIC
 target_compile_options(classflow_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(classflow_mcp_lib STATIC
-    mcp/MCPSchemas.cpp
-    mcp/MCPValidation.cpp
-    mcp/MCPHandlers.cpp
-    mcp/MCPMailbox.cpp
-    mcp/MCPServer.cpp
-    platform/WaybarStatusFormatter.cpp
-    platform/WidgetDataFormatter.cpp
+    mcp/schemas/MCPSchemas.cpp
+    mcp/handlers/MCPValidation.cpp
+    mcp/handlers/MCPHandlers.cpp
+    mcp/handlers/MCPHandlersQuery.cpp
+    mcp/handlers/MCPHandlersCourse.cpp
+    mcp/handlers/MCPHandlersCalendar.cpp
+    mcp/handlers/MCPHandlersTask.cpp
+    mcp/handlers/MCPHandlersFocus.cpp
+    mcp/handlers/MCPHandlersManagement.cpp
+    mcp/transport/MCPMailbox.cpp
+    mcp/transport/MCPServer.cpp
+    platform/integrations/WaybarStatusFormatter.cpp
+    platform/integrations/WidgetDataFormatter.cpp
 )
 target_link_libraries(classflow_mcp_lib PUBLIC classflow_core)
 target_compile_options(classflow_mcp_lib PRIVATE -Wall -Wextra -Wpedantic)
@@ -88,17 +94,17 @@ if(CLASSFLOW_BUILD_GUI)
     set_source_files_properties(ui/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
     add_library(classflow_app_lib STATIC
-        app/AppState.cpp
-        app/AppStateModels.cpp
-        app/AppStateMutations.cpp
-        app/AppStateSyncIO.cpp
-        app/CloudCredentialStore.cpp
-        app/CloudSyncTasks.cpp
-        platform/SecretStore.cpp
-        platform/WallpaperCache.cpp
-        platform/NotificationService.cpp
-        platform/TrayCompanionController.cpp
-        platform/TintedIconProvider.cpp
+        app/state/AppState.cpp
+        app/state/AppStateModels.cpp
+        app/state/AppStateMutations.cpp
+        app/state/AppStateSyncIO.cpp
+        app/cloud/CloudCredentialStore.cpp
+        app/cloud/CloudSyncTasks.cpp
+        platform/secrets/SecretStore.cpp
+        platform/wallpaper/WallpaperCache.cpp
+        platform/notifications/NotificationService.cpp
+        platform/tray/TrayCompanionController.cpp
+        platform/integrations/TintedIconProvider.cpp
     )
     target_link_libraries(classflow_app_lib PUBLIC
         classflow_mcp_lib
@@ -123,7 +129,7 @@ if(CLASSFLOW_BUILD_GUI)
         OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ClassFlow"
         QML_FILES
             ui/Theme.qml
-            ui/MainWindow.qml
+            ui/mainwindow/MainWindow.qml
             ui/components/WallpaperBackground.qml
             ui/components/AppIcon.qml
             ui/components/GhostIconButton.qml
@@ -135,7 +141,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/components/SlimScrollBar.qml
             ui/components/GlassPanel.qml
             ui/components/MenuPopup.qml
-            ui/components/BottomTabBar.qml
+            ui/mainwindow/BottomTabBar.qml
             ui/components/SettingRow.qml
             ui/components/NumberStepper.qml
             ui/components/ValueField.qml
@@ -147,27 +153,30 @@ if(CLASSFLOW_BUILD_GUI)
             ui/components/DatePickerField.qml
             ui/components/WeekdayChipPicker.qml
             ui/components/WeekMatrixPicker.qml
-            ui/toolbar/MainToolbar.qml
-            ui/timetable/TimetableGridView.qml
-            ui/timetable/CourseCard.qml
-            ui/timetable/CoursePopover.qml
-            ui/agenda/TodayAgendaView.qml
-            ui/study/StudyFocusView.qml
-            ui/study/StudyStatsPanel.qml
-            ui/companion/TrayCompanionPopup.qml
-            ui/dialogs/CourseEditDialog.qml
-            ui/dialogs/ScheduleItemDialog.qml
-            ui/dialogs/EntityManagerDialog.qml
-            ui/dialogs/SemesterManagerDialog.qml
-            ui/dialogs/SemesterCreateDialog.qml
-            ui/dialogs/SemesterSectionsDialog.qml
-            ui/dialogs/ImportPreviewDialog.qml
+            ui/mainwindow/MainToolbar.qml
+            ui/mainwindow/TimetableGridView.qml
+            ui/mainwindow/CourseCard.qml
+            ui/coursedetail/CoursePopover.qml
+            ui/mainwindow/TodayAgendaView.qml
+            ui/mainwindow/StudyFocusView.qml
+            ui/mainwindow/StudyStatsPanel.qml
+            ui/notifications/TrayCompanionPopup.qml
+            ui/notifications/ReminderHudWindow.qml
+            ui/notifications/FocusPillWindow.qml
+            ui/coursedetail/CourseEditDialog.qml
+            ui/coursedetail/ScheduleItemDialog.qml
+            ui/coursedetail/EntityManagerDialog.qml
+            ui/coursedetail/SemesterManagerDialog.qml
+            ui/coursedetail/SemesterCreateDialog.qml
+            ui/sectiontime/SemesterSectionsDialog.qml
+            ui/coursedetail/ImportPreviewDialog.qml
+            ui/coursedetail/PasteJsonDialog.qml
             ui/settings/SettingsDialog.qml
             ui/settings/SettingsSyncTab.qml
             ui/settings/SyncStatusCard.qml
             ui/settings/AppearanceDialog.qml
-            ui/settings/TimetableProfilesDialog.qml
-            ui/settings/WidgetDialog.qml
+            ui/sectiontime/TimetableProfilesDialog.qml
+            ui/widgets/WidgetDialog.qml
     )
     target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2)
 
@@ -178,6 +187,7 @@ if(CLASSFLOW_BUILD_GUI)
         ui/icons/share.svg
         ui/icons/upload.svg
         ui/icons/ellipsis.svg
+        ui/icons/menu.svg
         ui/icons/chevron-down.svg
         ui/icons/chevron-up.svg
         ui/icons/chevron-left.svg
@@ -270,13 +280,23 @@ if(CLASSFLOW_BUILD_TESTS)
     find_package(GTest REQUIRED)
     include(GoogleTest)
 
+    find_program(CLASSFLOW_QML6_EXECUTABLE qml6)
+    if(CLASSFLOW_QML6_EXECUTABLE)
+        add_test(NAME WidgetRolloverQmlTest
+            COMMAND ${CLASSFLOW_QML6_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/widget_rollover_test.qml
+        )
+        set_tests_properties(WidgetRolloverQmlTest PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_ASSUME_STDERR_HAS_CONSOLE=1"
+        )
+    endif()
+
     add_executable(classflow_tests
         tests/test_smoke.cpp
-        tests/test_m1_models_storage.cpp
-        tests/test_m1_engine.cpp
-        tests/test_m1_cleanup_io.cpp
-        tests/test_m2_sync.cpp
-        tests/test_m3_mcp_waybar.cpp
+        tests/core/test_models_storage.cpp
+        tests/core/test_engine.cpp
+        tests/core/test_cleanup_io.cpp
+        tests/sync/test_sync.cpp
+        tests/integrations/test_mcp_waybar.cpp
     )
     target_link_libraries(classflow_tests PRIVATE
         classflow_mcp_lib
@@ -291,7 +311,7 @@ if(CLASSFLOW_BUILD_TESTS)
 
     if(CLASSFLOW_BUILD_GUI)
         add_executable(classflow_gui_tests
-            tests/test_m4_platform_ui.cpp
+            tests/ui/test_platform_ui.cpp
         )
         target_link_libraries(classflow_gui_tests PRIVATE
             classflow_app_lib

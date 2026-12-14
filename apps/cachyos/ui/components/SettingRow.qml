@@ -7,9 +7,9 @@ Item {
 
     property string title: ""
     property string subtitle: ""
-    property int rowHeight: subtitle.length > 0 ? 48 : 44
-    property int leftPadding: 16
-    property int rightPadding: 16
+    property int rowHeight: subtitle.length > 0 ? 56 : 50
+    property int leftPadding: 18
+    property int rightPadding: 18
 
     default property alias content: controlRow.data
 
@@ -25,7 +25,7 @@ Item {
         Text {
             text: root.title
             font.family: Theme.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: 15
             color: Theme.textPrimary
             elide: Text.ElideRight
             width: parent.width
@@ -35,7 +35,7 @@ Item {
             visible: root.subtitle.length > 0
             text: root.subtitle
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: 12
             color: Theme.textSecondary
             elide: Text.ElideRight
             width: parent.width

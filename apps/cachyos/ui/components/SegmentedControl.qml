@@ -35,7 +35,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 8
-        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.065)
+        color: Theme.darkMode ? "#2C2C2E" : "#E9E9EE"
     }
 
     Row {

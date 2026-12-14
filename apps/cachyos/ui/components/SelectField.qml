@@ -8,8 +8,8 @@ Item {
 
     property var options: []
     property int currentIndex: 0
-    property int fieldHeight: 30
-    property int fontSize: 13
+    property int fieldHeight: 34
+    property int fontSize: 14
     property string placeholder: ""
 
     signal activated(int index)

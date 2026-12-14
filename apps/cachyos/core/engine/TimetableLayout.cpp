@@ -135,7 +135,8 @@ std::vector<CardLayoutInfo> TimetableLayout::computeDayLayout(
     const std::vector<SectionTime>& sections,
     double columnWidth,
     double periodHeight,
-    double periodSpacing) {
+    double periodSpacing,
+    const std::string& selectedOccurrenceId) {
     if (items.empty()) return {};
 
     // Precompute section time ranges and index map once for both overlap checks and layout geometry.
@@ -253,7 +254,7 @@ std::vector<CardLayoutInfo> TimetableLayout::computeDayLayout(
                     break;
                 }
             }
-            if (overlapsActiveCourse) continue;
+            if (overlapsActiveCourse && r.item->id != selectedOccurrenceId) continue;
         }
         displayItems.push_back(r);
     }

@@ -3,8 +3,10 @@
 #include "core/utils/Uuid.h"
 
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <fstream>
 #include <iostream>
@@ -186,6 +188,29 @@ DatabasePayload LocalDatabase::load() const {
         return j.get<DatabasePayload>();
     } catch (const std::exception& e) {
         std::cerr << "[LocalDatabase] Failed to decode existing database: " << e.what() << "\n";
+        try {
+            auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+            std::tm tm{};
+            gmtime_r(&now, &tm);
+            char stamp[32];
+            std::strftime(stamp, sizeof(stamp), "%Y%m%dT%H%M%SZ", &tm);
+            auto backup = filePath_.parent_path() /
+                          ("database.corrupted." + std::string(stamp) + ".json");
+            std::error_code ec;
+            int suffix = 1;
+            while (std::filesystem::exists(backup, ec)) {
+                backup = filePath_.parent_path() /
+                         ("database.corrupted." + std::string(stamp) + "-" +
+                          std::to_string(suffix++) + ".json");
+            }
+            std::filesystem::copy_file(filePath_, backup, std::filesystem::copy_options::none, ec);
+            if (!ec) {
+                std::cerr << "[LocalDatabase] Preserved corrupted database at " << backup.string() << "\n";
+            } else {
+                std::cerr << "[LocalDatabase] Could not preserve corrupted database: " << ec.message() << "\n";
+            }
+        } catch (...) {
+        }
         return makeBootstrapData();
     }
 }
@@ -219,7 +244,7 @@ void LocalDatabase::save(const DatabasePayload& payload) const {
     }
     FileLockGuard flockGuard(filePath_.parent_path() / ".database.lock");
     nlohmann::json j = payload;
-    atomicWriteFile(filePath_, j.dump(2), false);
+    atomicWriteFile(filePath_, j.dump(), false);
 }
 
 std::filesystem::path LocalDatabase::applyCalendarCancellationCleanup(

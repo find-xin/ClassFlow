@@ -1,16 +1,16 @@
-#include "app/AppState.h"
+#include "app/state/AppState.h"
 #include "core/CoreVersion.h"
 #include "core/engine/CalendarEventProjector.h"
 #include "core/storage/LocalDatabase.h"
 #include "core/utils/DateUtils.h"
-#include "mcp/MCPHandlers.h"
-#include "mcp/MCPServer.h"
-#include "platform/NotificationService.h"
-#include "platform/TintedIconProvider.h"
-#include "platform/TrayCompanionController.h"
-#include "platform/WallpaperCache.h"
-#include "platform/WaybarStatusFormatter.h"
-#include "platform/WidgetDataFormatter.h"
+#include "mcp/handlers/MCPHandlers.h"
+#include "mcp/transport/MCPServer.h"
+#include "platform/notifications/NotificationService.h"
+#include "platform/integrations/TintedIconProvider.h"
+#include "platform/tray/TrayCompanionController.h"
+#include "platform/wallpaper/WallpaperCache.h"
+#include "platform/integrations/WaybarStatusFormatter.h"
+#include "platform/integrations/WidgetDataFormatter.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -20,6 +20,12 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QLockFile>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
 #include <LayerShellQt/window.h>
 #include <QQuickWindow>
 #include <QTimer>
@@ -59,7 +65,7 @@ int runNotifyDaemon(int argc, char* argv[]) {
             occs.insert(occs.end(), evs.begin(), evs.end());
             notifications.rebuildSchedule(
                 payload.settings, occs, payload.calendarEvents,
-                payload.semesters, payload.exceptions, sem->timeZone);
+                payload.pomodoroTasks, payload.semesters, payload.exceptions, sem->timeZone);
         } catch (...) {
         }
     };
@@ -191,6 +197,51 @@ int main(int argc, char* argv[]) {
 
     QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
 
+    const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    const QString ipcPath = runtimeDir + QStringLiteral("/classflow-gui.sock");
+
+    QString startupOpenItem;
+    QString startupOpenTab;
+    const QStringList startupArgs = app.arguments();
+    for (int i = 1; i < startupArgs.size(); ++i) {
+        if (startupArgs[i] == QStringLiteral("--open-item") && i + 1 < startupArgs.size()) {
+            startupOpenItem = startupArgs[++i];
+        } else if (startupArgs[i] == QStringLiteral("--open-tab") && i + 1 < startupArgs.size()) {
+            startupOpenTab = startupArgs[++i];
+        }
+    }
+
+    // A second launch forwards its deep link to the running instance instead of
+    // dying silently behind the QLockFile.
+    {
+        QLocalSocket probe;
+        probe.connectToServer(ipcPath);
+        if (probe.waitForConnected(180)) {
+            QJsonObject request;
+            if (!startupOpenItem.isEmpty()) request["item"] = startupOpenItem;
+            if (!startupOpenTab.isEmpty()) request["tab"] = startupOpenTab;
+            probe.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
+            probe.flush();
+            probe.waitForBytesWritten(300);
+            probe.disconnectFromServer();
+            return 0;
+        }
+    }
+
+    QLockFile instanceLock(runtimeDir + QStringLiteral("/classflow-gui.lock"));
+    instanceLock.setStaleLockTime(0);
+    if (!instanceLock.tryLock(100)) {
+        std::cerr << "ClassFlow is already running.\n";
+        return 0;
+    }
+
+    QLocalServer ipcServer;
+    QLocalServer::removeServer(ipcPath);
+    if (!ipcServer.listen(ipcPath)) {
+        std::cerr << "ClassFlow IPC unavailable: "
+                  << ipcServer.errorString().toStdString() << "\n";
+    }
+
     classflow::WallpaperCache wallpaperCache;
     classflow::NotificationService notifications;
     classflow::TrayCompanionController tray;
@@ -199,6 +250,11 @@ int main(int argc, char* argv[]) {
     if (appState.payload().settings.enableMenuBarExtra) {
         tray.initializeIfAvailable();
         appState.refreshLiveSnapshots();
+    }
+    // Keep the app alive in the tray so focus completion and reminder HUDs
+    // continue to work after the main window is closed.
+    if (tray.isTrayActive()) {
+        app.setQuitOnLastWindowClosed(false);
     }
 
     QQmlApplicationEngine engine;
@@ -213,6 +269,50 @@ int main(int argc, char* argv[]) {
 
     QObject* rootObj = engine.rootObjects().first();
     auto* mainWin = qobject_cast<QQuickWindow*>(rootObj);
+
+    QObject::connect(&appState, &classflow::AppState::showMainWindowRequested, mainWin,
+                     [mainWin, &appState](const QString& tab) {
+                         if (!tab.isEmpty()) appState.updateSettings({{"selectedTab", tab}});
+                         if (mainWin) {
+                             mainWin->show();
+                             mainWin->raise();
+                             mainWin->requestActivate();
+                         }
+                     });
+    QObject::connect(&appState, &classflow::AppState::openReminderRequested, rootObj,
+                     [rootObj](const QVariantMap& plan) {
+                         QMetaObject::invokeMethod(rootObj, "openOccurrenceFromCompanion",
+                                                   Q_ARG(QVariant, QVariant::fromValue(plan)));
+                     });
+    QObject::connect(&ipcServer, &QLocalServer::newConnection, &appState, [&appState, &ipcServer]() {
+        while (auto* socket = ipcServer.nextPendingConnection()) {
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, [&appState, socket]() {
+                while (socket->canReadLine()) {
+                    const QByteArray line = socket->readLine().trimmed();
+                    const auto doc = QJsonDocument::fromJson(line);
+                    if (!doc.isObject()) continue;
+                    const auto obj = doc.object();
+                    const QString item = obj.value(QStringLiteral("item")).toString();
+                    const QString tab = obj.value(QStringLiteral("tab")).toString();
+                    if (!item.isEmpty()) {
+                        QMetaObject::invokeMethod(&appState, "openOccurrenceById",
+                                                  Q_ARG(QString, item));
+                    } else {
+                        if (!tab.isEmpty()) appState.updateSettings({{"selectedTab", tab}});
+                        emit appState.showMainWindowRequested(tab.isEmpty() ? QStringLiteral("timetable") : tab);
+                    }
+                }
+            });
+            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
+        }
+    });
+
+    if (!startupOpenItem.isEmpty()) {
+        QMetaObject::invokeMethod(&appState, "openOccurrenceById", Q_ARG(QString, startupOpenItem));
+    } else if (!startupOpenTab.isEmpty()) {
+        appState.updateSettings({{"selectedTab", startupOpenTab}});
+        emit appState.showMainWindowRequested(startupOpenTab);
+    }
 
     auto* companionWin = rootObj->findChild<QWindow*>(QStringLiteral("companionWindow"));
     if (companionWin) {
@@ -240,6 +340,45 @@ int main(int argc, char* argv[]) {
             }
         } else {
             companionWin->setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        }
+    }
+
+    if (auto* pillWin = rootObj->findChild<QWindow*>(QStringLiteral("focusPillWindow"))) {
+        if (QGuiApplication::platformName().contains(QStringLiteral("wayland"))) {
+            if (auto* layer = LayerShellQt::Window::get(pillWin)) {
+                layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop)
+                                   | LayerShellQt::Window::AnchorRight);
+                layer->setLayer(LayerShellQt::Window::LayerOverlay);
+                layer->setMargins(QMargins(0, 52, 18, 0));
+                layer->setExclusiveZone(-1);
+                layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+                layer->setScope(QStringLiteral("classflow-focus-pill"));
+            }
+        }
+    }
+
+    if (auto* reminderWin = rootObj->findChild<QWindow*>(QStringLiteral("reminderHudWindow"))) {
+        if (QGuiApplication::platformName().contains(QStringLiteral("wayland"))) {
+            if (auto* layer = LayerShellQt::Window::get(reminderWin)) {
+                layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop)
+                                   | LayerShellQt::Window::AnchorRight);
+                layer->setLayer(LayerShellQt::Window::LayerOverlay);
+                layer->setExclusiveZone(-1);
+                layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+                layer->setScope(QStringLiteral("classflow-reminder-hud"));
+                auto updateHudMargin = [&appState, layer]() {
+                    static int lastTop = -1;
+                    const int top = appState.focusPillVisible() ? 118 : 52;
+                    if (top == lastTop) return;
+                    lastTop = top;
+                    layer->setMargins(QMargins(0, top, 16, 0));
+                };
+                QObject::connect(&appState, &classflow::AppState::focusTick,
+                                 &appState, updateHudMargin);
+                QObject::connect(&appState, &classflow::AppState::settingsChanged,
+                                 &appState, updateHudMargin);
+                updateHudMargin();
+            }
         }
     }
 

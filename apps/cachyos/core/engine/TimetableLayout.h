@@ -43,7 +43,8 @@ public:
         const std::vector<SectionTime>& sections,
         double columnWidth,
         double periodHeight,
-        double periodSpacing = 4.0);
+        double periodSpacing = 4.0,
+        const std::string& selectedOccurrenceId = {});
 };
 
 } // namespace classflow

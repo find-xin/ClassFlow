@@ -60,7 +60,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Core Engine** | Swift 6 Package | 87 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影（含历史跳过与早退）、ICS 编解码、ZIP 备份包、共享 `URLSession` S3/WebDAV 协议与指纹增量 3-way 合并 |
 | **macOS Client** | SwiftUI + AppKit | 180 单元测试通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v1.2.0 build 51），小组件高度感知文字排版、课程冲突时仅提醒课程、零点/周一跨周翻转、WebDAV/Sync/ZIP 加固、全链路性能/功耗优化与 [48 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
-| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 38 + Headless 25 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 47 已合并至 `main`；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2749-迭代变更总览与-cachyos-双端对齐清单) |
+| **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 52 + Headless 34 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | Build 87 已合并至 `main`（本地安装包未发布）；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2749-迭代变更总览与-cachyos-双端对齐清单) |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
 | **ChatGPT 安全隧道** | Swift Native Subprocess | 进程与钥匙串测试通过 | `[VERIFIED]` | 管理 `tunnel-client` 进程，同时检查本地健康与云端控制平面，密钥存入 Keychain |
@@ -138,9 +138,9 @@ ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式�
 
 ## 5. 下载与安装
 
-### v1.2.0 最新修订（macOS 2026-12-14 build 51 / Android build 28 / CachyOS 2026-12-07 build 47）
+### v1.2.0 最新修订（macOS 2026-12-14 build 51 / Android build 28 / CachyOS 2026-12-15 build 87）
 
-macOS 客户端已升级至 **v1.2.0 build 51**（课程与日程冲突时，通知与页面统一为“课程优先”：冲突日程不再单独提醒，也不会出现在每日行程概览计数中；全天日程保留；Android build 28 同步同一规则）；同时包含 build 50 的小组件高度感知文字排版、footer 让位标题、WidgetKit `entry.date`、WebDAV 递归 MKCOL、SyncEngine 上传批次快照与 ZIP 边界加固。CachyOS / Arch Linux 仍为 **build 47**。完整变更与对比参见 [发布说明](RELEASE_NOTES_v1.2.0.md) 与 [双端对齐清单](docs/CACHYOS_MACOS_PARITY.md)。
+macOS 客户端已升级至 **v1.2.0 build 51**（课程与日程冲突时，通知与页面统一为“课程优先”：冲突日程不再单独提醒，也不会出现在每日行程概览计数中；全天日程保留；Android build 28 同步同一规则）；同时包含 build 50 的小组件高度感知文字排版、footer 让位标题、WidgetKit `entry.date`、WebDAV 递归 MKCOL、SyncEngine 上传批次快照与 ZIP 边界加固。CachyOS / Arch Linux 本地构建已追平至 **build 87**（安装包未发布），并补上小组件 14 天下周预载/跨午夜翻转与 WebDAV 真 HTTP 回环测试。完整变更与对比参见 [发布说明](RELEASE_NOTES_v1.2.0.md) 与 [双端对齐清单](docs/CACHYOS_MACOS_PARITY.md)。
 
 | 下载 | 版本与用途 |
 | --- | --- |
@@ -154,7 +154,7 @@ macOS 客户端已升级至 **v1.2.0 build 51**（课程与日程冲突时，通
 
 校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名，Android 预览包沿用已有开发签名。
 
-`[VERIFIED]` 核心引擎 87 项、macOS 180 项（Build 51 Release + 嵌入式 `ClassFlowWidgets.appex` Mach-O 校验与深度签名通过）、Android app 91 项 + adapter 2 项、30 工具 MCP 协议校验与 48 屏视觉导出通过；CachyOS build 47 已完成 CTest 与 `.pkg.tar.zst` 打包验证。`[UNVERIFIED]` macOS build 51 桌面小组件系统注册后的实机跨天交互、Android 真机通知送达、CachyOS 后续双端特性追平及手环硬件验收仍需真机复核。
+`[VERIFIED]` 核心引擎 87 项、macOS 180 项（Build 51 Release + 嵌入式 `ClassFlowWidgets.appex` Mach-O 校验与深度签名通过）、Android app 91 项 + adapter 2 项、30 工具 MCP 协议校验与 48 屏视觉导出通过；CachyOS build 87 已完成 GUI 52 + Headless 34 项 CTest 与 `.pkg.tar.zst` 打包验证。`[UNVERIFIED]` macOS build 51 桌面小组件系统注册后的实机跨天交互、Android 真机通知送达、CachyOS 后续双端特性追平及手环硬件验收仍需真机复核。
 
 ---
 

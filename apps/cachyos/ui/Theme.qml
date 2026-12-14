@@ -6,14 +6,16 @@ QtObject {
     id: theme
 
     property bool darkMode: false
+    property bool photoDark: false
 
     // Typography
     readonly property string fontFamily: "Inter"
     readonly property string monoFamily: "Noto Sans Mono"
 
-    // Brand / semantic accents
-    readonly property color accent: "#3B82F6"
-    readonly property color accentPressed: "#2F6FDD"
+    // Accent follows the desktop palette (KDE Plasma system accent).
+    property SystemPalette systemPalette: SystemPalette { colorGroup: SystemPalette.Active }
+    readonly property color accent: systemPalette.highlight
+    readonly property color accentPressed: Qt.darker(systemPalette.highlight, 1.18)
     readonly property color coralAccent: "#FF5A5F"
     readonly property color coralPressed: "#E84F54"
     readonly property color greenAccent: "#34C759"
@@ -27,6 +29,10 @@ QtObject {
     readonly property color textSecondary: darkMode ? "#A1A1AA" : "#6E6E73"
     readonly property color textTertiary: darkMode ? "#7C7C82" : "#8E8E93"
     readonly property color textOnDark: "#FFFFFF"
+    // Chrome text sits directly on a custom photo wallpaper, so it flips to
+    // light text when the sampled top third of the photo is dark.
+    readonly property color chromeText: photoDark ? "#F7F7FA" : textPrimary
+    readonly property color chromeTextSecondary: photoDark ? Qt.rgba(1, 1, 1, 0.78) : textSecondary
 
     // Surfaces
     readonly property color sheetBg: darkMode ? "#1A1C20" : "#FFFFFF"

@@ -170,7 +170,7 @@ Item {
     AppIcon {
         id: chevron
         visible: !root.showStepper
-        name: calendarPopup.opened ? "chevron-up" : "chevron-down"
+        name: (calendarLoader.item && calendarLoader.item.opened) ? "chevron-up" : "chevron-down"
         iconSize: 10
         color: Theme.textSecondary
         iconOpacity: 0.7
@@ -379,9 +379,9 @@ Item {
                             width: 28
                             height: 28
                             radius: 14
-                            color: modelData.selected ? Theme.coralAccent : "transparent"
+                            color: modelData.selected ? Theme.accent : "transparent"
                             border.width: modelData.today && !modelData.selected ? 1 : 0
-                            border.color: Theme.coralAccent
+                            border.color: Theme.accent
                         }
 
                         Text {
@@ -499,7 +499,7 @@ Item {
                             anchors.fill: parent
                             radius: 7
                             color: current
-                                   ? Theme.coralAccent
+                                   ? Theme.accent
                                    : (monthMouse.containsMouse
                                       ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.055))
                                       : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.025)))
@@ -549,7 +549,7 @@ Item {
                             anchors.fill: parent
                             radius: 7
                             color: current
-                                   ? Theme.coralAccent
+                                   ? Theme.accent
                                    : (yearMouse.containsMouse
                                       ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.055))
                                       : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.025)))

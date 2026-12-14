@@ -8,9 +8,9 @@
 
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `MainWindowView` 全宽画布 + 底部三标签 | `ui/MainWindow.qml` + `BottomTabBar.qml` | `[VERIFIED]` | 日程 / 课程 / 学习切换、快捷键、底部选中下划线一致 |
+| `MainWindowView` 全宽画布 + 底部三标签 | `ui/mainwindow/MainWindow.qml` + `BottomTabBar.qml` | `[VERIFIED]` | 日程 / 课程 / 学习切换、快捷键、底部选中下划线一致 |
 | 原生 macOS 交通灯 + 隐藏标题栏 | KDE/CachyOS 原生窗口装饰 | `[VERIFIED]` | 已移除自绘交通灯，关闭/最小化/最大化交给系统 |
-| `WakeUpHeaderView` 周标题、日期副标题、周/日分段、操作图标 | `ui/toolbar/MainToolbar.qml` | `[VERIFIED]` | 40px 左边距、周次/日期/学期、周次弹层、添加/导入/导出/快捷功能 |
+| `WakeUpHeaderView` 周标题、日期副标题、周/日分段、操作图标 | `ui/mainwindow/MainToolbar.qml` | `[VERIFIED]` | 40px 左边距、周次/日期/学期、周次弹层、添加/导入/导出/快捷功能 |
 | `WakeUpQuickGridPopover` 六宫格 | 同文件内 quickMenu | `[VERIFIED]` | 上课时间、课表设置、事项管理、课表外观、小组件、夜间模式 |
 | `WakeUpWeekPopoverView` 周次滑块、矩阵、学期卡片 | 同文件内 weekPopup | `[VERIFIED]` | 不透明粉蓝材质（避免 Wayland 无 blur 时透底）、顶部指示箭头、周滑块、5 列周次矩阵、当前周标记、大号学期方牌 |
 
@@ -19,7 +19,7 @@
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `TimetableGridView.expandedSections` 早/晚节次扩展 | `TimetableLayout::expandSections` + `AppState.effectiveSectionsModel` | `[VERIFIED]` | 早于首节、超出末节、晚于末节均自动扩展 |
-| 月份/星期/今日日期头部 | `ui/timetable/TimetableGridView.qml` | `[VERIFIED]` | 今日日期使用 24×24 圆角徽标；暗色模式自动使用珊瑚色，与 macOS `DayHeaderView` 一致 |
+| 月份/星期/今日日期头部 | `ui/mainwindow/TimetableGridView.qml` | `[VERIFIED]` | 今日日期使用 24×24 圆角徽标；暗色模式自动使用珊瑚色，与 macOS `DayHeaderView` 一致 |
 | `SectionAxisView` 节次轴 | 同文件 | `[VERIFIED]` | “早/晚”特殊节次、起止时间、可隐藏时间 |
 | Google Calendar 式重叠分栏 | `TimetableLayout::computeDayLayout` | `[VERIFIED]` | 真实时间区间决定分栏；相邻事件不再误拆成半宽 |
 | 课程优先隐藏重叠日程 | `TimetableLayout` / `MenuBarTimelinePolicy` | `[VERIFIED]` | 停课、非本周、删除后自动恢复日程 |
@@ -43,7 +43,7 @@
 
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `TodayAgendaTimelineView` 日期标题、周次翻页与胶囊 | `ui/agenda/TodayAgendaView.qml` | `[VERIFIED]` | 第 N 周、前后周、回到今日 |
+| `TodayAgendaTimelineView` 日期标题、周次翻页与胶囊 | `ui/mainwindow/TodayAgendaView.qml` | `[VERIFIED]` | 第 N 周、前后周、回到今日 |
 | 星期日期选择条 | 同文件 | `[VERIFIED]` | 7 日日期、选中/今日样式 |
 | Hero 卡（即将开始/进行中） | 同文件 | `[VERIFIED]` | 背景取事项色，查看详情、地点/教师/节次 |
 | 当日课程日程双栏 | 同文件 | `[VERIFIED]` | 时间、色条、日程/非本周标签、详情箭头 |
@@ -54,7 +54,7 @@
 
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `StudyFocusView` 子标签 | `ui/study/StudyFocusView.qml` | `[VERIFIED]` | 专注时钟 / 统计与热力图 |
+| `StudyFocusView` 子标签 | `ui/mainwindow/StudyFocusView.qml` | `[VERIFIED]` | 专注时钟 / 统计与热力图 |
 | 番茄钟 / 正向计时 | 同文件 + AppState FocusSession | `[VERIFIED]` | 模式切换改为独立分段点击区域；正向计时重启后可恢复 |
 | 目标待办、圆环、时长胶囊、报价、开始/暂停/结算/重置 | 同文件 | `[VERIFIED]` | 圆环 1Hz 仅在运行态刷新 |
 | 待办清单、过滤、关联课程、目标/番茄徽标 | 同文件 | `[VERIFIED]` | 行内开始/计时中/删除 |
@@ -89,19 +89,19 @@
 | `TimetableAppearanceSheet` 皮肤横向轮播 | `ui/settings/AppearanceDialog.qml` | `[VERIFIED]` | 默认/极光/星空/暖阳/薄荷/天空 |
 | 纯色背景、壁纸、表头颜色、网格线、周六日 | 同文件 | `[VERIFIED]` | 原生 ColorDialog + FileDialog |
 | 全部卡片参数滑杆/开关 | 同文件 | `[VERIFIED]` | 高度、圆角、透明度、字体、居中、边框等 |
-| `TimetableProfilesSheet` 预设列表 | `ui/settings/TimetableProfilesDialog.qml` | `[VERIFIED]` | 单选、新建、编辑、删除 |
+| `TimetableProfilesSheet` 预设列表 | `ui/sectiontime/TimetableProfilesDialog.qml` | `[VERIFIED]` | 单选、新建、编辑、删除 |
 | `TimetableProfileEditSheet` 逐节时间 | 同文件编辑弹层 + `SemesterSectionsDialog.qml` | `[VERIFIED]` | 520×480 独立弹层：上课时间设置标题、当前课表副标题、快捷模板、逐节开始/结束时间、红色删除、保存并应用；课表管理可直接编辑当前学期节次 |
 
 ## 9. 事项管理与编辑
 
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `UnifiedEntityManagerSheet` 三标签、搜索 | `ui/dialogs/EntityManagerDialog.qml` | `[VERIFIED]` | 课程/日程/待办、计数与空态 |
+| `UnifiedEntityManagerSheet` 三标签、搜索 | `ui/coursedetail/EntityManagerDialog.qml` | `[VERIFIED]` | 课程/日程/待办、计数与空态 |
 | 课程卡片、学分、教师、时段、教室 | 同文件 | `[VERIFIED]` | 自定义周次压缩为 `11-16周` |
 | 日程卡片、频率、日期范围、备注 | 同文件 | `[VERIFIED]` | 重复日程删除支持仅本次/以后/全部 |
 | 待办卡片、关联课程、目标、截止 | 同文件 | `[VERIFIED]` | 编辑/删除/完成 |
-| `CourseAddSheet` / `CourseEditSheet` 多时段 | `ui/dialogs/CourseEditDialog.qml` | `[VERIFIED]` | 500×600；FormRow plain 字段、全课程/仅临时调课双标签、多时段独立教师/教室/节次或具体时间、周次矩阵快捷操作、HSV 自定义取色面板 |
-| `ScheduleItemCreateSheet` 日程/待办双模式 | `ui/dialogs/ScheduleItemDialog.qml` | `[VERIFIED]` | 480×580；页头内嵌日程/待办分段、标题/颜色、macOS 风格日历弹层、按节次或具体时间、自定义星期/周次矩阵、重复终止、地点/备注图标字段、来源日历；专注页可直接打开「新建专注待办」 |
+| `CourseAddSheet` / `CourseEditSheet` 多时段 | `ui/coursedetail/CourseEditDialog.qml` | `[VERIFIED]` | 500×600；FormRow plain 字段、全课程/仅临时调课双标签、多时段独立教师/教室/节次或具体时间、周次矩阵快捷操作、HSV 自定义取色面板 |
+| `ScheduleItemCreateSheet` 日程/待办双模式 | `ui/coursedetail/ScheduleItemDialog.qml` | `[VERIFIED]` | 480×580；页头内嵌日程/待办分段、标题/颜色、macOS 风格日历弹层、按节次或具体时间、自定义星期/周次矩阵、重复终止、地点/备注图标字段、来源日历；专注页可直接打开「新建专注待办」 |
 | 待办编辑：关联课程、优先级、目标、周期、开始/截止 | 同文件 | `[VERIFIED]` | 时长快捷胶囊、开始/截止日历、自定义星期/周次、重复终止；关联课程同步 |
 | 导入预览与学期管理 | `ImportPreviewDialog.qml`、`SemesterManagerDialog.qml`、`SemesterCreateDialog.qml` | `[VERIFIED]` | 导入预览 480×460；课表管理 600×440（上课时间/编辑/删除）；新建课表 440×340；嵌套编辑 420×280 |
 
@@ -109,8 +109,8 @@
 
 | macOS 实现 | CachyOS 实现 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `CoursePopoverView` 详情、冲突、停课、专注、编辑、删除范围 | `ui/timetable/CoursePopover.qml` | `[VERIFIED]` | 330pt 事项色半透明材质 + 底部箭头、三级删除、恢复/停课/临时调课；停课与删除走 macOS 风格确认弹窗（`ConfirmDialog.qml`） |
-| `MenuBarCompanionView` 专注条/全天/已结束/进行中/下一项/稍后/底栏 | `ui/companion/TrayCompanionPopup.qml` | `[VERIFIED]` | 已结束/稍后抽屉滚动；进行中并发数、暂停、专注胶囊；空态横向卡片；底栏主按钮+添加/设置/退出 |
+| `CoursePopoverView` 详情、冲突、停课、专注、编辑、删除范围 | `ui/coursedetail/CoursePopover.qml` | `[VERIFIED]` | 330pt 事项色半透明材质 + 底部箭头、三级删除、恢复/停课/临时调课；停课与删除走 macOS 风格确认弹窗（`ConfirmDialog.qml`） |
+| `MenuBarCompanionView` 专注条/全天/已结束/进行中/下一项/稍后/底栏 | `ui/notifications/TrayCompanionPopup.qml` | `[VERIFIED]` | 已结束/稍后抽屉滚动；进行中并发数、暂停、专注胶囊；空态横向卡片；底栏主按钮+添加/设置/退出 |
 | 300px 紧凑弹窗 | 同文件 | `[VERIFIED]` | 宽度固定 300，动态高度上限 568；已结束/稍后抽屉内部滚动，未启用学习模块时隐藏专注入口；点击条目定位到主课表对应事项 |
 
 ## 11. 视觉材质与字体
@@ -140,18 +140,94 @@
 
 | 模块 | macOS Build 27–37 核心改动 | 对应 CachyOS 待同步文件 / 模块 |
 | :--- | :--- | :--- |
-| **1. 课前与日程通知升级** | 课前提前 + 准点二次提醒、全天日程指定时间触发、未单独配置的旧日程兜底 vs 显式静音、待办截止与早间每日摘要（课程+日程+待办）、10 项提示音试听与保存、修复开机前日期（`now < semester.startDate`）越界崩溃、通知排期迁移至 App 级生命周期与休眠唤醒/跨日恢复、`Info.plist` alert 样式 | `apps/cachyos/platform/NotificationService.{h,cpp}`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/core/engine/WeekCalculator.cpp`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
-| **2. 通知直达课表与悬浮提醒卡** | 非抢焦点磨砂悬浮提醒卡（支持“查看 / 推迟 5 分钟 / 关闭”首击直达与防重复去重）；点击系统通知或浮窗“查看”后统一路由至 **课程** Tab，自动切换对应教学周并紧邻该卡片弹出详情（即使日程与课程重叠也会在选中态保留展示用于锚定弹窗） | `apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/platform/NotificationService.cpp`、`apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/timetable/TimetableGridView.qml` |
-| **3. App 级专注与桌面/托盘联动** | 专注倒计时升级为 App 级生命周期（切页/关主窗后台自动结算、写记录并严格单次通知，彻底取消离线兜底防双响）；新增桌面悬浮迷你专注胶囊（记忆位置、`✕` 仅本次隐藏不改偏好）；记忆 `preferredFocusMode` / `preferredFocusMinutes`；正向计时暂停后保留「继续 / 结算 / 重置」；计时环与托盘伴侣内展示“已专注 / 剩余”双指标 | `apps/cachyos/core/models/FocusSession.h`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/study/StudyFocusView.qml`、`apps/cachyos/ui/companion/TrayCompanionPopup.qml`、`apps/cachyos/platform/WaybarStatusFormatter.cpp` |
-| **4. 性能、内存与耗电优化** | ① `AppState.save()` 域指纹去重（纯外观修改免重排通知/Widget/投影）+ App 运行期改为串行异步合并落盘（`CoalescingDatabaseWriter`，退场与云同步前 `flushPendingSaves()`）；② 新增纯整数 `FastISODate`（日程周投影 6×–10× 提速），全项目热路径 `DateFormatter` 静态缓存；③ 壁纸限幅 2048px、移除全窗 `.drawingGroup` 离屏纹理与 `GeometryReader`，切回预设/纯色时即时释放壁纸缓存，卡片移除每张阴影改轻量高光；④ 空闲自适应长间隔休眠（带 `tolerance`）、隐藏即停 1Hz 刷新 | `apps/cachyos/core/utils/DateUtils.{h,cpp}`、`apps/cachyos/core/engine/CalendarEventProjector.cpp`、`apps/cachyos/app/AppStateSyncIO.cpp`（已有异步落盘队列，可补齐投影层纯整数快路径与域指纹去重）、`apps/cachyos/platform/WallpaperCache.cpp`、`apps/cachyos/ui/components/WallpaperBackground.qml` |
-| **5. 课表日/周视图与日程顶栏统一** | 课表日视图与周视图彻底复用同一套顶部表头（`timetableHeaderRow` + `timetableDayHeaderCell`，同左轴双行月份与圆角日期徽章，删除日视图冗余 `<` `>`）；主工具栏移除 `<` `>` 步进按钮，保留「本周 / 今天」胶囊于分段右侧；日程页将「回到今日」与 7 日星期栏同置顶部右侧单行排版；详情 Popover 智能分边贴卡弹出 + `2pt` 选中描边；空待办按钮直开待办模式、日程/待办行悬停反馈 | `apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/timetable/CoursePopover.qml`、`apps/cachyos/ui/toolbar/MainToolbar.qml`、`apps/cachyos/ui/agenda/TodayAgendaView.qml` |
-| **6. 设计系统统一与冗余清理** | 新增 `ClassFlowDesignSystem.swift`（`ClassFlowDesign`、`.classFlowPill`、`.classFlowCard`、`.classFlowInnerRow`、`.classFlowFormCard`、`ClassFlowSheetHeader`、`ClassFlowFormHeader`）；底部悬浮磨砂胶囊导航栏；全主 Tab、弹窗表单、偏好设置与桌面小组件收敛至系统强调色替代局部硬编码 `#FF5A5F`；重做「关于」页动态读版本号；移除 4 个未引用的历史遗留视图并补齐触控板滑动复位与 `.contentShape` 热区 | `apps/cachyos/ui/Theme.qml`、`apps/cachyos/ui/components/*`、`apps/cachyos/ui/dialogs/*`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
-| **7. 数据安全与编辑保真** | `SyncEngine` 修复单双周/分教室时段被误合并并停止保存期破坏性合并；`LocalDatabase` 解码失败自动隔离备份（`database.corrupted.<ts>.json`）；修复待办重复规则丢失、编辑日程重置重复次数/非重复日程污染截止日期、单双周课程回显覆盖、删除重复日程/清空专注历史写墓碑防复活，以及 `WeekCalculator` 非法开学日防崩 | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/storage/LocalDatabase.cpp`、`apps/cachyos/ui/dialogs/CourseEditDialog.qml`、`apps/cachyos/ui/dialogs/ScheduleItemDialog.qml`、`apps/cachyos/ui/dialogs/EntityManagerDialog.qml` |
-| **8. 极低功耗与零冗余重绘（Build 38）** | ① `AppState` 窗口遮挡/隐藏监听并在不可见时停表 60s/1s `TimelineView` 且释放瞬态周缓存；② 禁用菜单栏倒计时即停 ticker（0 唤醒）、夜间/空闲休眠至 6 小时、滚动通知刷新放宽至 4 小时；③ 菜单栏弹窗关闭态零计时唤醒；④ `CoalescingDatabaseWriter.flushAsync()` 消除异步读盘竞态；⑤ `FocusLiveClockView` 与统计图三子视图/悬停局部隔离、`LazyVStack` 全量懒加载、`CourseCardView` `Equatable` 窄切片、去除通用卡片阴影；⑥ 修复专注模式切换未落盘与休息阶段挂钟对齐 | `apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/companion/TrayCompanionPopup.qml`、`apps/cachyos/ui/study/StudyFocusView.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml`、`apps/cachyos/ui/timetable/TimetableGridView.qml` |
-| **9. 单实例防重窗、Canvas 空槽、惰性页签与直浮胶囊（Build 39）** | ① 主场景改为单实例 `Window` + 禁用窗口恢复、Dock 重开单窗门禁、严格过滤已关闭僵尸窗并在主窗激活时回收重复窗，偏好设置统一走原生设置窗（非模态 sheet）防无法关闭；② 课表每列改用单 `Canvas` + 单 `.onContinuousHover` / 点按定位替代 84+ 独立空槽 Button/Popover；③ 主页三标签与设置六分类改为首次访问惰性创建 + 隐藏保活 `ZStack`（切换零卡顿且隐匿页零 `TimelineView` 唤醒）；④ 消除通知/日历设置双次 `usernoted` IPC 与冗余落盘，统计热力图改用 `FastISODate` 纯整数运算；⑤ 移除底部全宽占位条，直接将「日程 / 课程 / 学习」`.regularMaterial` 胶囊悬浮在内容底端（留出 72–76pt 滚动余量） | `apps/cachyos/ui/MainWindow.qml`、`apps/cachyos/ui/components/BottomTabBar.qml`、`apps/cachyos/app/AppState.{h,cpp}`、`apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/ui/settings/SettingsDialog.qml`、`apps/cachyos/ui/study/StudyStatsPanel.qml` |
-| **10. 关窗后台服务常驻、进一步降醒与完整视觉基准库（Build 40）** | ① `applicationShouldTerminateAfterLastWindowClosed -> false` 保障关闭主窗口后通知/浮窗/专注计时/悬浮胶囊/托盘/MCP/隧道与云同步全程后台保活；② 无头后台自动释放壁纸解码位图，隐藏菜单栏时有期限专注直接睡眠到完成时刻、正向计时零轮询，离开「学习」页停表 1Hz 专注圆环；③ 新增 `--export-showcase` 导出全 app 5 大类真实视觉截图与对照索引 (`docs/showcase/macos/README.md`) | `apps/cachyos/app/ClassFlowApplication` / `MainWindow.qml`（关窗最小化托盘与 `classflow-notify.service` 对齐）、`apps/cachyos/platform/WallpaperCache.cpp`、`apps/cachyos/ui/study/StudyFocusView.qml`、`docs/showcase/macos/README.md` |
+| **1. 课前与日程通知升级** | 课前提前 + 准点二次提醒、全天日程指定时间触发、未单独配置的旧日程兜底 vs 显式静音、待办截止与早间每日摘要（课程+日程+待办）、10 项提示音试听与保存、修复开机前日期（`now < semester.startDate`）越界崩溃、通知排期迁移至 App 级生命周期与休眠唤醒/跨日恢复、`Info.plist` alert 样式 | `apps/cachyos/platform/notifications/NotificationService.{h,cpp}`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/core/engine/WeekCalculator.cpp`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
+| **2. 通知直达课表与悬浮提醒卡** | 非抢焦点磨砂悬浮提醒卡（支持“查看 / 推迟 5 分钟 / 关闭”首击直达与防重复去重）；点击系统通知或浮窗“查看”后统一路由至 **课程** Tab，自动切换对应教学周并紧邻该卡片弹出详情（即使日程与课程重叠也会在选中态保留展示用于锚定弹窗） | `apps/cachyos/app/state/AppState.{h,cpp}`、`apps/cachyos/platform/notifications/NotificationService.cpp`、`apps/cachyos/ui/mainwindow/MainWindow.qml`、`apps/cachyos/ui/mainwindow/TimetableGridView.qml` |
+| **3. App 级专注与桌面/托盘联动** | 专注倒计时升级为 App 级生命周期（切页/关主窗后台自动结算、写记录并严格单次通知，彻底取消离线兜底防双响）；新增桌面悬浮迷你专注胶囊（记忆位置、`✕` 仅本次隐藏不改偏好）；记忆 `preferredFocusMode` / `preferredFocusMinutes`；正向计时暂停后保留「继续 / 结算 / 重置」；计时环与托盘伴侣内展示“已专注 / 剩余”双指标 | `apps/cachyos/core/models/FocusSession.h`、`apps/cachyos/core/models/AppSettings.h`、`apps/cachyos/app/state/AppState.{h,cpp}`、`apps/cachyos/ui/mainwindow/StudyFocusView.qml`、`apps/cachyos/ui/notifications/TrayCompanionPopup.qml`、`apps/cachyos/platform/integrations/WaybarStatusFormatter.cpp` |
+| **4. 性能、内存与耗电优化** | ① `AppState.save()` 域指纹去重（纯外观修改免重排通知/Widget/投影）+ App 运行期改为串行异步合并落盘（`CoalescingDatabaseWriter`，退场与云同步前 `flushPendingSaves()`）；② 新增纯整数 `FastISODate`（日程周投影 6×–10× 提速），全项目热路径 `DateFormatter` 静态缓存；③ 壁纸限幅 2048px、移除全窗 `.drawingGroup` 离屏纹理与 `GeometryReader`，切回预设/纯色时即时释放壁纸缓存，卡片移除每张阴影改轻量高光；④ 空闲自适应长间隔休眠（带 `tolerance`）、隐藏即停 1Hz 刷新 | `apps/cachyos/core/utils/DateUtils.{h,cpp}`、`apps/cachyos/core/engine/CalendarEventProjector.cpp`、`apps/cachyos/app/state/AppStateSyncIO.cpp`（已有异步落盘队列，可补齐投影层纯整数快路径与域指纹去重）、`apps/cachyos/platform/wallpaper/WallpaperCache.cpp`、`apps/cachyos/ui/components/WallpaperBackground.qml` |
+| **5. 课表日/周视图与日程顶栏统一** | 课表日视图与周视图彻底复用同一套顶部表头（`timetableHeaderRow` + `timetableDayHeaderCell`，同左轴双行月份与圆角日期徽章，删除日视图冗余 `<` `>`）；主工具栏移除 `<` `>` 步进按钮，保留「本周 / 今天」胶囊于分段右侧；日程页将「回到今日」与 7 日星期栏同置顶部右侧单行排版；详情 Popover 智能分边贴卡弹出 + `2pt` 选中描边；空待办按钮直开待办模式、日程/待办行悬停反馈 | `apps/cachyos/ui/mainwindow/TimetableGridView.qml`、`apps/cachyos/ui/coursedetail/CoursePopover.qml`、`apps/cachyos/ui/mainwindow/MainToolbar.qml`、`apps/cachyos/ui/mainwindow/TodayAgendaView.qml` |
+| **6. 设计系统统一与冗余清理** | 新增 `ClassFlowDesignSystem.swift`（`ClassFlowDesign`、`.classFlowPill`、`.classFlowCard`、`.classFlowInnerRow`、`.classFlowFormCard`、`ClassFlowSheetHeader`、`ClassFlowFormHeader`）；底部悬浮磨砂胶囊导航栏；全主 Tab、弹窗表单、偏好设置与桌面小组件收敛至系统强调色替代局部硬编码 `#FF5A5F`；重做「关于」页动态读版本号；移除 4 个未引用的历史遗留视图并补齐触控板滑动复位与 `.contentShape` 热区 | `apps/cachyos/ui/Theme.qml`、`apps/cachyos/ui/components/*`、`apps/cachyos/ui/coursedetail/*`、`apps/cachyos/ui/settings/SettingsDialog.qml` |
+| **7. 数据安全与编辑保真** | `SyncEngine` 修复单双周/分教室时段被误合并并停止保存期破坏性合并；`LocalDatabase` 解码失败自动隔离备份（`database.corrupted.<ts>.json`）；修复待办重复规则丢失、编辑日程重置重复次数/非重复日程污染截止日期、单双周课程回显覆盖、删除重复日程/清空专注历史写墓碑防复活，以及 `WeekCalculator` 非法开学日防崩 | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/storage/LocalDatabase.cpp`、`apps/cachyos/ui/coursedetail/CourseEditDialog.qml`、`apps/cachyos/ui/coursedetail/ScheduleItemDialog.qml`、`apps/cachyos/ui/coursedetail/EntityManagerDialog.qml` |
+| **8. 极低功耗与零冗余重绘（Build 38）** | ① `AppState` 窗口遮挡/隐藏监听并在不可见时停表 60s/1s `TimelineView` 且释放瞬态周缓存；② 禁用菜单栏倒计时即停 ticker（0 唤醒）、夜间/空闲休眠至 6 小时、滚动通知刷新放宽至 4 小时；③ 菜单栏弹窗关闭态零计时唤醒；④ `CoalescingDatabaseWriter.flushAsync()` 消除异步读盘竞态；⑤ `FocusLiveClockView` 与统计图三子视图/悬停局部隔离、`LazyVStack` 全量懒加载、`CourseCardView` `Equatable` 窄切片、去除通用卡片阴影；⑥ 修复专注模式切换未落盘与休息阶段挂钟对齐 | `apps/cachyos/app/state/AppState.{h,cpp}`、`apps/cachyos/ui/mainwindow/MainWindow.qml`、`apps/cachyos/ui/notifications/TrayCompanionPopup.qml`、`apps/cachyos/ui/mainwindow/StudyFocusView.qml`、`apps/cachyos/ui/mainwindow/StudyStatsPanel.qml`、`apps/cachyos/ui/mainwindow/TimetableGridView.qml` |
+| **9. 单实例防重窗、Canvas 空槽、惰性页签与直浮胶囊（Build 39）** | ① 主场景改为单实例 `Window` + 禁用窗口恢复、Dock 重开单窗门禁、严格过滤已关闭僵尸窗并在主窗激活时回收重复窗，偏好设置统一走原生设置窗（非模态 sheet）防无法关闭；② 课表每列改用单 `Canvas` + 单 `.onContinuousHover` / 点按定位替代 84+ 独立空槽 Button/Popover；③ 主页三标签与设置六分类改为首次访问惰性创建 + 隐藏保活 `ZStack`（切换零卡顿且隐匿页零 `TimelineView` 唤醒）；④ 消除通知/日历设置双次 `usernoted` IPC 与冗余落盘，统计热力图改用 `FastISODate` 纯整数运算；⑤ 移除底部全宽占位条，直接将「日程 / 课程 / 学习」`.regularMaterial` 胶囊悬浮在内容底端（留出 72–76pt 滚动余量） | `apps/cachyos/ui/mainwindow/MainWindow.qml`、`apps/cachyos/ui/components/BottomTabBar.qml`、`apps/cachyos/app/state/AppState.{h,cpp}`、`apps/cachyos/ui/mainwindow/TimetableGridView.qml`、`apps/cachyos/ui/settings/SettingsDialog.qml`、`apps/cachyos/ui/mainwindow/StudyStatsPanel.qml` |
+| **10. 关窗后台服务常驻、进一步降醒与完整视觉基准库（Build 40）** | ① `applicationShouldTerminateAfterLastWindowClosed -> false` 保障关闭主窗口后通知/浮窗/专注计时/悬浮胶囊/托盘/MCP/隧道与云同步全程后台保活；② 无头后台自动释放壁纸解码位图，隐藏菜单栏时有期限专注直接睡眠到完成时刻、正向计时零轮询，离开「学习」页停表 1Hz 专注圆环；③ 新增 `--export-showcase` 导出全 app 5 大类真实视觉截图与对照索引 (`docs/showcase/macos/README.md`) | `apps/cachyos/app/ClassFlowApplication` / `MainWindow.qml`（关窗最小化托盘与 `classflow-notify.service` 对齐）、`apps/cachyos/platform/wallpaper/WallpaperCache.cpp`、`apps/cachyos/ui/mainwindow/StudyFocusView.qml`、`docs/showcase/macos/README.md` |
 | **11. 桌面小组件全面重设计、日程样式统一与紧凑偏好设置（Build 41–46）** | ① 删除重复目录，桌面 `.appex` 与应用内预览统一由 `Sources/Widgets/` 单一真源编译，新增 ExtraLarge 巨幕周课表（智能双视图 / 仅课程 / 聚焦周表 3 模式 + `auto/fullDay` 轴）并与主窗“课程”顶栏一致；② 主窗与周小组件课程优先屏蔽同槽冲突日程，日程统一采用淡色背景+左侧 3pt 强调竖条；③ 偏好设置窗口收紧至与 CachyOS 对齐的 `530×530` 顶部居中胶囊分类栏，通用页恢复「显示学习 / 专注模块」开关并统一表单卡片，Widget 预览弹层扩至 `640×640` | `apps/cachyos/ui/settings/SettingsDialog.qml`、`apps/cachyos/ui/timetable/CourseCard.qml`、`apps/cachyos/packaging/plasmoids/org.classflow.ClassFlow/` |
 | **12. 深层次性能/能耗重构、深色对比度修复与工程模块化（Build 47）** | ① `CalendarEventRecurrence` 增加 `fromDay` 跳过非计数历史日程，`FastISODate`/`SharedFormatters` 全热路径缓存格式器，`CalendarAlertPlan`/`CourseNotificationPlan` 按周批量投影；② `MenuBarTimelinePolicy` 拆分为 `materializeDay` 天级缓存 + O(N) `partition`；③ 接入 `NSWorkspace` 关屏休眠门控与系统低电量自动同步降频，专注提醒改 `upsert`/`cancel` 定向快路径，壁纸 `24MB` 内存警告主动释放，`TunnelManager` 共享 `URLSession` + 60s 就绪探测 + 指数退避；④ 修复深色今日角标 `#E86C62`、浅色槽高亮对比度、深色非本周卡片文字及 `SettingsView` 深色窗背景；⑤ 拆分 `AppState+*.swift`、布局/统计/图库子模块，补充核心/菜单栏/专注快路径单测至 80+165 项、Showcase 扩至 48 屏并新增 [`MACOS_MAINTENANCE.md`](MACOS_MAINTENANCE.md) | `apps/cachyos/core/engine/CalendarEventProjector.cpp`、`apps/cachyos/app/AppState*.cpp`、`apps/cachyos/platform/WallpaperCache.cpp`、`docs/MACOS_MAINTENANCE.md` |
 | **13. 小组件深链滚动定位、跨周零点翻转与全链路性能/结构化（Build 48–49）** | ① `TimetableGridView` 启用 macOS 15 `.scrollPosition` + `TimetableScrollRequest`（含隐藏周末兜底），小组件点击晚间课程/日程自动滚动居中展示并贴卡弹窗；② `WidgetTimelinePayload` 预打包 `nextWeekNumber`/`nextWeekSchedule`，`upcomingTransitionDates` 恒定安排次日 `00:00` 刷新并由 `recomputeLivePayload` 在周日→周一零点离线晋升下周课表，主 App 接入 `handlePotentialDayRollover`；③ `S3/WebDAVStorageProvider` 共享 `URLSession`，`SyncEngine` 拆分为 3 模块 + 前缀序号跳过 + `lastPublishedStateFingerprint` 防空闲乒乓，取消 `AppState+CloudSync` 同步前主线程磁盘阻塞与 `LocalDatabase.sortedKeys`；④ 悬浮胶囊合并为单一 `store.isDisplayAwake` 门控 1Hz `TimelineView`，统计趋势图改 `Canvas`，菜单栏伴侣关闭态返回空视图；⑤ 抽出 `ScheduleRecurrenceSection`、`ScheduleEventFormView`/`TaskFormView`、`TodayAgendaSubviews`、`StudyFocusSubviews`、`MenuBarCompanionSubviews`、`UnifiedEntityRows` 与 `WeekScrubberSlider`/`SemesterCardStrip`，统一 `.windowBackgroundColor` 与高对比强调色（单测扩至 81+169 项） | `apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/ui/timetable/TimetableGridView.qml`、`apps/cachyos/packaging/plasmoids/org.classflow.ClassFlow/`、`apps/cachyos/ui/dialogs/*` |
 | **14. 小组件高度感知排版、潜藏 Bug 加固与模块拆分（Build 50）** | ① 周课表小组件移除 `height >= 44 ? 2 : 1` 硬编码行数，改由 `WidgetWeekLayoutEngine.gridCardTypography` 按卡片高度/列宽/类型/footer 预算动态输出 1–9 行标题与缩放系数；行数严格向下取整避免幽灵行，footer 挤占标题时优先标题（去掉 footer 能多显示标题行即隐藏 footer），Small 倒计时角标改 `N分后`；② WidgetKit 多条目时间线统一传 `entry.date`，视图不再直读 `Date()`；③ `WebDAVStorageProvider` 递归 MKCOL 建目录并消除 pathPrefix 双前缀，`SyncEngine` 上传批次快照保证上传期间新操作不丢失且不被误写进 `latestRevisionFile`，`ZipArchive` 补 EOCD/中央目录/本地头边界与 128MB 解压上限，`WeekCalculator` 去 force unwrap；④ 拆分 `WidgetModels`/`WidgetDataStore`/`WidgetWeekLayoutEngine`/`WidgetWeekGridView`，统计图拆为 `FocusTrendChartCard`/`SubjectDonutChartCard`/`FocusHeatmapCard`，课程表单抽出 `CourseFormComponents`（单测扩至 87+176 项） | `apps/cachyos/platform/WidgetDataFormatter.cpp`、`apps/cachyos/packaging/plasmoids/org.classflow.ClassFlow/contents/ui/main.qml`、`apps/cachyos/core/sync/WebDAVStorageProvider.cpp`、`apps/cachyos/core/sync/SyncEngine.cpp`、`apps/cachyos/core/io/ZipArchive.cpp` |
 | **15. 课程优先通知过滤（Build 51 / Android 28）** | ① 通知规划复用画布同一套时间/节次重叠规则：同一天与当前周课程重叠的定时日程不再生成日程提醒；全天、相邻、跨天与空闲时段日程保留；② 每日行程概览同步排除冲突日程；③ Android `ReminderPlan` 接入同一规则；macOS 测试 180 项、Android app 91 + adapter 2 项通过（CachyOS `NotificationService.cpp` 待追平） | `apps/cachyos/platform/NotificationService.cpp`、`apps/cachyos/platform/NotificationService.h`、`apps/cachyos/tests/test_m4_platform_ui.cpp` |
+
+### 13.1 CachyOS 对齐结果（2026-12-13）
+
+以下按第 13 节 10 个模块逐项记录 Linux 端落地状态。
+
+| 模块 | 状态 | CachyOS 落地与验证 |
+| :--- | :--- | :--- |
+| **1. 课前与日程通知升级** | `[VERIFIED]` 核心逻辑 / `[UNVERIFIED]` 系统提示音与 D-Bus 动作 | `NotificationPlanner` 增加上课准点二次提醒、日程默认兜底/显式静音、全天日程 08:30 锚点、待办截止提醒、课程+日程+待办统一早间摘要；新增 10 个提示音选项与试听，设置写入 `notificationSoundName`；通知预算为课程 36 / 日程 32 / 待办 12 / 摘要 7 / 总计 63。`WeekCalculator` 支持斜杠日期、空白和非法日期回落，`now < semester.startDate` 不再越界。D-Bus urgency、sound-name、默认点击和 snooze action 已接入，但不同通知服务器的实际按钮行为仍需实机验证。 |
+| **2. 通知直达与悬浮提醒卡（build 53 已按 16/17 参考图把关闭按钮校准为 22×22、卡片圆角 14、操作按钮 7px 圆角并隐藏专注完成倒计时）** | `[VERIFIED]` 排队/路由 / `[UNVERIFIED]` Wayland 首次点击 | 新增 `ReminderHudWindow.qml`：右上角非抢焦点卡片、最多 3 张、120 秒自动关闭、查看/稍后 5/10 分钟/知道了、按 `id+fireEpoch` 去重；HUD 开启时不再发送第二份 D-Bus 系统通知；HUD 位置会随专注胶囊显隐自动上移/下移；`targetTab/sourceId/eventDate/color` 用于直达路由；操作行使用 `RowLayout`，`知道了` 不再越出卡片，HUD 默认上移到 52px、专注胶囊可见时下移到 118px。`AppState::openReminderPlan()` 自动切 Tab、周次、星期并打开对应 Popover；选中的重叠日程不再被课程压制，并显示 2pt 强调描边。 |
+| **3. App 级专注与桌面/托盘联动** | `[VERIFIED]` 状态与生命周期 / `[UNVERIFIED]` Wayland 拖动持久化 | 专注计时仍在 `AppState`；有 SNI 托盘时关闭主窗不再退出应用，专注继续结算。新增 `FocusPillWindow.qml` 304×56 悬浮胶囊，显示剩余/正向、暂停、结算、本次隐藏、双指标 `focusDetailText`；托盘专注条同步展示“已专注 / 还剩”并提供暂停/结算。`preferredFocusMode`/`preferredFocusMinutes` 会持久化，Pomodoro 计数只统计番茄模式，停止不足 1 分钟不写记录但仍给出视觉反馈。Wayland 下胶囊通过 LayerShellQt 固定右上角，拖动位置记忆仍受合成器限制。 |
+| **4. 性能、内存与耗电** | `[VERIFIED]` 主要项 / `[PARTIAL]` 域指纹与整数投影 | 已有串行合并异步落盘；设置更新走 250ms 防抖快路径，外观修改不重建时间线；壁纸最长边从 4096 降到 2048，缓存从 4 张降到 2 张，并加入 active-path/generation 防止旧解码回填；切回预设/纯色会释放壁纸缓存；课程卡阴影改为轻量矢量层；数据库 JSON 改为紧凑输出；主窗隐藏后 UI 时钟从 30 秒降为 15 分钟。`CalendarEventProjector` 的纯整数批处理与完整域指纹仍是后续优化项。 |
+| **5. 日/周视图与日程顶栏统一** | `[VERIFIED]` | 课表日/周视图复用同一个 `headerRoot` 表头：日视图仍显示完整 7 天表头、选中日填充/今天描边、22×22 圆角日期徽章、统一 58px 高度、悬停反馈，删除日视图冗余左右箭头；顶部使用渐变过渡而非实色带；工具栏增加「本周/今天」tinted 胶囊并去掉旧步进；日程页「回到今日」移到 7 日星期栏左侧，标题按选中日期显示；Popover 根据卡片位置智能左右/上下贴卡并翻转箭头；选中卡片 2pt 描边；待办行增加悬停和点击编辑；触控板水平 WheelHandler 支持周切换/日切换并在 350ms 内复位。 |
+| **6. 设计系统统一与冗余清理** | `[VERIFIED]` 主视觉 / `[PARTIAL]` 完整 token 化 | `Theme.accent` 改为 `SystemPalette.highlight`，全界面 chrome 的 `#FF5A5F`/coral CTA 收敛到系统强调色；底部导航重做为居中悬浮磨砂胶囊；关于页版本读取 `appState.appVersion`；Linux 没有 macOS 那 4 个未引用 Swift 视图，QML 文件均有引用。后续可继续把剩余的圆角/间距/内行背景抽成统一 token。 |
+| **7. 数据安全与编辑保真** | `[VERIFIED]` 核心逻辑 | `SyncEngine` 合并条件加入教室、教师、自定义时间、周次交集校验，单双周/分教室不再误合并；`LocalDatabase` 解码失败自动写 `database.corrupted.<ts>.json` 并隔离；编辑日程时非重复日程不再写入 endDate/until/count，重复日程保留次数并清理冲突字段；课程编辑器按 odd/even/all 展开有效周次，周范围编辑保持 parity；删除完整重复日程清理关联例外；清空专注历史写 `pomodoroRecord` 墓碑；schedule 墓碑统一写 `schedule`；`WeekCalculator` 非法开学日不再崩溃；S3 key 前缀幂等化、旧 revision 按序列号跳过、单实例 `QLockFile` 门禁减少同步互相覆盖。 |
+| **8. 极低功耗与零冗余重绘** | `[PARTIAL]` | 主窗隐藏时 UI 时钟由 30 秒降为 15 分钟；壁纸 2048px/2 张缓存并带 generation 防回填；课表空槽已使用单列共享悬停层与 Loader；尚未实现 macOS 式窗口遮挡检测后停表、夜间 6 小时休眠和通知 4 小时滚动刷新。 |
+| **9. 单实例防重窗、Canvas 空槽、惰性页签与直浮胶囊** | `[PARTIAL]` | 主页三标签、设置分类和全部弹窗已懒加载；空槽菜单已 Loader 化；底部导航已改为居中悬浮胶囊；`main.cpp` 已用 `QLockFile` 阻止重复 GUI 实例写同一设备快照。空槽仍由 QML 网格交互而非单 Canvas 命中测试。 |
+| **10. 关窗后台服务常驻、进一步降醒与 48 屏视觉基准** | `[VERIFIED]` 常驻 / `[PARTIAL]` 降醒 | 有 SNI 托盘时 `setQuitOnLastWindowClosed(false)`，关主窗后专注/HUD/托盘/MCP/云同步继续运行；壁纸切回预设/纯色释放缓存。尚未实现隐藏时专注完成时刻睡眠和离开学习页停 1Hz；48 屏视觉基准已随本次 pull 引入 `docs/showcase/macos/`。 |
+
+验证：GUI CTest 47/47、headless CTest 30/30、`qmllint`、offscreen QML 加载、真实数据与桌面截图冒烟均通过。真实 S3/WebDAV 写入、跨设备冲突、Wayland HUD 首次点击/胶囊拖动持久化仍标记 `[UNVERIFIED]`。
+
+
+### 13.2 CachyOS build 54–60 逐屏与结构补充（2026-12-13）
+
+- 偏好设置改为**独立无边框窗口**（build 54 为 660×600，build 61 收紧到 530×530）（可拖动、Esc/完成关闭、屏幕居中），分类页保留灰底 + 白卡；新增 QML 冒烟测试覆盖 `open()` 与 `openCategory("sync")`。
+- 菜单栏伴侣 HUD 移除参考图没有的顶部箭头，专注横幅补上「暂停/继续、结算、隐藏浮窗」与 3px 进度条，下一项时间右对齐省略。
+- 外观、作息表、节次时间、作息编辑、事项管理、课程/日程/待办弹层完成字号、行高、分组卡与灰底统一。
+- 同步页分组恢复白色卡片层次；只读 `ValueField` 光标回到开头，MCP 服务器路径不再从中间截断。
+- 新增粘贴教务 JSON 导入（`PasteJsonDialog` + `AppState::stageImportText()`），导入预览按 macOS 41/42 参考重做为灰底白卡 + 合并导入卡 + 确认按钮。
+- build 58 移除 build 55 引入的全窗白色遮罩；build 59 进一步移除顶部/节次轴的灰色磨砂条，改为按壁纸顶部亮度自动切换白色/深色文字（`customWallpaperLuminance`），默认与深色照片壁纸都不再出现灰罩。
+- 偏好设置分类栏按用户要求保留 Linux 紧凑样式（48px、13pt、深色选中胶囊），不回退到 macOS 大号分类栏。
+- 学习页「悬浮计时」关闭时为灰色文字/图标 + 灰底，仅打开时使用蓝色。
+- CachyOS 代码结构已按 macOS 域重新划分，映射与新增功能落点见 `docs/CACHYOS_CODE_STRUCTURE.md`。
+- 2026-12-13 上游新增 macOS Build 41–47 与 ExtraLarge 小组件展示（48 屏）；CachyOS 已按 `docs/CACHYOS_CODE_STRUCTURE.md` 完成代码域划分，后续逐项吸收 Build 47 的性能/对比度改进。
+- 逐屏结论与本机截图见 `docs/CACHYOS_PARITY_AUDIT_2026-12-13.md` 与 `docs/showcase/cachyos-2026-12-13/`。
+
+
+### 13.3 macOS Build 41–47 / 48 屏对齐（build 61）
+
+- 偏好设置窗口 530×530，顶部标题 + 完成胶囊，分类栏保留 Linux/新 macOS 一致的紧凑深色选中胶囊；通用页分组标题与行高压缩，530×530 内完整显示。
+- 深色今日角标 `#E86C62`；浅色保持 `#1F1F1F`。
+- 日历事件卡改为浅色 0.16 / 深色 0.30 半透明背景 + 3pt 强调竖条，课程卡保持饱和色。
+- 课程编辑 500×600、日程/待办 480×580、粘贴 JSON 480×380、小组件 640×640；粘贴 JSON 采用 Build 47 的顶部说明 + 白色文本卡 + 左下粘贴/右下解析布局。
+- macOS Build 47 新增 ExtraLarge（XL）小组件与 46–48 屏参考；Linux 继续使用 Plasma 原生小组件，Widget 预览已包含 XL 选项，标记 `[PLATFORM]`。
+- 上游 `MACOS_MAINTENANCE.md`、`DESIGN_SYSTEM.md` 已合并；CachyOS 代码结构见 `docs/CACHYOS_CODE_STRUCTURE.md`。
+
+
+### 13.4 Plasma 小组件对齐（build 62）
+
+- 新增 `WidgetCard.qml` / `WidgetHeaderBar.qml` / `WidgetTodayList.qml` / `WidgetWeekGrid.qml`，Plasma widget 按 macOS Large（周条 + 今日列表）与 XL（今日列表 + 时间比例周网格）拆分。
+- `WidgetDataFormatter` 将当前周日历事件并入 `weekSchedule`/`today`，课程优先屏蔽同槽事件；今日卡支持「今日安排已结束」状态。
+- 轮询 15s→60s，Timer 只在完整 widget 显示时运行；移除未使用壁纸模糊 provider。
+
+
+### 13.5 macOS Build 48–49 / 四尺寸 Widget family（build 87）
+
+- macOS 注册 3 个 Widget kind，但呈现 4 个 family：Small = `NextClassWidgetView`，Medium = `TodayClassesWidgetView`，Large/XL = `WeekOverviewWidgetView`；Large smart = `smartLargeView`，XL smart = `smartExtraLargeView`，Large/XL focusedGrid = `proportionalGridView`。
+- Linux 默认 `widgetWeekDisplayMode` 为 `focusedGrid`；Large/XL 都渲染完整 7 日网格。当前桌面 Applet-103 为 656×432（2560×1440 高分屏；参考 648×308），横向槽使用完整时刻轴与起止时间。
+- WidgetCard 为不透明白色大圆角卡片；事件 = 淡色底 + 3pt 强调条 + 主题深色文字，课程 = 实色底 + 白/深色文字；Inter 字体随包提供，中文回退 Noto Sans CJK。
+- Medium/Small 保持 macOS 的日期柱 + 3 条今日卡 / 下一节卡片；今日列表按 `prioritizeTodayItems` 优先进行中与下一项，并显示「+ 后续还有 N 项」。
+- **真机验证**：`plasmawindowed` 载入真实 plasmoid，656×432 的 7 日全宽网格；时间窗口按当前时间在 08–16 / 12–20 / 16–24 间滑动。
+- **已补齐**：周日→周一零点无刷新翻转见 13.7；SyncEngine 三模块拆分、菜单栏关闭态空视图仍未移植。
+
+### 13.6 macOS Build 50–51 / CachyOS build 87（85–87 增量见 13.7）
+
+- **Widget 自适应排版（Build 50）**：QML 移植 `gridCardTypography` 的 1–9 行预算、footer 让位标题、短卡片 1 行与 `N分后` 角标；648×308 下长标题可完整换行，不再固定 2 行截断。
+- **课程优先通知（Build 51）**：新增 `core/engine/TimelineItemOverlap.h` 与 `CourseEventConflictResolver.h`；`buildCalendarAlerts` 与 `buildDailyBriefings` 过滤同日与当前周课程重叠的定时日程，全天日程保留；新增 CTest 49（含 129MB ZIP 拒绝）。
+- **同步/IO 加固（Build 50）**：`SyncEngine` 上传批次快照 + 失败回队列 + 仅发布已上传 sequence；`ZipArchive` 128MB 单条目上限；WebDAV 递归 MKCOL 与 pathPrefix 归一化保持。
+- **验证**：GUI CTest 49/49、headless 31/31；`1.2.0-84` 已安装并重启 plasmashell。build 85–87 的增量见 13.7。
+
+### 13.7 CachyOS build 85–87：小组件跨午夜翻转与 WebDAV 真链路
+
+- **14 天预测载荷**：`WidgetDataFormatter` 输出 `nextWeekNumber` / `nextWeekSchedule`，按当前学期过滤课程与事件（避免多学期串课），并复用 `CourseEventConflictResolver` 课程优先规则。
+- **跨午夜无刷新翻转**：`WidgetCard.qml` 移植 `recomputeLivePayload`；同周内按日期切换 `today` 与进行中/下一项，周日→周一提升下周数组并清空 nextWeek，离线超过 14 天清空过期数据。`main.qml` 本地午夜 Timer 只递增 `clockTick`，无需等待 60 秒轮询。
+- **视觉细节**：footer 阈值对齐 macOS（教室 ≥24pt、时间 ≥28pt、起止 ≥66pt）、课程 `deepShade`、课程 Bold / 日程 DemiBold、2.5pt 事件条、课程顶部高光与 0.5pt 描边；宽高比 ≥1.25 的横向 XL slot 使用完整时刻轴与起止时间。
+- **WebDAV 真 HTTP 回环**：`M2WebDAVTest.LiveHttpServerRecursiveMkcolAndPathPrefixRoundtrip` 在回环地址启动严格 WebDAV 服务器，验证 Basic Auth、409 → 递归 MKCOL（405 容错）→ PUT 重试、GET/HEAD/PROPFIND/DELETE 与嵌套 `pathPrefix`；第三方服务仍为 `[UNVERIFIED]`。
+- **自动化回归**：新增 `WidgetPayloadPreloadsNextWeekForLocalMidnightRollover` 与 `WidgetRolloverQmlTest`；GUI CTest **52/52**、headless **34/34**；`1.2.0-87` 已安装并重启 plasmashell。

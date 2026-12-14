@@ -20,12 +20,22 @@ Item {
     property var suggestions: []
     property bool suggestionsOpen: false
     property bool suggestionsAbove: false
-    property int fieldHeight: 30
-    property int fontSize: 13
+    property int fieldHeight: 34
+    property int fontSize: 14
 
     readonly property bool plain: variant === "plain"
 
     signal textEdited(string value)
+
+    onTextChanged: {
+        if (root.readOnly && input && !input.activeFocus) input.cursorPosition = 0
+    }
+    onReadOnlyChanged: {
+        if (root.readOnly && input && !input.activeFocus) input.cursorPosition = 0
+    }
+    Component.onCompleted: {
+        if (root.readOnly) input.cursorPosition = 0
+    }
 
     function selectAll() {
         input.forceActiveFocus()

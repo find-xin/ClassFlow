@@ -185,7 +185,13 @@ std::string S3StorageProvider::sanitizeKey(const std::string& key) const {
     std::string trimmed = key;
     while (!trimmed.empty() && trimmed.front() == '/') trimmed.erase(trimmed.begin());
     while (!trimmed.empty() && trimmed.back() == '/') trimmed.pop_back();
-    if (trimmed.rfind(config_.pathPrefix, 0) == 0) {
+    if (trimmed.empty()) return trimmed;
+    // config_.pathPrefix always has a trailing slash, while callers often
+    // pass the prefix itself without one (e.g. testConnection/listObjects).
+    // Compare against the normalized form to avoid nesting the prefix twice.
+    std::string prefix = config_.pathPrefix;
+    while (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
+    if (!prefix.empty() && trimmed.rfind(prefix, 0) == 0) {
         return trimmed;
     }
     return config_.pathPrefix + trimmed;

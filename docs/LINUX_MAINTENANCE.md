@@ -12,7 +12,7 @@
 | `apps/cachyos/ui` | Qt Quick/QML UI |
 | `apps/cachyos/ui/components` | Theme、FormRow、ValueField、DatePickerField、WeekMatrixPicker、WeekdayChipPicker 等基础组件 |
 | `apps/cachyos/ui/settings/SettingsSyncTab.qml` | 设置中心云同步标签（懒加载，包含 `SyncStatusCard.qml`） |
-| `apps/cachyos/ui/study/StudyStatsPanel.qml` | 学习专注统计与热力图面板（懒加载） |
+| `apps/cachyos/ui/mainwindow/StudyStatsPanel.qml` | 学习专注统计与热力图面板（懒加载） |
 | `apps/cachyos/packaging` | PKGBUILD、desktop、systemd、Plasma Applet |
 | `apps/cachyos/tests` | GoogleTest 单元/集成测试 |
 | `scripts/package_cachyos.sh` | 构建并打包 `.pkg.tar.zst` |
@@ -37,8 +37,8 @@ Linux 端最容易造成“窗口无响应”的三类操作：
 
 | 操作 | 位置 | 处理方式 |
 | :--- | :--- | :--- |
-| WebDAV / S3 网络请求 | `app/CloudSyncTasks.cpp` | 放到 `std::thread` 工作线程 |
-| KWallet / Secret Service 读取 | `app/CloudCredentialStore.cpp`、`SecretStore::readSecretAsync()` | 在 GUI 线程用 QtKeychain 异步 Job，不阻塞事件循环 |
+| WebDAV / S3 网络请求 | `app/cloud/CloudSyncTasks.cpp` | 放到 `std::thread` 工作线程 |
+| KWallet / Secret Service 读取 | `app/cloud/CloudCredentialStore.cpp`、`SecretStore::readSecretAsync()` | 在 GUI 线程用 QtKeychain 异步 Job，不阻塞事件循环 |
 | 大文件导入导出 | 目前仍在 UI 线程 | 后续如遇到大文件卡顿，优先拆到工作线程 |
 
 不要在工作线程里创建 QtKeychain Job。QtKeychain 的 `JobExecutor` 是主线程亲和的，实测在工作线程读取后再删除凭据会导致 `QObject::disconnect` 崩溃，表现为应用过一段时间突然退出/重启。
@@ -59,6 +59,8 @@ Linux 端最容易造成“窗口无响应”的三类操作：
 - 读取钥匙串 30 秒、连接测试 45 秒、完整同步 120 秒。
 - `syncWatchdogTimer_` 超时后会清空 `syncInProgress_`、取消凭据等待并显示错误，不会永远停在「云同步」。
 - 每次操作有 `syncGeneration_`；超时后迟到的旧结果会被丢弃，不会覆盖新一次同步。
+- S3 `pathPrefix` 比较要去掉尾部 `/` 再判断，避免 `listObjects(configPathPrefix)` 二次拼接；`SyncEngine` 按 revision 文件名的 6 位序列号跳过 `<= lastSeenSeq` 的旧对象，避免数千条历史 revision 拖垮同步。
+- GUI 用 `QLockFile` 限制单实例，防止两个 ClassFlow 同时写同一设备快照。
 
 MCP 邮箱注意：
 
@@ -155,27 +157,28 @@ apps/cachyos/packaging/plasmoids/org.classflow.ClassFlow/
 /usr/share/plasma/plasmoids/org.classflow.ClassFlow/
 ```
 
-更新后：
+更新后（本机已配置免密更新 wrapper，校验相邻 `.sha256` 后安装）：
 
 ```bash
-sudo pacman -U dist/classflow-1.2.0-<build>-x86_64.pkg.tar.zst
+sudo -n /usr/local/bin/classflow-update
 kquitapp6 plasmashell
-kstart plasmashell
+sleep 2
+nohup plasmashell >/tmp/plasmashell.log 2>&1 &
 ```
 
-然后移除旧小部件并重新添加。数据源：
+不需要移除并重新添加旧小部件；重启 plasmashell 后 Applet-103 会直接加载新 QML。数据源：
 
 ```bash
 classflow --widget-data
 ```
 
-小部件每 15 秒轮询一次，点击卡片打开主程序。S/M/L 布局按尺寸切换。
+`--widget-data` 同时输出当前周 `weekSchedule` 与下周 `nextWeekNumber` / `nextWeekSchedule`（共 14 天）；小部件每 60 秒轮询一次，并在本地午夜用预载数据直接跨日/跨周翻转。默认 7 日 `focusedGrid`，桌面 Applet 尺寸与时间窗会自动适配。
 
 常见错误：
 
 - `Invalid property assignment: int expected`：`PlasmaComponents.Label.font.pixelSize` 必须是整数，不要写 `10.5`。
 - `Cannot assign to non-existent property "toolTipSubText"`：应直接写在 `PlasmoidItem`，不要写 `Plasmoid.toolTipSubText`。
-- 小部件不更新：先确认 `classflow --widget-data` 输出已更新，等待 15 秒或重新添加小部件。
+- 小部件不更新：先确认 `classflow --widget-data` 输出已更新（含 `nextWeekSchedule`），等待最多 60 秒；若仍不更新重启 plasmashell。
 - 不要在小部件里依赖 `Qt.rect` 等 scripting API 不存在的类型。
 
 ## 7. 性能排查

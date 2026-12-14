@@ -1,0 +1,198 @@
+#include "core/io/ClassFlowBackup.h"
+#include "core/models/CalendarEvent.h"
+#include "core/models/Course.h"
+#include "core/models/DatabasePayload.h"
+#include "core/models/ScheduleException.h"
+#include "core/models/Semester.h"
+#include "core/models/SyncModels.h"
+#include "core/storage/LocalDatabase.h"
+
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <sstream>
+#include <sys/stat.h>
+
+namespace {
+
+std::string readFixture(const std::string& filename) {
+    std::filesystem::path p = std::filesystem::path(CLASSFLOW_FIXTURES_DIR) / filename;
+    std::ifstream ifs(p, std::ios::binary);
+    EXPECT_TRUE(ifs.is_open()) << "Failed to open fixture: " << p;
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return oss.str();
+}
+
+struct TempDir {
+    std::filesystem::path path;
+    explicit TempDir(const std::string& name) {
+        path = std::filesystem::temp_directory_path() / ("classflow_test_" + name + "_" + classflow::generateUuid());
+        std::filesystem::create_directories(path);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+} // namespace
+
+TEST(M1FixturesTest, DeserializesAllSixGoldenFixtures) {
+    // 1. sample_semester.json
+    auto sem = nlohmann::json::parse(readFixture("sample_semester.json")).get<classflow::Semester>();
+    EXPECT_EQ(sem.id, "e6740bfa-8935-4cb2-8e14-d035f2990a41");
+    EXPECT_EQ(sem.totalWeeks, 20);
+    EXPECT_EQ(sem.sections.size(), 12u);
+    EXPECT_TRUE(sem.isCurrent);
+
+    // 2. sample_course.json
+    auto course = nlohmann::json::parse(readFixture("sample_course.json")).get<classflow::Course>();
+    EXPECT_EQ(course.name, "高等数学 (上)");
+    EXPECT_EQ(course.schedules.size(), 2u);
+    EXPECT_EQ(course.schedules[0].weekPattern.type, classflow::WeekPattern::Type::All);
+
+    // 3. sample_exception.json
+    auto ex = nlohmann::json::parse(readFixture("sample_exception.json")).get<classflow::ScheduleException>();
+    EXPECT_EQ(ex.exceptionType, classflow::ScheduleException::ExceptionType::Reschedule);
+    EXPECT_EQ(ex.targetDayOfWeek, 6);
+    EXPECT_EQ(ex.targetStartSection, 5);
+
+    // 4. sample_backup.classflow.json
+    auto pkg = nlohmann::json::parse(readFixture("sample_backup.classflow.json")).get<classflow::ClassFlowPackage>();
+    EXPECT_EQ(pkg.manifest.formatVersion, 1);
+    EXPECT_EQ(pkg.semesters.size(), 1u);
+    EXPECT_EQ(pkg.courses.size(), 1u);
+    EXPECT_EQ(pkg.exceptions.size(), 1u);
+
+    // 5. sample_calendar_exclusions.json
+    auto ev = nlohmann::json::parse(readFixture("sample_calendar_exclusions.json")).get<classflow::CalendarEvent>();
+    ASSERT_EQ(ev.excludedDates.size(), 1u);
+    EXPECT_EQ(ev.excludedDates[0], "2026-11-03");
+    EXPECT_EQ(ev.frequency, "daily");
+    EXPECT_EQ(ev.endRepeatCount, 3);
+
+    // 6. sample_device_manifest.json
+    auto dm = nlohmann::json::parse(readFixture("sample_device_manifest.json")).get<classflow::DeviceSyncManifest>();
+    EXPECT_EQ(dm.deviceId, "dev_mac_7a9f4ce1");
+    EXPECT_EQ(dm.latestSequence, 42);
+    EXPECT_FALSE(dm.snapshotFile.has_value());
+}
+
+TEST(M1DatabaseTest, AtomicSaveAndRoundtripAll16Fields) {
+    TempDir tmp("db16");
+    classflow::LocalDatabase db(tmp.path / "database.json");
+
+    auto payload = classflow::LocalDatabase::makeBootstrapData();
+    classflow::PomodoroTask task;
+    task.title = "Review linear algebra";
+    task.totalFocusMinutes = 75;
+    payload.pomodoroTasks.push_back(task);
+
+    classflow::PomodoroRecord rec;
+    rec.taskTitle = "Review linear algebra";
+    rec.durationMinutes = 25;
+    payload.pomodoroRecords.push_back(rec);
+
+    classflow::CalendarEvent ev;
+    ev.title = "Seminar";
+    ev.startTime = "2026-09-10T14:00:00";
+    ev.endTime = "2026-09-10T15:00:00";
+    ev.excludedDates = {"2026-09-17", "2026-09-10", "2026-09-17"};
+    ev.normalizeExcludedDates();
+    payload.calendarEvents.push_back(ev);
+
+    payload.tombstones.push_back({"id-1", "course", 123456789});
+    payload.syncDeviceId = "dev_cachy_1";
+    payload.syncSequence = 7;
+    payload.syncPeerSequences = std::map<std::string, int>{{"peer_1", 3}};
+    payload.focusSession = classflow::FocusSession{};
+    payload.focusSession->title = "Deep Work";
+    payload.calendarImportReceipts = std::map<std::string, classflow::CalendarImportReceipt>{
+        {"batch_1", {"deadbeef", "{}"}}
+    };
+
+    db.save(payload);
+    auto loaded = db.loadForAutomation();
+    EXPECT_EQ(loaded.semesters.size(), 1u);
+    EXPECT_EQ(loaded.timetableProfiles.size(), 2u);
+    EXPECT_EQ(loaded.pomodoroTasks.size(), 1u);
+    EXPECT_EQ(loaded.pomodoroTasks[0].totalFocusMinutes, 75);
+    EXPECT_EQ(loaded.pomodoroRecords.size(), 1u);
+    ASSERT_EQ(loaded.calendarEvents.size(), 1u);
+    EXPECT_EQ(loaded.calendarEvents[0].excludedDates, (std::vector<std::string>{"2026-09-10", "2026-09-17"}));
+    EXPECT_EQ(loaded.syncDeviceId, "dev_cachy_1");
+    EXPECT_EQ(loaded.syncSequence, 7);
+    ASSERT_TRUE(loaded.syncPeerSequences.has_value());
+    EXPECT_EQ((*loaded.syncPeerSequences)["peer_1"], 3);
+    ASSERT_TRUE(loaded.focusSession.has_value());
+    EXPECT_EQ(loaded.focusSession->title, "Deep Work");
+    ASSERT_TRUE(loaded.calendarImportReceipts.has_value());
+    EXPECT_EQ((*loaded.calendarImportReceipts)["batch_1"].digest, "deadbeef");
+}
+
+TEST(M1DatabaseTest, FailClosedOnCorruptedJsonForAutomation) {
+    TempDir tmp("corrupt");
+    auto dbPath = tmp.path / "database.json";
+    {
+        std::ofstream ofs(dbPath);
+        ofs << "{ not valid json !!!";
+    }
+    classflow::LocalDatabase db(dbPath);
+    EXPECT_THROW((void)db.loadForAutomation(), std::exception);
+    EXPECT_THROW(db.validateForAutomation(), std::exception);
+    // Interactive load falls back gracefully and preserves the corrupted file.
+    auto fallback = db.load();
+    EXPECT_FALSE(fallback.semesters.empty());
+    bool foundBackup = false;
+    for (const auto& entry : std::filesystem::directory_iterator(tmp.path)) {
+        if (entry.path().filename().string().rfind("database.corrupted.", 0) == 0) {
+            foundBackup = true;
+            std::ifstream backup(entry.path());
+            std::stringstream buffer;
+            buffer << backup.rdbuf();
+            EXPECT_NE(buffer.str().find("not valid json"), std::string::npos);
+        }
+    }
+    EXPECT_TRUE(foundBackup);
+}
+
+TEST(M1DatabaseTest, LegacyCompletedMinutesAndUnknownExceptionTypePreserved) {
+    auto taskJson = nlohmann::json::parse(R"({
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "Legacy Task",
+        "completedMinutes": 45
+    })");
+    auto task = taskJson.get<classflow::PomodoroTask>();
+    EXPECT_EQ(task.totalFocusMinutes, 45);
+
+    auto exJson = nlohmann::json::parse(R"({
+        "id": "22222222-2222-4222-8222-222222222222",
+        "scheduleId": "33333333-3333-4333-8333-333333333333",
+        "originalDate": "2026-11-03",
+        "type": "FUTURE_TYPE"
+    })");
+    auto ex = exJson.get<classflow::ScheduleException>();
+    EXPECT_EQ(ex.unrecognizedType, "FUTURE_TYPE");
+    nlohmann::json reencoded = ex;
+    EXPECT_EQ(reencoded.get<classflow::ScheduleException>(), ex);
+}
+
+TEST(M1SettingsTest, CalendarReminderNullRoundTripsAndNewNotificationDefaults) {
+    classflow::AppSettings settings;
+    settings.calendarReminderMinutes = std::nullopt;
+    settings.notificationSoundName = "Purr";
+    settings.enableClassStartAlert = false;
+    settings.enableFloatingReminderHUD = false;
+    settings.preferredFocusMinutes = 45;
+    nlohmann::json j = settings;
+    ASSERT_TRUE(j.contains("calendarReminderMinutes"));
+    EXPECT_TRUE(j["calendarReminderMinutes"].is_null());
+    auto restored = j.get<classflow::AppSettings>();
+    EXPECT_FALSE(restored.calendarReminderMinutes.has_value());
+    EXPECT_EQ(restored.notificationSoundName, "Purr");
+    EXPECT_FALSE(restored.enableClassStartAlert);
+    EXPECT_FALSE(restored.enableFloatingReminderHUD);
+    EXPECT_EQ(restored.preferredFocusMinutes, 45);
+}

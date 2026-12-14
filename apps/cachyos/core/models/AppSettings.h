@@ -51,9 +51,25 @@ struct AppSettings {
 
     bool enableClassAlerts = true;
     int classAlertMinutes = 15;
+    bool enableClassStartAlert = true;
+    bool enableCalendarAlerts = true;
+    int defaultCalendarAlertMinutes = 15;
+    int allDayAlertHour = 8;
+    int allDayAlertMinute = 30;
+    bool enableTaskDueAlerts = true;
+    int taskAlertMinutes = 30;
     bool enableDailyBriefing = true;
     int dailyBriefingHour = 7;
     int dailyBriefingMinute = 30;
+    std::string notificationSoundName = "Glass";
+    bool enableTimeSensitiveAlerts = true;
+    bool enableFloatingReminderHUD = true;
+    bool showMenuBarCountdown = true;
+    std::string widgetWeekDisplayMode = "focusedGrid"; // smart | coursesOnly | focusedGrid
+    std::string widgetWeekTimeRangeMode = "auto"; // auto | fullDay
+    bool enableFloatingFocusPill = true;
+    std::string preferredFocusMode = "pomodoro";
+    int preferredFocusMinutes = 25;
 
     bool syncOnStartup = false;
     std::string autoSyncInterval = "off";
@@ -99,14 +115,34 @@ inline void to_json(nlohmann::json& j, const AppSettings& s) {
         {"calendarIncludeNotes", s.calendarIncludeNotes},
         {"enableClassAlerts", s.enableClassAlerts},
         {"classAlertMinutes", s.classAlertMinutes},
+        {"enableClassStartAlert", s.enableClassStartAlert},
+        {"enableCalendarAlerts", s.enableCalendarAlerts},
+        {"defaultCalendarAlertMinutes", s.defaultCalendarAlertMinutes},
+        {"allDayAlertHour", s.allDayAlertHour},
+        {"allDayAlertMinute", s.allDayAlertMinute},
+        {"enableTaskDueAlerts", s.enableTaskDueAlerts},
+        {"taskAlertMinutes", s.taskAlertMinutes},
         {"enableDailyBriefing", s.enableDailyBriefing},
         {"dailyBriefingHour", s.dailyBriefingHour},
         {"dailyBriefingMinute", s.dailyBriefingMinute},
+        {"notificationSoundName", s.notificationSoundName},
+        {"enableTimeSensitiveAlerts", s.enableTimeSensitiveAlerts},
+        {"enableFloatingReminderHUD", s.enableFloatingReminderHUD},
+        {"showMenuBarCountdown", s.showMenuBarCountdown},
+        {"widgetWeekDisplayMode", s.widgetWeekDisplayMode},
+        {"widgetWeekTimeRangeMode", s.widgetWeekTimeRangeMode},
+        {"enableFloatingFocusPill", s.enableFloatingFocusPill},
+        {"preferredFocusMode", s.preferredFocusMode},
+        {"preferredFocusMinutes", s.preferredFocusMinutes},
         {"syncOnStartup", s.syncOnStartup},
         {"autoSyncInterval", s.autoSyncInterval},
     };
     json_util::putOpt(j, "customBackgroundPath", s.customBackgroundPath);
-    json_util::putOpt(j, "calendarReminderMinutes", s.calendarReminderMinutes);
+    if (s.calendarReminderMinutes.has_value()) {
+        j["calendarReminderMinutes"] = *s.calendarReminderMinutes;
+    } else {
+        j["calendarReminderMinutes"] = nullptr;
+    }
     json_util::putOpt(j, "lastCalendarSyncTime", s.lastCalendarSyncTime);
 }
 
@@ -160,9 +196,25 @@ inline void from_json(const nlohmann::json& j, AppSettings& s) {
 
     s.enableClassAlerts = json_util::getBool(j, "enableClassAlerts", true);
     s.classAlertMinutes = json_util::getInt(j, "classAlertMinutes", 15);
+    s.enableClassStartAlert = json_util::getBool(j, "enableClassStartAlert", true);
+    s.enableCalendarAlerts = json_util::getBool(j, "enableCalendarAlerts", true);
+    s.defaultCalendarAlertMinutes = json_util::getInt(j, "defaultCalendarAlertMinutes", 15);
+    s.allDayAlertHour = json_util::getInt(j, "allDayAlertHour", 8);
+    s.allDayAlertMinute = json_util::getInt(j, "allDayAlertMinute", 30);
+    s.enableTaskDueAlerts = json_util::getBool(j, "enableTaskDueAlerts", true);
+    s.taskAlertMinutes = json_util::getInt(j, "taskAlertMinutes", 30);
     s.enableDailyBriefing = json_util::getBool(j, "enableDailyBriefing", true);
     s.dailyBriefingHour = json_util::getInt(j, "dailyBriefingHour", 7);
     s.dailyBriefingMinute = json_util::getInt(j, "dailyBriefingMinute", 30);
+    s.notificationSoundName = json_util::getString(j, "notificationSoundName", "Glass");
+    s.enableTimeSensitiveAlerts = json_util::getBool(j, "enableTimeSensitiveAlerts", true);
+    s.enableFloatingReminderHUD = json_util::getBool(j, "enableFloatingReminderHUD", true);
+    s.showMenuBarCountdown = json_util::getBool(j, "showMenuBarCountdown", true);
+    s.widgetWeekDisplayMode = json_util::getString(j, "widgetWeekDisplayMode", "focusedGrid");
+    s.widgetWeekTimeRangeMode = json_util::getString(j, "widgetWeekTimeRangeMode", "auto");
+    s.enableFloatingFocusPill = json_util::getBool(j, "enableFloatingFocusPill", true);
+    s.preferredFocusMode = json_util::getString(j, "preferredFocusMode", "pomodoro");
+    s.preferredFocusMinutes = json_util::getInt(j, "preferredFocusMinutes", 25);
 
     s.syncOnStartup = json_util::getBool(j, "syncOnStartup", false);
     s.autoSyncInterval = json_util::getString(j, "autoSyncInterval", "off");

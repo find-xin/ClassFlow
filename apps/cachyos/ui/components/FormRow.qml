@@ -8,8 +8,8 @@ Item {
 
     property string label: ""
     property string hint: ""
-    property int labelWidth: 78
-    property int rowHeight: hint.length > 0 ? 56 : 46
+    property int labelWidth: 86
+    property int rowHeight: hint.length > 0 ? 62 : 54
     property bool showSeparator: true
     property int leftMargin: 0
     property int rightMargin: 0
@@ -27,7 +27,7 @@ Item {
         width: root.labelWidth
         text: root.label
         font.family: Theme.fontFamily
-        font.pixelSize: 14
+        font.pixelSize: 15
         font.weight: Font.Medium
         color: Theme.textPrimary
         elide: Text.ElideRight
@@ -40,7 +40,7 @@ Item {
         anchors.topMargin: 1
         text: root.hint
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: 12
         color: Theme.textSecondary
     }
 

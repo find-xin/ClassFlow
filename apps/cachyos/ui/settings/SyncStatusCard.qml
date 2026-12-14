@@ -36,11 +36,14 @@ Rectangle {
             }
 
             Text {
-                Layout.maximumWidth: 220
+                Layout.fillWidth: true
+                Layout.maximumWidth: 320
                 text: appState.syncStatusText
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 color: root.failed ? Theme.redAccent : Theme.tealAccent
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
             }
 

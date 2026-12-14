@@ -19,6 +19,35 @@ Dialog {
     property var settings: appState.settingsMap
     signal chooseWallpaperFile()
 
+    function resetAppearanceDefaults() {
+        appState.updateSettings({
+            wallpaperPreset: "default",
+            customBackgroundPath: "",
+            usePureColorBackground: false,
+            headerColorHex: "#1F1F1F",
+            showGridGuideLines: false,
+            showSectionTimeInAxis: true,
+            showSaturday: true,
+            showSunday: true,
+            cardTextColorMode: "auto",
+            cardBorderColorMode: "none",
+            gridHeight: 64,
+            cardCornerRadius: 6,
+            cardOpacity: 0.88,
+            nonCurrentWeekOpacityRatio: 0.5,
+            cardFontSize: 13,
+            showTimeInCard: false,
+            showLocationInCard: true,
+            showAtPrefixForRoom: true,
+            showTeacherInCard: true,
+            showNotesInCard: false,
+            cardTextHorizontalCenter: false,
+            cardTextVerticalCenter: false,
+            cardUseDottedBorder: false,
+            cardTextBlendCardColor: false
+        })
+    }
+
     readonly property var presets: [
         { id: "default", name: "默认设置", colors: ["#EEF2F6", "#E5E9F0", "#F2F5F9"] },
         { id: "aurora", name: "极光", colors: ["#1A2238", "#283C63", "#1B998B"] },
@@ -51,15 +80,22 @@ Dialog {
             // Header
             Item {
                 width: parent.width
-                height: 52
+                height: 56
 
-                GhostIconButton {
+                Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 12
+                    anchors.leftMargin: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    iconName: "chevron-left"
-                    iconSize: 18
-                    onClicked: dlg.close()
+                    text: "恢复默认"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 13
+                    color: Theme.textSecondary
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -6
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: dlg.resetAppearanceDefaults()
+                    }
                 }
 
                 Text {
@@ -100,8 +136,11 @@ Dialog {
             ScrollView {
                 id: scroll
                 width: parent.width
-                height: parent.height - 52
+                height: parent.height - 56
                 clip: true
+                background: Rectangle {
+                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
+                }
                 contentWidth: availableWidth
                 contentHeight: appearanceColumn.implicitHeight + 40
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -254,7 +293,7 @@ Dialog {
                                 width: parent.width
                                 height: interfaceGroup.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: interfaceGroup
@@ -269,7 +308,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -300,7 +339,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -320,7 +359,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -331,7 +370,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -342,7 +381,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -353,7 +392,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -364,7 +403,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -396,7 +435,7 @@ Dialog {
                                 width: parent.width
                                 height: cardGroup.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: cardGroup
@@ -420,7 +459,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -440,7 +479,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -470,7 +509,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -499,7 +538,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -528,7 +567,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -557,7 +596,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -586,7 +625,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -597,7 +636,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -608,7 +647,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -619,7 +658,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -630,7 +669,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -641,7 +680,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -652,7 +691,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -663,7 +702,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -674,7 +713,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
@@ -685,7 +724,7 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width

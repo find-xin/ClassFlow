@@ -5,12 +5,26 @@
 ClassFlow is a high-quality, open-source, native cross-platform timetable and calendar application built for macOS and Android.
 
 ### Core Tenets
-1. **Native First**: Native Swift/SwiftUI/AppKit on macOS; Kotlin/Jetpack Compose on Android. No generic WebViews or cross-platform web wrappers for primary UI.
+1. **Native First**: Native Swift/SwiftUI/AppKit on macOS; Kotlin/Jetpack Compose on Android; native Qt 6 / QML on CachyOS/Arch Linux. No generic WebViews or cross-platform web wrappers for primary UI.
 2. **Local First & Offline First**: Local database (SQLite/Room) is the single source of truth for immediate interaction. Network is asynchronous and additive.
 3. **Bring Your Own Cloud (BYOC)**: Zero mandatory official SaaS accounts. Storage providers (e.g., Qiniu Kodo, WebDAV, S3) are configured by the user.
 4. **Clean Domain Separation**: Courses and Schedules are strictly differentiated from generic Calendar Events (`CalendarEvent`). Unified queries project into `TimelineItem` / `Occurrence` models.
 5. **Privacy & Security First**: Cloud credentials (AK/SK) must never be logged, synced, or stored in plaintext. Use macOS Keychain and Android KeyStore / EncryptedSharedPreferences.
 6. **No Fake Implementations**: Never stub or simulate unverified hardware or OS features (such as Xiaomi Super Island) with unauthorized hacks like floating overlays. If an API is unverified or requires closed platform permissions, explicitly mark it `[UNVERIFIED]` or `[BLOCKED]`.
+
+### CachyOS (Qt 6 / QML) Code Organization
+
+The CachyOS client mirrors the macOS domain layout so both platforms can be maintained together:
+
+- `app/state/` — AppState aggregate (models, mutations, sync I/O)
+- `app/cloud/` — cloud credential and sync task services
+- `core/{engine,io,models,storage,sync,utils}/` — platform-independent engine
+- `platform/{notifications,secrets,wallpaper,integrations,tray}/` — Linux services
+- `mcp/{transport,schemas,handlers}/` — MCP transport, tool schemas, domain-split handlers
+- `ui/{components,mainwindow,coursedetail,sectiontime,notifications,settings,widgets}/` — QML views
+- `tests/{core,sync,integrations,ui}/` — domain tests
+
+Full mapping and rules: `docs/CACHYOS_CODE_STRUCTURE.md`. When adding a feature, place it in the matching domain on both platforms; when moving QML files, update `apps/cachyos/CMakeLists.txt` `QML_FILES` at the same time.
 
 ---
 

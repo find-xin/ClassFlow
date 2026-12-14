@@ -29,6 +29,57 @@ bool containsIdCI(const std::set<std::string>& lowerSet, const std::string& id) 
     return lowerSet.count(toLowerAscii(id)) > 0;
 }
 
+std::string normalizedScheduleMeta(const std::optional<std::string>& value) {
+    return value ? toLowerAscii(trimAscii(*value)) : std::string();
+}
+
+std::set<int> expandedScheduleWeeks(const WeekPattern& pattern) {
+    int maxWeek = std::max(1, pattern.endWeek);
+    if (pattern.customWeeks.has_value()) {
+        for (int week : *pattern.customWeeks) maxWeek = std::max(maxWeek, week);
+    }
+    maxWeek = std::min(60, maxWeek);
+    std::set<int> weeks;
+    for (int week = 1; week <= maxWeek; ++week) {
+        if (pattern.isActive(week, maxWeek)) weeks.insert(week);
+    }
+    return weeks;
+}
+
+bool schedulesCanMerge(const CourseSchedule& a, const CourseSchedule& b) {
+    if (a.dayOfWeek != b.dayOfWeek) return false;
+    if (std::max(a.startSection, b.startSection) > std::min(a.endSection, b.endSection)) return false;
+    if (normalizedScheduleMeta(a.classroom) != normalizedScheduleMeta(b.classroom)) return false;
+    if (normalizedScheduleMeta(a.teacher) != normalizedScheduleMeta(b.teacher)) return false;
+    if (normalizedScheduleMeta(a.customStartTime) != normalizedScheduleMeta(b.customStartTime)) return false;
+    if (normalizedScheduleMeta(a.customEndTime) != normalizedScheduleMeta(b.customEndTime)) return false;
+    const auto weeksA = expandedScheduleWeeks(a.weekPattern);
+    const auto weeksB = expandedScheduleWeeks(b.weekPattern);
+    for (int week : weeksB) {
+        if (weeksA.count(week) > 0) return true;
+    }
+    return false;
+}
+
+std::optional<int> revisionSequenceFromKey(const std::string& key) {
+    const auto slash = key.find_last_of('/');
+    const std::string name = slash == std::string::npos ? key : key.substr(slash + 1);
+    if (name.size() < 6) return std::nullopt;
+    int sequence = 0;
+    for (size_t i = 0; i < 6; ++i) {
+        if (name[i] < '0' || name[i] > '9') return std::nullopt;
+        sequence = sequence * 10 + (name[i] - '0');
+    }
+    return sequence;
+}
+
+std::set<int> mergedScheduleWeeks(const CourseSchedule& a, const CourseSchedule& b) {
+    auto weeks = expandedScheduleWeeks(a.weekPattern);
+    const auto other = expandedScheduleWeeks(b.weekPattern);
+    weeks.insert(other.begin(), other.end());
+    return weeks;
+}
+
 std::vector<SectionTime> syncStandardSections() {
     return {
         {1, "08:30", "09:15"},
@@ -187,24 +238,37 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
     // 2. Upload pending operations
     std::string latestRevFile = "revisions/latest.json";
     size_t uploadedThisRound = 0;
+    int publishedSequence = localSequence_;
     if (!pendingOperations_.empty()) {
-        for (const auto& op : pendingOperations_) {
-            std::string revName = formatRevisionFileName(op.sequence, op.opId);
-            std::string revPath = "devices/" + deviceId_ + "/revisions/" + revName;
-            storage.writeObject(revPath, nlohmann::json(op).dump(2));
-            ++summary.uploadedOperationsCount;
-            ++uploadedThisRound;
-        }
-        const auto& latestOp = pendingOperations_.back();
-        latestRevFile = "revisions/" + formatRevisionFileName(latestOp.sequence, latestOp.opId);
+        // Snapshot the upload batch before touching the network/storage. Any
+        // operation queued while this batch is uploading stays pending and is
+        // never advertised as part of the published revision.
+        const auto batch = pendingOperations_;
         pendingOperations_.clear();
+        try {
+            for (const auto& op : batch) {
+                std::string revName = formatRevisionFileName(op.sequence, op.opId);
+                std::string revPath = "devices/" + deviceId_ + "/revisions/" + revName;
+                storage.writeObject(revPath, nlohmann::json(op).dump(2));
+                ++summary.uploadedOperationsCount;
+                ++uploadedThisRound;
+            }
+            const auto& latestOp = batch.back();
+            latestRevFile = "revisions/" + formatRevisionFileName(latestOp.sequence, latestOp.opId);
+            publishedSequence = latestOp.sequence;
+        } catch (...) {
+            // Keep the batch (and anything queued meanwhile) for the next retry.
+            pendingOperations_.insert(pendingOperations_.begin(), batch.begin(), batch.end());
+            throw;
+        }
     } else {
         ++localSequence_;
+        publishedSequence = localSequence_;
     }
 
     std::string snapshotFile = "snapshots/snapshot.json";
-    if (uploadedThisRound > 100 || (localSequence_ > 0 && localSequence_ % 100 == 0)) {
-        snapshotFile = "snapshots/snapshot_seq" + std::to_string(localSequence_) + ".json";
+    if (uploadedThisRound > 100 || (publishedSequence > 0 && publishedSequence % 100 == 0)) {
+        snapshotFile = "snapshots/snapshot_seq" + std::to_string(publishedSequence) + ".json";
     }
 
     tombstones = garbageCollectTombstones(tombstones);
@@ -216,14 +280,14 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         manifest.deviceName = deviceName_;
         manifest.clientVersion = "1.2.0";
         manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
-        manifest.latestSequence = localSequence_;
+        manifest.latestSequence = publishedSequence;
         manifest.latestRevisionFile = latestRevFile;
         manifest.snapshotFile = targetSnapFile;
         storage.writeObject("devices/" + deviceId_ + "/device_manifest.json", nlohmann::json(manifest).dump(2));
 
         DeviceSnapshot snapshot;
         snapshot.deviceId = deviceId_;
-        snapshot.sequence = localSequence_;
+        snapshot.sequence = publishedSequence;
         snapshot.courses = courses;
         snapshot.exceptions = exceptions;
         snapshot.semesters = semesters;
@@ -277,6 +341,10 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
                               return a.key < b.key;
                           });
                 for (const auto& obj : revObjects) {
+                    if (auto sequence = revisionSequenceFromKey(obj.key);
+                        sequence.has_value() && *sequence <= lastSeenSeq) {
+                        continue;
+                    }
                     try {
                         auto revData = storage.readObject(obj.key);
                         auto peerOp = nlohmann::json::parse(revData).get<SyncOperation>();
@@ -595,8 +663,7 @@ void SyncEngine::applyPeerSnapshot(
         for (const auto& s : peerSchedules) {
             if (containsIdCI(tombstoneIds, s.id)) continue;
             auto overlapIt = std::find_if(targetSchedules.begin(), targetSchedules.end(), [&](const CourseSchedule& existing) {
-                return existing.dayOfWeek == s.dayOfWeek &&
-                       std::max(existing.startSection, s.startSection) <= std::min(existing.endSection, s.endSection);
+                return schedulesCanMerge(existing, s);
             });
             if (overlapIt != targetSchedules.end()) {
                 overlapIt->startSection = std::min(overlapIt->startSection, s.startSection);
@@ -604,13 +671,12 @@ void SyncEngine::applyPeerSnapshot(
                 if (!overlapIt->classroom || overlapIt->classroom->empty()) {
                     overlapIt->classroom = s.classroom;
                 }
-                if (overlapIt->weekPattern.customWeeks && s.weekPattern.customWeeks) {
-                    std::set<int> w(overlapIt->weekPattern.customWeeks->begin(), overlapIt->weekPattern.customWeeks->end());
-                    w.insert(s.weekPattern.customWeeks->begin(), s.weekPattern.customWeeks->end());
-                    overlapIt->weekPattern.customWeeks = std::vector<int>(w.begin(), w.end());
-                } else if (s.weekPattern.customWeeks) {
-                    overlapIt->weekPattern.customWeeks = s.weekPattern.customWeeks;
+                if (!overlapIt->teacher || overlapIt->teacher->empty()) {
+                    overlapIt->teacher = s.teacher;
                 }
+                const auto merged = mergedScheduleWeeks(*overlapIt, s);
+                overlapIt->weekPattern = WeekPattern::custom(
+                    std::vector<int>(merged.begin(), merged.end()));
             } else if (knownIds.count(toLowerAscii(s.id)) == 0) {
                 targetSchedules.push_back(s);
                 knownIds.insert(toLowerAscii(s.id));
@@ -945,22 +1011,18 @@ std::vector<CourseSchedule> SyncEngine::consolidateSchedules(const std::vector<C
             size_t j = i + 1;
             while (j < dayScheds.size()) {
                 const auto& cand = dayScheds[j];
-                if (std::max(current.startSection, cand.startSection) <= std::min(current.endSection, cand.endSection)) {
-                    std::set<int> mergedWeeks;
-                    if (current.weekPattern.customWeeks) {
-                        mergedWeeks.insert(current.weekPattern.customWeeks->begin(), current.weekPattern.customWeeks->end());
-                    }
-                    if (cand.weekPattern.customWeeks) {
-                        mergedWeeks.insert(cand.weekPattern.customWeeks->begin(), cand.weekPattern.customWeeks->end());
-                    }
+                if (schedulesCanMerge(current, cand)) {
+                    const auto mergedWeeks = mergedScheduleWeeks(current, cand);
                     current.startSection = std::min(current.startSection, cand.startSection);
                     current.endSection = std::max(current.endSection, cand.endSection);
                     if (!current.classroom || current.classroom->empty()) {
                         current.classroom = cand.classroom;
                     }
-                    if (!mergedWeeks.empty()) {
-                        current.weekPattern.customWeeks = std::vector<int>(mergedWeeks.begin(), mergedWeeks.end());
+                    if (!current.teacher || current.teacher->empty()) {
+                        current.teacher = cand.teacher;
                     }
+                    current.weekPattern = WeekPattern::custom(
+                        std::vector<int>(mergedWeeks.begin(), mergedWeeks.end()));
                     dayScheds.erase(dayScheds.begin() + static_cast<ptrdiff_t>(j));
                     dayScheds[i] = current;
                     mergedAny = true;

@@ -1,20 +1,23 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import ClassFlow
 
-/// Preferences sheet, 1:1 mirroring the macOS SettingsView typography and
+/// Preferences window, mirroring the macOS SettingsView typography and
 /// grouping while wiring the CachyOS core engine and D-Bus integrations.
-Dialog {
+Window {
     id: dlg
 
-    width: 620
-    height: 550
-    modal: true
-    padding: 0
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    anchors.centerIn: Overlay.overlay
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.16) }
+    width: 530
+    height: 530
+    visible: false
+    color: "transparent"
+    flags: Qt.Dialog | Qt.FramelessWindowHint
+    modality: Qt.NonModal
+    title: "ClassFlow 偏好设置"
+    x: Math.round((Screen.width - width) / 2)
+    y: Math.round((Screen.height - height) / 2)
 
     property string selectedCategory: "general"
     property var settings: appState.settingsMap
@@ -30,11 +33,24 @@ Dialog {
     readonly property int recordCount: appState.focusAnalytics.totalPomodoros || 0
     readonly property bool notifAvailable: appState.notificationsDaemonAvailable
 
-    onOpened: {
+    function open() {
+        visible = true
+        raise()
+        requestActivate()
+    }
+
+    onVisibleChanged: {
+        if (!visible) return
         appState.refreshNotificationsAvailability()
         if (selectedCategory === "sync" && syncLoader.item) {
             syncLoader.item.loadSyncForm()
         }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        onActivated: dlg.visible = false
     }
     onSelectedCategoryChanged: {
         if (selectedCategory === "ai") aiLoaded = true
@@ -51,11 +67,10 @@ Dialog {
         open()
     }
 
-    background: SheetBackground {}
+    SheetBackground { anchors.fill: parent }
 
-    contentItem: Item {
-        implicitWidth: dlg.width
-        implicitHeight: dlg.height
+    Item {
+        anchors.fill: parent
 
         Column {
             anchors.fill: parent
@@ -64,7 +79,13 @@ Dialog {
             // Header
             Item {
                 width: parent.width
-                height: 52
+                height: 56
+
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    onPressed: dlg.startSystemMove()
+                }
 
                 Text {
                     anchors.left: parent.left
@@ -72,7 +93,7 @@ Dialog {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "偏好设置"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 16
+                    font.pixelSize: 20
                     font.weight: Font.Bold
                     color: Theme.textPrimary
                 }
@@ -82,11 +103,11 @@ Dialog {
                     anchors.rightMargin: 20
                     anchors.verticalCenter: parent.verticalCenter
                     text: "完成"
-                    variant: "coral"
-                    fontSize: 13
-                    horizontalPadding: 14
-                    verticalPadding: 5
-                    onClicked: dlg.close()
+                    variant: "primary"
+                    fontSize: 15
+                    horizontalPadding: 16
+                    verticalPadding: 6
+                    onClicked: dlg.visible = false
                 }
 
                 Rectangle {
@@ -110,7 +131,7 @@ Dialog {
                     Repeater {
                         model: [
                             { id: "general", label: "通用", icon: "settings" },
-                            { id: "ai", label: "AI / MCP", icon: "sparkles" },
+                            { id: "ai", label: "AI / ChatGPT", icon: "sparkles" },
                             { id: "calendar", label: "日历", icon: "calendar-days" },
                             { id: "notifications", label: "通知", icon: "bell" },
                             { id: "sync", label: "云同步", icon: "cloud-upload" },
@@ -144,25 +165,28 @@ Dialog {
             ScrollView {
                 id: contentScroll
                 width: parent.width
-                height: parent.height - 100
+                height: parent.height - 104
                 clip: true
+                background: Rectangle {
+                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
+                }
                 contentWidth: availableWidth
-                contentHeight: contentColumn.implicitHeight + 40
+                contentHeight: contentColumn.implicitHeight + 44
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
                     implicitWidth: contentScroll.availableWidth
-                    implicitHeight: contentColumn.implicitHeight + 40
+                    implicitHeight: contentColumn.implicitHeight + 44
                     width: contentScroll.availableWidth
-                    height: contentColumn.implicitHeight + 40
+                    height: contentColumn.implicitHeight + 44
 
                     Column {
                         id: contentColumn
                         x: 20
-                        y: 18
+                        y: 14
                         width: parent.width - 40
-                        spacing: 16
+                        spacing: 14
 
                         // ================= General =================
                         Column {
@@ -173,9 +197,9 @@ Dialog {
                             Text {
                                 text: "外观与显示"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                             }
 
@@ -183,7 +207,7 @@ Dialog {
                                 width: parent.width
                                 height: generalAppearanceColumn.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: generalAppearanceColumn
@@ -191,9 +215,10 @@ Dialog {
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
-                                        title: "主题色彩"
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "主题外观"
+                                        rowHeight: 46
 
                                         SegmentedControl {
                                             options: ["跟随系统", "浅色模式", "深色模式"]
@@ -210,28 +235,30 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
-                                        title: "系统托盘伴侣常驻"
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "菜单栏常驻图标"
                                         subtitle: "通过 StatusNotifierItem 在一日内快速查看进行中与下一项"
+                                        rowHeight: 52
                                         ToggleSwitch {
                                             checked: !!settings.enableMenuBarExtra
                                             onToggled: appState.updateSettings({ enableMenuBarExtra: checked })
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "显示学习 / 专注模块"
                                         subtitle: "在底部标签中显示「学习」，并启用课程卡片一键专注"
+                                        rowHeight: 52
                                         ToggleSwitch {
                                             checked: settings.enableStudyModule !== false
                                             onToggled: appState.updateSettings({ enableStudyModule: checked })
@@ -243,9 +270,9 @@ Dialog {
                             Text {
                                 text: "快速定制"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -254,7 +281,7 @@ Dialog {
                                 width: parent.width
                                 height: quickColumn.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: quickColumn
@@ -271,7 +298,7 @@ Dialog {
                                             spacing: 8
                                             AppIcon { name: "paintbrush"; iconSize: 15; color: Theme.textPrimary }
                                             Text {
-                                                text: "课表外观与壁纸皮肤深度设置"
+                                                text: "课表外观与壁纸"
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: 14
                                                 color: Theme.textPrimary
@@ -292,13 +319,13 @@ Dialog {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                dlg.close()
+                                                dlg.visible = false
                                                 dlg.openAppearance()
                                             }
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     Item {
                                         width: parent.width
@@ -311,7 +338,7 @@ Dialog {
                                             spacing: 8
                                             AppIcon { name: "clock"; iconSize: 15; color: Theme.textPrimary }
                                             Text {
-                                                text: "作息时间表设置 (节次时长与联动)"
+                                                text: "作息时间表"
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: 14
                                                 color: Theme.textPrimary
@@ -332,7 +359,7 @@ Dialog {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                dlg.close()
+                                                dlg.visible = false
                                                 dlg.openProfiles()
                                             }
                                         }
@@ -341,11 +368,11 @@ Dialog {
                             }
 
                             Text {
-                                text: "数据与历史管理"
+                                text: "数据管理"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -354,14 +381,15 @@ Dialog {
                                 width: parent.width
                                 height: 64
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 SettingRow {
                                     anchors.fill: parent
-                                    leftPadding: 16
-                                    rightPadding: 16
-                                    title: "专注成果历史记录"
-                                    subtitle: "当前已累计记录 " + dlg.recordCount + " 条专注成果"
+                                    leftPadding: 18
+                                    rightPadding: 18
+                                    title: "专注记录"
+                                    subtitle: "已记录 " + dlg.recordCount + " 条"
+                                    rowHeight: 52
 
                                     PillButton {
                                         text: "清空历史"
@@ -388,9 +416,9 @@ Dialog {
                             Text {
                                 text: "本地 MCP 服务"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                             }
 
@@ -398,7 +426,7 @@ Dialog {
                                 width: parent.width
                                 height: aiGroupColumn.implicitHeight + 20
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: aiGroupColumn
@@ -498,9 +526,9 @@ Dialog {
                             Text {
                                 text: "Waybar / Hyprpanel 状态模块"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -509,7 +537,7 @@ Dialog {
                                 width: parent.width
                                 height: 128
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 ScrollView {
                                     anchors.fill: parent
@@ -542,9 +570,9 @@ Dialog {
                             Text {
                                 text: "重复日程取消记录维护"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                             }
 
@@ -552,7 +580,7 @@ Dialog {
                                 width: parent.width
                                 height: calendarGroup.implicitHeight + 32
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: calendarGroup
@@ -626,9 +654,9 @@ Dialog {
                             Text {
                                 text: "日历设置"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -637,7 +665,7 @@ Dialog {
                                 width: parent.width
                                 height: calendarSettings.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: calendarSettings
@@ -645,8 +673,8 @@ Dialog {
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "系统日历名称"
                                         ValueField {
                                             width: 220
@@ -657,12 +685,12 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "日程默认提前提醒"
                                         NumberStepper {
                                             value: settings.calendarReminderMinutes !== undefined
@@ -693,9 +721,9 @@ Dialog {
                             Text {
                                 text: "系统通知权限"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                             }
 
@@ -703,12 +731,12 @@ Dialog {
                                 width: parent.width
                                 height: 54
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 SettingRow {
                                     anchors.fill: parent
-                                    leftPadding: 16
-                                    rightPadding: 16
+                                    leftPadding: 18
+                                    rightPadding: 18
                                     title: "通知状态"
                                     Row {
                                         spacing: 6
@@ -731,11 +759,125 @@ Dialog {
                             }
 
                             Text {
+                                text: "提醒方式与提示音"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                color: Theme.textPrimary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: notifyStyleColumn.implicitHeight
+                                radius: 12
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+
+                                Column {
+                                    id: notifyStyleColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "桌面悬浮提醒卡片"
+                                        subtitle: "通知触发时在屏幕右上角显示可操作提醒卡"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableFloatingReminderHUD
+                                            onToggled: appState.updateSettings({ enableFloatingReminderHUD: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "高优先级时效性通知"
+                                        subtitle: "使用 urgency=2 提示桌面环境优先展示"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableTimeSensitiveAlerts
+                                            onToggled: appState.updateSettings({ enableTimeSensitiveAlerts: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "菜单栏实时倒计时"
+                                        subtitle: "在托盘标题中显示下一项/专注剩余时间"
+                                        ToggleSwitch {
+                                            checked: settings.showMenuBarCountdown !== false
+                                            onToggled: appState.updateSettings({ showMenuBarCountdown: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "专注时显示桌面悬浮胶囊"
+                                        subtitle: "切页或最小化主窗口后仍显示剩余时间"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableFloatingFocusPill
+                                            onToggled: appState.updateSettings({ enableFloatingFocusPill: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "提示音"
+                                        subtitle: "系统无对应音效时使用 freedesktop 近似音"
+                                        Row {
+                                            spacing: 6
+                                            SelectField {
+                                                width: 220
+                                                fontSize: 12
+                                                options: appState.notificationSoundOptions()
+                                                currentIndex: {
+                                                    var opts = appState.notificationSoundOptions()
+                                                    var current = settings.notificationSoundName || "Glass"
+                                                    for (var i = 0; i < opts.length; ++i) {
+                                                        if (opts[i].value === current) return i
+                                                    }
+                                                    return 0
+                                                }
+                                                onActivated: function(index) {
+                                                    var opts = appState.notificationSoundOptions()
+                                                    if (index < 0 || index >= opts.length) return
+                                                    appState.updateSettings({ notificationSoundName: opts[index].value })
+                                                    appState.playNotificationSound(opts[index].value)
+                                                }
+                                            }
+                                            PillButton {
+                                                text: "试听"
+                                                variant: "material"
+                                                fontSize: 11
+                                                onClicked: appState.playNotificationSound(settings.notificationSoundName || "Glass")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
                                 text: "即将上课提醒"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -744,7 +886,7 @@ Dialog {
                                 width: parent.width
                                 height: notifyReminderColumn.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: notifyReminderColumn
@@ -752,8 +894,8 @@ Dialog {
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "开启上课前提醒"
                                         ToggleSwitch {
                                             checked: !!settings.enableClassAlerts
@@ -761,12 +903,12 @@ Dialog {
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "提前提醒时间"
                                         NumberStepper {
                                             value: settings.classAlertMinutes || 15
@@ -779,15 +921,150 @@ Dialog {
                                             }
                                         }
                                     }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "上课准点二次提醒"
+                                        subtitle: "在课程开始时再提醒一次"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableClassStartAlert
+                                            onToggled: appState.updateSettings({ enableClassStartAlert: checked })
+                                        }
+                                    }
                                 }
                             }
 
                             Text {
-                                text: "每日课表早间摘要"
+                                text: "日程与待办提醒"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
+                                leftPadding: 2
+                                topPadding: 4
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: eventTaskNotifyColumn.implicitHeight
+                                radius: 12
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+
+                                Column {
+                                    id: eventTaskNotifyColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "日程提醒"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableCalendarAlerts
+                                            onToggled: appState.updateSettings({ enableCalendarAlerts: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "默认提前时间"
+                                        NumberStepper {
+                                            value: settings.defaultCalendarAlertMinutes !== undefined ? settings.defaultCalendarAlertMinutes : 15
+                                            from: 0
+                                            to: 1440
+                                            stepSize: 5
+                                            suffix: " 分钟"
+                                            onValueModified: function(value) {
+                                                appState.updateSettings({ defaultCalendarAlertMinutes: value })
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "全天日程提醒时间"
+                                        Row {
+                                            spacing: 6
+                                            NumberStepper {
+                                                value: settings.allDayAlertHour !== undefined ? settings.allDayAlertHour : 8
+                                                from: 0
+                                                to: 23
+                                                suffix: " 点"
+                                                onValueModified: function(value) {
+                                                    appState.updateSettings({ allDayAlertHour: value })
+                                                }
+                                            }
+                                            Text {
+                                                text: ":"
+                                                font.family: Theme.monoFamily
+                                                color: Theme.textSecondary
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            NumberStepper {
+                                                value: settings.allDayAlertMinute !== undefined ? settings.allDayAlertMinute : 30
+                                                from: 0
+                                                to: 59
+                                                stepSize: 15
+                                                suffix: " 分"
+                                                onValueModified: function(value) {
+                                                    appState.updateSettings({ allDayAlertMinute: value })
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "待办截止提醒"
+                                        ToggleSwitch {
+                                            checked: !!settings.enableTaskDueAlerts
+                                            onToggled: appState.updateSettings({ enableTaskDueAlerts: checked })
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "待办提前时间"
+                                        NumberStepper {
+                                            value: settings.taskAlertMinutes !== undefined ? settings.taskAlertMinutes : 30
+                                            from: 0
+                                            to: 1440
+                                            stepSize: 5
+                                            suffix: " 分钟"
+                                            onValueModified: function(value) {
+                                                appState.updateSettings({ taskAlertMinutes: value })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "每日行程摘要"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -796,7 +1073,7 @@ Dialog {
                                 width: parent.width
                                 height: dailyBriefingColumn.implicitHeight
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Column {
                                     id: dailyBriefingColumn
@@ -804,21 +1081,21 @@ Dialog {
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
-                                        title: "推送每日早间课表摘要"
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "推送课程、日程与待办摘要"
                                         ToggleSwitch {
                                             checked: !!settings.enableDailyBriefing
                                             onToggled: appState.updateSettings({ enableDailyBriefing: checked })
                                         }
                                     }
 
-                                    Rectangle { x: 16; width: parent.width - 16; height: 1; color: Theme.separator }
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
 
                                     SettingRow {
                                         width: parent.width
-                                        leftPadding: 16
-                                        rightPadding: 16
+                                        leftPadding: 18
+                                        rightPadding: 18
                                         title: "推送时间"
                                         Row {
                                             spacing: 6
@@ -856,9 +1133,9 @@ Dialog {
                             Text {
                                 text: "提醒调度操作"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: Theme.textSecondary
+                                color: Theme.textPrimary
                                 leftPadding: 2
                                 topPadding: 4
                             }
@@ -867,7 +1144,7 @@ Dialog {
                                 width: parent.width
                                 height: 56
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Row {
                                     anchors.left: parent.left
@@ -880,6 +1157,12 @@ Dialog {
                                         variant: "material"
                                         fontSize: 12
                                         onClicked: appState.sendDiagnosticNotification()
+                                    }
+                                    PillButton {
+                                        text: "预览浮窗"
+                                        variant: "material"
+                                        fontSize: 12
+                                        onClicked: appState.previewReminder()
                                     }
                                     PillButton {
                                         text: "立即更新待发送提醒"
@@ -929,7 +1212,7 @@ Dialog {
                                     radius: 32
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     gradient: Gradient {
-                                        GradientStop { position: 0.0; color: Theme.coralAccent }
+                                        GradientStop { position: 0.0; color: Theme.accent }
                                         GradientStop { position: 1.0; color: "#FF8A65" }
                                     }
 
@@ -955,7 +1238,7 @@ Dialog {
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: "版本 1.2.0 · C++20 + Qt 6 Quick / Kirigami 6"
+                                    text: "版本 " + appState.appVersion + " · C++20 + Qt 6 Quick / Kirigami 6"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
                                     color: Theme.textSecondary
@@ -966,7 +1249,7 @@ Dialog {
                                 width: parent.width
                                 height: aboutText.implicitHeight + 32
                                 radius: 12
-                                color: Theme.groupBg
+                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
 
                                 Text {
                                     id: aboutText
