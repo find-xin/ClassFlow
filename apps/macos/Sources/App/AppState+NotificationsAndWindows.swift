@@ -96,6 +96,14 @@ extension AppState {
             self?.handlePotentialDayRollover()
             self?.refreshMenuBarCountdown()
         }
+        reminderCoordinator.activeFocusRemainingSeconds = { [weak self] now in
+            guard let self,
+                  let session = self.focusSession,
+                  session.pausedAt == nil,
+                  session.mode != .countUp else { return nil }
+            let remaining = TimeInterval(session.remainingSeconds(at: now))
+            return remaining > 0 ? remaining : 0.5
+        }
         reminderCoordinator.nextMenuBarSleepSeconds = { [weak self] now in
             guard let self else { return nil }
             let hasUnpausedFocus = (self.focusSession != nil && self.focusSession?.pausedAt == nil)
@@ -232,7 +240,8 @@ extension AppState {
                 NSWindow.didBecomeMainNotification,
                 NSApplication.didHideNotification,
                 NSApplication.didUnhideNotification,
-                NSApplication.didBecomeActiveNotification
+                NSApplication.didBecomeActiveNotification,
+                NSNotification.Name.NSSystemTimeZoneDidChange
             ]
             windowVisibilityObservers = names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -240,7 +249,9 @@ extension AppState {
                         if name == NSWindow.didBecomeMainNotification {
                             self?.closeDuplicateMainWindowsIfNeeded()
                         }
-                        if name == NSApplication.didBecomeActiveNotification || name == NSWindow.didBecomeMainNotification {
+                        if name == NSApplication.didBecomeActiveNotification
+                            || name == NSWindow.didBecomeMainNotification
+                            || name == NSNotification.Name.NSSystemTimeZoneDidChange {
                             self?.handlePotentialDayRollover()
                         }
                         self?.updateMainWindowVisibility()
@@ -280,9 +291,18 @@ extension AppState {
     }
 
     public func handlePotentialDayRollover(now: Date = Date()) {
+        let currentTimeZoneId = TimeZone.current.identifier
+        let timeZoneChanged = currentTimeZoneId != timelineEngine.weekCalculator.timeZone.identifier
+        if timeZoneChanged {
+            timelineEngine = TimelineEngine(timeZoneId: currentTimeZoneId)
+            _cachedDayTimeZoneId = ""
+            _cachedMenuBarTimeZoneId = ""
+            invalidateOccurrencesCache()
+        }
+
         let today = timelineEngine.weekCalculator.formatDate(now)
-        let newCurrentWeek = calculatedCurrentWeek
-        guard today != lastKnownCalendarDay || newCurrentWeek != lastKnownCurrentWeek else { return }
+        let newCurrentWeek = calculatedCurrentWeek(at: now)
+        guard timeZoneChanged || today != lastKnownCalendarDay || newCurrentWeek != lastKnownCurrentWeek else { return }
 
         let wasViewingCurrent = (selectedWeek == lastKnownCurrentWeek || selectedWeek == newCurrentWeek)
         lastKnownCalendarDay = today
@@ -291,10 +311,13 @@ extension AppState {
         invalidateOccurrencesCache()
         if wasViewingCurrent {
             selectedWeek = newCurrentWeek
-            let weekday = Calendar.current.component(.weekday, from: now)
+            var localCalendar = Calendar(identifier: .gregorian)
+            localCalendar.timeZone = TimeZone.current
+            let weekday = localCalendar.component(.weekday, from: now)
             selectedDayOfWeek = (weekday == 1) ? 7 : (weekday - 1)
         }
         updateWidgetData(force: true)
+        refreshMenuBarCountdown()
         reminderCoordinator.restartMenuBarTicker()
         Task { @MainActor [weak self] in
             await self?.scheduleNotifications()

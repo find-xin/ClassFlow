@@ -291,6 +291,7 @@ public struct TimetableGridView: View {
             }
             .background {
                 TrackpadSwipeCaptureView(
+                    isEnabled: isWindowVisible,
                     onSwipeLeft: {
                         if displayMode == .day { onNextDay?() } else { onNextWeek?() }
                     },

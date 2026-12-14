@@ -40,4 +40,90 @@ struct ZipArchiveTests {
             try zip.extractArchive(data: garbage)
         }
     }
+
+    @Test("Reject entries whose declared uncompressed size exceeds the safety cap")
+    func testOversizedUncompressedEntryRejected() throws {
+        var archive = zip.createArchive(files: ["a.txt": Data("hello".utf8)])
+        let eocd = try #require(findEOCD(in: archive))
+        let centralOffset = Int(readUInt32LE(archive, at: eocd + 16))
+        #expect(readUInt32LE(archive, at: centralOffset) == 0x02014b50)
+
+        // Pretend the stored entry is deflated with a forged 2 GB uncompressed size.
+        writeUInt16LE(8, into: &archive, at: centralOffset + 10)
+        writeUInt32LE(0x7FFF_FFFF, into: &archive, at: centralOffset + 24)
+
+        #expect(throws: ZipArchive.ZipError.self) {
+            _ = try zip.extractArchive(data: archive)
+        }
+    }
+
+    @Test("Reject central directory and local header offsets outside the archive")
+    func testOutOfBoundsOffsetsRejected() throws {
+        let original = zip.createArchive(files: ["a.txt": Data("hello".utf8)])
+
+        var badCentral = original
+        let centralEOCD = try #require(findEOCD(in: badCentral))
+        writeUInt32LE(0xFFFF_FFF0, into: &badCentral, at: centralEOCD + 16)
+        #expect(throws: ZipArchive.ZipError.self) {
+            _ = try zip.extractArchive(data: badCentral)
+        }
+
+        var badLocal = original
+        let localEOCD = try #require(findEOCD(in: badLocal))
+        let centralOffset = Int(readUInt32LE(badLocal, at: localEOCD + 16))
+        writeUInt32LE(UInt32(badLocal.count + 64), into: &badLocal, at: centralOffset + 42)
+        #expect(throws: ZipArchive.ZipError.self) {
+            _ = try zip.extractArchive(data: badLocal)
+        }
+    }
+
+    @Test("Reject truncated end-of-central-directory and file names")
+    func testTruncatedStructuresRejected() throws {
+        let archive = zip.createArchive(files: ["a.txt": Data("hello".utf8)])
+        #expect(throws: ZipArchive.ZipError.self) {
+            _ = try zip.extractArchive(data: Data(archive.prefix(12)))
+        }
+
+        var forgedName = archive
+        let eocd = try #require(findEOCD(in: forgedName))
+        let centralOffset = Int(readUInt32LE(forgedName, at: eocd + 16))
+        writeUInt16LE(0xFFFF, into: &forgedName, at: centralOffset + 28)
+        #expect(throws: ZipArchive.ZipError.self) {
+            _ = try zip.extractArchive(data: forgedName)
+        }
+    }
+}
+
+// MARK: - Byte Patching Helpers
+
+private func findEOCD(in data: Data) -> Int? {
+    guard data.count >= 22 else { return nil }
+    for offset in stride(from: data.count - 22, through: 0, by: -1) {
+        if readUInt32LE(data, at: offset) == 0x06054b50 {
+            return offset
+        }
+    }
+    return nil
+}
+
+private func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {
+    guard offset >= 0, offset + 4 <= data.count else { return 0 }
+    return UInt32(data[offset])
+        | (UInt32(data[offset + 1]) << 8)
+        | (UInt32(data[offset + 2]) << 16)
+        | (UInt32(data[offset + 3]) << 24)
+}
+
+private func writeUInt16LE(_ value: UInt16, into data: inout Data, at offset: Int) {
+    guard offset >= 0, offset + 2 <= data.count else { return }
+    data[offset] = UInt8(value & 0xFF)
+    data[offset + 1] = UInt8((value >> 8) & 0xFF)
+}
+
+private func writeUInt32LE(_ value: UInt32, into data: inout Data, at offset: Int) {
+    guard offset >= 0, offset + 4 <= data.count else { return }
+    data[offset] = UInt8(value & 0xFF)
+    data[offset + 1] = UInt8((value >> 8) & 0xFF)
+    data[offset + 2] = UInt8((value >> 16) & 0xFF)
+    data[offset + 3] = UInt8((value >> 24) & 0xFF)
 }

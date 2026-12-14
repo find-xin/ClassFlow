@@ -26,7 +26,7 @@ private final class SpyReminderHUDPresenter: ReminderHUDPresenting {
     }
 }
 
-@Suite("NotificationExperienceTests")
+@Suite("NotificationExperienceTests", .serialized)
 struct NotificationExperienceTests {
     private func makeFormatter() -> DateFormatter {
         let df = DateFormatter()
@@ -1226,20 +1226,16 @@ struct NotificationExperienceTests {
         )
 
         app.startFocusSession(taskId: nil, title: "算法训练", mode: .pomodoro, durationMinutes: 25, courseId: nil, courseName: nil)
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }))
+        #expect(await waitForFocusCompletionState(mockService, present: true))
 
         app.toggleFocusPause()
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }) == false)
+        #expect(await waitForFocusCompletionState(mockService, present: false))
 
         app.toggleFocusPause()
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }))
+        #expect(await waitForFocusCompletionState(mockService, present: true))
 
         app.cancelActiveFocusSession()
-        try? await Task.sleep(for: .milliseconds(30))
-        #expect(mockService.scheduledReminders.contains(where: { $0.category == .focusComplete }) == false)
+        #expect(await waitForFocusCompletionState(mockService, present: false))
     }
 
     @Test("Widget deep link switches to timetable, sets scroll request nonce, and handles hidden weekend day")
@@ -1364,4 +1360,22 @@ struct NotificationExperienceTests {
         #expect(app.selectedWeek == 2)
         #expect(app.selectedDayOfWeek == todayWeekday)
     }
+}
+
+/// Polls the mock service instead of relying on a fixed sleep, keeping focus fast-path tests
+/// deterministic when the full suite runs in parallel on a loaded machine.
+@MainActor
+private func waitForFocusCompletionState(
+    _ service: MockNotificationService,
+    present: Bool,
+    timeout: TimeInterval = 1.0
+) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if service.scheduledReminders.contains(where: { $0.category == .focusComplete }) == present {
+            return true
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return service.scheduledReminders.contains(where: { $0.category == .focusComplete }) == present
 }

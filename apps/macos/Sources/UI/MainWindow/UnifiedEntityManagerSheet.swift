@@ -367,17 +367,8 @@ public struct UnifiedEntityManagerSheet: View {
     }
 
     private func frequencyName(_ code: String?) -> String {
-        switch CalendarEventProjector.normalizedFrequency(code) {
-        case "daily": return "每天"
-        case "workdays": return "工作日"
-        case "weekends": return "周末"
-        case "weekly": return "每周"
-        case "biweekly": return "每两周"
-        case "monthly": return "每月"
-        case "customDays": return "自定义天"
-        case "customWeeks": return "按周次"
-        default: return "仅一次"
-        }
+        let normalized = CalendarEventProjector.normalizedFrequency(code)
+        return ScheduleDisplayFormatters.frequencyLabel(normalized) ?? "仅一次"
     }
 
     private func timePart(_ dt: String) -> String {

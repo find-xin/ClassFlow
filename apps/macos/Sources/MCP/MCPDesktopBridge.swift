@@ -139,6 +139,7 @@ final class MCPDesktopCommandReceiver {
         watcher?.cancel()
         watcher = nil
         if let observer { DistributedNotificationCenter.default().removeObserver(observer); self.observer = nil }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("executor.pid"))
     }
 
     private func drain() {

@@ -464,6 +464,20 @@ struct WidgetExtensionTests {
 
         #expect(content.contains("-application-extension"))
         #expect(content.contains("-Xlinker -e -Xlinker _NSExtensionMain"))
+        // Build 50 split the single-source widget module; packaging must not reference the deleted file.
+        #expect(!content.contains("ClassFlowWidgetData.swift"))
+        for widgetSource in [
+            "WidgetModels.swift",
+            "WidgetDataStore.swift",
+            "WidgetWeekLayoutEngine.swift",
+            "WidgetWeekGridView.swift",
+            "WidgetSharedComponents.swift",
+            "NextAndTodayWidgetViews.swift",
+            "WeekOverviewWidgetView.swift",
+            "ClassFlowWidgetExtension.swift"
+        ] {
+            #expect(content.contains(widgetSource))
+        }
     }
 
     @Test
@@ -534,5 +548,137 @@ struct WidgetExtensionTests {
         let transitions = WidgetWeekLayoutEngine.upcomingTransitionDates(for: midWeek, from: lateEvening)
         let expectedMidnight = localCal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 0, minute: 0))
         #expect(transitions.contains(expectedMidnight!))
+    }
+
+    // MARK: - Build 50: height-aware grid card typography
+
+    @Test
+    func gridCardTypographyUsesAvailableHeightInsteadOfFixedTwoLines() {
+        // Tall proportional cards must grow beyond the historical 2-line cap.
+        let tall = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 64, width: 60, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(tall.showsTitle)
+        #expect(tall.titleLineLimit >= 4)
+        #expect(tall.showFooter)
+        #expect(tall.titleFontSize == 8.5)
+        #expect(tall.footerFontSize == 7.0)
+        #expect(tall.minimumScaleFactor == 0.85)
+
+        // 44pt used to be the 2-line threshold; it must still fit a footer and two title lines.
+        let mid = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 44, width: 60, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(mid.titleLineLimit == 2)
+
+        // The regression that clipped 20-29pt cards to one line is now covered here.
+        let compact = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 24, width: 40, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(compact.titleLineLimit == 2)
+        #expect(!compact.showFooter)
+        #expect(compact.minimumScaleFactor == 0.84)
+
+        let denseTall = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 64, width: 24, isDenseWidth: true,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(denseTall.titleLineLimit >= 4)
+        #expect(denseTall.titleFontSize == 8.0)
+        #expect(denseTall.footerFontSize == 6.5)
+    }
+
+    @Test
+    func gridCardTypographyKeepsHairlineLaneBlocksReadable() {
+        // Single-lane slivers still show one scaled-down title line.
+        let singleLaneSliver = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 8, width: 30, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(singleLaneSliver.showsTitle)
+        #expect(singleLaneSliver.titleLineLimit == 1)
+        #expect(!singleLaneSliver.showFooter)
+
+        // Competing lanes at 8pt are too narrow even for one readable line.
+        let competingLaneSliver = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 8, width: 12, isDenseWidth: true,
+            isCourse: true, hasFooter: true, laneCount: 2
+        )
+        #expect(!competingLaneSliver.showsTitle)
+
+        let shortCard = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 15, width: 30, isDenseWidth: false,
+            isCourse: false, hasFooter: true, laneCount: 2
+        )
+        #expect(shortCard.showsTitle)
+        #expect(shortCard.titleLineLimit == 1)
+        #expect(!shortCard.showFooter)
+    }
+
+    @Test
+    func gridCardTypographyLineBudgetIsMonotonicWithHeight() {
+        var previousLineLimit = 0
+        for height in stride(from: 10, through: 96, by: 2) {
+            let typo = WidgetWeekLayoutEngine.gridCardTypography(
+                height: CGFloat(height), width: 48, isDenseWidth: false,
+                isCourse: true, hasFooter: false, laneCount: 1
+            )
+            #expect(typo.showsTitle)
+            #expect(typo.titleLineLimit >= previousLineLimit)
+            previousLineLimit = max(previousLineLimit, typo.titleLineLimit)
+        }
+        // 96pt cards must expose a generous multi-line budget instead of the old 2-line ceiling.
+        #expect(previousLineLimit >= 7)
+    }
+
+    @Test
+    func gridCardTypographyYieldsFooterWhenItUnlocksFullTitle() {
+        // Wide-but-short card: one line + footer would ellipsize the 10-character title,
+        // while dropping the footer lets all characters wrap into three lines.
+        let adapted = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 33, width: 50, isDenseWidth: true,
+            isCourse: true, hasFooter: true, laneCount: 1,
+            title: "计算机图形学与着色器", leadingPadding: 3, trailingPadding: 2.5
+        )
+        #expect(!adapted.showFooter)
+        #expect(adapted.titleLineLimit == 2)
+
+        // A six-character title already fits the scaled one-line budget, so metadata stays.
+        let keepsFooter = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 33, width: 50, isDenseWidth: true,
+            isCourse: true, hasFooter: true, laneCount: 1,
+            title: "人工智能安全", leadingPadding: 3, trailingPadding: 2.5
+        )
+        #expect(keepsFooter.showFooter)
+        #expect(keepsFooter.titleLineLimit == 1)
+
+        // Even when the full title still cannot fit, extra title lines beat a footer
+        // inside an extremely narrow split lane.
+        let narrowLane = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 33, width: 33, isDenseWidth: true,
+            isCourse: true, hasFooter: true, laneCount: 2,
+            title: "分布式数据库系统", leadingPadding: 3, trailingPadding: 2.5
+        )
+        #expect(!narrowLane.showFooter)
+        #expect(narrowLane.titleLineLimit > 1)
+
+        let smartCard = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 31, width: 43, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1,
+            title: "分布式数据库系统", leadingPadding: 4.5, trailingPadding: 4
+        )
+        #expect(!smartCard.showFooter)
+        #expect(smartCard.titleLineLimit == 2)
+    }
+
+    @Test
+    func estimatedTitleLineCountUsesConservativeCJKGlyphWeights() {
+        #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("", fontSize: 8, availableWidth: 30) == 1)
+        #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("分布式数据库系统", fontSize: 8, availableWidth: 24) == 3)
+        #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("人工智能安全", fontSize: 8, availableWidth: 48) == 1)
+        #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("ABCDEF", fontSize: 8, availableWidth: 20) == 2)
     }
 }

@@ -111,6 +111,9 @@ extension MCPToolHandlers {
                 try validateDate(occurrence)
                 let calculator = WeekCalculator(timeZoneId: TimeZone.current.identifier)
                 week = calculator.weekIndex(for: occurrence, semesterStartDate: semester.startDate) ?? 0
+                guard week >= 1 && week <= semester.totalWeeks else {
+                    throw automationError("该日期不在当前学期范围内。")
+                }
                 let expected = calculator.dateString(forWeek: week, dayOfWeek: original.dayOfWeek, semesterStartDate: semester.startDate)
                 guard occurrence == expected, original.weekPattern.isActive(inWeek: week, totalWeeks: semester.totalWeeks) else { throw automationError("该日期不是所选时段的有效课时。") }
             } else { occurrence = semester.startDate }

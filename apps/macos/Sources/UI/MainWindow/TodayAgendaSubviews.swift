@@ -20,9 +20,7 @@ struct AgendaHeroCard: View, @preconcurrency Equatable {
         let themeColor = appearance.color
         let heroFg: Color = appearance.isLight ? appearance.deepShade : .white
         let heroSubFg: Color = heroFg.opacity(0.86)
-        let sectionLabel = item.startSection == item.endSection
-            ? "第\(item.startSection)节"
-            : "第\(item.startSection)-\(item.endSection)节"
+        let sectionLabel = ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection)
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -134,7 +132,12 @@ struct AgendaClassRowView: View {
     let item: TimelineItem
     let showsSections: Bool
     @Binding var popoverAnchorSource: String
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+
+    private var adaptiveGreen: Color {
+        colorScheme == .dark ? Color(hex: "#30D158") : Color(hex: "#1E8E3E")
+    }
 
     var body: some View {
         let themeColor = Color(hex: item.color, defaultColor: Color(hex: "#5B7FB5"))
@@ -187,10 +190,10 @@ struct AgendaClassRowView: View {
                     } else if item.sourceType == .calendarEvent {
                         Text("日程")
                             .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(Color(hex: "#34C759"))
+                            .foregroundColor(adaptiveGreen)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
-                            .background(Color(hex: "#34C759").opacity(0.12))
+                            .background(adaptiveGreen.opacity(0.12))
                             .clipShape(Capsule())
                     } else if !item.isCurrentWeek {
                         Text("非本周")
@@ -217,10 +220,7 @@ struct AgendaClassRowView: View {
                     }
 
                     if showsSections {
-                        let secStr = item.startSection == item.endSection
-                            ? "第\(item.startSection)节"
-                            : "第\(item.startSection)-\(item.endSection)节"
-                        Text(secStr)
+                        Text(ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundColor(.secondary.opacity(0.7))
                     }
@@ -260,7 +260,15 @@ struct AgendaClassRowView: View {
 struct AgendaTaskRowView: View {
     @Bindable var appState: AppState
     let task: PomodoroTask
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+
+    private var adaptivePriorityColor: Color {
+        if task.priority == .medium && colorScheme == .light {
+            return Color(hex: "#C47A45")
+        }
+        return Color(hex: task.priority.colorHex)
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -276,14 +284,16 @@ struct AgendaTaskRowView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(task.isCompleted ? "标记待办为未完成" : "标记待办为已完成")
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(task.isCompleted ? .secondary : .primary)
+                    .strikethrough(task.isCompleted, color: .secondary.opacity(0.6))
+                    .lineLimit(1)
+
                 HStack(spacing: 6) {
-                    Text(task.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(task.isCompleted ? .secondary : .primary)
-                        .strikethrough(task.isCompleted, color: .secondary.opacity(0.6))
-
                     if let cName = task.courseName {
                         Text(cName)
                             .font(.system(size: 9.5, weight: .bold))
@@ -292,14 +302,15 @@ struct AgendaTaskRowView: View {
                             .padding(.vertical, 1)
                             .background(Color.accentColor.opacity(0.12))
                             .clipShape(Capsule())
+                            .lineLimit(1)
                     }
 
                     Text(task.priority.rawValue)
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundColor(Color(hex: task.priority.colorHex))
+                        .foregroundColor(adaptivePriorityColor)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(Color(hex: task.priority.colorHex).opacity(0.12))
+                        .background(adaptivePriorityColor.opacity(0.12))
                         .clipShape(Capsule())
 
                     if let d = task.dueDate, !d.isEmpty {

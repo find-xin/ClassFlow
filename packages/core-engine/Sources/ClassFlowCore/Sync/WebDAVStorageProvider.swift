@@ -311,16 +311,32 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     // MARK: - Directory Helper (MKCOL)
 
     public func createDirectory(path: String) async throws {
-        let fullURL = buildURL(for: path)
-        var request = URLRequest(url: fullURL)
-        request.httpMethod = "MKCOL"
-        applyAuthorization(to: &request)
+        var normalized = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanPrefix = config.pathPrefix.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if !cleanPrefix.isEmpty {
+            if normalized.isEmpty {
+                normalized = cleanPrefix
+            } else if normalized != cleanPrefix && !normalized.hasPrefix(cleanPrefix + "/") {
+                normalized = cleanPrefix + "/" + normalized
+            }
+        }
+        let segments = normalized.split(separator: "/").map(String.init)
+        guard !segments.isEmpty else { return }
 
-        let (_, response) = try await session.data(for: request)
-        if let httpResp = response as? HTTPURLResponse {
-            // 201 Created, 405 Method Not Allowed (already exists) are ok
-            if httpResp.statusCode == 201 || httpResp.statusCode == 405 {
-                return
+        var cumulative = ""
+        for segment in segments {
+            cumulative += segment + "/"
+            let fullURL = buildURL(for: cumulative)
+            var request = URLRequest(url: fullURL)
+            request.httpMethod = "MKCOL"
+            applyAuthorization(to: &request)
+
+            let (_, response) = try await session.data(for: request)
+            if let httpResp = response as? HTTPURLResponse {
+                // 201 Created, 405 Method Not Allowed (already exists), 200 OK
+                if httpResp.statusCode == 201 || httpResp.statusCode == 405 || httpResp.statusCode == 200 {
+                    continue
+                }
             }
         }
     }
@@ -334,8 +350,21 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
 
     private func buildURL(for relativePath: String) -> URL {
         let cleanBase = config.serverURL.hasSuffix("/") ? config.serverURL : config.serverURL + "/"
-        let cleanRel = relativePath.hasPrefix("/") ? String(relativePath.dropFirst()) : relativePath
-        return URL(string: cleanBase + cleanRel) ?? URL(string: cleanBase)!
+        var cleanRel = relativePath
+        while cleanRel.hasPrefix("/") {
+            cleanRel.removeFirst()
+        }
+        let prefix = config.pathPrefix // Guaranteed non-empty and ends with "/"
+        let cleanPrefixNoSlash = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
+        let effectiveRel: String
+        if cleanRel.isEmpty {
+            effectiveRel = prefix
+        } else if cleanRel == cleanPrefixNoSlash || cleanRel.hasPrefix(prefix) {
+            effectiveRel = cleanRel
+        } else {
+            effectiveRel = prefix + cleanRel
+        }
+        return URL(string: cleanBase + effectiveRel) ?? URL(string: cleanBase)!
     }
 
     private func parentPath(of path: String) -> String {
@@ -381,8 +410,20 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
                 )
             }
 
-            // Clean key name relative to basePath
-            let key = (URL(string: href)?.path ?? href).removingPercentEncoding ?? href
+            // Clean key name relative to serverURL + pathPrefix so subsequent readObject calls never double-prefix
+            var key = (URL(string: href)?.path ?? href).removingPercentEncoding ?? href
+            if let serverPathRaw = URL(string: config.serverURL)?.path {
+                let serverPath = serverPathRaw.hasSuffix("/") ? serverPathRaw : serverPathRaw + "/"
+                if key.hasPrefix(serverPath) {
+                    key.removeFirst(serverPath.count)
+                }
+            }
+            while key.hasPrefix("/") {
+                key.removeFirst()
+            }
+            if key.hasPrefix(config.pathPrefix) {
+                key.removeFirst(config.pathPrefix.count)
+            }
 
             summaries.append(StorageObjectSummary(
                 key: key,

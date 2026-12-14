@@ -80,9 +80,9 @@ public struct CourseCardView: View, Equatable {
         self.onTap = onTap
     }
 
-    private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color) -> Color {
+    private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color, effectiveOpacity: Double) -> Color {
         if style.cardTextBlendCardColor {
-            if isLight {
+            if isLight || (!isDarkMode && effectiveOpacity < 0.55) {
                 return deepShade
             }
             return Color.white.opacity(0.95)
@@ -93,12 +93,15 @@ public struct CourseCardView: View, Equatable {
         case "dark":
             return Color.black.opacity(0.85)
         default:
-            // Auto contrast mode: dynamically check pastel luminance in both Light and Dark Mode
-            if isLight {
-                if isDarkMode && !item.isCurrentWeek && style.dimNonCurrentWeekCourses {
-                    return Color.white.opacity(0.84)
+            // Account for translucent card opacity on light/dark wallpapers before picking text contrast.
+            if !isDarkMode && (isLight || effectiveOpacity < 0.55) {
+                return item.isCurrentWeek ? deepShade : deepShade.opacity(0.80)
+            }
+            if isDarkMode && isLight {
+                if effectiveOpacity < 0.55 || (!item.isCurrentWeek && style.dimNonCurrentWeekCourses) {
+                    return Color.white.opacity(0.90)
                 }
-                return item.isCurrentWeek ? deepShade : deepShade.opacity(0.76)
+                return deepShade
             }
             return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
         }
@@ -120,12 +123,17 @@ public struct CourseCardView: View, Equatable {
         let themeColor = appearance.color
         let isCalendarEvent = (item.sourceType == .calendarEvent)
         let dimMultiplier = (item.isCurrentWeek || !style.dimNonCurrentWeekCourses) ? 1.0 : style.nonCurrentWeekOpacityRatio
+        let baseOpacity = (item.isCurrentWeek || !style.dimNonCurrentWeekCourses)
+            ? style.cardOpacity
+            : (style.cardOpacity * style.nonCurrentWeekOpacityRatio)
+        let effectiveCardOpacity = isDarkMode ? min(baseOpacity, 0.82) : baseOpacity
         let textColor: Color = isCalendarEvent
             ? (isDarkMode ? Color.white.opacity(0.95 * dimMultiplier) : Color.primary.opacity(0.90 * dimMultiplier))
             : effectiveTextColor(
                 themeColor: themeColor,
                 isLight: appearance.isLight,
-                deepShade: appearance.deepShade
+                deepShade: appearance.deepShade,
+                effectiveOpacity: effectiveCardOpacity
             )
         let secondaryTextColor = isCalendarEvent
             ? Color.secondary.opacity(dimMultiplier)
@@ -136,9 +144,6 @@ public struct CourseCardView: View, Equatable {
             ZStack(alignment: style.cardTextVerticalCenter ? .center : .topLeading) {
                 // Background & Border
                 let radius = CGFloat(style.cardCornerRadius)
-                let baseOpacity = (item.isCurrentWeek || !style.dimNonCurrentWeekCourses)
-                    ? style.cardOpacity
-                    : (style.cardOpacity * style.nonCurrentWeekOpacityRatio)
 
                 ZStack {
                     if isCalendarEvent {
@@ -221,9 +226,16 @@ public struct CourseCardView: View, Equatable {
                         }
 
                         if item.hasConflict {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.yellow)
+                            Image(systemName: "exclamationmark")
+                                .font(.system(size: 7.5, weight: .black))
+                                .foregroundColor(.white)
+                                .frame(width: 13, height: 13)
+                                .background(
+                                    Circle()
+                                        .fill(Color.orange.opacity(0.92))
+                                        .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.75))
+                                )
+                                .accessibilityLabel("时间冲突")
                         }
 
                         if item.status == .cancelled {

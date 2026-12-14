@@ -73,13 +73,16 @@ public struct ScheduleMutationCoordinator: Sendable {
             exceptions.append(ex)
 
         case .thisAndFuture:
-            // Truncate original schedule to weeks prior to currentWeek
-            let priorWeeks = (1..<currentWeek).filter {
-                originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: totalWeeks)
-            }
+            let effectiveWeek = max(1, currentWeek)
+            let safeTotalWeeks = max(1, totalWeeks)
+            // Truncate original schedule to weeks prior to effectiveWeek
+            let priorUpper = min(effectiveWeek, safeTotalWeeks + 1)
+            let priorWeeks = priorUpper > 1
+                ? (1..<priorUpper).filter { originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: safeTotalWeeks) }
+                : []
 
             if priorWeeks.isEmpty {
-                // If currentWeek is week 1, thisAndFuture effectively updates the whole schedule
+                // If effectiveWeek is week 1 (or no prior weeks active), update the whole schedule directly
                 mutableCourse.schedules[scheduleIndex].dayOfWeek = updatedDayOfWeek
                 mutableCourse.schedules[scheduleIndex].startSection = updatedStartSection
                 mutableCourse.schedules[scheduleIndex].endSection = updatedEndSection
@@ -88,23 +91,25 @@ public struct ScheduleMutationCoordinator: Sendable {
                 // Truncate prior rule
                 mutableCourse.schedules[scheduleIndex].weekPattern = .custom(Array(priorWeeks))
 
-                // Create new successor rule from currentWeek through totalWeeks
-                let futureWeeks = (currentWeek...totalWeeks).filter {
-                    originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: totalWeeks)
+                // Create new successor rule from effectiveWeek through safeTotalWeeks when still in range
+                if effectiveWeek <= safeTotalWeeks {
+                    let futureWeeks = (effectiveWeek...safeTotalWeeks).filter {
+                        originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: safeTotalWeeks)
+                    }
+                    let newSchedule = CourseSchedule(
+                        id: UUID(),
+                        courseId: course.id,
+                        dayOfWeek: updatedDayOfWeek,
+                        startSection: updatedStartSection,
+                        endSection: updatedEndSection,
+                        classroom: updatedClassroom,
+                        teacher: originalSchedule.teacher,
+                        weekPattern: .custom(Array(futureWeeks)),
+                        customStartTime: originalSchedule.customStartTime,
+                        customEndTime: originalSchedule.customEndTime
+                    )
+                    mutableCourse.schedules.append(newSchedule)
                 }
-                let newSchedule = CourseSchedule(
-                    id: UUID(),
-                    courseId: course.id,
-                    dayOfWeek: updatedDayOfWeek,
-                    startSection: updatedStartSection,
-                    endSection: updatedEndSection,
-                    classroom: updatedClassroom,
-                    teacher: originalSchedule.teacher,
-                    weekPattern: .custom(Array(futureWeeks)),
-                    customStartTime: originalSchedule.customStartTime,
-                    customEndTime: originalSchedule.customEndTime
-                )
-                mutableCourse.schedules.append(newSchedule)
             }
 
         case .all:
@@ -148,9 +153,12 @@ public struct ScheduleMutationCoordinator: Sendable {
             exceptions.append(ex)
 
         case .thisAndFuture:
-            let priorWeeks = (1..<currentWeek).filter {
-                originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: totalWeeks)
-            }
+            let effectiveWeek = max(1, currentWeek)
+            let safeTotalWeeks = max(1, totalWeeks)
+            let priorUpper = min(effectiveWeek, safeTotalWeeks + 1)
+            let priorWeeks = priorUpper > 1
+                ? (1..<priorUpper).filter { originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: safeTotalWeeks) }
+                : []
             if priorWeeks.isEmpty {
                 // Delete schedule entirely
                 mutableCourse.schedules.remove(at: scheduleIndex)

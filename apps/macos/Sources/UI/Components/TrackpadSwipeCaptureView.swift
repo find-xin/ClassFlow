@@ -4,28 +4,42 @@ import AppKit
 /// An NSViewRepresentable that captures two-finger horizontal trackpad flicks / swipes on macOS
 /// and translates them to next/previous week navigation callbacks without blocking clicks on child elements.
 public struct TrackpadSwipeCaptureView: NSViewRepresentable {
+    public var isEnabled: Bool = true
     public var onSwipeLeft: (() -> Void)?   // Flick left -> Next week
     public var onSwipeRight: (() -> Void)?  // Flick right -> Previous week
 
-    public init(onSwipeLeft: (() -> Void)? = nil, onSwipeRight: (() -> Void)? = nil) {
+    public init(isEnabled: Bool = true, onSwipeLeft: (() -> Void)? = nil, onSwipeRight: (() -> Void)? = nil) {
+        self.isEnabled = isEnabled
         self.onSwipeLeft = onSwipeLeft
         self.onSwipeRight = onSwipeRight
     }
 
     public func makeNSView(context: Context) -> TrackpadSwipeNSView {
         let view = TrackpadSwipeNSView()
+        view.isMonitorEnabled = isEnabled
         view.onSwipeLeft = onSwipeLeft
         view.onSwipeRight = onSwipeRight
         return view
     }
 
     public func updateNSView(_ nsView: TrackpadSwipeNSView, context: Context) {
+        nsView.isMonitorEnabled = isEnabled
         nsView.onSwipeLeft = onSwipeLeft
         nsView.onSwipeRight = onSwipeRight
     }
 }
 
 public final class TrackpadSwipeNSView: NSView {
+    public var isMonitorEnabled: Bool = true {
+        didSet {
+            guard isMonitorEnabled != oldValue else { return }
+            if isMonitorEnabled, window != nil {
+                setupMonitor()
+            } else {
+                removeMonitor()
+            }
+        }
+    }
     public var onSwipeLeft: (() -> Void)?
     public var onSwipeRight: (() -> Void)?
 
@@ -41,7 +55,7 @@ public final class TrackpadSwipeNSView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
+        if window != nil && isMonitorEnabled {
             setupMonitor()
         } else {
             removeMonitor()

@@ -124,9 +124,11 @@ ClassFlow Android utilizes an intuitive 3-tab bottom navigation structure:
 | **Large (4×4)** | Week Overview | Week Overview | Compact 7-column or 5-column mini timetable grid |
 | **ExtraLarge** | Week Overview Dual / Grid | — | Split Today Agenda + proportional Weekly Grid (`smart`), `coursesOnly`, or `focusedGrid` modes |
 
+**Height-aware card typography (Build 50)**: Weekly-grid card titles derive their line budget from the measured card height instead of a fixed 1/2-line switch. The budget floors to lines that physically fit, and the footer yields whenever removing it unlocks another title line; ≥40pt cards grow to 3–9 lines, 19–29pt cards keep two lines where possible, and lane-split slivers below 10pt show no text rather than clipped glyphs.
+
 ---
 
-## 6. macOS Build 41–49 Visual Refinements (Aligned with CachyOS)
+## 6. macOS Build 41–50 Visual Refinements (Aligned with CachyOS)
 
 - **Floating Bottom Capsule Bar**: Bottom mode navigation (`日程` / `课程` / `学习`) floats as a translucent capsule above content without a full-width opaque chrome strip.
 - **Compact Settings Window (`530×530`)**: Top header with `.classFlowPill(.primary)` `完成` pill + centered capsule category bar (`通用`, `AI / ChatGPT`, `日历`, `通知`, `云同步`, `关于`), grouped inside `.classFlowFormCard(cornerRadius: 12)` containers with native `.windowBackgroundColor` backing.

@@ -149,6 +149,52 @@ extension AppState {
         return summary
     }
 
+    /// Resolves configured WebDAV/S3 credentials off the main actor so Keychain lookups never hitch UI startup or ticks.
+    public func resolveConfiguredStorageProvider() async -> (any StorageProvider)? {
+        let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
+        if providerType == "webdav" {
+            guard let url = CloudSettings.defaults.string(forKey: "webdav_url"), !url.isEmpty,
+                  let user = CloudSettings.defaults.string(forKey: "webdav_user"), !user.isEmpty else {
+                return nil
+            }
+            let prefix = CloudSettings.defaults.string(forKey: "webdav_path_prefix") ?? "ClassFlow/"
+            let pwd = await Task.detached(priority: .utility) {
+                CloudSettings.secret("webdav_pwd")
+            }.value
+            guard let pwd, !pwd.isEmpty else { return nil }
+            let config = WebDAVStorageProvider.Configuration(
+                serverURL: url,
+                username: user,
+                password: pwd,
+                pathPrefix: prefix.isEmpty ? "ClassFlow/" : prefix
+            )
+            return WebDAVStorageProvider(config: config)
+        } else {
+            guard let endpoint = CloudSettings.defaults.string(forKey: "s3_endpoint"), !endpoint.isEmpty,
+                  let bucket = CloudSettings.defaults.string(forKey: "s3_bucket"), !bucket.isEmpty else {
+                return nil
+            }
+            let region = CloudSettings.defaults.string(forKey: "s3_region") ?? ""
+            let prefix = CloudSettings.defaults.string(forKey: "s3_path_prefix") ?? "classflow-sync/"
+            let secrets = await Task.detached(priority: .utility) {
+                (CloudSettings.secret("s3_access_key"), CloudSettings.secret("s3_secret_key"))
+            }.value
+            guard let ak = secrets.0, !ak.isEmpty,
+                  let sk = secrets.1, !sk.isEmpty else {
+                return nil
+            }
+            let config = S3StorageProvider.Configuration(
+                endpoint: endpoint,
+                region: region,
+                bucket: bucket,
+                accessKey: ak,
+                secretKey: sk,
+                pathPrefix: prefix.isEmpty ? "classflow-sync/" : prefix
+            )
+            return S3StorageProvider(config: config)
+        }
+    }
+
     public func createConfiguredStorageProvider() -> (any StorageProvider)? {
         let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
         if providerType == "webdav" {
@@ -206,7 +252,7 @@ extension AppState {
                 try? await Task.sleep(for: .seconds(seconds), tolerance: .seconds(min(60.0, seconds * 0.05)))
                 guard !Task.isCancelled, let self = self else { break }
                 if !ProcessInfo.processInfo.isLowPowerModeEnabled,
-                   let provider = self.createConfiguredStorageProvider() {
+                   let provider = await self.resolveConfiguredStorageProvider() {
                     _ = try? await self.executeCloudSync(storage: provider)
                 }
             }

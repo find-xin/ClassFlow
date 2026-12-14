@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 49
+**Current Release Build**: v1.2.0 Build 50
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
@@ -47,12 +47,15 @@ apps/macos/
 │   │   ├── SharedFormatters.swift                 # Lock-guarded cached formatters & clock helpers
 │   │   └── ScheduleImportHelper.swift             # Unified `NSOpenPanel` `.classflow` / ICS importer
 │   └── Widgets/                                   # Single source of truth for in-app previews & `.appex` extension
-│       ├── ClassFlowWidgetData.swift              # Live rollover engine (`nextWeekSchedule`) & Widget store
+│       ├── WidgetModels.swift                     # Payload/course/day models + `WidgetGridCardTypography`
+│       ├── WidgetDataStore.swift                  # Container/tmp fallback atomic store & coalescing writer
+│       ├── WidgetWeekLayoutEngine.swift           # Rollover, transition timeline, lane layout & height-aware budgets
+│       ├── WidgetWeekGridView.swift               # Shared Large/ExtraLarge grid with adaptive title/footer rendering
 │       ├── ClassFlowWidgetExtension.swift         # `#if WIDGET_EXTENSION` `@main` WidgetBundle (midnight-clamped reload)
 │       ├── WidgetSharedComponents.swift
 │       ├── NextAndTodayWidgetViews.swift          # Small / Medium widgets (`classflow://occurrence/...` deep links)
 │       └── WeekOverviewWidgetView.swift
-└── Tests/                                         # Swift Testing suite (169 tests)
+└── Tests/                                         # Swift Testing suite (176 tests)
 ```
 
 ---

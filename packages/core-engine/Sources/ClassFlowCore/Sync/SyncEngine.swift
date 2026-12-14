@@ -222,19 +222,22 @@ public final class SyncEngine: @unchecked Sendable {
 
         // 2. Upload pending local operations to own device path
         var latestRevFile = "revisions/latest.json"
-        let hasLocalOpsToUpload = !pendingOperations.isEmpty
+        // Snapshot the batch before awaiting network writes: operations recorded while the
+        // upload is in flight must stay queued and must never become the advertised revision.
+        let uploadedOperations = Array(pendingOperations)
+        let uploadedPendingCount = uploadedOperations.count
+        let hasLocalOpsToUpload = uploadedPendingCount > 0
         if hasLocalOpsToUpload {
-            for op in pendingOperations {
+            for op in uploadedOperations {
                 let revFileName = String(format: "%06d_%@.json", op.sequence, op.opId.uuidString)
                 let revPath = "devices/\(deviceId)/revisions/\(revFileName)"
                 let opData = try encoder.encode(op)
                 try await storage.writeObject(path: revPath, data: opData, metadata: nil)
                 summary.uploadedOperationsCount += 1
             }
-            if let latestOp = pendingOperations.last {
+            if let latestOp = uploadedOperations.last {
                 latestRevFile = String(format: "revisions/%06d_%@.json", latestOp.sequence, latestOp.opId.uuidString)
             }
-            pendingOperations.removeAll()
         }
 
         let preSyncFingerprint = Self.computeStateFingerprint(
@@ -354,6 +357,9 @@ public final class SyncEngine: @unchecked Sendable {
             )
             hasPublishedToStorage = true
             summary.snapshotPublished = true
+            if uploadedPendingCount > 0 && pendingOperations.count >= uploadedPendingCount {
+                pendingOperations.removeFirst(uploadedPendingCount)
+            }
         }
         if hasPublishedToStorage {
             lastPublishedStateFingerprint = Self.computeStateFingerprint(
@@ -552,12 +558,25 @@ public final class SyncEngine: @unchecked Sendable {
         hasher.combine(pomodoroTasks.count)
         for task in pomodoroTasks {
             hasher.combine(task.id)
+            hasher.combine(task.semesterId)
             hasher.combine(task.title)
+            hasher.combine(task.courseId)
+            hasher.combine(task.courseName)
+            hasher.combine(task.estimatedPomodoros)
+            hasher.combine(task.targetMinutes)
             hasher.combine(task.isCompleted)
             hasher.combine(task.completedPomodoros)
             hasher.combine(task.totalFocusMinutes)
+            hasher.combine(task.priority)
+            hasher.combine(task.notes)
+            hasher.combine(task.startDate)
             hasher.combine(task.dueDate)
             hasher.combine(task.frequency)
+            hasher.combine(task.customDaysOfWeek)
+            hasher.combine(task.customWeeks)
+            hasher.combine(task.endRepeatType)
+            hasher.combine(task.endRepeatUntil)
+            hasher.combine(task.endRepeatCount)
             hasher.combine(task.completedAt)
         }
         hasher.combine(pomodoroRecords.count)

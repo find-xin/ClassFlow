@@ -52,6 +52,7 @@ public struct SemesterManageSheet: View {
                             HStack(spacing: 6) {
                                 Text(sem.name)
                                     .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
 
                                 if isCurrent {
                                     Text("当前主课表")
@@ -61,6 +62,7 @@ public struct SemesterManageSheet: View {
                                         .padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.12))
                                         .clipShape(Capsule())
+                                        .lineLimit(1)
                                 }
                             }
 
@@ -87,6 +89,7 @@ public struct SemesterManageSheet: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .font(.system(size: 11))
+                                .lineLimit(1)
                             }
 
                             Button("上课时间") {
@@ -94,6 +97,7 @@ public struct SemesterManageSheet: View {
                             }
                             .buttonStyle(.bordered)
                             .font(.system(size: 11))
+                            .lineLimit(1)
 
                             Button(action: {
                                 editingSemester = sem
@@ -184,44 +188,60 @@ private struct SemesterEditInlineSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("编辑课表信息")
-                    .font(.headline)
-                Spacer()
-            }
-            .padding()
-            .background(.bar)
+            ClassFlowFormHeader(
+                title: "编辑课表信息",
+                confirmTitle: "保存修改",
+                confirmEnabled: canSave,
+                onCancel: { dismiss() },
+                onConfirm: saveChanges
+            )
 
-            Divider()
-
-            Form {
-                TextField("课表名称", text: $name)
-                    .textFieldStyle(.roundedBorder)
-
-                DatePicker("开学日期 (第一周周一)", selection: $startDate, displayedComponents: [.date])
-
-                Stepper("总教学周数: \(totalWeeks) 周", value: $totalWeeks, in: 1...35)
-            }
-            .formStyle(.grouped)
-            .padding()
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存修改") {
-                    saveChanges()
+            VStack(spacing: 0) {
+                HStack {
+                    Text("课表名称")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 110, alignment: .leading)
+                    TextField("课表名称", text: $name)
+                        .textFieldStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canSave)
-                .keyboardShortcut("s", modifiers: .command)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().padding(.leading, 16)
+
+                HStack {
+                    Text("开学日期")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 110, alignment: .leading)
+                    Spacer()
+                    DatePicker("", selection: $startDate, displayedComponents: [.date])
+                        .labelsHidden()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+
+                Divider().padding(.leading, 16)
+
+                HStack {
+                    Text("总教学周数")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 110, alignment: .leading)
+                    Spacer()
+                    Text("\(totalWeeks) 周")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    Stepper("", value: $totalWeeks, in: 1...35)
+                        .labelsHidden()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            .padding()
-            .background(.bar)
+            .classFlowFormCard()
+            .padding(20)
+
+            Spacer(minLength: 0)
         }
-        .frame(width: 440, height: 310)
+        .frame(width: 440, height: 270)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 

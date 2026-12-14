@@ -7,25 +7,36 @@ extension AppState {
     public func selectTimetableProfile(id: UUID) {
         guard let profile = timetableProfiles.first(where: { $0.id == id }) else { return }
         self.activeProfileId = id
-        if let currentSem = currentSemester {
-            if let idx = semesters.firstIndex(where: { $0.id == currentSem.id }) {
-                semesters[idx].sections = profile.sections.sorted(by: { $0.section < $1.section })
+        if let currentSem = currentSemester,
+           let idx = semesters.firstIndex(where: { $0.id == currentSem.id }) {
+            semesters[idx].sections = profile.sections.sorted(by: { $0.section < $1.section })
+            if let data = try? JSONEncoder().encode(semesters[idx]) {
+                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: semesters[idx].id, payload: data)
             }
         }
         save()
     }
 
     public func saveTimetableProfile(_ profile: TimetableProfile) {
+        let isInsert: Bool
         if let idx = timetableProfiles.firstIndex(where: { $0.id == profile.id }) {
             timetableProfiles[idx] = profile
+            isInsert = false
         } else {
             timetableProfiles.append(profile)
+            isInsert = true
+        }
+        if let data = try? JSONEncoder().encode(profile) {
+            _ = syncEngine.recordOperation(action: isInsert ? "INSERT" : "UPDATE", entityType: "timetableProfile", entityId: profile.id, payload: data)
         }
         if activeProfileId == profile.id || activeProfileId == nil {
             activeProfileId = profile.id
             if let currentSem = currentSemester,
                let idx = semesters.firstIndex(where: { $0.id == currentSem.id }) {
                 semesters[idx].sections = profile.sections.sorted(by: { $0.section < $1.section })
+                if let data = try? JSONEncoder().encode(semesters[idx]) {
+                    _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: semesters[idx].id, payload: data)
+                }
             }
         }
         save()
@@ -34,11 +45,16 @@ extension AppState {
     public func deleteTimetableProfile(id: UUID) {
         guard timetableProfiles.count > 1 else { return }
         timetableProfiles.removeAll(where: { $0.id == id })
+        tombstones.append(SyncTombstone(entityId: id.uuidString, entityType: "timetableProfile"))
+        _ = syncEngine.recordOperation(action: "DELETE", entityType: "timetableProfile", entityId: id)
         if activeProfileId == id {
             activeProfileId = timetableProfiles.first?.id
             if let first = timetableProfiles.first, let currentSem = currentSemester,
                let idx = semesters.firstIndex(where: { $0.id == currentSem.id }) {
                 semesters[idx].sections = first.sections.sorted(by: { $0.section < $1.section })
+                if let data = try? JSONEncoder().encode(semesters[idx]) {
+                    _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: semesters[idx].id, payload: data)
+                }
             }
         }
         save()
@@ -66,8 +82,12 @@ extension AppState {
     }
 
     public var calculatedCurrentWeek: Int {
+        calculatedCurrentWeek(at: Date())
+    }
+
+    public func calculatedCurrentWeek(at now: Date) -> Int {
         guard let current = currentSemester else { return 1 }
-        return calculateCurrentWeek(for: current)
+        return calculateCurrentWeek(for: current, at: now)
     }
 
     public var isViewingCurrentWeek: Bool {
@@ -316,7 +336,9 @@ extension AppState {
                 updated.endRepeatUntil = prevDateStr
                 updated.endDate = prevDateStr
                 if let weeks = updated.customWeeks {
-                    let curWeek = selectedWeek
+                    let curWeek = currentSemester.flatMap {
+                        timelineEngine.weekCalculator.weekIndex(for: occurrenceDate, semesterStartDate: $0.startDate)
+                    } ?? selectedWeek
                     let filtered = weeks.filter { $0 < curWeek }
                     if filtered.isEmpty {
                         deleteCalendarEvent(id: id)
@@ -340,11 +362,14 @@ extension AppState {
             reason: "停课"
         )
         exceptions.append(ex)
+        if let data = try? JSONEncoder().encode(ex) {
+            _ = syncEngine.recordOperation(action: "INSERT", entityType: "exception", entityId: ex.id, payload: data)
+        }
         save()
     }
 
-    public func calculateCurrentWeek(for semester: Semester) -> Int {
-        let todayStr = timelineEngine.weekCalculator.formatDate(Date())
+    public func calculateCurrentWeek(for semester: Semester, at now: Date = Date()) -> Int {
+        let todayStr = timelineEngine.weekCalculator.formatDate(now)
         let week = timelineEngine.weekCalculator.weekIndex(for: todayStr, semesterStartDate: semester.startDate) ?? 1
         return max(1, min(week, semester.totalWeeks))
     }
@@ -437,10 +462,17 @@ extension AppState {
             sections: defaultSections
         )
 
-        for i in 0..<semesters.count {
+        let encoder = JSONEncoder()
+        for i in 0..<semesters.count where semesters[i].isCurrent {
             semesters[i].isCurrent = false
+            if let data = try? encoder.encode(semesters[i]) {
+                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: semesters[i].id, payload: data)
+            }
         }
         semesters.append(newSemester)
+        if let data = try? encoder.encode(newSemester) {
+            _ = syncEngine.recordOperation(action: "INSERT", entityType: "semester", entityId: newSemester.id, payload: data)
+        }
         self.currentSemesterId = newSemester.id
         self.selectedWeek = calculateCurrentWeek(for: newSemester)
         save()
@@ -526,6 +558,9 @@ extension AppState {
     public func updateSectionTimes(semesterId: UUID, sections: [SectionTime]) {
         if let idx = semesters.firstIndex(where: { $0.id == semesterId }) {
             semesters[idx].sections = sections.sorted(by: { $0.section < $1.section })
+            if let data = try? JSONEncoder().encode(semesters[idx]) {
+                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "semester", entityId: semesters[idx].id, payload: data)
+            }
             save()
         }
     }
@@ -701,11 +736,12 @@ extension AppState {
         guard let course = courses.first(where: { $0.id == courseId }),
               let semester = currentSemester else { return }
 
+        let effectiveWeek = timelineEngine.weekCalculator.weekIndex(for: occurrenceDate, semesterStartDate: semester.startDate) ?? selectedWeek
         let result = mutationCoordinator.applyScheduleMutation(
             course: course,
             scheduleId: scheduleId,
             scope: scope,
-            currentWeek: selectedWeek,
+            currentWeek: max(1, effectiveWeek),
             totalWeeks: semester.totalWeeks,
             occurrenceDate: occurrenceDate,
             updatedDayOfWeek: updatedDayOfWeek,

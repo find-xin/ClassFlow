@@ -111,7 +111,11 @@ public struct WakeUpHeaderView: View {
             // Return to current week / today pill placed neatly beside the view-mode segmented picker
             if !appState.isViewingCurrentWeek || (appState.timetableDisplayMode == .day && appState.selectedDayOfWeek != todayWeekday) {
                 Button(action: {
-                    appState.jumpToCurrentWeek()
+                    if appState.timetableDisplayMode == .day {
+                        appState.selectToday()
+                    } else {
+                        appState.jumpToCurrentWeek()
+                    }
                 }) {
                     Text(appState.isViewingCurrentWeek ? "今天" : "本周")
                         .font(.system(size: 11.5, weight: .semibold))
@@ -120,7 +124,8 @@ public struct WakeUpHeaderView: View {
                         .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4.5)
                 }
                 .buttonStyle(.plain)
-                .help("回到本周 (⌘0)")
+                .help(appState.timetableDisplayMode == .day ? "回到今天 (⌘0)" : "回到本周 (⌘0)")
+                .accessibilityLabel(appState.isViewingCurrentWeek ? "回到今天" : "回到本周")
             }
 
             // View Mode Toggle (周视图 vs 日视图)
@@ -154,6 +159,7 @@ public struct WakeUpHeaderView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("添加课程或日程待办")
+                .accessibilityLabel("添加课程或日程待办")
 
                 // (↓) Import Menu (Supporting .classflow, .ics, AISchedule / WakeUp JSON)
                 Menu {
@@ -180,6 +186,7 @@ public struct WakeUpHeaderView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("导入课表 (支持 ClassFlow、ICS、小爱/WakeUp 规范)")
+                .accessibilityLabel("导入课表")
 
                 // (↑) Export Menu
                 Menu {
@@ -196,6 +203,7 @@ public struct WakeUpHeaderView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("导出或备份课表")
+                .accessibilityLabel("导出或备份课表")
 
                 // (···) Quick Actions Menu Popover (Automatically dismisses upon click-outside)
                 Button(action: {
@@ -208,6 +216,7 @@ public struct WakeUpHeaderView: View {
                     WakeUpQuickGridPopover(appState: appState, isPresented: $isShowingQuickMenuPopover)
                 }
                 .help("快捷功能与设置")
+                .accessibilityLabel("快捷功能与设置")
             }
         }
         .sheet(isPresented: $isShowingPasteJSONSheet) {
@@ -258,186 +267,6 @@ public struct WakeUpHeaderView: View {
                 appState.importErrorMessage = "导出备份失败：\(error.localizedDescription)"
             }
         }
-    }
-}
-
-/// Quick actions grid popover closing automatically on click-outside.
-public struct WakeUpQuickGridPopover: View {
-    @Bindable public var appState: AppState
-    @Binding public var isPresented: Bool
-    @Environment(\.colorScheme) private var colorScheme
-
-    public init(appState: AppState, isPresented: Binding<Bool>) {
-        self.appState = appState
-        self._isPresented = isPresented
-    }
-
-    private var isEffectiveDark: Bool {
-        appState.settings.themeMode == "dark" || (appState.settings.themeMode == "system" && colorScheme == .dark)
-    }
-
-    public var body: some View {
-        VStack(spacing: 16) {
-            // Row 1
-            HStack(spacing: 24) {
-                QuickGridItemButton(icon: "clock", label: "上课时间") {
-                    isPresented = false
-                    appState.isShowingSectionProfiles = true
-                }
-
-                QuickGridItemButton(icon: "slider.horizontal.3", label: "偏好设置") {
-                    isPresented = false
-                    appState.openSettingsWindow()
-                }
-
-                QuickGridItemButton(icon: "archivebox", label: "事项管理") {
-                    isPresented = false
-                    appState.isShowingCourseList = true
-                }
-            }
-
-            // Row 2
-            HStack(spacing: 24) {
-                QuickGridItemButton(icon: "paintbrush", label: "课表外观") {
-                    isPresented = false
-                    appState.isShowingAppearance = true
-                }
-
-                QuickGridItemButton(icon: "rectangle.3.group", label: "桌面小组件") {
-                    isPresented = false
-                    appState.isShowingWidgets = true
-                }
-
-                QuickGridItemButton(
-                    icon: isEffectiveDark ? "sun.max" : "moon",
-                    label: isEffectiveDark ? "浅色模式" : "夜间模式"
-                ) {
-                    appState.settings.themeMode = isEffectiveDark ? "light" : "dark"
-                    appState.save()
-                }
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
-        .frame(width: 300)
-    }
-}
-
-private struct QuickGridItemButton: View {
-    let icon: String
-    let label: String
-    let action: () -> Void
-    @State private var isHovered: Bool = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(isHovered ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
-                        .frame(width: 44, height: 44)
-
-                    Image(systemName: icon)
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundColor(isHovered ? .accentColor : .primary)
-                }
-
-                Text(label)
-                    .font(.system(size: 11, weight: isHovered ? .medium : .regular))
-                    .foregroundColor(isHovered ? .primary : .primary.opacity(0.85))
-            }
-            .frame(width: 66)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.12)) {
-                isHovered = hovering
-            }
-        }
-    }
-}
-
-/// Sheet enabling users to paste AISchedule or WakeUp open format JSON directly from the clipboard.
-public struct PasteJSONImportSheet: View {
-    @Bindable var appState: AppState
-    @Binding var isPresented: Bool
-    @State private var jsonText: String
-    @State private var errorMessage: String? = nil
-
-    public init(appState: AppState, isPresented: Binding<Bool>, initialText: String = "") {
-        self.appState = appState
-        self._isPresented = isPresented
-        self._jsonText = State(initialValue: initialText)
-    }
-
-    public var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("粘贴导入教务脚本 JSON")
-                    .font(.system(size: 16, weight: .bold))
-
-                Spacer()
-
-                Button("取消") {
-                    isPresented = false
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(.secondary)
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding(16)
-            .background(.bar)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("支持小爱课程表 (AISchedule) 开源适配规范与 WakeUp 课程表 JSON 格式。")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
-
-                TextEditor(text: $jsonText)
-                    .font(.system(size: 12, design: .monospaced))
-                    .padding(8)
-                    .background(Color(nsColor: .controlBackgroundColor))
-                    .cornerRadius(8)
-                    .frame(height: 240)
-
-                if let err = errorMessage {
-                    Text(err)
-                        .font(.system(size: 12))
-                        .foregroundColor(.red)
-                }
-
-                HStack {
-                    Button("从剪贴板粘贴") {
-                        if let pb = NSPasteboard.general.string(forType: .string) {
-                            jsonText = pb
-                        }
-                    }
-                    .buttonStyle(.bordered)
-
-                    Spacer()
-
-                    Button("解析并导入") {
-                        errorMessage = nil
-                        appState.importErrorMessage = nil
-                        appState.importOpenFormatJSON(content: jsonText)
-                        if let importErr = appState.importErrorMessage {
-                            errorMessage = importErr
-                        } else {
-                            isPresented = false
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(16)
-        }
-        .frame(width: 480, height: 380)
     }
 }
 

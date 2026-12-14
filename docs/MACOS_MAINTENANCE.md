@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 49 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 50 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -48,12 +48,15 @@ apps/macos/
 │   │   ├── SharedFormatters.swift                # 线程安全 DateFormatter (`yyyy-MM-dd`/`HH:mm`/ISO) 静态缓存与时钟解析
 │   │   └── ScheduleImportHelper.swift            # 统一 NSOpenPanel 文件选择与 .classflow / ICS 导入触发器
 │   └── Widgets/                                  # 主 App 预览与 ClassFlowWidgets.appex 共用的唯一真源
-│       ├── ClassFlowWidgetData.swift             # `nextWeekSchedule` 跨周预打包与零点/周一离线翻转引擎 `recomputeLivePayload`
+│       ├── WidgetModels.swift                    # Payload / 课程 / 天 / 时间窗模型与 WidgetGridCardTypography
+│       ├── WidgetDataStore.swift                 # 主 App / 扩展容器 / /tmp 兜底原子读写与合并写盘
+│       ├── WidgetWeekLayoutEngine.swift          # 跨周翻转、时间线过渡、比例布局与高度感知字号/行数预算
+│       ├── WidgetWeekGridView.swift              # Large / ExtraLarge 共用周网格与自适应标题/页脚渲染
 │       ├── ClassFlowWidgetExtension.swift        # 零点钳位 TimelineProvider 与 WidgetBundle（`#if WIDGET_EXTENSION`）
 │       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
 │       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图（含 `%`-编码 `classflow://occurrence/...` 深链）
-│       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图与 Canvas 网格小组件
-└── Tests/                                        # Swift Testing 套件（169 项自动化测试）
+│       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图入口与今日侧栏
+└── Tests/                                        # Swift Testing 套件（176 项自动化测试）
 ```
 
 > 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
@@ -65,12 +68,12 @@ apps/macos/
 当前环境使用 Xcode Command Line Tools，单元测试全部基于 **Swift Testing**（`import Testing`，不使用 `XCTest`）。
 
 ```bash
-# 核心业务包测试（81 项）
+# 核心业务包测试（87 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine
 
-# macOS 客户端与扩展测试（169 项）
+# macOS 客户端与扩展测试（176 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path apps/macos
@@ -96,7 +99,14 @@ CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh
 - `Package.swift` 中主目标编译 `Sources/Widgets/`（不定义 `WIDGET_EXTENSION`，不触发 `@main`）。
 - 打包脚本第 `[4/6]` 步直接以 `swiftc` 配合 `-DWIDGET_EXTENSION`、`-application-extension`、`-e _NSExtensionMain` 与 `-framework WidgetKit` 编译：
   - `apps/macos/Sources/UI/Components/Color+Hex.swift`
-  - `apps/macos/Sources/Widgets/*.swift`
+  - `apps/macos/Sources/Widgets/WidgetModels.swift`
+  - `apps/macos/Sources/Widgets/WidgetDataStore.swift`
+  - `apps/macos/Sources/Widgets/WidgetWeekLayoutEngine.swift`
+  - `apps/macos/Sources/Widgets/WidgetWeekGridView.swift`
+  - `apps/macos/Sources/Widgets/WidgetSharedComponents.swift`
+  - `apps/macos/Sources/Widgets/NextAndTodayWidgetViews.swift`
+  - `apps/macos/Sources/Widgets/WeekOverviewWidgetView.swift`
+  - `apps/macos/Sources/Widgets/ClassFlowWidgetExtension.swift`
 - **关键 Mach-O 入口校验**：打包脚本自动检查 `otool -l` 的 `LC_MAIN entryoff` 是否与 `nm -nm` 的 `_NSExtensionMain` stub 地址一致，防止扩展主入口退化导致 `pluginkit` 无法识别。
 
 ### 产物核验命令
@@ -133,6 +143,8 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - `FastISODate` / `SharedFormatters` 提供锁保护静态格式器消除每行 `DateFormatter` 分配；`CalendarEventRecurrence` 对非计数重复日程启用 `fromDay` 跳过与 `maxResults` 提前终止；`TaskRecurrence.next` 改用纯整数日历算术。
 5. **跨天/跨周小组件与低电量门控**：
    - `WidgetTimelinePayload` 携带预计算 `nextWeekNumber` / `nextWeekSchedule`，`WidgetWeekLayoutEngine.upcomingTransitionDates` 恒定包含次日 `00:00` 并经 `ClassFlowWidgetExtension` 钳位至零点 +5s；`recomputeLivePayload` 在周一零点即使 App 未唤醒也自动晋升下周课表；主 App 通过 `AppState.handlePotentialDayRollover(now:)` 同步刷新周次/星期与小组件。
+   - WidgetKit 预渲染多条目时间线时统一把 `entry.date` 作为 `referenceDate` 传入视图，`WeekOverviewWidgetView` 不再于 body 内直接读取 `Date()`；跨午夜预渲染的日期、星期与当前分钟线均与条目时间一致。
+   - Large / ExtraLarge 课卡不再使用 `height >= 44 ? 2 : 1` 的硬编码行数：`WidgetWeekLayoutEngine.gridCardTypography(...)` 依据卡片高度、列宽、课程/日程类型与 footer 预留动态计算 `titleLineLimit` 与 `minimumScaleFactor`，行数按实际可用高度严格向下取整以避免“预算 2 行、实际只画 1 行”的幽灵行；当 footer 挤占标题时，若去掉 footer 能增加标题行数则优先标题，footer 只在不牺牲标题排版时显示。40–96pt 卡片可展开 3–9 行标题，19–29pt 卡片在空间不足时优先保留 2 行标题。
    - `AppState+CloudSync.swift` 监听 `NSProcessInfoPowerStateDidChange`，在启用系统低电量模式时延长自动云同步间隔以减少后台网络唤醒。
 
 ---

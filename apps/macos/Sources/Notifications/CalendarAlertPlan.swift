@@ -28,9 +28,6 @@ struct CalendarAlertPlan: Equatable {
         allDayAlertMinute: Int = 30,
         calendar: Calendar = .current
     ) -> [CalendarAlertPlan] {
-        let formatter = Self.posixDateTimeFormatter(calendar: calendar)
-        let dateOnlyFormatter = Self.posixDateFormatter(calendar: calendar)
-
         let safeAllDayHour = max(0, min(23, allDayAlertHour))
         let safeAllDayMinute = max(0, min(59, allDayAlertMinute))
         let calculator = WeekCalculator(timeZoneId: calendar.timeZone.identifier)
@@ -108,7 +105,7 @@ struct CalendarAlertPlan: Equatable {
                     let startClockText: String
 
                     if event.isAllDay || item.isAllDay {
-                        guard let dayStart = dateOnlyFormatter.date(from: item.date),
+                        guard let dayStart = SharedFormatters.parseYYYYMMDD(item.date, timeZone: calendar.timeZone),
                               let morningAnchor = calendar.date(bySettingHour: safeAllDayHour, minute: safeAllDayMinute, second: 0, of: dayStart) else { continue }
                         let daysBefore = offset >= 1440 ? (offset / 1440) : 0
                         guard let scheduledDay = calendar.date(byAdding: .day, value: -daysBefore, to: morningAnchor) else { continue }
@@ -117,7 +114,7 @@ struct CalendarAlertPlan: Equatable {
                         startClockText = "全天"
                     } else {
                         let clock = String((item.startTime ?? "00:00").prefix(5))
-                        guard let parsedStart = formatter.date(from: "\(item.date) \(clock)") else { continue }
+                        guard let parsedStart = SharedFormatters.parseDateTime("\(item.date) \(clock)", timeZone: calendar.timeZone) else { continue }
                         start = parsedStart
                         fire = parsedStart.addingTimeInterval(-Double(offset * 60))
                         startClockText = clock
@@ -203,38 +200,6 @@ struct CalendarAlertPlan: Equatable {
         }
         return "\(minutes) 分钟"
     }
-
-    private static let formatterLock = NSLock()
-    nonisolated(unsafe) private static var dateOnlyFormatters: [String: DateFormatter] = [:]
-    nonisolated(unsafe) private static var dateTimeFormatters: [String: DateFormatter] = [:]
-
-    fileprivate static func posixDateFormatter(calendar: Calendar) -> DateFormatter {
-        let key = calendar.timeZone.identifier
-        return formatterLock.withLock {
-            if let cached = dateOnlyFormatters[key] { return cached }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "yyyy-MM-dd"
-            dateOnlyFormatters[key] = formatter
-            return formatter
-        }
-    }
-
-    fileprivate static func posixDateTimeFormatter(calendar: Calendar) -> DateFormatter {
-        let key = calendar.timeZone.identifier
-        return formatterLock.withLock {
-            if let cached = dateTimeFormatters[key] { return cached }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "yyyy-MM-dd HH:mm"
-            dateTimeFormatters[key] = formatter
-            return formatter
-        }
-    }
 }
 
 /// Pure reminder plan for Pomodoro/ToDo tasks with due dates.
@@ -249,8 +214,6 @@ enum TaskAlertPlan {
         calendar: Calendar = .current
     ) -> [ScheduledReminder] {
         guard limit > 0, offsetMinutes >= 0 else { return [] }
-        let dtFormatter = CalendarAlertPlan.posixDateTimeFormatter(calendar: calendar)
-        let dFormatter = CalendarAlertPlan.posixDateFormatter(calendar: calendar)
 
         let horizon = calendar.date(byAdding: .day, value: 8, to: now) ?? now
         let safeHour = max(0, min(23, allDayAlertHour))
@@ -266,12 +229,12 @@ enum TaskAlertPlan {
             let fireDate: Date
             let timeText: String
 
-            if normalizedDue.count >= 16, let parsed = dtFormatter.date(from: String(normalizedDue.prefix(16))) {
+            if normalizedDue.count >= 16, let parsed = SharedFormatters.parseDateTime(String(normalizedDue.prefix(16)), timeZone: calendar.timeZone) {
                 dueDate = parsed
                 fireDate = parsed.addingTimeInterval(-Double(offsetMinutes * 60))
                 timeText = String(normalizedDue.dropFirst(11).prefix(5))
             } else if normalizedDue.count >= 10,
-                      let day = dFormatter.date(from: String(normalizedDue.prefix(10))),
+                      let day = SharedFormatters.parseYYYYMMDD(String(normalizedDue.prefix(10)), timeZone: calendar.timeZone),
                       let morning = calendar.date(bySettingHour: safeHour, minute: safeMinute, second: 0, of: day) {
                 dueDate = morning
                 fireDate = morning

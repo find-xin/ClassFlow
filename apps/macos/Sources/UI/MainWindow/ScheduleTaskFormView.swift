@@ -59,13 +59,13 @@ struct ScheduleTaskFormView: View {
                         .font(.system(size: 13, weight: .medium))
                     Spacer()
                     Picker("", selection: $taskPriority) {
-                        Text("普通").tag(TaskPriority.low)
-                        Text("重要").tag(TaskPriority.medium)
-                        Text("紧急").tag(TaskPriority.high)
+                        ForEach(TaskPriority.allCases, id: \.self) { p in
+                            Text(p.rawValue).tag(p)
+                        }
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .frame(width: 170)
+                    .frame(width: 220)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

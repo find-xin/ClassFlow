@@ -8,10 +8,12 @@ private struct DecodedWallpaper: @unchecked Sendable {
 }
 
 @MainActor
+@Observable
 final class WallpaperImageCache {
     static let shared = WallpaperImageCache()
-    private let cache = NSCache<NSString, NSImage>()
-    nonisolated(unsafe) private var pressureSource: DispatchSourceMemoryPressure?
+    private(set) var evictionToken: Int = 0
+    @ObservationIgnored private let cache = NSCache<NSString, NSImage>()
+    @ObservationIgnored nonisolated(unsafe) private var pressureSource: DispatchSourceMemoryPressure?
 
     init() {
         cache.countLimit = 1
@@ -88,6 +90,7 @@ final class WallpaperImageCache {
 
     func clearCache() {
         cache.removeAllObjects()
+        evictionToken &+= 1
     }
 }
 
@@ -99,23 +102,26 @@ public struct WallpaperBackgroundView: View, Equatable {
     private let customBackgroundPath: String?
     private let wallpaperPreset: String
     private let themeMode: String
+    private let isWindowVisible: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var asyncDecodedImage: NSImage? = nil
     @State private var asyncDecodedPath: String? = nil
 
-    public init(settings: AppSettings) {
+    public init(settings: AppSettings, isWindowVisible: Bool = true) {
         self.usePureColorBackground = settings.usePureColorBackground
         self.customBackgroundPath = settings.customBackgroundPath
         self.wallpaperPreset = settings.wallpaperPreset
         self.themeMode = settings.themeMode
+        self.isWindowVisible = isWindowVisible
     }
 
     public nonisolated static func == (lhs: WallpaperBackgroundView, rhs: WallpaperBackgroundView) -> Bool {
         lhs.usePureColorBackground == rhs.usePureColorBackground &&
         lhs.customBackgroundPath == rhs.customBackgroundPath &&
         lhs.wallpaperPreset == rhs.wallpaperPreset &&
-        lhs.themeMode == rhs.themeMode
+        lhs.themeMode == rhs.themeMode &&
+        lhs.isWindowVisible == rhs.isWindowVisible
     }
 
     private var isDarkMode: Bool {
@@ -162,8 +168,13 @@ public struct WallpaperBackgroundView: View, Equatable {
             }
         }
         .ignoresSafeArea()
-        .task(id: customBackgroundPath) {
+        .task(id: "\(customBackgroundPath ?? "")|\(usePureColorBackground ? 1 : 0)|\(isWindowVisible ? 1 : 0)") {
+            guard isWindowVisible else { return }
             await refreshCustomWallpaper()
+        }
+        .onChange(of: WallpaperImageCache.shared.evictionToken) { _, _ in
+            asyncDecodedImage = nil
+            asyncDecodedPath = nil
         }
         .onChange(of: usePureColorBackground) { _, pure in
             if pure {

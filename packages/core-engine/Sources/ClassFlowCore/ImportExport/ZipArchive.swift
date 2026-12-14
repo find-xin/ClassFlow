@@ -180,7 +180,15 @@ public struct ZipArchive: Sendable {
         }
     }
 
+    private static let maxEntryUncompressedBytes = 128 * 1024 * 1024
+
     private func decompressDeflate(_ compressed: Data, uncompressedSize: Int) throws -> Data {
+        guard uncompressedSize >= 0, uncompressedSize <= Self.maxEntryUncompressedBytes else {
+            throw ZipError.corruptedHeader
+        }
+        if uncompressedSize == 0 {
+            return Data()
+        }
         var stream = z_stream()
         var status = inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
         guard status == Z_OK else { throw ZipError.decompressionFailed(status) }
@@ -217,10 +225,16 @@ extension Data {
     }
 
     func readUInt16(at offset: Int) -> UInt16 {
-        subdata(in: offset..<(offset + 2)).withUnsafeBytes { $0.load(as: UInt16.self).littleEndian }
+        guard offset >= 0, offset + 2 <= count else { return 0 }
+        return withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: offset, as: UInt16.self).littleEndian
+        }
     }
 
     func readUInt32(at offset: Int) -> UInt32 {
-        subdata(in: offset..<(offset + 4)).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        guard offset >= 0, offset + 4 <= count else { return 0 }
+        return withUnsafeBytes {
+            $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self).littleEndian
+        }
     }
 }

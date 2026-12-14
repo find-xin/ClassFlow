@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ClassFlowCore
 
-@Suite("WebDAVStorageProviderTests")
+@Suite("WebDAVStorageProviderTests", .serialized)
 struct WebDAVStorageProviderTests {
 
     @Test("Validate configuration with various URLs and credentials")
@@ -146,9 +146,159 @@ struct WebDAVStorageProviderTests {
         #expect(objects.first?.etag == "\"abcd1234efgh\"")
         #expect(objects.first?.key.contains("manifest.json") == true)
     }
+
+    @Test("Nested WebDAV writes recursively create MKCOL folders and retry PUT")
+    func testNestedDirectoryCreationAndRetry() async throws {
+        MockURLProtocol.reset()
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let provider = WebDAVStorageProvider(
+            config: WebDAVStorageProvider.Configuration(
+                serverURL: "https://dav.example.com/dav/",
+                username: "alice",
+                password: "secretpassword",
+                pathPrefix: "ClassFlow/"
+            ),
+            session: session
+        )
+
+        let recorder = WebDAVRequestRecorder()
+        MockURLProtocol.requestHandler = { request in
+            let attempt = recorder.record(request)
+            let status: Int
+            if request.httpMethod == "PUT" {
+                status = attempt == 1 ? 404 : 201
+            } else if request.httpMethod == "MKCOL" {
+                status = 201
+            } else {
+                status = 200
+            }
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!,
+                Data()
+            )
+        }
+
+        try await provider.writeObject(
+            path: "devices/dev_mac/revisions/000001_op.json",
+            data: Data("revision".utf8),
+            metadata: nil
+        )
+
+        #expect(recorder.snapshot == [
+            "PUT /dav/ClassFlow/devices/dev_mac/revisions/000001_op.json",
+            "MKCOL /dav/ClassFlow",
+            "MKCOL /dav/ClassFlow/devices",
+            "MKCOL /dav/ClassFlow/devices/dev_mac",
+            "MKCOL /dav/ClassFlow/devices/dev_mac/revisions",
+            "PUT /dav/ClassFlow/devices/dev_mac/revisions/000001_op.json"
+        ])
+    }
+
+    @Test("PROPFIND keys strip server path and prefix exactly once")
+    func testListObjectsKeyNormalizationAvoidsDoublePrefix() async throws {
+        MockURLProtocol.reset()
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let provider = WebDAVStorageProvider(
+            config: WebDAVStorageProvider.Configuration(
+                serverURL: "https://example.com/remote.php/dav/",
+                username: "alice",
+                password: "secretpassword",
+                pathPrefix: "ClassFlow/"
+            ),
+            session: session
+        )
+
+        let propfindXML = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <D:multistatus xmlns:D="DAV:">
+            <D:response>
+                <D:href>/remote.php/dav/ClassFlow/</D:href>
+                <D:propstat>
+                    <D:prop>
+                        <D:resourcetype><D:collection/></D:resourcetype>
+                    </D:prop>
+                    <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+            </D:response>
+            <D:response>
+                <D:href>/remote.php/dav/ClassFlow/manifest.json</D:href>
+                <D:propstat>
+                    <D:prop>
+                        <D:getcontentlength>128</D:getcontentlength>
+                        <D:getetag>"manifest-etag"</D:getetag>
+                    </D:prop>
+                    <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+            </D:response>
+            <D:response>
+                <D:href>/remote.php/dav/ClassFlow/devices/dev_mac/revisions/000001_op.json</D:href>
+                <D:propstat>
+                    <D:prop>
+                        <D:getcontentlength>2048</D:getcontentlength>
+                        <D:getetag>"revision-etag"</D:getetag>
+                    </D:prop>
+                    <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+            </D:response>
+        </D:multistatus>
+        """
+
+        let recorder = WebDAVRequestRecorder()
+        MockURLProtocol.requestHandler = { request in
+            recorder.record(request)
+            if request.httpMethod == "PROPFIND" {
+                return (
+                    HTTPURLResponse(url: request.url!, statusCode: 207, httpVersion: nil, headerFields: nil)!,
+                    propfindXML.data(using: .utf8)!
+                )
+            }
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                Data("ok".utf8)
+            )
+        }
+
+        let objects = try await provider.listObjects(prefix: "ClassFlow/")
+        #expect(objects.map(\.key).sorted() == [
+            "devices/dev_mac/revisions/000001_op.json",
+            "manifest.json"
+        ])
+
+        // Keys returned by listObjects must be directly consumable by readObject without re-prefixing.
+        _ = try await provider.readObject(path: "manifest.json")
+        #expect(recorder.snapshot.last == "GET /remote.php/dav/ClassFlow/manifest.json")
+    }
 }
 
 // MARK: - Mock URL Protocol for WebDAV Tests
+
+private final class WebDAVRequestRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String] = []
+    private var putAttempts = 0
+
+    func record(_ request: URLRequest) -> Int {
+        lock.withLock {
+            let method = request.httpMethod ?? ""
+            entries.append("\(method) \(request.url?.path ?? "")")
+            if method == "PUT" {
+                putAttempts += 1
+            }
+            return putAttempts
+        }
+    }
+
+    var snapshot: [String] {
+        lock.withLock { entries }
+    }
+}
+
 private final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
 

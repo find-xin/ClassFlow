@@ -181,18 +181,8 @@ extension AppState {
                 _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroRecord", entityId: record.id, payload: data)
             }
 
-            if let tId = session.taskId, let idx = pomodoroTasks.firstIndex(where: { $0.id == tId }) {
-                pomodoroTasks[idx].totalFocusMinutes += recordedMinutes
-                if session.mode == .pomodoro {
-                    pomodoroTasks[idx].completedPomodoros += 1
-                    if pomodoroTasks[idx].completedPomodoros >= pomodoroTasks[idx].estimatedPomodoros && !pomodoroTasks[idx].isCompleted {
-                        pomodoroTasks[idx].isCompleted = true
-                        pomodoroTasks[idx].completedAt = now
-                    }
-                }
-                if let tData = try? JSONEncoder().encode(pomodoroTasks[idx]) {
-                    _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: tId, payload: tData)
-                }
+            if let tId = session.taskId {
+                applyCompletedPomodoro(toTaskId: tId, durationMinutes: recordedMinutes, incrementPomodoroCount: session.mode == .pomodoro, at: now)
             }
         }
 
@@ -320,11 +310,7 @@ extension AppState {
         if let idx = pomodoroTasks.firstIndex(where: { $0.id == id }) {
             pomodoroTasks[idx].isCompleted.toggle()
             pomodoroTasks[idx].completedAt = pomodoroTasks[idx].isCompleted ? Date() : nil
-            if pomodoroTasks[idx].isCompleted, let semester = semesters.first(where: { $0.id == pomodoroTasks[idx].semesterId }) ?? currentSemester,
-               let next = TaskRecurrence.next(after: pomodoroTasks[idx], semester: semester), !pomodoroTasks.contains(where: { $0.id == next.id }) {
-                pomodoroTasks.append(next)
-                if let data = try? JSONEncoder().encode(next) { _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroTask", entityId: next.id, payload: data) }
-            }
+            spawnNextRecurrenceIfNeeded(for: pomodoroTasks[idx])
             if let data = try? JSONEncoder().encode(pomodoroTasks[idx]) {
                 _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: id, payload: data)
             }
@@ -367,18 +353,42 @@ extension AppState {
             _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroRecord", entityId: record.id, payload: data)
         }
 
-        if let tId = taskId, let idx = pomodoroTasks.firstIndex(where: { $0.id == tId }) {
-            pomodoroTasks[idx].completedPomodoros += 1
-            pomodoroTasks[idx].totalFocusMinutes += durationMinutes
-            if pomodoroTasks[idx].completedPomodoros >= pomodoroTasks[idx].estimatedPomodoros && !pomodoroTasks[idx].isCompleted {
-                pomodoroTasks[idx].isCompleted = true
-                pomodoroTasks[idx].completedAt = Date()
-            }
-            if let tData = try? JSONEncoder().encode(pomodoroTasks[idx]) {
-                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: tId, payload: tData)
-            }
+        if let tId = taskId {
+            applyCompletedPomodoro(toTaskId: tId, durationMinutes: durationMinutes, incrementPomodoroCount: true, at: Date())
         }
         save()
+    }
+
+    private func applyCompletedPomodoro(
+        toTaskId taskId: UUID,
+        durationMinutes: Int,
+        incrementPomodoroCount: Bool,
+        at now: Date
+    ) {
+        guard let idx = pomodoroTasks.firstIndex(where: { $0.id == taskId }) else { return }
+        pomodoroTasks[idx].totalFocusMinutes += durationMinutes
+        if incrementPomodoroCount {
+            pomodoroTasks[idx].completedPomodoros += 1
+            if pomodoroTasks[idx].completedPomodoros >= pomodoroTasks[idx].estimatedPomodoros && !pomodoroTasks[idx].isCompleted {
+                pomodoroTasks[idx].isCompleted = true
+                pomodoroTasks[idx].completedAt = now
+                spawnNextRecurrenceIfNeeded(for: pomodoroTasks[idx])
+            }
+        }
+        if let tData = try? JSONEncoder().encode(pomodoroTasks[idx]) {
+            _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: taskId, payload: tData)
+        }
+    }
+
+    private func spawnNextRecurrenceIfNeeded(for task: PomodoroTask) {
+        guard task.isCompleted,
+              let semester = semesters.first(where: { $0.id == task.semesterId }) ?? currentSemester,
+              let next = TaskRecurrence.next(after: task, semester: semester),
+              !pomodoroTasks.contains(where: { $0.id == next.id }) else { return }
+        pomodoroTasks.append(next)
+        if let data = try? JSONEncoder().encode(next) {
+            _ = syncEngine.recordOperation(action: "INSERT", entityType: "pomodoroTask", entityId: next.id, payload: data)
+        }
     }
 
     public func clearPomodoroRecords() {

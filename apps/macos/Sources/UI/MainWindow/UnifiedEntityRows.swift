@@ -21,6 +21,7 @@ struct EntityRowActionButtons: View {
             }
             .buttonStyle(.plain)
             .help(editHelp)
+            .accessibilityLabel(editHelp)
 
             Button(action: onDelete) {
                 Image(systemName: "trash")
@@ -33,6 +34,7 @@ struct EntityRowActionButtons: View {
             }
             .buttonStyle(.plain)
             .help(deleteHelp)
+            .accessibilityLabel(deleteHelp)
         }
     }
 }
@@ -114,7 +116,7 @@ struct CourseEntityCardRow: View {
                             if let cs = s.customStartTime, let ce = s.customEndTime, !cs.isEmpty, !ce.isEmpty {
                                 return "\(cs)-\(ce)"
                             }
-                            return s.startSection == s.endSection ? "第\(s.startSection)节" : "第\(s.startSection)-\(s.endSection)节"
+                            return ScheduleDisplayFormatters.sectionRangeLabel(start: s.startSection, end: s.endSection)
                         }()
                         HStack(spacing: 6) {
                             Text("\(dayName) \(slotLabel) (\(s.weekPattern.summary))")
@@ -147,6 +149,11 @@ struct ScheduleEntityCardRow: View {
     let timePart: (String) -> String
     let onEdit: () -> Void
     let onDelete: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var adaptiveGreen: Color {
+        colorScheme == .dark ? Color(hex: "#30D158") : Color(hex: "#1E8E3E")
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -163,10 +170,10 @@ struct ScheduleEntityCardRow: View {
 
                     Text(frequencyLabel)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Color(hex: "#34C759"))
+                        .foregroundColor(adaptiveGreen)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(hex: "#34C759").opacity(0.12))
+                        .background(adaptiveGreen.opacity(0.12))
                         .clipShape(Capsule())
                 }
 
@@ -182,7 +189,7 @@ struct ScheduleEntityCardRow: View {
                     let timeInfo: String = {
                         if event.isAllDay { return "全天日程" }
                         if let s = event.startSection, let e = event.endSection {
-                            return "第\(s)-\(e)节 (\(timePart(event.startTime)) ~ \(timePart(event.endTime)))"
+                            return "\(ScheduleDisplayFormatters.sectionRangeLabel(start: s, end: e)) (\(timePart(event.startTime)) ~ \(timePart(event.endTime)))"
                         }
                         return "\(timePart(event.startTime)) ~ \(timePart(event.endTime))"
                     }()
@@ -244,17 +251,23 @@ struct TaskEntityCardRow: View {
     let onToggleComplete: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var adaptiveGreen: Color {
+        colorScheme == .dark ? Color(hex: "#30D158") : Color(hex: "#1E8E3E")
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Button(action: onToggleComplete) {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
-                    .foregroundColor(task.isCompleted ? Color(hex: "#34C759") : .secondary)
+                    .foregroundColor(task.isCompleted ? adaptiveGreen : .secondary)
                     .frame(width: 26, height: 26)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(task.isCompleted ? "标记待办为未完成" : "标记待办为已完成")
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {

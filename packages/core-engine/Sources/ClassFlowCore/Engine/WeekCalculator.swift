@@ -71,8 +71,9 @@ public struct WeekCalculator: Sendable {
     /// Calculates 1-indexed teaching week number for a target date relative to the semester start.
     public func weekIndex(for targetDate: Date, semesterStartDate: String) -> Int {
         let firstMonday = mondayOfFirstWeek(semesterStartDate: semesterStartDate)
-        let targetWeekday = dayOfWeek(for: targetDate)
-        let targetMonday = calendar.date(byAdding: .day, value: -(targetWeekday - 1), to: targetDate)!
+        let targetStart = calendar.startOfDay(for: targetDate)
+        let targetWeekday = dayOfWeek(for: targetStart)
+        let targetMonday = calendar.date(byAdding: .day, value: -(targetWeekday - 1), to: targetStart) ?? targetStart
 
         let components = calendar.dateComponents([.day], from: firstMonday, to: targetMonday)
         let daysDiff = components.day ?? 0
@@ -97,7 +98,7 @@ public struct WeekCalculator: Sendable {
         precondition(dayOfWeek >= 1 && dayOfWeek <= 7, "dayOfWeek must be 1..7")
         let firstMonday = mondayOfFirstWeek(semesterStartDate: semesterStartDate)
         let totalDaysToAdd = (weekNumber - 1) * 7 + (dayOfWeek - 1)
-        return calendar.date(byAdding: .day, value: totalDaysToAdd, to: firstMonday)!
+        return calendar.date(byAdding: .day, value: totalDaysToAdd, to: firstMonday) ?? firstMonday
     }
 
     /// Computes the "YYYY-MM-DD" string for a specific week number and day of week.

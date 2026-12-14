@@ -4,6 +4,7 @@ import ClassFlowCore
 
 extension AppState {
     func executeAutomationTool(name: String, arguments: [String: Any]) async throws -> String {
+        await databaseWriter.flushAsync()
         let before = try database.loadForAutomation()
         if name == "preview_calendar_cancellation_cleanup" || name == "apply_calendar_cancellation_cleanup" {
             let handlers = MCPToolHandlers(database: database, enablesAppIntegration: false)
@@ -40,7 +41,7 @@ extension AppState {
             return try handlers.textJSON(["applied": true, "migrated_dates": pending.plan.migratedDates, "removed_records": pending.plan.removed.count])
         }
         if name == "trigger_cloud_sync" {
-            guard let provider = createConfiguredStorageProvider() else {
+            guard let provider = await resolveConfiguredStorageProvider() else {
                 throw NSError(domain: "ClassFlowAutomation", code: 1, userInfo: [NSLocalizedDescriptionKey: "请先在 App 设置中配置云同步凭据。"])
             }
             let summary = try await executeCloudSync(storage: provider)

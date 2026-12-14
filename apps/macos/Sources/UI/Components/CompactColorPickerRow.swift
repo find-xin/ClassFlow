@@ -48,18 +48,23 @@ public struct CompactColorPickerRow: View {
         Color(hue: draftHue, saturation: draftSat, brightness: draftBri)
     }
 
-    private var currentDraftHex: String {
+    private static func hexString(hue: Double, saturation: Double, brightness: Double) -> String? {
         let ns = NSColor(
-            hue: CGFloat(draftHue),
-            saturation: CGFloat(draftSat),
-            brightness: CGFloat(draftBri),
+            hue: CGFloat(hue),
+            saturation: CGFloat(saturation),
+            brightness: CGFloat(brightness),
             alpha: 1.0
         )
-        if let rgb = ns.usingColorSpace(.sRGB) {
-            let r = Int(round(rgb.redComponent * 255))
-            let g = Int(round(rgb.greenComponent * 255))
-            let b = Int(round(rgb.blueComponent * 255))
-            return String(format: "#%02X%02X%02X", r, g, b)
+        guard let rgb = ns.usingColorSpace(.sRGB) else { return nil }
+        let r = Int(round(rgb.redComponent * 255))
+        let g = Int(round(rgb.greenComponent * 255))
+        let b = Int(round(rgb.blueComponent * 255))
+        return String(format: "%02X%02X%02X", r, g, b)
+    }
+
+    private var currentDraftHex: String {
+        if let hex = Self.hexString(hue: draftHue, saturation: draftSat, brightness: draftBri) {
+            return "#" + hex
         }
         return "#" + draftHexInput.uppercased()
     }
@@ -71,18 +76,26 @@ public struct CompactColorPickerRow: View {
                 let cleanPreset = presetHex.replacingOccurrences(of: "#", with: "").uppercased()
                 let isSelected = (normalizedSelected == cleanPreset)
 
-                Circle()
-                    .fill(Color(hex: presetHex))
-                    .frame(width: 22, height: 22)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.white, lineWidth: isSelected ? 2.5 : 0)
-                    )
-                    .shadow(color: Color.black.opacity(isSelected ? 0.25 : 0), radius: 2, y: 1)
-                    .contentShape(Circle())
-                    .onTapGesture {
-                        selectedHex = presetHex
-                    }
+                Button {
+                    selectedHex = presetHex
+                } label: {
+                    Circle()
+                        .fill(Color(hex: presetHex))
+                        .frame(width: 22, height: 22)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.6)
+                        )
+                        .overlay(
+                            Circle()
+                                .stroke(Color.accentColor, lineWidth: isSelected ? 2.0 : 0)
+                                .padding(-2.5)
+                        )
+                        .shadow(color: Color.black.opacity(isSelected ? 0.18 : 0), radius: 2, y: 1)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择颜色 \(presetHex)")
             }
 
             // 2. Custom Color Swatch (clickable to reopen custom color dialog)
@@ -202,6 +215,7 @@ public struct CompactColorPickerRow: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
+                .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -229,20 +243,9 @@ public struct CompactColorPickerRow: View {
     }
 
     private func syncHexFromHSB() {
-        let ns = NSColor(
-            hue: CGFloat(draftHue),
-            saturation: CGFloat(draftSat),
-            brightness: CGFloat(draftBri),
-            alpha: 1.0
-        )
-        if let rgb = ns.usingColorSpace(.sRGB) {
-            let r = Int(round(rgb.redComponent * 255))
-            let g = Int(round(rgb.greenComponent * 255))
-            let b = Int(round(rgb.blueComponent * 255))
-            let hex = String(format: "%02X%02X%02X", r, g, b)
-            if draftHexInput.uppercased() != hex {
-                draftHexInput = hex
-            }
+        if let hex = Self.hexString(hue: draftHue, saturation: draftSat, brightness: draftBri),
+           draftHexInput.uppercased() != hex {
+            draftHexInput = hex
         }
     }
 

@@ -15,7 +15,7 @@ if match is None:
 print(match.group(1))
 PYVERSION
 )
-BUILD_NUMBER="49"
+BUILD_NUMBER="50"
 BUNDLE_DIR="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${APP_VERSION}-macOS-arm64.dmg"
 
@@ -135,7 +135,10 @@ swiftc \
     -O \
     -o "${WIDGET_DIR}/Contents/MacOS/ClassFlowWidgets" \
     "${COLOR_HEX_SRC}" \
-    "${WIDGET_DATA_SRC}/ClassFlowWidgetData.swift" \
+    "${WIDGET_DATA_SRC}/WidgetModels.swift" \
+    "${WIDGET_DATA_SRC}/WidgetDataStore.swift" \
+    "${WIDGET_DATA_SRC}/WidgetWeekLayoutEngine.swift" \
+    "${WIDGET_DATA_SRC}/WidgetWeekGridView.swift" \
     "${WIDGET_DATA_SRC}/WidgetSharedComponents.swift" \
     "${WIDGET_DATA_SRC}/NextAndTodayWidgetViews.swift" \
     "${WIDGET_DATA_SRC}/WeekOverviewWidgetView.swift" \

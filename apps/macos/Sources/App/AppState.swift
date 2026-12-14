@@ -161,7 +161,7 @@ public final class AppState {
     @ObservationIgnored nonisolated(unsafe) var automationReceiver: MCPDesktopCommandReceiver?
     var calendarImportReceipts: [String: CalendarImportReceipt]?
     let database: LocalDatabase
-    public let timelineEngine: TimelineEngine
+    @ObservationIgnored public internal(set) var timelineEngine: TimelineEngine
     let mutationCoordinator: ScheduleMutationCoordinator
     public let backupService: ClassFlowBackupService
     public let icsExporter: ICSExporter
@@ -318,11 +318,9 @@ public final class AppState {
         refreshMenuBarCountdown()
 
         if startup && settings.syncOnStartup {
-            if let provider = createConfiguredStorageProvider() {
-                Task { [weak self] in
-                    guard let self = self else { return }
-                    _ = try? await self.executeCloudSync(storage: provider)
-                }
+            Task { [weak self] in
+                guard let self, let provider = await self.resolveConfiguredStorageProvider() else { return }
+                _ = try? await self.executeCloudSync(storage: provider)
             }
         }
         if startup { restartAutoSyncTimer() }

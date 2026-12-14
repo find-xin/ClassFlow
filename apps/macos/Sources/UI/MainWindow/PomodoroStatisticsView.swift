@@ -6,6 +6,7 @@ import ClassFlowCore
 /// (7-day, weekly, monthly combined Bar + Line charts), circular Donut chart for subject distribution,
 /// and core streak metrics.
 public struct PomodoroStatisticsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable public var appState: AppState
 
     // 1. Trend Period Selection (近7天, 按周趋势, 按月趋势)
@@ -208,7 +209,7 @@ public struct PomodoroStatisticsView: View {
                     value: "\(stats.totalActiveDays)",
                     unit: "天",
                     subtitle: "日均 \(String(format: "%.0f", stats.dailyAverageMinutes)) 分钟",
-                    color: Color(hex: "#E8A87C")
+                    color: colorScheme == .dark ? Color(hex: "#E8A87C") : Color(hex: "#C47A45")
                 )
                 metricBox(
                     title: "累计专注时长",

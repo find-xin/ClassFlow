@@ -24,6 +24,8 @@ public final class ReminderCoordinator {
     public var onMenuBarTick: (() -> Void)?
     /// Returns the desired adaptive sleep duration (seconds) before the next menu bar countdown tick.
     public var nextMenuBarSleepSeconds: ((Date) -> TimeInterval?)?
+    /// Returns remaining seconds when an unpaused countdown focus session is running so display sleep still completes it on time.
+    public var activeFocusRemainingSeconds: ((Date) -> TimeInterval?)?
 
     /// Late-fire grace window after Mac wakes from sleep so recent reminders aren't dropped,
     /// while stale reminders older than 5 minutes won't spam the user.
@@ -126,13 +128,12 @@ public final class ReminderCoordinator {
         hudPresenter.dismissAll()
     }
 
-    /// Pauses the background menu bar ticker while the display is asleep/locked and resumes on wake.
+    /// Pauses the 1Hz menu bar ticker while the display is asleep/locked, while preserving a single wakeup for an active focus session.
     public func setDisplayAwake(_ awake: Bool) {
         guard isDisplayAwake != awake else { return }
         isDisplayAwake = awake
         if !awake {
-            menuBarTickTask?.cancel()
-            menuBarTickTask = nil
+            restartMenuBarTicker()
         } else {
             onMenuBarTick?()
             restartMenuBarTicker()
@@ -145,12 +146,20 @@ public final class ReminderCoordinator {
         guard periodicRefreshTask != nil else { return }
         menuBarTickTask?.cancel()
         menuBarTickTask = nil
-        guard isDisplayAwake else { return }
         startMenuBarLoop()
     }
 
     private func startMenuBarLoop() {
-        guard isDisplayAwake else { return }
+        if !isDisplayAwake {
+            guard let remaining = activeFocusRemainingSeconds?(Date()), remaining > 0 else { return }
+            let clamped = max(0.5, min(21600.0, remaining))
+            menuBarTickTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(clamped), tolerance: .seconds(min(2.0, clamped * 0.05)))
+                guard let self, !Task.isCancelled, !self.isDisplayAwake else { return }
+                self.onMenuBarTick?()
+            }
+            return
+        }
         menuBarTickTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self, self.isDisplayAwake, let sleepDuration = self.nextMenuBarSleepSeconds?(Date()) else {

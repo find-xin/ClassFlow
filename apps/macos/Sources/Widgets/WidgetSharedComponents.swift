@@ -45,6 +45,18 @@ enum WidgetDateFormatters {
     static func format(_ formatter: DateFormatter, date: Date) -> String {
         lock.withLock { formatter.string(from: date) }
     }
+
+    static func parseYYYYMMDD(_ value: String) -> Date? {
+        lock.withLock { yyyyMMdd.date(from: value) }
+    }
+}
+
+func resolvedWidgetReferenceDate(payload: WidgetTimelinePayload, fallback: Date) -> Date {
+    if !payload.todayDateString.isEmpty,
+       let parsed = WidgetDateFormatters.parseYYYYMMDD(payload.todayDateString) {
+        return parsed
+    }
+    return fallback
 }
 
 func formattedRoom(_ room: String?, showAtPrefix: Bool) -> String? {
@@ -52,10 +64,22 @@ func formattedRoom(_ room: String?, showAtPrefix: Bool) -> String? {
     return showAtPrefix ? "@\(room)" : room
 }
 
-func todayWeekdayChar() -> String {
-    let w = Calendar.current.component(.weekday, from: Date())
+func widgetSectionLabel(start: Int, end: Int) -> String {
+    start == end ? "第\(start)节" : "第\(start)-\(end)节"
+}
+
+func todayWeekdayChar(for date: Date = Date()) -> String {
+    let w = Calendar.current.component(.weekday, from: date)
     let names = ["日", "一", "二", "三", "四", "五", "六"]
     return names[(w - 1) % 7]
+}
+
+func extractWidgetDayNumber(from dateStr: String) -> String {
+    let parts = dateStr.split(separator: "-")
+    if parts.count == 3, let d = Int(parts[2]) {
+        return "\(d)"
+    }
+    return ""
 }
 
 func weekRangeText(from days: [WidgetDaySchedule]) -> String {
@@ -69,14 +93,104 @@ func weekRangeText(from days: [WidgetDaySchedule]) -> String {
     return "\(fmt(first)) – \(fmt(last))"
 }
 
-func monthComponents(from days: [WidgetDaySchedule]) -> (String, String) {
+func monthComponents(from days: [WidgetDaySchedule], fallbackDate: Date = Date()) -> (String, String) {
     if let first = days.map(\.dateString).first(where: { !$0.isEmpty }) {
         let parts = first.split(separator: "-")
         if parts.count >= 2, let m = Int(parts[1]) {
             return ("\(m)", "月")
         }
     }
-    return ("\(Calendar.current.component(.month, from: Date()))", "月")
+    return ("\(Calendar.current.component(.month, from: fallbackDate))", "月")
+}
+
+struct WidgetWakeUpHeaderBar: View {
+    let currentWeek: Int
+    let semesterName: String
+    let days: [WidgetDaySchedule]
+    let rightBadge: String?
+    let compact: Bool
+    let referenceDate: Date
+
+    var body: some View {
+        let rangeStr = weekRangeText(from: days)
+        let subtitleParts = [rangeStr, semesterName].filter { !$0.isEmpty }.joined(separator: " · ")
+
+        HStack(alignment: .center, spacing: 6) {
+            Link(destination: URL(string: "classflow://timetable")!) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("第\(currentWeek)周 · 周\(todayWeekdayChar(for: referenceDate))")
+                        .font(.system(size: compact ? 12.5 : 14, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if !subtitleParts.isEmpty {
+                        Text(subtitleParts)
+                            .font(.system(size: compact ? 8.5 : 9.5, weight: .medium))
+                            .foregroundStyle(.secondary.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            if let rightBadge, !rightBadge.isEmpty {
+                Text(rightBadge)
+                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+struct WidgetWakeUpDayHeaderCell: View {
+    let day: WidgetDaySchedule
+    let isToday: Bool
+    let hasMutedEventDot: Bool
+    let dense: Bool
+    let headerAppearance: (color: Color, badgeTextColor: Color)
+
+    var body: some View {
+        let dayNum = extractWidgetDayNumber(from: day.dateString)
+        let shortDayName = day.dayName.replacingOccurrences(of: "周", with: "")
+        let badgeSize: CGFloat = dense ? 17 : 19
+
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
+                Text(shortDayName)
+                    .font(.system(size: dense ? 9.5 : 10, weight: isToday ? .bold : .medium))
+                    .foregroundStyle(isToday ? Color.primary : Color.secondary.opacity(0.85))
+
+                if hasMutedEventDot {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.45))
+                        .frame(width: 3, height: 3)
+                }
+            }
+
+            if isToday {
+                Text(dayNum.isEmpty ? "今" : dayNum)
+                    .font(.system(size: dense ? 9 : 9.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(headerAppearance.badgeTextColor)
+                    .frame(width: badgeSize, height: badgeSize)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(headerAppearance.color)
+                    )
+            } else {
+                Text(dayNum)
+                    .font(.system(size: dense ? 9 : 9.5, weight: .regular, design: .rounded))
+                    .foregroundStyle(.secondary.opacity(0.82))
+                    .frame(width: badgeSize, height: badgeSize)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
 }
 
 /// Unified WakeUp-style ultra-thin frosted glass background with safe contrast.
@@ -181,7 +295,7 @@ struct WidgetTimelineRowCard: View {
     private var secondaryMetaText: String? {
         var parts: [String] = []
         if item.isCourse {
-            parts.append("第\(item.startSection)-\(item.endSection)节")
+            parts.append(widgetSectionLabel(start: item.startSection, end: item.endSection))
         }
         if let room = formattedRoom(item.location, showAtPrefix: showAtPrefixForRoom) {
             parts.append(room)
@@ -202,6 +316,8 @@ struct WidgetTimelineRowCard: View {
     @ViewBuilder
     private func statusBadge(appearance: (color: Color, isLight: Bool, deepShade: Color)) -> some View {
         let baseColor = appearance.color
+        let ongoingInk = widgetColor(colorScheme == .dark ? "#30D158" : "#248A3D", fallback: .green)
+        let upcomingInk = widgetColor(colorScheme == .dark ? "#FFB340" : "#D97706", fallback: .orange)
         if item.isOngoing {
             HStack(spacing: 2.5) {
                 Circle()
@@ -209,7 +325,7 @@ struct WidgetTimelineRowCard: View {
                     .frame(width: 4.5, height: 4.5)
                 Text(item.isCourse ? "上课中" : "进行中")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(widgetColor("#248A3D", fallback: .green))
+                    .foregroundStyle(ongoingInk)
             }
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
@@ -217,7 +333,7 @@ struct WidgetTimelineRowCard: View {
         } else if let minutes = item.minutesUntilStart, minutes > 0, minutes <= 180 {
             Text("\(minutes)分后")
                 .font(.system(size: 8, weight: .bold, design: .rounded))
-                .foregroundStyle(widgetColor("#D97706", fallback: .orange))
+                .foregroundStyle(upcomingInk)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(widgetColor("#FF9500", fallback: .orange).opacity(0.16)))

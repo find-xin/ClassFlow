@@ -15,8 +15,13 @@ public struct CoursePopoverView: View {
     public let onStartFocus: (() -> Void)?
     public let onClose: (() -> Void)?
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isConfirmingCancel: Bool = false
     @State private var isConfirmingDelete: Bool = false
+
+    private var adaptiveGreen: Color {
+        colorScheme == .dark ? Color(hex: "#30D158") : Color(hex: "#1E8E3E")
+    }
 
     public init(
         item: TimelineItem,
@@ -59,10 +64,10 @@ public struct CoursePopoverView: View {
                         if item.sourceType == .calendarEvent {
                             Text("日程")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color(hex: "#34C759"))
+                                .foregroundColor(adaptiveGreen)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(Color(hex: "#34C759").opacity(0.12))
+                                .background(adaptiveGreen.opacity(0.12))
                                 .clipShape(Capsule())
                         }
                     }
@@ -92,6 +97,7 @@ public struct CoursePopoverView: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                     .help("关闭 (Esc)")
+                    .accessibilityLabel("关闭")
                 }
             }
 
@@ -103,9 +109,7 @@ public struct CoursePopoverView: View {
                     if item.isAllDay {
                         return "全天"
                     } else if showsSectionRange {
-                        let secStr = item.startSection == item.endSection
-                            ? "第 \(item.startSection) 节"
-                            : "第 \(item.startSection)-\(item.endSection) 节"
+                        let secStr = ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection, spaced: true)
                         return "\(secStr) (\(item.startTime ?? "--") ~ \(item.endTime ?? "--"))"
                     } else if let s = item.startTime, let e = item.endTime {
                         return "\(s) ~ \(e)"
@@ -227,6 +231,7 @@ public struct CoursePopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .help(item.sourceType == .calendarEvent ? "删除此日程" : "删除此课程")
+                .accessibilityLabel(item.sourceType == .calendarEvent ? "删除日程" : "删除课程")
 
                 Spacer()
 
@@ -239,9 +244,10 @@ public struct CoursePopoverView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "arrow.counterclockwise")
                                     Text("恢复本次上课")
+                                        .lineLimit(1)
                                 }
                                 .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(Color(hex: "#56A3A6"))
+                                .foregroundColor(.accentColor)
                             }
                             .buttonStyle(.bordered)
                             .help("撤销停课标记，恢复正常上课")
@@ -251,6 +257,7 @@ public struct CoursePopoverView: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.triangle.swap")
                                 Text("临时调课")
+                                    .lineLimit(1)
                             }
                             .font(.system(size: 11.5, weight: .medium))
                         }
@@ -262,6 +269,7 @@ public struct CoursePopoverView: View {
                         }) {
                             Text("本次停课")
                                 .font(.system(size: 11.5))
+                                .lineLimit(1)
                         }
                         .buttonStyle(.bordered)
                         .help("停掉本次课时，停课后可随时点击恢复")
@@ -271,6 +279,7 @@ public struct CoursePopoverView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "pencil")
                             Text("编辑")
+                                .lineLimit(1)
                         }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white)
@@ -286,6 +295,7 @@ public struct CoursePopoverView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "pencil")
                             Text("编辑日程")
+                                .lineLimit(1)
                         }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white)
@@ -301,7 +311,7 @@ public struct CoursePopoverView: View {
             }
         }
         .padding(16)
-        .frame(width: 330)
+        .frame(width: 348)
         .confirmationDialog("确定停掉本次课程吗？", isPresented: $isConfirmingCancel, titleVisibility: .visible) {
             Button("确认停课 (可随时恢复)", role: .destructive) {
                 onQuickCancel()

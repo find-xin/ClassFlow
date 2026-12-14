@@ -25,7 +25,8 @@ extension AppState {
                 courses: semesterCourses,
                 exceptions: exceptions,
                 forWeek: weekNum,
-                activeWeek: weekNum
+                activeWeek: weekNum,
+                showNonCurrentWeekCourses: false
             )
             occs.append(contentsOf: CalendarEventProjector().project(
                 events: currentEvents, semester: current, week: weekNum, exceptions: exceptions))
@@ -81,7 +82,8 @@ extension AppState {
                 courses: semesterCourses,
                 exceptions: exceptions,
                 forWeek: nWeek,
-                activeWeek: nWeek
+                activeWeek: nWeek,
+                showNonCurrentWeekCourses: false
             )
             nextOccs.append(contentsOf: CalendarEventProjector().project(
                 events: currentEvents, semester: current, week: nWeek, exceptions: exceptions))
@@ -230,13 +232,20 @@ extension AppState {
             }
 
             // Fallback when a widget snapshot predates a schedule refresh: match course/event UUID in current week.
-            let rawUUIDString = decodedId.hasPrefix("event_")
-                ? String(decodedId.dropFirst("event_".count))
-                : decodedId
+            let rawUUIDString: String
+            if decodedId.hasPrefix("event_occ_") {
+                rawUUIDString = String(decodedId.dropFirst("event_occ_".count))
+            } else if decodedId.hasPrefix("event_") {
+                rawUUIDString = String(decodedId.dropFirst("event_".count))
+            } else if decodedId.hasPrefix("course_occ_") {
+                rawUUIDString = String(decodedId.dropFirst("course_occ_".count))
+            } else {
+                rawUUIDString = decodedId
+            }
             let uuidToken = String(rawUUIDString.prefix(36))
             if let targetUUID = UUID(uuidString: uuidToken) {
                 let candidates = currentWeekOccurrences.filter {
-                    $0.courseId == targetUUID || $0.calendarEventId == targetUUID
+                    $0.courseId == targetUUID || $0.calendarEventId == targetUUID || $0.scheduleId == targetUUID
                 }
                 if let fallback = candidates.first(where: { $0.date == todayStr }) ?? candidates.first {
                     openOccurrenceInTimetable(fallback)
@@ -247,30 +256,40 @@ extension AppState {
             settings.selectedTab = "timetable"
             bringMainWindowToFront()
             return
+        } else if host == "timetable" {
+            settings.selectedTab = "timetable"
+            bringMainWindowToFront()
         } else if host == "add" {
             startAddingCourse()
+            bringMainWindowToFront()
         } else if host == "today" || host == "schedule" {
             settings.selectedTab = "schedule"
             jumpToCurrentWeek()
+            bringMainWindowToFront()
         } else if host == "tab" {
             let tabName = queryParams["name"] ?? queryParams["tab"] ?? "timetable"
             switch tabName {
             case "study":
                 settings.enableStudyModule = true
                 settings.selectedTab = "study"
+                bringMainWindowToFront()
             case "schedule":
                 settings.selectedTab = "schedule"
+                bringMainWindowToFront()
             case "timetable", "courses":
                 settings.selectedTab = "timetable"
+                bringMainWindowToFront()
             case "settings":
                 openSettingsWindow()
             default:
                 settings.selectedTab = "timetable"
+                bringMainWindowToFront()
             }
         } else if host == "week" {
             if let weekStr = queryParams["number"] ?? queryParams["week"], let w = Int(weekStr) {
                 selectedWeek = max(1, min(w, currentSemester?.totalWeeks ?? 30))
             }
+            bringMainWindowToFront()
         } else if host == "focus" {
             let action = queryParams["action"] ?? "start"
             if action == "start" {
@@ -288,16 +307,17 @@ extension AppState {
                         courseName: activeTask?.courseName
                     )
                 }
+                bringMainWindowToFront()
             } else if action == "stop" {
                 if focusSession != nil {
                     completeActiveFocusSessionAndNotify()
                 }
+                bringMainWindowToFront()
             }
         } else if host == "sync" {
-            if let provider = createConfiguredStorageProvider() {
-                Task {
-                    _ = try? await self.executeCloudSync(storage: provider)
-                }
+            Task { [weak self] in
+                guard let self, let provider = await self.resolveConfiguredStorageProvider() else { return }
+                _ = try? await self.executeCloudSync(storage: provider)
             }
         } else if host == "reload" {
             load()
@@ -382,10 +402,44 @@ extension AppState {
             exceptions.append(contentsOf: package.exceptions.filter { !existingExceptionIDs.contains($0.id) })
 
         case .replace:
+            let oldSemesters = self.semesters
+            let oldCourses = self.courses
+            let oldExceptions = self.exceptions
+            let oldEvents = self.calendarEvents
+
             self.semesters = package.semesters
             self.courses = package.courses
             self.exceptions = package.exceptions
             if package.manifest.formatVersion >= 2 { self.calendarEvents = package.calendarEvents }
+
+            let newSemesterIds = Set(self.semesters.map(\.id))
+            let newCourseIds = Set(self.courses.map(\.id))
+            let newExceptionIds = Set(self.exceptions.map(\.id))
+            let newEventIds = Set(self.calendarEvents.map(\.id))
+
+            for oldSem in oldSemesters where !newSemesterIds.contains(oldSem.id) {
+                tombstones.append(SyncTombstone(entityId: oldSem.id.uuidString, entityType: "semester"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "semester", entityId: oldSem.id)
+            }
+            for oldCourse in oldCourses where !newCourseIds.contains(oldCourse.id) {
+                for sched in oldCourse.schedules {
+                    tombstones.append(SyncTombstone(entityId: sched.id.uuidString, entityType: "schedule"))
+                    _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: sched.id)
+                }
+                tombstones.append(SyncTombstone(entityId: oldCourse.id.uuidString, entityType: "course"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "course", entityId: oldCourse.id)
+            }
+            for oldEx in oldExceptions where !newExceptionIds.contains(oldEx.id) {
+                tombstones.append(SyncTombstone(entityId: oldEx.id.uuidString, entityType: "exception"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: oldEx.id)
+            }
+            if package.manifest.formatVersion >= 2 {
+                for oldEv in oldEvents where !newEventIds.contains(oldEv.id) {
+                    tombstones.append(SyncTombstone(entityId: oldEv.id.uuidString, entityType: "calendarEvent"))
+                    _ = syncEngine.recordOperation(action: "DELETE", entityType: "calendarEvent", entityId: oldEv.id)
+                }
+            }
+
             if let firstSem = semesters.first {
                 self.currentSemesterId = firstSem.id
                 self.selectedWeek = calculateCurrentWeek(for: firstSem)

@@ -1,4 +1,4 @@
-# ClassFlow macOS 完整界面视觉展示与双端对齐参考库 (Build 49 · 48 Screens)
+# ClassFlow macOS 完整界面视觉展示与双端对齐参考库 (Build 50 · 48 Screens)
 
 > 本图库由真实生产 SwiftUI / AppKit 组件通过 `--export-showcase` 在隔离沙箱数据源下高分渲染生成，涵盖全部主窗口、弹出层、悬浮 HUD、偏好设置、编辑弹层与桌面小组件，供效果展示及 **CachyOS / Arch Linux (Qt 6 / QML / Kirigami 6)** 端实现双端交互与视觉一致时逐项比对。
 

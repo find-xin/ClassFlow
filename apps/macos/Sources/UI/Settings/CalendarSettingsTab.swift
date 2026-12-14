@@ -40,9 +40,9 @@ public struct CalendarSettingsTab: View {
                     case .restricted:
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.yellow)
+                                .foregroundStyle(.orange)
                             Text("权限受限")
-                                .foregroundStyle(.yellow)
+                                .foregroundStyle(.orange)
                         }
                     case .notDetermined:
                         HStack(spacing: 4) {

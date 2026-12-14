@@ -47,11 +47,12 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
             return
         }
 
-        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: now, maxCount: 8)
+        let livePayload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: livePayload, from: now, maxCount: 8)
         let entries = dates.map { entryDate in
             ClassFlowWidgetEntry(
                 date: entryDate,
-                payload: WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: entryDate)
+                payload: WidgetWeekLayoutEngine.recomputeLivePayload(livePayload, at: entryDate)
             )
         }
 
@@ -178,7 +179,7 @@ public struct NextClassWidget: Widget {
 
     public var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ClassFlowTimelineProvider()) { entry in
-            NextClassWidgetView(payload: entry.payload)
+            NextClassWidgetView(payload: entry.payload, referenceDate: entry.date)
         }
         .configurationDisplayName("下节课程")
         .description("显示即将开始的课程与倒计时")
@@ -194,7 +195,7 @@ public struct TodayClassesWidget: Widget {
 
     public var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ClassFlowTimelineProvider()) { entry in
-            TodayClassesWidgetView(payload: entry.payload)
+            TodayClassesWidgetView(payload: entry.payload, referenceDate: entry.date)
         }
         .configurationDisplayName("今日课程")
         .description("显示今日所有课程安排与上课地点")
@@ -210,7 +211,7 @@ public struct WeekOverviewWidget: Widget {
 
     public var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: ClassFlowTimelineProvider()) { entry in
-            WeekOverviewWidgetView(payload: entry.payload)
+            WeekOverviewWidgetView(payload: entry.payload, referenceDate: entry.date)
         }
         .configurationDisplayName("周课程表")
         .description("概览本周所有课程与日程分布")

@@ -5,30 +5,38 @@ import WidgetKit
 public struct WeekOverviewWidgetView: View {
     public let payload: WidgetTimelinePayload
     public var explicitFamily: WidgetFamily? = nil
+    public var referenceDate: Date = Date()
     @Environment(\.widgetFamily) var environmentFamily
     @Environment(\.colorScheme) var colorScheme
 
-    public init(payload: WidgetTimelinePayload, explicitFamily: WidgetFamily? = nil) {
+    public init(payload: WidgetTimelinePayload, explicitFamily: WidgetFamily? = nil, referenceDate: Date = Date()) {
         self.payload = payload
         self.explicitFamily = explicitFamily
+        self.referenceDate = referenceDate
     }
 
     private var activeFamily: WidgetFamily {
         explicitFamily ?? environmentFamily
     }
 
+    private var effectiveReferenceDate: Date {
+        resolvedWidgetReferenceDate(payload: payload, fallback: referenceDate)
+    }
+
     private var todayDateString: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.yyyyMMdd, date: Date())
+        if !payload.todayDateString.isEmpty {
+            return payload.todayDateString
+        }
+        return WidgetDateFormatters.format(WidgetDateFormatters.yyyyMMdd, date: effectiveReferenceDate)
     }
 
     private var todayShortDateText: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.shortDateWeekday, date: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.shortDateWeekday, date: effectiveReferenceDate)
     }
 
     private var currentMinutesFromMidnight: Int {
-        let now = Date()
         let cal = Calendar.current
-        return cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        return cal.component(.hour, from: referenceDate) * 60 + cal.component(.minute, from: referenceDate)
     }
 
     private var headerAppearance: (color: Color, badgeTextColor: Color) {
@@ -37,14 +45,6 @@ public struct WeekOverviewWidgetView: View {
             return (widgetColor("#E86C62"), .white)
         }
         return (resolved.color, resolved.isLight ? Color.black.opacity(0.88) : .white)
-    }
-
-    private func extractDayNumber(from dateStr: String) -> String {
-        let parts = dateStr.split(separator: "-")
-        if parts.count == 3, let d = Int(parts[2]) {
-            return "\(d)"
-        }
-        return ""
     }
 
     public var body: some View {
@@ -70,92 +70,6 @@ public struct WeekOverviewWidgetView: View {
         }
     }
 
-    // MARK: - Unified WakeUp Top Bar
-
-    @ViewBuilder
-    private func wakeUpHeaderBar(days: [WidgetDaySchedule], rightBadge: String?, compact: Bool) -> some View {
-        let rangeStr = weekRangeText(from: days)
-        let semText = payload.semesterName
-        let subtitleParts = [rangeStr, semText].filter { !$0.isEmpty }.joined(separator: " · ")
-
-        HStack(alignment: .center, spacing: 6) {
-            Link(destination: URL(string: "classflow://timetable")!) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("第\(payload.currentWeek)周 · 周\(todayWeekdayChar())")
-                        .font(.system(size: compact ? 12.5 : 14, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    if !subtitleParts.isEmpty {
-                        Text(subtitleParts)
-                            .font(.system(size: compact ? 8.5 : 9.5, weight: .medium))
-                            .foregroundStyle(.secondary.opacity(0.85))
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 4)
-
-            if let rightBadge, !rightBadge.isEmpty {
-                Text(rightBadge)
-                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color.primary.opacity(0.06)))
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    // MARK: - Unified WakeUp Weekday Column Header Cell
-
-    @ViewBuilder
-    private func wakeUpDayHeaderCell(
-        day: WidgetDaySchedule,
-        isToday: Bool,
-        hasMutedEventDot: Bool,
-        dense: Bool
-    ) -> some View {
-        let hdr = headerAppearance
-        let dayNum = extractDayNumber(from: day.dateString)
-        let shortDayName = day.dayName.replacingOccurrences(of: "周", with: "")
-        let badgeSize: CGFloat = dense ? 17 : 19
-
-        VStack(spacing: 2) {
-            HStack(spacing: 2) {
-                Text(shortDayName)
-                    .font(.system(size: dense ? 9.5 : 10, weight: isToday ? .bold : .medium))
-                    .foregroundStyle(isToday ? Color.primary : Color.secondary.opacity(0.85))
-
-                if hasMutedEventDot {
-                    Circle()
-                        .fill(Color.secondary.opacity(0.45))
-                        .frame(width: 3, height: 3)
-                }
-            }
-
-            if isToday {
-                Text(dayNum.isEmpty ? "今" : dayNum)
-                    .font(.system(size: dense ? 9 : 9.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(hdr.badgeTextColor)
-                    .frame(width: badgeSize, height: badgeSize)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(hdr.color)
-                    )
-            } else {
-                Text(dayNum)
-                    .font(.system(size: dense ? 9 : 9.5, weight: .regular, design: .rounded))
-                    .foregroundStyle(.secondary.opacity(0.82))
-                    .frame(width: badgeSize, height: badgeSize)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     // MARK: - Mode 1A: Smart Large
 
     private var smartLargeView: some View {
@@ -164,10 +78,13 @@ public struct WeekOverviewWidgetView: View {
         let allCourses = !payload.todayClasses.isEmpty && payload.todayClasses.allSatisfy(\.isCourse)
 
         return VStack(alignment: .leading, spacing: 6) {
-            wakeUpHeaderBar(
+            WidgetWakeUpHeaderBar(
+                currentWeek: payload.currentWeek,
+                semesterName: payload.semesterName,
                 days: weekDays,
                 rightBadge: allCourses ? "今日 \(payload.todayClasses.count) 节" : "今日 \(payload.todayClasses.count) 项",
-                compact: false
+                compact: false,
+                referenceDate: effectiveReferenceDate
             )
 
             HStack(spacing: 3) {
@@ -177,7 +94,13 @@ public struct WeekOverviewWidgetView: View {
                     let hasEvents = day.courses.contains { !$0.isCourse }
 
                     VStack(spacing: 2.5) {
-                        wakeUpDayHeaderCell(day: day, isToday: isToday, hasMutedEventDot: false, dense: true)
+                        WidgetWakeUpDayHeaderCell(
+                            day: day,
+                            isToday: isToday,
+                            hasMutedEventDot: false,
+                            dense: true,
+                            headerAppearance: headerAppearance
+                        )
 
                         HStack(spacing: 2) {
                             if !courseColors.isEmpty {
@@ -347,25 +270,33 @@ public struct WeekOverviewWidgetView: View {
             Group {
                 if courseCount > 0 {
                     let courseRange = WidgetWeekLayoutEngine.computeTimeRange(days: courseDays, mode: payload.weekTimeRangeMode)
-                    embeddedWeekGrid(
+                    WidgetWeekGridView(
+                        payload: payload,
                         days: courseDays,
                         rawDaysForEventDots: payload.weekSchedule,
                         range: courseRange,
                         filterToRange: false,
                         headerBadge: "本周 \(courseCount) 节",
                         emptyPrompt: "本周暂无课程",
-                        isDenseWidth: true
+                        isDenseWidth: true,
+                        todayDateString: todayDateString,
+                        referenceDate: effectiveReferenceDate,
+                        headerAppearance: headerAppearance
                     )
                 } else {
                     let focusedRange = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: currentMinutesFromMidnight)
-                    embeddedWeekGrid(
+                    WidgetWeekGridView(
+                        payload: payload,
                         days: allDays,
                         rawDaysForEventDots: nil,
                         range: focusedRange,
                         filterToRange: true,
                         headerBadge: focusedRange.windowLabel ?? "时段",
                         emptyPrompt: "此时段暂无日程",
-                        isDenseWidth: true
+                        isDenseWidth: true,
+                        todayDateString: todayDateString,
+                        referenceDate: effectiveReferenceDate,
+                        headerAppearance: headerAppearance
                     )
                 }
             }
@@ -395,348 +326,20 @@ public struct WeekOverviewWidgetView: View {
             return focusedWindow ? "当前时段（\(range.windowLabel ?? "")）暂无日程" : "本周暂无课程安排"
         }()
 
-        embeddedWeekGrid(
+        WidgetWeekGridView(
+            payload: payload,
             days: days,
             rawDaysForEventDots: coursesOnly ? payload.weekSchedule : nil,
             range: range,
             filterToRange: focusedWindow,
             headerBadge: badge,
             emptyPrompt: emptyMsg,
-            isDenseWidth: !isExtraLarge
+            isDenseWidth: !isExtraLarge,
+            todayDateString: todayDateString,
+            referenceDate: effectiveReferenceDate,
+            headerAppearance: headerAppearance
         )
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Reusable WakeUp Proportional Week Grid
-
-    @ViewBuilder
-    private func embeddedWeekGrid(
-        days: [WidgetDaySchedule],
-        rawDaysForEventDots: [WidgetDaySchedule]?,
-        range: WidgetTimeRange,
-        filterToRange: Bool,
-        headerBadge: String,
-        emptyPrompt: String,
-        isDenseWidth: Bool
-    ) -> some View {
-        let axisWidth: CGFloat = isDenseWidth ? 23 : 33
-        let axisGap: CGFloat = 4
-        let colSpacing: CGFloat = isDenseWidth ? 3 : 4
-        let monthParts = monthComponents(from: days)
-        let dotDayIds: Set<Int> = Set(
-            (rawDaysForEventDots ?? [])
-                .filter { day in day.courses.contains { !$0.isCourse } }
-                .map(\.id)
-        )
-
-        VStack(alignment: .leading, spacing: 5) {
-            wakeUpHeaderBar(days: days, rightBadge: headerBadge, compact: isDenseWidth)
-
-            HStack(alignment: .center, spacing: axisGap) {
-                VStack(spacing: -1) {
-                    Text(monthParts.0)
-                        .font(.system(size: isDenseWidth ? 10 : 11, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text(monthParts.1)
-                        .font(.system(size: isDenseWidth ? 8 : 8.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(width: axisWidth, alignment: .center)
-
-                HStack(spacing: colSpacing) {
-                    ForEach(days) { day in
-                        let isToday = (!day.dateString.isEmpty && day.dateString == todayDateString)
-                        wakeUpDayHeaderCell(
-                            day: day,
-                            isToday: isToday,
-                            hasMutedEventDot: dotDayIds.contains(day.id),
-                            dense: isDenseWidth
-                        )
-                    }
-                }
-            }
-
-            GeometryReader { geo in
-                let gridHeight = max(60, geo.size.height)
-                let columnsWidth = max(70, geo.size.width - axisWidth - axisGap)
-                let colCount = max(1, CGFloat(days.count))
-                let colWidth = max(10, (columnsWidth - colSpacing * (colCount - 1)) / colCount)
-                let nowMin = currentMinutesFromMidnight
-                let suppressOverlapsInNarrow = true
-                let renderedBlockCount = days.reduce(0) { sum, day in
-                    sum + WidgetWeekLayoutEngine.layoutBlocks(
-                        for: day.courses,
-                        range: range,
-                        filterToRange: filterToRange,
-                        suppressOverlappingEventsInNarrowColumns: suppressOverlapsInNarrow
-                    ).count
-                }
-
-                ZStack {
-                    HStack(alignment: .top, spacing: axisGap) {
-                        ZStack(alignment: .topTrailing) {
-                            ForEach(range.hourTicks, id: \.self) { hour in
-                                let frac = CGFloat(hour * 60 - range.startMinute) / CGFloat(range.totalMinutes)
-                                let rawY = frac * gridHeight
-                                let clampedOffset = min(max(rawY - 5, 0), max(0, gridHeight - 10))
-                                let label = isDenseWidth ? String(format: "%02d", hour) : String(format: "%02d:00", hour)
-
-                                Text(label)
-                                    .font(.system(size: isDenseWidth ? 8 : 8.5, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(.secondary.opacity(0.85))
-                                    .lineLimit(1)
-                                    .frame(width: axisWidth, height: 10, alignment: .trailing)
-                                    .offset(y: clampedOffset)
-                            }
-                        }
-                        .frame(width: axisWidth, height: gridHeight, alignment: .topTrailing)
-
-                        ZStack(alignment: .topLeading) {
-                            ForEach(range.hourTicks, id: \.self) { hour in
-                                let frac = CGFloat(hour * 60 - range.startMinute) / CGFloat(range.totalMinutes)
-                                let lineY = min(max(0, frac * (gridHeight - 1)), gridHeight - 0.5)
-                                let isEdge = (hour == range.hourTicks.first || hour == range.hourTicks.last)
-
-                                Rectangle()
-                                    .fill(Color.primary.opacity(isEdge ? 0.10 : 0.06))
-                                    .frame(width: columnsWidth, height: 0.5)
-                                    .offset(y: lineY)
-                            }
-
-                            HStack(alignment: .top, spacing: colSpacing) {
-                                ForEach(days) { day in
-                                    let isToday = (!day.dateString.isEmpty && day.dateString == todayDateString)
-                                    let blocks = WidgetWeekLayoutEngine.layoutBlocks(
-                                        for: day.courses,
-                                        range: range,
-                                        filterToRange: filterToRange,
-                                        suppressOverlappingEventsInNarrowColumns: suppressOverlapsInNarrow
-                                    )
-
-                                    ZStack(alignment: .topLeading) {
-                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                            .fill(isToday ? Color.primary.opacity(0.035) : Color.primary.opacity(0.014))
-                                            .frame(width: colWidth, height: gridHeight)
-
-                                        ForEach(blocks) { block in
-                                            let rawTop = CGFloat(block.startFraction) * gridHeight
-                                            let rawBottom = CGFloat(block.endFraction) * gridHeight
-                                            let maxBottom: CGFloat = {
-                                                if let nextFrac = block.nextSameLaneStartFraction {
-                                                    return min(gridHeight, max(rawTop + 6, CGFloat(nextFrac) * gridHeight - 1.5))
-                                                }
-                                                return gridHeight
-                                            }()
-                                            let clampedTop = min(max(0, rawTop), max(0, maxBottom - 6))
-                                            let idealHeight = max(isDenseWidth ? 9 : 11, rawBottom - clampedTop - 1.5)
-                                            let blockHeight = max(6, min(maxBottom - clampedTop, idealHeight))
-
-                                            let laneGap: CGFloat = 1.5
-                                            let laneCountCG = CGFloat(max(1, block.laneCount))
-                                            let laneWidth = max(4, (colWidth - (laneCountCG - 1) * laneGap) / laneCountCG)
-                                            let xOffset = CGFloat(block.laneIndex) * (laneWidth + laneGap)
-                                            let safeId = block.item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? block.item.id
-
-                                            Link(destination: URL(string: "classflow://occurrence/\(safeId)") ?? URL(string: "classflow://timetable")!) {
-                                                weekBlockCard(
-                                                    block: block,
-                                                    width: laneWidth,
-                                                    height: blockHeight,
-                                                    isDenseWidth: isDenseWidth
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                            .offset(x: xOffset, y: clampedTop)
-                                        }
-
-                                        if isToday && nowMin >= range.startMinute && nowMin <= range.endMinute {
-                                            let nowFrac = CGFloat(nowMin - range.startMinute) / CGFloat(range.totalMinutes)
-                                            let nowY = min(max(2, nowFrac * gridHeight), max(2, gridHeight - 2))
-
-                                            Rectangle()
-                                                .fill(Color.red.opacity(0.85))
-                                                .frame(width: colWidth, height: 1)
-                                                .offset(y: nowY - 0.5)
-
-                                            Circle()
-                                                .fill(Color.red)
-                                                .frame(width: 4, height: 4)
-                                                .offset(x: -1.5, y: nowY - 2)
-                                        }
-                                    }
-                                    .frame(width: colWidth, height: gridHeight, alignment: .topLeading)
-                                    .clipped()
-                                }
-                            }
-                        }
-                        .frame(width: columnsWidth, height: gridHeight, alignment: .topLeading)
-                    }
-
-                    if renderedBlockCount == 0 {
-                        VStack(spacing: 4) {
-                            Image(systemName: "calendar.badge.clock")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.secondary)
-
-                            Text(emptyPrompt)
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
-                                )
-                        )
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-        }
-    }
-
-    @ViewBuilder
-    private func weekBlockCard(
-        block: WidgetPositionedBlock,
-        width: CGFloat,
-        height: CGFloat,
-        isDenseWidth: Bool
-    ) -> some View {
-        let item = block.item
-        let appearance = Color.resolvedAppearance(hex: item.colorHex, defaultHex: "#5B7FB5")
-        let themeColor = appearance.color
-        let cornerRadius = CGFloat(min(isDenseWidth ? 5.5 : 7.0, max(3.5, payload.cardCornerRadius)))
-        let baseCourseOpacity = min(0.92, max(0.75, payload.cardOpacity))
-        let effectiveOpacity = colorScheme == .dark ? min(baseCourseOpacity, 0.82) : baseCourseOpacity
-
-        let textColor: Color = item.isCourse
-            ? (appearance.isLight ? appearance.deepShade : Color.white.opacity(0.96))
-            : (colorScheme == .dark ? Color.white.opacity(0.95) : Color.primary.opacity(0.90))
-        let secondaryTextColor: Color = item.isCourse ? textColor.opacity(0.82) : Color.secondary
-
-        ZStack(alignment: .topLeading) {
-            ZStack {
-                if item.isCourse {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(themeColor.opacity(effectiveOpacity))
-
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: colorScheme == .dark
-                                    ? [Color.white.opacity(0.08), Color.white.opacity(0.0)]
-                                    : [Color.white.opacity(0.18), Color.white.opacity(0.0)],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
-                        )
-
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(themeColor.opacity(colorScheme == .dark ? 0.35 : 0.22), lineWidth: 0.5)
-                } else {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(themeColor.opacity(colorScheme == .dark ? 0.30 : 0.16))
-                        .overlay(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                .fill(themeColor)
-                                .frame(width: 2.5)
-                                .padding(.vertical, 1)
-                        }
-
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(themeColor.opacity(colorScheme == .dark ? 0.28 : 0.16), lineWidth: 0.5)
-                }
-            }
-
-            gridCardText(
-                item: item,
-                width: width,
-                height: height,
-                laneCount: block.laneCount,
-                isDenseWidth: isDenseWidth,
-                titleColor: textColor,
-                metaColor: secondaryTextColor
-            )
-        }
-        .frame(width: width, height: height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    }
-
-    @ViewBuilder
-    private func gridCardText(
-        item: WidgetCourseItem,
-        width: CGFloat,
-        height: CGFloat,
-        laneCount: Int,
-        isDenseWidth: Bool,
-        titleColor: Color,
-        metaColor: Color
-    ) -> some View {
-        let padLeading: CGFloat = item.isCourse ? (isDenseWidth ? 3.5 : 4.5) : (isDenseWidth ? 5.5 : 6.5)
-        let padTrailing: CGFloat = isDenseWidth ? 3.5 : 4.5
-        let displayTitle = WidgetWeekLayoutEngine.compactGridTitle(item.title, stripLeadingEmoji: width < 58)
-        let roomLabel = formattedRoom(item.location, showAtPrefix: payload.showAtPrefixForRoom)
-
-        if height >= 32 {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(displayTitle)
-                    .font(.system(size: isDenseWidth ? 8 : 8.5, weight: item.isCourse ? .bold : .semibold))
-                    .foregroundStyle(titleColor)
-                    .lineLimit(height >= 44 ? 2 : 1)
-                    .minimumScaleFactor(0.8)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 3) {
-                    if let room = roomLabel, width >= 26 {
-                        Text(room)
-                            .font(.system(size: isDenseWidth ? 6.5 : 7, weight: .semibold))
-                            .foregroundStyle(metaColor)
-                            .lineLimit(1)
-                    } else if !item.startTime.isEmpty && width >= 30 {
-                        Text(!isDenseWidth && width >= 66 && !item.endTime.isEmpty ? "\(item.startTime)-\(item.endTime)" : item.startTime)
-                            .font(.system(size: 6.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(metaColor)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .padding(.leading, padLeading)
-            .padding(.trailing, padTrailing)
-            .padding(.vertical, 2.5)
-        } else if height >= 18 {
-            VStack(alignment: .leading, spacing: 0.5) {
-                Text(displayTitle)
-                    .font(.system(size: isDenseWidth ? 7.5 : 8, weight: item.isCourse ? .bold : .semibold))
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-
-                let subtitle = roomLabel ?? (item.startTime.isEmpty ? nil : item.startTime)
-                if let subtitle, width >= 34 && height >= 23 {
-                    Text(subtitle)
-                        .font(.system(size: 6.5, weight: .medium))
-                        .foregroundStyle(metaColor)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.leading, padLeading)
-            .padding(.trailing, padTrailing)
-            .padding(.vertical, 1.5)
-        } else if height >= 10 || laneCount == 1 {
-            Text(displayTitle)
-                .font(.system(size: isDenseWidth ? 6.5 : 7, weight: .semibold))
-                .foregroundStyle(titleColor)
-                .lineLimit(1)
-                .padding(.leading, padLeading)
-                .padding(.trailing, padTrailing)
-                .padding(.vertical, 0.5)
-        }
     }
 }

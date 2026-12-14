@@ -72,7 +72,7 @@ public struct MainWindowView: View {
             }
         }
         .background {
-            WallpaperBackgroundView(settings: appState.settings)
+            WallpaperBackgroundView(settings: appState.settings, isWindowVisible: appState.isMainWindowVisible)
                 .equatable()
         }
         // Course Edit Sheet (Supports both full course and single-occurrence 临时调课)
@@ -222,6 +222,7 @@ public struct MainWindowView: View {
                 WidgetSettingsTab(appState: appState)
             }
             .frame(width: 640, height: 640)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
         // Unified Entity Manager Sheet (课程、日程与待办统一管理)
         .sheet(isPresented: $appState.isShowingCourseList) {

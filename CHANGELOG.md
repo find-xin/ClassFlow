@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.0] - 2026-12-14
+
+### Fixed
+- **Widget Text Truncation (macOS Build 50)**: Removed the hard-coded `lineLimit(height >= 44 ? 2 : 1)` from the Large/ExtraLarge weekly grid. `WidgetWeekLayoutEngine.gridCardTypography` now derives the title line budget and minimum scale factor from the measured card height, column width, item kind, and footer reservation; the budget floors to physically fitting lines, and the footer yields whenever it would cost a title line, so cards with available space show 1–9 lines instead of clipping early. Small-widget countdown badges use the compact `N分后` label.
+- **Widget Cross-Day Pre-Rendering**: Timeline entries now pass `entry.date` into widget views as `referenceDate`; pre-rendered midnight entries no longer read the wall clock inside the view body.
+- **WebDAV / Sync / ZIP Hardening**: Recursive nested `MKCOL` creation and single-prefix key normalization; mid-upload operations remain queued and are not advertised as the latest revision; ZIP central/local header bounds, unaligned reads, and a 128 MB per-entry inflation cap; force-unwrapped calendar arithmetic removed.
+
+### Changed
+- **Widget / UI Module Split**: `ClassFlowWidgetData.swift` is split into `WidgetModels`, `WidgetDataStore`, `WidgetWeekLayoutEngine`, and `WidgetWeekGridView`; statistics charts become `FocusTrendChartCard` / `SubjectDonutChartCard` / `FocusHeatmapCard`; shared course form fields move to `CourseFormComponents`; agenda/header utilities gain `TodayAgendaHeaderView`, `WakeUpQuickGridPopover`, and `ScheduleDisplayFormatters`.
+- **Verification**: macOS `176` tests and `ClassFlowCore` `87` tests pass, including new widget typography, WebDAV recursive MKCOL, mid-upload sync queueing, and ZIP bounds regressions.
+
+---
+
 ## [1.0.0] - 2026-10-21
 
 ### Fixed

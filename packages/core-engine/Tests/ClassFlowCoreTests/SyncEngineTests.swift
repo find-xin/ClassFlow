@@ -805,5 +805,109 @@ struct SyncEngineTests {
         #expect(sb3.snapshotPublished == false)
         #expect(coursesB.count == 2)
     }
+
+    @Test("Operations queued during upload stay pending and are never advertised as uploaded")
+    func testOperationsQueuedDuringUploadRemainPending() async throws {
+        let storage = RecordingDuringUploadStorage()
+        let engine = SyncEngine(deviceId: "dev_mac_hook", deviceName: "Hook Mac")
+        let encoder = JSONEncoder()
+
+        var courses: [Course] = []
+        var exceptions: [ScheduleException] = []
+        let firstId = UUID()
+        let first = Course(
+            id: firstId,
+            semesterId: UUID(),
+            name: "并发上传回归测试",
+            teacher: "测试教师",
+            color: "#3366CC"
+        )
+        courses.append(first)
+        _ = engine.recordOperation(
+            action: "INSERT",
+            entityType: "course",
+            entityId: firstId,
+            payload: try encoder.encode(first)
+        )
+
+        let secondId = UUID()
+        storage.setHook {
+            _ = engine.recordOperation(
+                action: "UPDATE",
+                entityType: "course",
+                entityId: secondId,
+                payload: nil
+            )
+        }
+
+        let summary = try await engine.executeSync(
+            storage: storage,
+            courses: &courses,
+            exceptions: &exceptions
+        )
+
+        #expect(summary.uploadedOperationsCount == 1)
+        #expect(summary.snapshotPublished == true)
+        #expect(engine.latestSequence == 2)
+        #expect(engine.pendingCount == 1)
+
+        let manifestData = try await storage.readObject(path: "devices/dev_mac_hook/device_manifest.json")
+        let manifest = try JSONDecoder().decode(DeviceSyncManifest.self, from: manifestData)
+        #expect(manifest.latestRevisionFile.hasPrefix("revisions/000001_"))
+
+        let revisionObjects = try await storage.listObjects(prefix: "devices/dev_mac_hook/revisions/")
+        #expect(revisionObjects.count == 1)
+        #expect(revisionObjects[0].key.contains("000001_"))
+    }
+}
+
+// MARK: - Upload-Triggered Mutation Test Double
+
+private final class RecordingDuringUploadStorage: StorageProvider, @unchecked Sendable {
+    private let base = MockStorageProvider()
+    private let hookLock = NSLock()
+    private var hook: (@Sendable () -> Void)?
+    private var hasFiredHook = false
+
+    func setHook(_ hook: @escaping @Sendable () -> Void) {
+        hookLock.withLock {
+            self.hook = hook
+        }
+    }
+
+    nonisolated func validateConfiguration() -> ConfigurationValidationResult {
+        .valid
+    }
+
+    func testConnection() async throws -> ConnectionHealth {
+        try await base.testConnection()
+    }
+
+    func readObject(path: String) async throws -> Data {
+        try await base.readObject(path: path)
+    }
+
+    func writeObject(path: String, data: Data, metadata: [String: String]?) async throws {
+        try await base.writeObject(path: path, data: data, metadata: metadata)
+
+        let action: (@Sendable () -> Void)? = hookLock.withLock {
+            guard !hasFiredHook, path.contains("/revisions/") else { return nil }
+            hasFiredHook = true
+            return hook
+        }
+        action?()
+    }
+
+    func deleteObject(path: String) async throws {
+        try await base.deleteObject(path: path)
+    }
+
+    func listObjects(prefix: String) async throws -> [StorageObjectSummary] {
+        try await base.listObjects(prefix: prefix)
+    }
+
+    func getObjectMetadata(path: String) async throws -> StorageObjectMetadata {
+        try await base.getObjectMetadata(path: path)
+    }
 }
 

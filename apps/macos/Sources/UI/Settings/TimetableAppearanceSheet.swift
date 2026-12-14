@@ -7,6 +7,7 @@ public struct TimetableAppearanceSheet: View {
     @Bindable public var appState: AppState
     @Binding public var isPresented: Bool
     @State private var debouncedSaveTask: Task<Void, Never>? = nil
+    @State private var isConfirmingResetDefaults: Bool = false
 
     public struct SkinPreset: Identifiable {
         public let id: String
@@ -31,13 +32,19 @@ public struct TimetableAppearanceSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            ClassFlowFormHeader(
+            ClassFlowSheetHeader(
                 title: "课表外观",
-                cancelTitle: "恢复默认",
-                confirmTitle: "完成",
-                onCancel: resetAppearanceDefaults,
-                onConfirm: { isPresented = false }
-            )
+                dismissTitle: "完成",
+                onDismiss: { isPresented = false }
+            ) {
+                Button("恢复默认") {
+                    isConfirmingResetDefaults = true
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundColor(.red)
+                .help("恢复课表默认外观设置")
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     skinSection
@@ -64,6 +71,14 @@ public struct TimetableAppearanceSheet: View {
         .onDisappear {
             debouncedSaveTask?.cancel()
             appState.save()
+        }
+        .alert("恢复默认外观", isPresented: $isConfirmingResetDefaults) {
+            Button("取消", role: .cancel) {}
+            Button("确认恢复", role: .destructive) {
+                resetAppearanceDefaults()
+            }
+        } message: {
+            Text("将重置皮肤预设、背景与课程格子样式为默认值，确定继续吗？")
         }
     }
 
@@ -239,7 +254,7 @@ public struct TimetableAppearanceSheet: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .frame(width: 190)
+                    .frame(width: 236)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)

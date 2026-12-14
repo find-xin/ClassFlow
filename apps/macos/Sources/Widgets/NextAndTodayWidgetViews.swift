@@ -4,25 +4,36 @@ import WidgetKit
 /// Widget view for Small family: Next upcoming class with countdown status.
 public struct NextClassWidgetView: View {
     public let payload: WidgetTimelinePayload
+    public var referenceDate: Date = Date()
     @Environment(\.colorScheme) var colorScheme
 
-    public init(payload: WidgetTimelinePayload) {
+    public init(payload: WidgetTimelinePayload, referenceDate: Date = Date()) {
         self.payload = payload
+        self.referenceDate = referenceDate
+    }
+
+    private var effectiveReferenceDate: Date {
+        resolvedWidgetReferenceDate(payload: payload, fallback: referenceDate)
     }
 
     private var dayOfWeekName: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.weekdayShort, date: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.weekdayShort, date: effectiveReferenceDate)
     }
 
     public var body: some View {
+        let ongoingInk = widgetColor(colorScheme == .dark ? "#30D158" : "#248A3D", fallback: .green)
+        let upcomingInk = widgetColor(colorScheme == .dark ? "#FFB340" : "#D97706", fallback: .orange)
+
         VStack(alignment: .leading, spacing: 0) {
             // 1. Top Header Row: Academic Week & Status Capsule
-            HStack(alignment: .center) {
+            HStack(alignment: .center, spacing: 4) {
                 Text("第\(payload.currentWeek)周 · \(dayOfWeekName)")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
 
-                Spacer()
+                Spacer(minLength: 2)
 
                 if let next = payload.nextClass {
                     if next.isOngoing {
@@ -32,7 +43,8 @@ public struct NextClassWidgetView: View {
                                 .frame(width: 5.5, height: 5.5)
                             Text("进行中")
                                 .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(widgetColor("#248A3D", fallback: .green))
+                                .foregroundStyle(ongoingInk)
+                                .lineLimit(1)
                         }
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
@@ -41,16 +53,20 @@ public struct NextClassWidgetView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "timer")
                                 .font(.system(size: 8.5, weight: .bold))
-                            Text("\(minutes)分钟后")
+                            Text("\(minutes)分后")
                                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                .lineLimit(1)
                         }
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
                         .background(Capsule().fill(widgetColor("#FF9500", fallback: .orange).opacity(0.18)))
-                        .foregroundStyle(widgetColor("#D97706", fallback: .orange))
+                        .foregroundStyle(upcomingInk)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                     } else {
                         Text(next.isCourse ? "下节课" : "下个日程")
                             .font(.system(size: 9.5, weight: .semibold))
+                            .lineLimit(1)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2.5)
                             .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -59,6 +75,7 @@ public struct NextClassWidgetView: View {
                 } else {
                     Text("已结束")
                         .font(.system(size: 9.5, weight: .medium))
+                        .lineLimit(1)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
                         .background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -102,6 +119,7 @@ public struct NextClassWidgetView: View {
                                     .fill(Color.primary.opacity(0.06))
                             )
                             .foregroundStyle(.secondary)
+                            .layoutPriority(1)
                         }
 
                         if let teacher = next.teacher, !teacher.isEmpty {
@@ -126,16 +144,20 @@ public struct NextClassWidgetView: View {
                 Spacer(minLength: 4)
 
                 // 3. Footer
-                HStack(alignment: .firstTextBaseline) {
-                    Text(next.isCourse ? "第\(next.startSection)-\(next.endSection)节" : "日程")
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(next.isCourse ? widgetSectionLabel(start: next.startSection, end: next.endSection) : "日程")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
-                    Spacer()
+                    Spacer(minLength: 2)
 
                     Text("\(next.startTime) - \(next.endTime)")
                         .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         .foregroundStyle(.primary.opacity(0.9))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
                 .padding(.top, 4)
                 .overlay(alignment: .top) {
@@ -180,22 +202,28 @@ public struct NextClassWidgetView: View {
 /// Widget view for Medium family: Today's chronological schedule prioritizing ongoing & upcoming items.
 public struct TodayClassesWidgetView: View {
     public let payload: WidgetTimelinePayload
+    public var referenceDate: Date = Date()
     @Environment(\.colorScheme) var colorScheme
 
-    public init(payload: WidgetTimelinePayload) {
+    public init(payload: WidgetTimelinePayload, referenceDate: Date = Date()) {
         self.payload = payload
+        self.referenceDate = referenceDate
+    }
+
+    private var effectiveReferenceDate: Date {
+        resolvedWidgetReferenceDate(payload: payload, fallback: referenceDate)
     }
 
     private var dayNumber: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.dayNumber, date: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.dayNumber, date: effectiveReferenceDate)
     }
 
     private var monthName: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.monthName, date: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.monthName, date: effectiveReferenceDate)
     }
 
     private var weekdayFullName: String {
-        WidgetDateFormatters.format(WidgetDateFormatters.weekdayFull, date: Date())
+        WidgetDateFormatters.format(WidgetDateFormatters.weekdayFull, date: effectiveReferenceDate)
     }
 
     private var allItemsAreCourses: Bool {

@@ -135,7 +135,7 @@ public struct StudyFocusView: View {
             }
         }
         .onAppear { restoreFocusSession() }
-        .onChange(of: appState.focusSession) { _, _ in restoreFocusSession() }
+        .onChange(of: appState.focusSession) { oldSession, _ in restoreFocusSession(previousSession: oldSession) }
         .onChange(of: focusDurationMinutes) { _, newValue in
             guard appState.focusSession == nil && !isRunning else { return }
             let clamped = max(1, min(360, newValue))
@@ -304,11 +304,11 @@ public struct StudyFocusView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
+                .frame(maxWidth: 260, alignment: .leading)
                 .background(Color(nsColor: .textBackgroundColor).opacity(0.7))
                 .clipShape(Capsule())
             }
             .menuStyle(.borderlessButton)
-            .fixedSize()
             .disabled(appState.focusSession != nil)
 
             // Floating Pill Toggle (reflects effective visibility & remembers user preference)
@@ -456,6 +456,7 @@ public struct StudyFocusView: View {
                 }
                 .buttonStyle(.plain)
                 .help("重置当前专注")
+                .accessibilityLabel("重置当前专注")
             }
         }
     }
@@ -559,13 +560,21 @@ public struct StudyFocusView: View {
 
     // MARK: - Timer Logic
 
-    private func restoreFocusSession() {
+    private func restoreFocusSession(previousSession: FocusSession? = nil) {
         guard let session = appState.focusSession else {
             // Preserve active/paused break phases across tab switches unless already expired.
             if isInBreakPhase {
                 if let end = breakEndDate, end <= Date() {
                     handleBreakCompletion()
                 }
+                return
+            }
+            if let previousSession,
+               previousSession.mode == .pomodoro,
+               previousSession.pausedAt == nil,
+               previousSession.remainingSeconds(at: Date()) <= 1,
+               timerState == .focusing {
+                enterBreakPhaseAfterPomodoro()
                 return
             }
             focusMode = (appState.settings.preferredFocusMode == "countUp") ? .countUp : .pomodoro
@@ -639,6 +648,10 @@ public struct StudyFocusView: View {
     private func handleTimerCompletion() {
         guard timerState == .focusing else { return }
         appState.completeActiveFocusSessionAndNotify()
+        enterBreakPhaseAfterPomodoro()
+    }
+
+    private func enterBreakPhaseAfterPomodoro() {
         completedPomodoroCount += 1
 
         let breakMins = (completedPomodoroCount % 4 == 0) ? 15 : 5

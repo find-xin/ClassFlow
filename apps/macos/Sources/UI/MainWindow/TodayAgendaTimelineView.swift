@@ -93,7 +93,19 @@ public struct TodayAgendaTimelineView: View {
 
         VStack(spacing: 0) {
             // 1. Top Bar: Date title, Day Pager & New Task Action (Window Controls Safe)
-            topAgendaHeader
+            TodayAgendaHeaderView(
+                appState: appState,
+                selectedDayOfWeek: $selectedDayOfWeek,
+                isShowingWeekPicker: $isShowingWeekPicker,
+                formattedDateTitle: formattedDateTitle,
+                todayWeekday: todayWeekday,
+                dayNames: dayNames,
+                dayDateLabel: dayDateLabel,
+                onCreateTapped: {
+                    createSheetInitialMode = .event
+                    isShowingCreateTaskSheet = true
+                }
+            )
 
             // 2. Scrollable Agenda Content
             ScrollView(showsIndicators: true) {
@@ -127,186 +139,16 @@ public struct TodayAgendaTimelineView: View {
                 createSheetInitialMode = .event
             }
         }
-    }
-
-    // MARK: - Top Header (macOS Calendar-Style Single-Row Week & Date Switcher)
-
-    private var topAgendaHeader: some View {
-        HStack(alignment: .center, spacing: 5) {
-            // Left: Selected Date Title
-            Text(formattedDateTitle)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(.primary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            // Week Switcher with Popover
-            HStack(spacing: 1) {
-                Button(action: { appState.previousWeek() }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(appState.selectedWeek > 1 ? .primary : .secondary.opacity(0.4))
-                        .frame(width: 20, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(appState.selectedWeek <= 1)
-
-                Button(action: { isShowingWeekPicker.toggle() }) {
-                    HStack(spacing: 3) {
-                        Text("第 \(appState.selectedWeek) 周")
-                            .font(.system(size: 11.5, weight: .bold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
-                    }
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .classFlowPill(.material, horizontalPadding: 7, verticalPadding: 4.5)
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $isShowingWeekPicker) {
-                    weekPickerPopover
-                }
-
-                Button(action: { appState.nextWeek() }) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(appState.selectedWeek < (appState.currentSemester?.totalWeeks ?? 20) ? .primary : .secondary.opacity(0.4))
-                        .frame(width: 20, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(appState.selectedWeek >= (appState.currentSemester?.totalWeeks ?? 20))
+        .onAppear {
+            if selectedDayOfWeek != appState.selectedDayOfWeek {
+                selectedDayOfWeek = appState.selectedDayOfWeek
             }
-
-            Spacer(minLength: 4)
-
-            // Today Button (positioned immediately to the left of the weekday selector)
-            if selectedDayOfWeek != todayWeekday || !appState.isViewingCurrentWeek {
-                Button(action: {
-                    appState.jumpToCurrentWeek()
-                    selectedDayOfWeek = todayWeekday
-                }) {
-                    Text("回到今日")
-                        .font(.system(size: 11, weight: .bold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .classFlowPill(.tinted, horizontalPadding: 8, verticalPadding: 4.5)
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Weekday Selector Strip (周一 ~ 周日 with Date badge) on the right of Week / "回到今日"
-            HStack(spacing: 2) {
-                ForEach(1...7, id: \.self) { day in
-                    let isSelected = (day == selectedDayOfWeek)
-                    let isToday = (day == todayWeekday && appState.isViewingCurrentWeek)
-                    let dateLabel = dayDateLabel(day)
-
-                    Button(action: {
-                        selectedDayOfWeek = day
-                    }) {
-                        VStack(spacing: 1) {
-                            Text(dayNames[day - 1])
-                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
-                                .lineLimit(1)
-
-                            if !dateLabel.isEmpty {
-                                Text(dateLabel)
-                                    .font(.system(size: 8.5, weight: isSelected ? .semibold : .regular, design: .monospaced))
-                                    .lineLimit(1)
-                                    .opacity(isSelected ? 0.92 : 0.65)
-                            }
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundColor(isSelected ? .white : (isToday ? .accentColor : .secondary))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 3.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isSelected ? Color.accentColor : (isToday ? Color.accentColor.opacity(0.12) : Color.clear))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2.5)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
-                    )
-            )
-            .fixedSize(horizontal: true, vertical: false)
-
-            // Right: "+ 新建日程/待办" Button
-            Button(action: {
-                createSheetInitialMode = .event
-                isShowingCreateTaskSheet = true
-            }) {
-                HStack(spacing: 3) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text("新建日程/待办")
-                        .font(.system(size: 11.5, weight: .bold))
-                }
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .classFlowPill(.material, horizontalPadding: 9, verticalPadding: 5.5)
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.leading, ClassFlowDesign.topBarLeading)
-        .padding(.trailing, ClassFlowDesign.topBarTrailing)
-        .padding(.top, ClassFlowDesign.topBarTop)
-        .padding(.bottom, ClassFlowDesign.topBarBottom)
-    }
-
-    private var weekPickerPopover: some View {
-        let total = max(1, appState.currentSemester?.totalWeeks ?? 20)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("跳转至周次")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(.secondary)
-
-            ScrollView(showsIndicators: total > 25) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
-                    ForEach(1...total, id: \.self) { w in
-                        let isSelected = (w == appState.selectedWeek)
-                        let isCurrent = (w == appState.calculatedCurrentWeek)
-
-                        Button(action: {
-                            appState.selectedWeek = w
-                            isShowingWeekPicker = false
-                        }) {
-                            VStack(spacing: 1) {
-                                Text("\(w)")
-                                    .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                if isCurrent {
-                                    Circle()
-                                        .fill(isSelected ? Color.white : Color.accentColor)
-                                        .frame(width: 3.5, height: 3.5)
-                                }
-                            }
-                            .foregroundColor(isSelected ? .white : .primary)
-                            .frame(width: 36, height: 32)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.06))
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+        .onChange(of: appState.selectedDayOfWeek) { _, newDay in
+            if selectedDayOfWeek != newDay {
+                selectedDayOfWeek = newDay
             }
-            .frame(maxHeight: 220)
         }
-        .padding(14)
-        .frame(width: 230)
     }
 
     // MARK: - Upcoming Hero Card Helper

@@ -490,7 +490,7 @@ enum ShowcaseCatalog {
             folder: "04_sheets_and_dialogs", filename: "42_paste_json_import_sheet.png",
             title: "粘贴教务 JSON 导入弹窗（兼容 WakeUp / AISchedule）",
             sourceView: "PasteJSONImportSheet", cachyosTarget: "ui/dialogs/ImportPreviewDialog.qml",
-            size: CGSize(width: 480, height: 380), darkMode: false, studioBackdrop: false
+            size: CGSize(width: 480, height: 420), darkMode: false, studioBackdrop: false
         ) { state, _, _ in
             AnyView(PasteJSONImportSheet(
                 appState: state,

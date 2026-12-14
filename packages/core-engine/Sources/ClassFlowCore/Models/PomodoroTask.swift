@@ -226,6 +226,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(semesterId, forKey: .semesterId)
         try container.encode(title, forKey: .title)
         try container.encodeIfPresent(courseId, forKey: .courseId)
         try container.encodeIfPresent(courseName, forKey: .courseName)

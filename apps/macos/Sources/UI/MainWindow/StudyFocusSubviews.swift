@@ -129,7 +129,15 @@ struct StudyTaskRowView: View {
     let onToggleTimer: () -> Void
     let onRequestDelete: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+
+    private var adaptivePriorityColor: Color {
+        if task.priority == .medium && colorScheme == .light {
+            return Color(hex: "#C47A45")
+        }
+        return Color(hex: task.priority.colorHex)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -163,10 +171,10 @@ struct StudyTaskRowView: View {
 
                     Text(task.priority.rawValue)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(Color(hex: task.priority.colorHex))
+                        .foregroundColor(adaptivePriorityColor)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Color(hex: task.priority.colorHex).opacity(0.12))
+                        .background(adaptivePriorityColor.opacity(0.12))
                         .clipShape(Capsule())
 
                     if let d = task.dueDate, !d.isEmpty {
@@ -183,16 +191,7 @@ struct StudyTaskRowView: View {
                         .clipShape(Capsule())
                     }
 
-                    if let f = task.frequency, f != "none" {
-                        let label: String = {
-                            switch f {
-                            case "daily": return "每天"
-                            case "workdays": return "工作日"
-                            case "weekly": return "每周"
-                            case "monthly": return "每月"
-                            default: return f
-                            }
-                        }()
+                    if let label = ScheduleDisplayFormatters.frequencyLabel(task.frequency) {
                         Text(label)
                             .font(.system(size: 9))
                             .foregroundColor(.secondary)

@@ -2,7 +2,7 @@ import SwiftUI
 import ClassFlowCore
 
 /// Card-based modal sheet for creating a new Pomodoro ToDo task,
-/// with course linking, estimated pomodoro counts, and priority tags.
+/// reusing `ScheduleTaskFormView` to stay aligned with the unified Agenda/Study task form.
 public struct PomodoroTaskCreateSheet: View {
     @Bindable public var appState: AppState
     public let onDismiss: () -> Void
@@ -17,7 +17,7 @@ public struct PomodoroTaskCreateSheet: View {
     @State private var dueDate: Date = Calendar.current.date(byAdding: .hour, value: 4, to: Date()) ?? Date()
     @State private var frequency: ScheduleItemCreateSheet.EventFrequency = .none
     @State private var customDaysOfWeek: Set<Int> = [1, 2, 3, 4, 5]
-    @State private var customWeeks: Set<Int> = Set(1...16)
+    @State private var customWeeks: Set<Int>
     @State private var endRepeatType: String = "never"
     @State private var endRepeatUntil: Date = Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date()
     @State private var endRepeatCount: Int = 10
@@ -52,155 +52,26 @@ public struct PomodoroTaskCreateSheet: View {
             )
 
             ScrollView {
-                VStack(spacing: 16) {
-                    // 1. Task Title & Course Association Card
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text("待办内容")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 72, alignment: .leading)
-                            TextField("例如：高等数学 习题册第4章复习", text: $title)
-                                .textFieldStyle(.plain)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-
-                        Divider().padding(.leading, 16)
-
-                        HStack {
-                            Text("关联课程")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 72, alignment: .leading)
-
-                            Picker("", selection: $selectedCourseId) {
-                                Text("不关联课程 (自习/通用)").tag(UUID?.none)
-                                ForEach(currentSemesterCourses) { course in
-                                    Text(course.name).tag(UUID?.some(course.id))
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-
-                        Divider().padding(.leading, 16)
-
-                        HStack(alignment: .top) {
-                            Text("任务备注")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 72, alignment: .leading)
-                                .padding(.top, 2)
-                            TextField("例如：重点攻克多元微分例题 (选填)", text: $notes, axis: .vertical)
-                                .lineLimit(3...8)
-                                .textFieldStyle(.plain)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                    }
-                    .classFlowFormCard()
-
-                    // 2. Duration & Priority Card
-                    VStack(alignment: .leading, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 14) {
-                            HStack(spacing: 6) {
-                                Text("预计专注时长")
-                                    .font(.system(size: 14, weight: .medium))
-                                Spacer()
-                                TextField("45", value: $targetMinutes, format: .number)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 52)
-                                    .multilineTextAlignment(.center)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                                Text("分钟")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(.secondary)
-                                Stepper("", value: $targetMinutes, in: 5...480, step: 15)
-                                    .labelsHidden()
-                            }
-
-                            HStack(spacing: 8) {
-                                ForEach([15, 30, 45, 60, 90, 120], id: \.self) { mins in
-                                    Button(action: {
-                                        targetMinutes = mins
-                                    }) {
-                                        Text("\(mins)m")
-                                            .font(.system(size: 12, weight: targetMinutes == mins ? .bold : .regular))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(
-                                                Capsule()
-                                                    .fill(targetMinutes == mins ? Color.accentColor : Color.primary.opacity(0.06))
-                                            )
-                                            .foregroundColor(targetMinutes == mins ? .white : .primary)
-                                            .contentShape(Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-
-                            Divider()
-
-                            HStack {
-                                Text("优先级")
-                                    .font(.system(size: 14, weight: .medium))
-                                Spacer()
-                                Picker("", selection: $priority) {
-                                    ForEach(TaskPriority.allCases, id: \.self) { p in
-                                        Text(p.rawValue).tag(p)
-                                    }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.segmented)
-                                .frame(width: 260)
-                            }
-
-                            Divider()
-
-                            HStack {
-                                Toggle("设置开始日期", isOn: $hasStartDate)
-                                    .toggleStyle(.checkbox)
-                                    .font(.system(size: 13, weight: .medium))
-                                Spacer()
-                                if hasStartDate {
-                                    DatePicker("", selection: $startDate, displayedComponents: .date)
-                                        .labelsHidden()
-                                }
-                            }
-
-                            Divider()
-
-                            HStack {
-                                Toggle("设置截止时间", isOn: $hasDueDate)
-                                    .toggleStyle(.checkbox)
-                                    .font(.system(size: 13, weight: .medium))
-                                Spacer()
-                                if hasDueDate {
-                                    DatePicker("", selection: $dueDate, displayedComponents: [.date, .hourAndMinute])
-                                        .labelsHidden()
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 16)
-                        .padding(.bottom, 12)
-
-                        Divider()
-
-                        ScheduleRecurrenceSection(
-                            frequency: $frequency,
-                            customDaysOfWeek: $customDaysOfWeek,
-                            customWeeks: $customWeeks,
-                            endRepeatType: $endRepeatType,
-                            endRepeatUntil: $endRepeatUntil,
-                            endRepeatCount: $endRepeatCount,
-                            maxSemesterWeeks: appState.currentSemester?.totalWeeks ?? 20,
-                            accentColor: .accentColor,
-                            horizontalPadding: 16
-                        )
-                    }
-                    .classFlowFormCard()
-                }
+                ScheduleTaskFormView(
+                    taskTitle: $title,
+                    selectedCourseId: $selectedCourseId,
+                    hasStartDate: $hasStartDate,
+                    taskStartDate: $startDate,
+                    hasDueDate: $hasDueDate,
+                    taskDueDate: $dueDate,
+                    taskFrequency: $frequency,
+                    customDaysOfWeek: $customDaysOfWeek,
+                    customWeeks: $customWeeks,
+                    endRepeatType: $endRepeatType,
+                    endRepeatUntil: $endRepeatUntil,
+                    endRepeatCount: $endRepeatCount,
+                    taskPriority: $priority,
+                    targetMinutes: $targetMinutes,
+                    taskNotes: $notes,
+                    courses: currentSemesterCourses,
+                    maxSemesterWeeks: max(1, appState.currentSemester?.totalWeeks ?? 20),
+                    showFocusEstimation: true
+                )
                 .padding(20)
             }
         }

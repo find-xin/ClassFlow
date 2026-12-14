@@ -24,12 +24,11 @@ enum CourseNotificationPlan {
         limit: Int = 36
     ) -> [ScheduledReminder] {
         guard limit > 0, offsetMinutes > 0 || includeStartAlert else { return [] }
-        let df = posixDateTimeFormatter(calendar: calendar)
         var plans: [ScheduledReminder] = []
 
         for item in eligible(occurrences) {
             let startTimeStr = normalizedClock(item.startTime) ?? "08:00"
-            guard let startDate = df.date(from: "\(item.date) \(startTimeStr)") else { continue }
+            guard let startDate = SharedFormatters.parseDateTime("\(item.date) \(startTimeStr)", timeZone: calendar.timeZone) else { continue }
             let sectionLabel = item.startSection == item.endSection
                 ? "第 \(item.startSection) 节"
                 : "第 \(item.startSection)-\(item.endSection) 节"
@@ -103,12 +102,11 @@ enum CourseNotificationPlan {
     /// Legacy course-only briefing helper preserved for existing callers and unit tests.
     static func briefings(_ items: [TimelineItem], hour: Int, minute: Int, now: Date = Date(), calendar: Calendar = .current) -> [Briefing] {
         guard (0...23).contains(hour), (0...59).contains(minute) else { return [] }
-        let formatter = posixDateFormatter(calendar: calendar)
         let active = eligible(items)
         return (0..<7).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: now),
                   let fire = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day), fire > now else { return nil }
-            let key = formatter.string(from: day)
+            let key = SharedFormatters.formatYYYYMMDD(day, timeZone: calendar.timeZone)
             return Briefing(id: "classflow_daily_briefing_" + key, date: fire, items: active.filter { $0.date == key })
         }
     }
@@ -126,7 +124,6 @@ enum CourseNotificationPlan {
         calendar: Calendar = .current
     ) -> [ScheduledReminder] {
         guard (0...23).contains(hour), (0...59).contains(minute) else { return [] }
-        let formatter = posixDateFormatter(calendar: calendar)
         let activeCourses = eligible(courseOccurrences)
         let projectedEvents = projectEventsForBriefing(
             events: events,
@@ -141,7 +138,7 @@ enum CourseNotificationPlan {
             guard let day = calendar.date(byAdding: .day, value: offset, to: now),
                   let fire = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day),
                   fire > now else { return nil }
-            let key = formatter.string(from: day)
+            let key = SharedFormatters.formatYYYYMMDD(day, timeZone: calendar.timeZone)
             let dayCourses = activeCourses.filter { $0.date == key }
             let dayEvents = projectedEvents.filter { $0.date == key }
             let dayTasks = pendingTasks.filter { task in
@@ -264,38 +261,6 @@ enum CourseNotificationPlan {
             }
         }
         return results
-    }
-
-    private static let formatterLock = NSLock()
-    nonisolated(unsafe) private static var dateOnlyFormatters: [String: DateFormatter] = [:]
-    nonisolated(unsafe) private static var dateTimeFormatters: [String: DateFormatter] = [:]
-
-    private static func posixDateFormatter(calendar: Calendar) -> DateFormatter {
-        let key = calendar.timeZone.identifier
-        return formatterLock.withLock {
-            if let cached = dateOnlyFormatters[key] { return cached }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "yyyy-MM-dd"
-            dateOnlyFormatters[key] = formatter
-            return formatter
-        }
-    }
-
-    private static func posixDateTimeFormatter(calendar: Calendar) -> DateFormatter {
-        let key = calendar.timeZone.identifier
-        return formatterLock.withLock {
-            if let cached = dateTimeFormatters[key] { return cached }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "yyyy-MM-dd HH:mm"
-            dateTimeFormatters[key] = formatter
-            return formatter
-        }
     }
 
     private static func normalizedClock(_ raw: String?) -> String? {

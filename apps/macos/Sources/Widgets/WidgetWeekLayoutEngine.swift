@@ -1,232 +1,5 @@
 import Foundation
-import WidgetKit
-
-/// Lightweight serialized data model representing a course or event for widget display.
-public struct WidgetCourseItem: Codable, Sendable, Identifiable, Equatable {
-    public var id: String
-    public var title: String
-    public var location: String?
-    public var teacher: String?
-    public var startTime: String
-    public var endTime: String
-    public var startSection: Int
-    public var endSection: Int
-    public var colorHex: String
-    public var isOngoing: Bool
-    public var minutesUntilStart: Int?
-    public var isCourse: Bool
-
-    public init(
-        id: String,
-        title: String,
-        location: String?,
-        teacher: String?,
-        startTime: String,
-        endTime: String,
-        startSection: Int,
-        endSection: Int,
-        colorHex: String,
-        isOngoing: Bool = false,
-        minutesUntilStart: Int? = nil,
-        isCourse: Bool = true
-    ) {
-        self.id = id
-        self.title = title
-        self.location = location
-        self.teacher = teacher
-        self.startTime = startTime
-        self.endTime = endTime
-        self.startSection = startSection
-        self.endSection = endSection
-        self.colorHex = colorHex
-        self.isOngoing = isOngoing
-        self.minutesUntilStart = minutesUntilStart
-        self.isCourse = isCourse
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, location, teacher, startTime, endTime
-        case startSection, endSection, colorHex, isOngoing, minutesUntilStart, isCourse
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let id = try container.decode(String.self, forKey: .id)
-        self.id = id
-        self.title = try container.decode(String.self, forKey: .title)
-        self.location = try container.decodeIfPresent(String.self, forKey: .location)
-        self.teacher = try container.decodeIfPresent(String.self, forKey: .teacher)
-        self.startTime = try container.decodeIfPresent(String.self, forKey: .startTime) ?? ""
-        self.endTime = try container.decodeIfPresent(String.self, forKey: .endTime) ?? ""
-        self.startSection = try container.decodeIfPresent(Int.self, forKey: .startSection) ?? 1
-        self.endSection = try container.decodeIfPresent(Int.self, forKey: .endSection) ?? 1
-        self.colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex) ?? "#4A90E2"
-        self.isOngoing = try container.decodeIfPresent(Bool.self, forKey: .isOngoing) ?? false
-        self.minutesUntilStart = try container.decodeIfPresent(Int.self, forKey: .minutesUntilStart)
-        self.isCourse = try container.decodeIfPresent(Bool.self, forKey: .isCourse) ?? !id.hasPrefix("event_")
-    }
-}
-
-/// Day bundle containing courses for week overview widgets.
-public struct WidgetDaySchedule: Codable, Sendable, Identifiable, Equatable {
-    public var id: Int // 1 (Mon) - 7 (Sun)
-    public var dayName: String
-    public var dateString: String
-    public var courses: [WidgetCourseItem]
-
-    public init(id: Int, dayName: String, dateString: String, courses: [WidgetCourseItem]) {
-        self.id = id
-        self.dayName = dayName
-        self.dateString = dateString
-        self.courses = courses
-    }
-}
-
-/// Complete snapshot payload serialized for WidgetKit extensions.
-public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
-    public var semesterName: String
-    public var currentWeek: Int
-    public var todayDateString: String
-    public var nextClass: WidgetCourseItem?
-    public var todayClasses: [WidgetCourseItem]
-    public var weekSchedule: [WidgetDaySchedule]
-    public var nextWeekNumber: Int?
-    public var nextWeekSchedule: [WidgetDaySchedule]?
-    public var lastUpdated: String
-    public var weekDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
-    public var weekTimeRangeMode: String // "auto" or "fullDay"
-    public var headerColorHex: String
-    public var cardOpacity: Double
-    public var cardCornerRadius: Double
-    public var showAtPrefixForRoom: Bool
-
-    public static func normalizedWeekDisplayMode(_ raw: String) -> String {
-        switch raw {
-        case "coursesOnly":
-            return "coursesOnly"
-        case "focusedGrid":
-            return "focusedGrid"
-        default:
-            return "smart"
-        }
-    }
-
-    private static let isoLock = NSLock()
-    nonisolated(unsafe) private static let sharedISOFormatter = ISO8601DateFormatter()
-
-    public static func iso8601Timestamp(from date: Date = Date()) -> String {
-        isoLock.withLock {
-            sharedISOFormatter.string(from: date)
-        }
-    }
-
-    public init(
-        semesterName: String = "ClassFlow",
-        currentWeek: Int = 1,
-        todayDateString: String = "",
-        nextClass: WidgetCourseItem? = nil,
-        todayClasses: [WidgetCourseItem] = [],
-        weekSchedule: [WidgetDaySchedule] = [],
-        nextWeekNumber: Int? = nil,
-        nextWeekSchedule: [WidgetDaySchedule]? = nil,
-        lastUpdated: String = WidgetTimelinePayload.iso8601Timestamp(),
-        weekDisplayMode: String = "smart",
-        weekTimeRangeMode: String = "auto",
-        headerColorHex: String = "#1F1F1F",
-        cardOpacity: Double = 0.88,
-        cardCornerRadius: Double = 6.0,
-        showAtPrefixForRoom: Bool = true
-    ) {
-        self.semesterName = semesterName
-        self.currentWeek = currentWeek
-        self.todayDateString = todayDateString
-        self.nextClass = nextClass
-        self.todayClasses = todayClasses
-        self.weekSchedule = weekSchedule
-        self.nextWeekNumber = nextWeekNumber
-        self.nextWeekSchedule = nextWeekSchedule
-        self.lastUpdated = lastUpdated
-        self.weekDisplayMode = Self.normalizedWeekDisplayMode(weekDisplayMode)
-        self.weekTimeRangeMode = (weekTimeRangeMode == "fullDay") ? "fullDay" : "auto"
-        self.headerColorHex = headerColorHex
-        self.cardOpacity = cardOpacity
-        self.cardCornerRadius = cardCornerRadius
-        self.showAtPrefixForRoom = showAtPrefixForRoom
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case semesterName, currentWeek, todayDateString, nextClass, todayClasses
-        case weekSchedule, nextWeekNumber, nextWeekSchedule, lastUpdated, weekDisplayMode, weekTimeRangeMode
-        case headerColorHex, cardOpacity, cardCornerRadius, showAtPrefixForRoom
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.semesterName = try container.decodeIfPresent(String.self, forKey: .semesterName) ?? "ClassFlow"
-        self.currentWeek = try container.decodeIfPresent(Int.self, forKey: .currentWeek) ?? 1
-        self.todayDateString = try container.decodeIfPresent(String.self, forKey: .todayDateString) ?? ""
-        self.nextClass = try container.decodeIfPresent(WidgetCourseItem.self, forKey: .nextClass)
-        self.todayClasses = try container.decodeIfPresent([WidgetCourseItem].self, forKey: .todayClasses) ?? []
-        self.weekSchedule = try container.decodeIfPresent([WidgetDaySchedule].self, forKey: .weekSchedule) ?? []
-        self.nextWeekNumber = try container.decodeIfPresent(Int.self, forKey: .nextWeekNumber)
-        self.nextWeekSchedule = try container.decodeIfPresent([WidgetDaySchedule].self, forKey: .nextWeekSchedule)
-        self.lastUpdated = try container.decodeIfPresent(String.self, forKey: .lastUpdated) ?? ""
-        let rawDisplay = try container.decodeIfPresent(String.self, forKey: .weekDisplayMode) ?? "smart"
-        self.weekDisplayMode = Self.normalizedWeekDisplayMode(rawDisplay)
-        let rawRange = try container.decodeIfPresent(String.self, forKey: .weekTimeRangeMode) ?? "auto"
-        self.weekTimeRangeMode = (rawRange == "fullDay") ? "fullDay" : "auto"
-        self.headerColorHex = try container.decodeIfPresent(String.self, forKey: .headerColorHex) ?? "#1F1F1F"
-        self.cardOpacity = try container.decodeIfPresent(Double.self, forKey: .cardOpacity) ?? 0.88
-        self.cardCornerRadius = try container.decodeIfPresent(Double.self, forKey: .cardCornerRadius) ?? 6.0
-        self.showAtPrefixForRoom = try container.decodeIfPresent(Bool.self, forKey: .showAtPrefixForRoom) ?? true
-    }
-}
-
-/// Time axis range in minutes from midnight along with 2-hour grid ticks.
-public struct WidgetTimeRange: Equatable, Sendable {
-    public let startMinute: Int
-    public let endMinute: Int
-    public let hourTicks: [Int]
-    public let windowLabel: String?
-
-    public var totalMinutes: Int {
-        max(60, endMinute - startMinute)
-    }
-
-    public init(startMinute: Int, endMinute: Int, hourTicks: [Int], windowLabel: String? = nil) {
-        self.startMinute = startMinute
-        self.endMinute = endMinute
-        self.hourTicks = hourTicks
-        self.windowLabel = windowLabel
-    }
-}
-
-/// Positioned card descriptor inside a bounded proportional day column.
-public struct WidgetPositionedBlock: Identifiable, Equatable, Sendable {
-    public var id: String { item.id }
-    public let item: WidgetCourseItem
-    public let startFraction: Double
-    public let endFraction: Double
-    public let laneIndex: Int
-    public let laneCount: Int
-    public let nextSameLaneStartFraction: Double?
-
-    public init(
-        item: WidgetCourseItem,
-        startFraction: Double,
-        endFraction: Double,
-        laneIndex: Int,
-        laneCount: Int,
-        nextSameLaneStartFraction: Double? = nil
-    ) {
-        self.item = item
-        self.startFraction = startFraction
-        self.endFraction = endFraction
-        self.laneIndex = laneIndex
-        self.laneCount = laneCount
-        self.nextSameLaneStartFraction = nextSameLaneStartFraction
-    }
-}
+import CoreGraphics
 
 /// Pure deterministic proportional time-grid layout engine shared between main app and widget extension.
 public enum WidgetWeekLayoutEngine {
@@ -242,6 +15,153 @@ public enum WidgetWeekLayoutEngine {
         }
         let total = hour * 60 + minute
         return (0...1440).contains(total) ? total : nil
+    }
+
+    public static func gridCardTypography(
+        height: CGFloat,
+        width: CGFloat,
+        isDenseWidth: Bool,
+        isCourse: Bool,
+        hasFooter: Bool,
+        laneCount: Int,
+        title: String? = nil,
+        leadingPadding: CGFloat = 0,
+        trailingPadding: CGFloat = 0
+    ) -> WidgetGridCardTypography {
+        let base = baseGridCardTypography(
+            height: height,
+            width: width,
+            isDenseWidth: isDenseWidth,
+            isCourse: isCourse,
+            hasFooter: hasFooter,
+            laneCount: laneCount
+        )
+
+        // Give the title priority when sacrificing the footer lets it occupy more lines.
+        // This removes the remaining "space is available, but the title is still ellipsized" cases.
+        guard let title, !title.isEmpty, base.showFooter, hasFooter else { return base }
+        let textWidth = max(1, width - leadingPadding - trailingPadding)
+        // Account for the card's minimum scale factor: SwiftUI may shrink one line slightly
+        // instead of wrapping, so only yield the footer when the scaled title still needs more lines.
+        let requiredLines = estimatedTitleLineCount(
+            title,
+            fontSize: base.titleFontSize * base.minimumScaleFactor,
+            availableWidth: textWidth
+        )
+        guard requiredLines > base.titleLineLimit else { return base }
+
+        let withoutFooter = baseGridCardTypography(
+            height: height,
+            width: width,
+            isDenseWidth: isDenseWidth,
+            isCourse: isCourse,
+            hasFooter: false,
+            laneCount: laneCount
+        )
+        return withoutFooter.titleLineLimit > base.titleLineLimit ? withoutFooter : base
+    }
+
+    private static func baseGridCardTypography(
+        height: CGFloat,
+        width: CGFloat,
+        isDenseWidth: Bool,
+        isCourse: Bool,
+        hasFooter: Bool,
+        laneCount: Int
+    ) -> WidgetGridCardTypography {
+        if height >= 30 {
+            let padV: CGFloat = 2.5
+            let fontSize: CGFloat = isDenseWidth ? 8.0 : 8.5
+            let estLineH: CGFloat = isDenseWidth ? 9.6 : 10.2
+            let footerReserve: CGFloat = hasFooter ? 10.5 : 0.0
+            let availH = max(0, height - padV * 2 - footerReserve)
+            let lines = max(1, Int(floor((availH + 0.5) / estLineH)))
+            return WidgetGridCardTypography(
+                showsTitle: true,
+                titleFontSize: fontSize,
+                titleLineLimit: lines,
+                lineSpacing: -0.5,
+                showFooter: hasFooter,
+                footerFontSize: isDenseWidth ? 6.5 : 7.0,
+                paddingVertical: padV,
+                minimumScaleFactor: lines >= 2 ? 0.85 : 0.80
+            )
+        } else if height >= 19 {
+            let padV: CGFloat = 1.5
+            let fontSize: CGFloat = isDenseWidth ? 7.5 : 8.0
+            let estLineH: CGFloat = isDenseWidth ? 9.0 : 9.6
+            // Prioritize multi-line title at 20-29pt; only show footer for courses with tight room metadata if >= 26pt
+            let allowFooter = isCourse && hasFooter && height >= 26 && width >= 30
+            let footerReserve: CGFloat = allowFooter ? 8.5 : 0.0
+            let availH = max(0, height - padV * 2 - footerReserve)
+            let lines = max(1, Int(floor((availH + 0.5) / estLineH)))
+            return WidgetGridCardTypography(
+                showsTitle: true,
+                titleFontSize: fontSize,
+                titleLineLimit: lines,
+                lineSpacing: -0.5,
+                showFooter: allowFooter,
+                footerFontSize: 6.5,
+                paddingVertical: padV,
+                minimumScaleFactor: lines >= 2 ? 0.84 : 0.80
+            )
+        } else if height >= 10 || laneCount == 1 {
+            return WidgetGridCardTypography(
+                showsTitle: true,
+                titleFontSize: isDenseWidth ? 6.8 : 7.2,
+                titleLineLimit: 1,
+                lineSpacing: 0,
+                showFooter: false,
+                footerFontSize: 6.5,
+                paddingVertical: 0.5,
+                minimumScaleFactor: 0.78
+            )
+        } else {
+            return WidgetGridCardTypography(
+                showsTitle: false,
+                titleFontSize: 6.5,
+                titleLineLimit: 1,
+                lineSpacing: 0,
+                showFooter: false,
+                footerFontSize: 6.5,
+                paddingVertical: 0.5,
+                minimumScaleFactor: 0.78
+            )
+        }
+    }
+
+    /// Conservative glyph-width estimate used only to decide whether the footer should yield to the title.
+    public static func estimatedTitleLineCount(
+        _ title: String,
+        fontSize: CGFloat,
+        availableWidth: CGFloat
+    ) -> Int {
+        guard !title.isEmpty, fontSize > 0, availableWidth > 0 else { return 1 }
+        var lines = 1
+        var usedWidth: CGFloat = 0
+        for scalar in title.unicodeScalars {
+            let glyphWidth = estimatedGlyphWidth(scalar, fontSize: fontSize)
+            if usedWidth > 0, usedWidth + glyphWidth > availableWidth {
+                lines += 1
+                usedWidth = glyphWidth
+            } else {
+                usedWidth += glyphWidth
+            }
+        }
+        return lines
+    }
+
+    private static func estimatedGlyphWidth(_ scalar: Unicode.Scalar, fontSize: CGFloat) -> CGFloat {
+        switch scalar.value {
+        case 0x20:
+            return fontSize * 0.35
+        case 0x21...0x7E:
+            return fontSize * 0.56
+        case 0x3000, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xFF00...0xFFEF:
+            return fontSize
+        default:
+            return fontSize * 0.78
+        }
     }
 
     public static func sortItemsChronologically(_ items: [WidgetCourseItem]) -> [WidgetCourseItem] {
@@ -486,7 +406,6 @@ public enum WidgetWeekLayoutEngine {
         }
         flushCluster(cluster)
 
-        // Compute horizontal overlap ceiling for zero vertical collisions in any lane
         return preliminary.enumerated().map { idx, blk in
             let x0 = Double(blk.laneIndex) / Double(blk.laneCount)
             let x1 = Double(blk.laneIndex + 1) / Double(blk.laneCount)
@@ -638,105 +557,5 @@ public enum WidgetWeekLayoutEngine {
             sliced.append(sorted[maxCount - 1])
         }
         return sliced.sorted()
-    }
-}
-
-/// Shared data manager handling disk synchronization between main app and widget extensions.
-public struct WidgetDataStore: Sendable {
-    public let fileURL: URL
-    private let isCustomURL: Bool
-
-    public init(customURL: URL? = nil) {
-        if let customURL {
-            self.fileURL = customURL
-            self.isCustomURL = true
-        } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            let dir = appSupport.appendingPathComponent("ClassFlow", isDirectory: true)
-            self.fileURL = dir.appendingPathComponent("widget_data.json")
-            self.isCustomURL = false
-        }
-    }
-
-    private var candidateURLs: [URL] {
-        if isCustomURL {
-            return [fileURL]
-        }
-        var urls = [fileURL]
-        let homeDir = FileManager.default.homeDirectoryForCurrentUser
-        let containerDir = homeDir.appendingPathComponent("Library/Containers/org.classflow.ClassFlow.ClassFlowWidgets/Data/Library/Application Support/ClassFlow", isDirectory: true)
-        urls.append(containerDir.appendingPathComponent("widget_data.json"))
-        urls.append(URL(fileURLWithPath: "/tmp/classflow_widget_data.json"))
-        return urls
-    }
-
-    private static let sharedEncoder: JSONEncoder = JSONEncoder()
-
-    public func save(_ payload: WidgetTimelinePayload) throws {
-        let data = try Self.sharedEncoder.encode(payload)
-
-        for url in candidateURLs {
-            let folder = url.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
-    /// Enqueues widget payload encoding and atomic writes off the main actor via a shared coalescing writer.
-    public func saveAsync(_ payload: WidgetTimelinePayload, reloadTimelines: Bool = true) {
-        CoalescingWidgetWriter.shared.enqueue(payload, store: self, reloadTimelines: reloadTimelines)
-    }
-
-    public func load() -> WidgetTimelinePayload {
-        for url in candidateURLs {
-            if FileManager.default.fileExists(atPath: url.path),
-               let data = try? Data(contentsOf: url),
-               let payload = try? JSONDecoder().decode(WidgetTimelinePayload.self, from: data) {
-                return payload
-            }
-        }
-        return WidgetTimelinePayload()
-    }
-}
-
-private final class CoalescingWidgetWriter: @unchecked Sendable {
-    static let shared = CoalescingWidgetWriter()
-    private let queue = DispatchQueue(label: "org.classflow.widget.writer", qos: .utility)
-    private let lock = NSLock()
-    private var pending: (payload: WidgetTimelinePayload, store: WidgetDataStore, reloadTimelines: Bool)?
-    private var isScheduled = false
-
-    func enqueue(_ payload: WidgetTimelinePayload, store: WidgetDataStore, reloadTimelines: Bool) {
-        let shouldSchedule: Bool = lock.withLock {
-            let shouldReload = reloadTimelines || (pending?.reloadTimelines ?? false)
-            pending = (payload, store, shouldReload)
-            if isScheduled { return false }
-            isScheduled = true
-            return true
-        }
-        guard shouldSchedule else { return }
-        queue.async { [weak self] in
-            self?.drain()
-        }
-    }
-
-    private func drain() {
-        while true {
-            let work: (payload: WidgetTimelinePayload, store: WidgetDataStore, reloadTimelines: Bool)? = lock.withLock {
-                guard let next = pending else {
-                    isScheduled = false
-                    return nil
-                }
-                pending = nil
-                return next
-            }
-            guard let work else { break }
-            try? work.store.save(work.payload)
-            if work.reloadTimelines && Bundle.main.bundleIdentifier != nil {
-                DispatchQueue.main.async {
-                    WidgetCenter.shared.reloadAllTimelines()
-                }
-            }
-        }
     }
 }

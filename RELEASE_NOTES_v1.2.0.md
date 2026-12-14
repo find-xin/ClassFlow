@@ -1,3 +1,25 @@
+## 2026-12-14 修订（macOS build 50，小组件自适应文字排版、潜藏 Bug 加固与模块拆分）
+
+- [macOS build 50 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）
+- **小组件文字截断修复（build 50，本轮核心）**：
+  - 删除 Large / ExtraLarge 周课表卡片沿用的 `.lineLimit(height >= 44 ? 2 : 1)` 硬编码，新增 `WidgetWeekLayoutEngine.gridCardTypography(...)`：按卡片实测高度、列宽、课程/日程类型与 footer 预留动态计算 1–9 行标题、字号、行距与 `minimumScaleFactor`；行数按实际可用高度严格向下取整避免“预算 2 行、实际裁成 1 行”，并在 footer 挤占标题时优先标题（去掉 footer 能增加标题行数即隐藏 footer）。40–96pt 卡片不再被 2 行上限截断；19–29pt 卡片优先保留 2 行标题，单列细条仍保留 1 行缩放标题，竞争分栏过窄时不再渲染可读性不足的文字。Small 小组件倒计时角标改用 `N分后` 紧凑文案并固定 intrinsic width，避免 `25分...` 截断。
+  - WidgetKit 多条目时间线统一把 `entry.date` 作为 `referenceDate` 传入视图，`WeekOverviewWidgetView` / `NextAndTodayWidgetViews` 不再在 body 内直接读 `Date()`，跨午夜预渲染的日期、星期与当前分钟线与条目时间一致。
+- **潜藏 Bug 加固（build 50）**：
+  - `WebDAVStorageProvider` 递归逐级 `MKCOL` 创建嵌套目录（兼容 200/201/405），统一 `serverURL` + `pathPrefix` 归一化，`listObjects` 返回的 key 可直接回传 `readObject` 而不会双重前缀。
+  - `SyncEngine` 在上传前快照待上传批次：上传途中新记录的操作继续留在队列，不再被 `removeAll()` 丢弃，也不会被误写为尚未上传的 `latestRevisionFile`。
+  - `ZipArchive` 对 EOCD、中央目录、本地文件头补边界检查，使用 `loadUnaligned` 安全读取整数并限制单条目解压 128 MB；`WeekCalculator` 移除强制解包日历运算。
+  - macOS 外观「恢复默认」改为二次确认，Esc 不再误重置；粘贴 JSON 导入独立为有界高度 Sheet；Keychain 凭证读取移出主线程。
+- **性能 / 能耗 / 结构 / UI（build 50）**：
+  - 专注统计 651 行 `PomodoroStatisticsCharts.swift` 拆为 `FocusTrendChartCard` / `SubjectDonutChartCard` / `FocusHeatmapCard`，继续保持单 `Canvas` 与整数 `dataSignature` 预算。
+  - `CourseAddSheet` / `CourseEditSheet` 共用 `CourseFormComponents` 与 `CourseScheduleDraft`，删除重复表单约 900 行；新增 `TodayAgendaHeaderView`、`WakeUpQuickGridPopover`、`ScheduleDisplayFormatters`，统一议程顶栏、快捷周次网格与节次/重复文案。
+  - `AppState` 云同步凭证解析、时区切换失效缓存、通知/专注快路径与深链 ID 解析继续收敛，降低主线程 Keychain / 投影阻塞。
+- **测试与验证**：`ClassFlowCore` **87 项**、macOS **176 项** Swift Testing 全部通过；新增小组件高度分档行数、footer 让位标题、跨午夜 entry 重算、WebDAV 递归 MKCOL / 单前缀、上传途中 SyncEngine 队列、ZIP 头部越界与 128 MB 上限回归测试。Build 50 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain` 校验、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏** 视觉导出全部通过。
+- **CachyOS 双端对齐说明**：CachyOS / Arch Linux 端仍为 **build 47** 安装包；Build 50 的小组件高度感知排版、WebDAV 递归建目录、上传批次快照与 ZIP 边界规则已并入 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2749-迭代变更总览与-cachyos-双端对齐清单) 第 14 项，供后续 Qt 6 端逐项追平。
+
+`[VERIFIED]` 核心引擎 **87 项**、macOS **176 项**单元测试全部通过；Build 50 `ClassFlowWidgets.appex` 单源编译与 Mach-O `_NSExtensionMain` 校验、`codesign --verify --deep --strict`、DMG `hdiutil verify`（`VALID`）、30 项 MCP stdio 工具及 **48/48 屏** 视觉导出通过。`[UNVERIFIED]` Build 50 桌面小组件系统注册后的实机跨天交互、关窗长时续航及 CachyOS 端后续追平仍待真机验收。
+
+---
+
 ## 2026-12-14 修订（macOS build 49，涵盖 build 48–49 小组件跨周翻转/深链滚动定位与全链路性能/结构化升级）
 
 - [macOS build 49 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 全界面 48 屏高清截图包 (`ClassFlow-1.2.0-macOS-Showcase.zip`)](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（含统一单源构建的 `ClassFlowWidgets.appex`，Apple Silicon，macOS 15.8+；SHA-256 校验见 `SHA256SUMS.txt`）

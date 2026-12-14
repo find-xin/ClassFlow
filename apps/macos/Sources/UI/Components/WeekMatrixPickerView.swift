@@ -72,7 +72,7 @@ public struct WeekMatrixPickerView: View {
                                 }) {
                                     Text("\(week)")
                                         .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                        .foregroundColor(isSelected ? .white : .primary)
+                                        .foregroundColor(isSelected ? (accentColor.isLight ? accentColor.deepShade : .white) : .primary)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 28)
                                         .background(
@@ -82,6 +82,7 @@ public struct WeekMatrixPickerView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .contentShape(Rectangle())
+                                .accessibilityLabel("第 \(week) 周")
                             } else {
                                 Spacer()
                                     .frame(maxWidth: .infinity)
