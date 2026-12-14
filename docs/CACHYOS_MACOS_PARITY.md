@@ -247,3 +247,14 @@
 - **最近专注记录**：按 macOS `StudyRecentRecordsCard` 重写：圆角 16/内边距 18/列距 14、标题 15、records 计数、红色「清空历史」+ 确认框、RowLayout 行（模式胶囊、13pt 等宽粗体时长、11pt 时间、按是否有课程动态行高 34/46、圆角 11 细边框）。
 - **其余同步**：课表轴宽 44 与表头字号、日程页头部/卡片/行高、设置页标题/分类/滚动区、快速操作 popover 300×232、卡片冲突角标、popover 中性灰底、学习/统计卡片圆角 16。
 - **验证**：GUI CTest **52/52**、headless **34/34**；隔离实例真机截图覆盖课程 popover、托盘伴侣、学习最近记录、设置、日程、课表；安装 `1.2.0-89` 并重启 plasmashell（主程序用户服务也已重启加载新版本），Applet-103 仍为 656×320。
+
+### 13.10 CachyOS build 90：颜色专项——系统蓝、卡片对比度与统计配色
+
+- **背景**：用户逐屏复核后指出 CachyOS 的颜色明显不如 macOS；build 89 期间只重做了布局/字号，色彩 token 仍沿用 KDE Breeze 强调色与部分非 macOS 调色。
+- **强调色与文字**：`Theme.accent` 固定为 macOS 系统蓝（浅 `#007AFF` / 深 `#0A84FF`），不再读取 `SystemPalette.highlight`；`greenAccent` 使用 macOS 自适应绿（浅 `#1E8E3E` / 深 `#30D158`），`amberAccent #FF9500`；`cardTextColor` 的 `isLight` 阈值从 0.74 改为 macOS 的 0.62，并把非本周透明度、深色模式下浅色卡文字、日程/课程文字透明度按 `CourseCardView.swift` 的 `effectiveTextColor` 实现。
+- **卡片**：`CourseCard.qml` 移除卡面投影；默认 `cardBorderColorMode=none` 时描边透明（仅 `subtle`/`cardColor` 绘制），事件卡与课程卡填充、强调条透明度、悬浮遮罩与 macOS 源码一致。`TodayAgendaView` 的 hero 改为 `color → color@0.85` 渐变并按 `isLight` 选择 `deepShade`/白色文字；日程任务行、课程行改为 macOS 的内嵌行填充（light `white@0.56`、hover `0.84`）与 hairline 描边；日选择器选中项改为实心强调蓝 + 白字，今日未选中为 `accent@0.12`。
+- **统计页**：热力图色阶从红色改为强调蓝 0.32/0.58/0.82/1.0；环形图、图例、趋势柱/折线改用 macOS 的 accent、`#5B7FB5`、`#56A3A6`、`#C47A45`、`#9B59B6`、`#3498DB` 与琥珀色；指标卡数值色/单位/圆角/内边距/描边按 macOS `metricBox` 调整；`Canvas` 调色板在 onPaint 外预计算，避免 Qt 6 Canvas 上下文对 Theme 单例的解析问题，并把与 QQuickItem 冲突的 `palette` 属性改名为 `chartPalette`。
+- **设置/弹层**：新增 `Theme.windowBg`（浅 `#ECECEC` / 深 `#1E1E1E`）作为 AppKit `windowBackgroundColor` 等价物；`SheetBackground` 增加 `sheetColor` 参数，设置窗口整体使用 windowBg，分组卡片使用 `#FCFCFC`；`AppearanceDialog`、`CourseEditDialog`、`SettingsSyncTab` 同步到新背景/Card 色。
+- **其他**：tab 栏（胶囊 40/项 32/字号 13/间距 6）、工具栏标题行间距与 chevron、学习页子标签字号、课表今日列强调色底/描边、`WeekdayChipPicker` 选中态与周日→周六顺序、明亮模式 `aurora`/`midnight` 壁纸预设（改为 macOS 浅色渐变）、`focusDetailText`（去掉标题、改用 compact duration 与 countUp 目标倒计时）及对应测试、Plasma 小组件成功标签文字 `#1E8E3E`。
+- **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint`；隔离实例用 KWin ScreenShot2 抓取 01/04/06/20 并刷新 showcase，安装 `1.2.0-90`，重启主程序用户服务与 plasmashell，Applet-103 仍为 656×320。验证时会话被锁定，08 统计页与 12 popover 未重新截图（保留 build 89 图片），待解锁后补截。
+- **交付包**：`dist/classflow-1.2.0-90-x86_64.pkg.tar.zst`（SHA-256 `9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72`），已本机安装，未发布。

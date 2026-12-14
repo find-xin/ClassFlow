@@ -24,6 +24,10 @@ Item {
     readonly property bool selectedDayIsToday: appState.selectedDayOfWeek === appState.todayWeekday
                                               && appState.selectedWeek === appState.currentWeekOfSemester
 
+    readonly property color heroColor: heroItem ? (heroItem.color || "#B1A695") : "#B1A695"
+    readonly property bool heroIsLight: Theme.isLightColor(heroColor)
+    readonly property color heroFg: heroIsLight ? Theme.deepShadeColor(heroColor) : "#FFFFFF"
+    readonly property color heroSubFg: Theme.alpha(heroFg, 0.86)
     function selectedDateTitle() {
         var days = appState.weekDaysModel || []
         for (var i = 0; i < days.length; ++i) {
@@ -162,12 +166,11 @@ Item {
 
                 Rectangle {
                     width: daySelectorRow.implicitWidth + 6
-                    height: 40
+                    height: 34
                     radius: 10
-                    color: Theme.darkMode ? Qt.rgba(0.12, 0.13, 0.15, 0.92)
-                                          : Qt.rgba(1, 1, 1, 0.90)
-                    border.width: 0.5
-                    border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.62)
+                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.72)
+                    border.width: 0.6
+                    border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                     Row {
                         id: daySelectorRow
@@ -183,18 +186,15 @@ Item {
                                 readonly property bool selected: modelData.dayOfWeek === appState.selectedDayOfWeek
                                 readonly property bool today: !!modelData.isToday
 
-                                width: 52
-                                height: 36
+                                width: 48
+                                height: 30
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    anchors.margins: 2
                                     radius: 7
                                     color: dayPill.selected
-                                           ? Theme.alpha(Theme.accent, 0.16)
-                                           : (dayPill.today ? Theme.alpha(Theme.accent, 0.08) : "transparent")
-                                    border.width: dayPill.selected ? 0.5 : 0
-                                    border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(0, 0, 0, 0.06)
+                                           ? Theme.accent
+                                           : (dayPill.today ? Theme.alpha(Theme.accent, 0.12) : "transparent")
                                 }
 
                                 Column {
@@ -206,10 +206,10 @@ Item {
                                         text: "周" + Theme.weekdaysShort(dayPill.modelData.dayOfWeek)
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 11
-                                        font.weight: dayPill.selected ? Font.DemiBold : Font.Medium
-                                        color: dayPill.selected ? Theme.accent
-                                               : (dayPill.today ? Theme.textPrimary : Theme.textSecondary)
-                                        opacity: dayPill.selected || dayPill.today ? 1.0 : 0.86
+                                        font.weight: dayPill.selected ? Font.Bold : Font.Medium
+                                        color: dayPill.selected
+                                               ? "#FFFFFF"
+                                               : (dayPill.today ? Theme.accent : Theme.textSecondary)
                                     }
 
                                     Text {
@@ -218,8 +218,10 @@ Item {
                                         font.family: Theme.monoFamily
                                         font.pixelSize: 9
                                         font.weight: dayPill.selected ? Font.DemiBold : Font.Normal
-                                        color: dayPill.selected ? Theme.accent : Theme.textSecondary
-                                        opacity: 0.86
+                                        color: dayPill.selected
+                                               ? Qt.rgba(1, 1, 1, 0.92)
+                                               : (dayPill.today ? Theme.accent : Theme.textSecondary)
+                                        opacity: dayPill.selected ? 1.0 : 0.65
                                     }
                                 }
 
@@ -284,23 +286,8 @@ Item {
                         anchors.fill: parent
                         radius: 18
                         gradient: Gradient {
-                            GradientStop {
-                                position: 0.0
-                                color: agendaRoot.heroItem ? (agendaRoot.heroItem.color || "#B1A695") : "#B1A695"
-                            }
-                            GradientStop {
-                                position: 1.0
-                                color: Qt.darker(agendaRoot.heroItem ? (agendaRoot.heroItem.color || "#B1A695") : "#B1A695", 1.18)
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 18
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.08) }
-                                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.06) }
-                            }
+                            GradientStop { position: 0.0; color: agendaRoot.heroColor }
+                            GradientStop { position: 1.0; color: Theme.alpha(agendaRoot.heroColor, 0.85) }
                         }
                     }
 
@@ -323,7 +310,7 @@ Item {
                                     width: 8
                                     height: 8
                                     radius: 4
-                                    color: "#FFFFFF"
+                                    color: agendaRoot.heroFg
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
 
@@ -332,7 +319,7 @@ Item {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
                                     font.weight: Font.Bold
-                                    color: Qt.rgba(1, 1, 1, 0.92)
+                                    color: agendaRoot.heroFg
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
@@ -347,7 +334,7 @@ Item {
                                 font.family: Theme.monoFamily
                                 font.pixelSize: 12
                                 font.weight: Font.Medium
-                                color: Qt.rgba(1, 1, 1, 0.88)
+                                color: agendaRoot.heroSubFg
                             }
                         }
 
@@ -368,7 +355,7 @@ Item {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 22
                                     font.weight: Font.Bold
-                                    color: "#FFFFFF"
+                                    color: agendaRoot.heroFg
                                     elide: Text.ElideRight
                                     width: parent.width
                                 }
@@ -382,7 +369,7 @@ Item {
                                         AppIcon {
                                             name: "map-pin"
                                             iconSize: 13
-                                            color: Qt.rgba(1, 1, 1, 0.92)
+                                            color: agendaRoot.heroFg
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                         Text {
@@ -390,7 +377,7 @@ Item {
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 13
                                             font.weight: Font.Medium
-                                            color: Qt.rgba(1, 1, 1, 0.92)
+                                            color: agendaRoot.heroFg
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
@@ -401,14 +388,14 @@ Item {
                                         AppIcon {
                                             name: "user-round"
                                             iconSize: 13
-                                            color: Qt.rgba(1, 1, 1, 0.85)
+                                            color: agendaRoot.heroSubFg
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                         Text {
                                             text: agendaRoot.heroItem ? (agendaRoot.heroItem.teacher || "") : ""
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 13
-                                            color: Qt.rgba(1, 1, 1, 0.85)
+                                            color: agendaRoot.heroSubFg
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
@@ -421,7 +408,7 @@ Item {
                                         font.family: Theme.monoFamily
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
-                                        color: Qt.rgba(1, 1, 1, 0.93)
+                                        color: agendaRoot.heroFg
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
                                 }
@@ -438,7 +425,9 @@ Item {
                                 fontSize: 13
                                 horizontalPadding: 16
                                 verticalPadding: 8
-                                colorOverride: Theme.accent
+                                colorOverride: agendaRoot.heroIsLight
+                                               ? Theme.deepShadeColor(agendaRoot.heroColor)
+                                               : (Theme.darkMode ? "#FFFFFF" : Theme.textPrimary)
                                 onClicked: {
                                     if (agendaRoot.heroItem) agendaRoot.inspectOccurrence(agendaRoot.heroItem)
                                 }
@@ -450,10 +439,10 @@ Item {
                     Rectangle {
                         visible: agendaRoot.heroItem === null
                         anchors.fill: parent
-                        radius: 18
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.96)
-                        border.width: 0.5
-                        border.color: Qt.rgba(1, 1, 1, 0.40)
+                        radius: 16
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Item {
                             anchors.fill: parent
@@ -515,9 +504,9 @@ Item {
                         width: (parent.width - 18) / 2
                         height: Math.max(300, dayListColumn.implicitHeight + 40)
                         radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.96)
-                        border.width: 0.5
-                        border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.50)
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Column {
                             id: dayListColumn
@@ -589,20 +578,20 @@ Item {
                                         height: 62
                                         radius: 12
                                         color: agendaRowMouse.containsMouse
-                                               ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.98))
-                                               : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.90))
-                                        border.width: String(modelData.id || "") === agendaRoot.selectedOccurrenceId ? 2 : 0.5
+                                               ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.84))
+                                               : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.56))
+                                        border.width: String(modelData.id || "") === agendaRoot.selectedOccurrenceId ? 1.5 : 0.6
                                         border.color: String(modelData.id || "") === agendaRoot.selectedOccurrenceId
                                                       ? Theme.accent
                                                       : (agendaRowMouse.containsMouse
-                                                         ? Theme.alpha(Theme.accent, 0.32)
-                                                         : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.72)))
+                                                         ? Theme.alpha(Theme.textPrimary, 0.10)
+                                                         : Theme.alpha(Theme.textPrimary, 0.06))
                                         Behavior on color { ColorAnimation { duration: 90 } }
 
                                         Row {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 10
+                                            anchors.leftMargin: 14
+                                            anchors.rightMargin: 14
                                             spacing: 12
 
                                             Column {
@@ -658,7 +647,7 @@ Item {
                                                         width: eventTag2.implicitWidth + 10
                                                         height: 16
                                                         radius: 8
-                                                        color: Qt.rgba(0.20, 0.78, 0.35, 0.12)
+                                                        color: Theme.alpha(Theme.greenAccent, 0.12)
                                                         anchors.verticalCenter: parent.verticalCenter
                                                         Text {
                                                             id: eventTag2
@@ -783,9 +772,9 @@ Item {
                         width: (parent.width - 18) / 2
                         height: Math.max(300, taskListColumn.implicitHeight + 40)
                         radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.96)
-                        border.width: 0.5
-                        border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.50)
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Column {
                             id: taskListColumn
@@ -838,10 +827,12 @@ Item {
                                         height: 56
                                         radius: 10
                                         color: taskHover.containsMouse
-                                               ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.82))
-                                               : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.52))
-                                        border.width: taskHover.containsMouse ? 0.5 : 0
-                                        border.color: Theme.alpha(Theme.accent, 0.20)
+                                               ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.84))
+                                               : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.56))
+                                        border.width: 0.6
+                                        border.color: taskHover.containsMouse
+                                                     ? Theme.alpha(Theme.textPrimary, 0.10)
+                                                     : Theme.alpha(Theme.textPrimary, 0.06)
                                         Behavior on color { ColorAnimation { duration: 90 } }
 
                                         MouseArea {
@@ -888,7 +879,7 @@ Item {
                                                         text: modelData.title || ""
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 13
-                                                        font.weight: Font.Bold
+                                                        font.weight: Font.DemiBold
                                                         color: modelData.isCompleted ? Theme.textSecondary : Theme.textPrimary
                                                         font.strikeout: !!modelData.isCompleted
                                                     }
@@ -898,7 +889,7 @@ Item {
                                                         width: courseTag.implicitWidth + 12
                                                         height: 16
                                                         radius: 8
-                                                        color: Qt.rgba(0.23, 0.51, 0.96, 0.12)
+                                                        color: Theme.alpha(Theme.accent, 0.12)
                                                         anchors.verticalCenter: parent.verticalCenter
                                                         Text {
                                                             id: courseTag

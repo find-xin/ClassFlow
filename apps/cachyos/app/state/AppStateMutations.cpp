@@ -691,26 +691,44 @@ QString AppState::focusPhaseText() const {
                : QString::fromStdString(focusModeToString(payload_.focusSession->mode) + " · 专注中");
 }
 
+namespace {
+QString compactFocusDuration(int totalSeconds) {
+    const int clamped = std::max(0, totalSeconds);
+    const int hours = clamped / 3600;
+    const int mins = (clamped % 3600) / 60;
+    const int secs = clamped % 60;
+    if (hours > 0) {
+        return mins > 0 ? QStringLiteral("%1小时%2分").arg(hours).arg(mins)
+                        : QStringLiteral("%1小时").arg(hours);
+    }
+    if (mins > 0) {
+        return (secs > 0 && mins < 10)
+                   ? QStringLiteral("%1分%2秒").arg(mins).arg(secs)
+                   : QStringLiteral("%1分钟").arg(mins);
+    }
+    return QStringLiteral("%1秒").arg(secs);
+}
+} // namespace
+
 QString AppState::focusDetailText() const {
     if (!payload_.focusSession) return {};
-    int elapsed = focusElapsedSeconds();
-    int m = std::max(0, elapsed) / 60;
-    int s = std::max(0, elapsed) % 60;
-    QString detail = QStringLiteral("已专注 %1:%2")
-                         .arg(m, 2, 10, QLatin1Char('0'))
-                         .arg(s, 2, 10, QLatin1Char('0'));
+    const int elapsed = focusElapsedSeconds();
+    const QString elapsedText = compactFocusDuration(elapsed);
     if (payload_.focusSession->mode == FocusMode::CountUp) {
-        if (focusTargetMinutes() > 0) detail += QStringLiteral(" · 目标 %1m").arg(focusTargetMinutes());
-    } else {
-        int remaining = focusSecondsRemaining();
-        detail += QStringLiteral(" · 还剩 %1:%2")
-                      .arg(remaining / 60, 2, 10, QLatin1Char('0'))
-                      .arg(remaining % 60, 2, 10, QLatin1Char('0'));
+        const int target = focusTargetMinutes();
+        if (target > 0) {
+            const int targetSecs = target * 60;
+            if (elapsed < targetSecs) {
+                return QStringLiteral("已专注 %1 · 距目标还差 %2")
+                    .arg(elapsedText, compactFocusDuration(targetSecs - elapsed));
+            }
+            return QStringLiteral("已专注 %1 · 已达成 %2 分钟目标").arg(elapsedText).arg(target);
+        }
+        return QStringLiteral("已专注 %1").arg(elapsedText);
     }
-    if (payload_.focusSession->pausedAt.has_value()) detail.prepend(QStringLiteral("已暂停 · "));
-    const QString title = activeTaskTitle();
-    if (!title.isEmpty()) detail += QStringLiteral(" · ") + title;
-    return detail;
+    const int remaining = focusSecondsRemaining();
+    return QStringLiteral("已专注 %1 · 还剩 %2")
+        .arg(elapsedText, compactFocusDuration(remaining));
 }
 
 QString AppState::activeTaskTitle() const {

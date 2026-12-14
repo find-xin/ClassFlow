@@ -104,7 +104,7 @@ Popup {
                         width: eventTag.implicitWidth + 10
                         height: 17
                         radius: 8.5
-                        color: Qt.rgba(0.20, 0.78, 0.35, 0.14)
+                        color: Theme.alpha(Theme.greenAccent, 0.12)
                         anchors.verticalCenter: parent.verticalCenter
 
                         Text {

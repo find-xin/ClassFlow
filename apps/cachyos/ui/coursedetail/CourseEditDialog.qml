@@ -472,7 +472,7 @@ Dialog {
                 height: parent.height - 56 - (dlg.canReschedule ? 46 : 0)
                 clip: true
                 background: Rectangle {
-                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
+                    color: Theme.windowBg
                 }
                 contentWidth: availableWidth
                 contentHeight: editorColumn.implicitHeight + 28

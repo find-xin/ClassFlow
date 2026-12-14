@@ -47,7 +47,7 @@ Item {
             if (root.isDanger) return Qt.rgba(1, 0.23, 0.19, 0.10)
             if (root.isTinted) return Theme.alpha(root.tintColor, mouse.pressed ? 0.20 : 0.13)
             if (root.isSoftBlue) return Theme.alpha(root.tintColor, 0.12)
-            if (root.isSuccess) return Qt.rgba(0.20, 0.78, 0.35, 0.12)
+            if (root.isSuccess) return Theme.alpha(Theme.greenAccent, 0.12)
             if (root.isPlain) return "transparent"
             if (root.fillColor.a > 0) return mouse.pressed ? Qt.darker(root.fillColor, 1.08) : root.fillColor
             return mouse.containsMouse

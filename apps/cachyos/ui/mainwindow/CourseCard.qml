@@ -15,22 +15,27 @@ Item {
     readonly property bool cancelled: item.status === "cancelled"
     readonly property bool rescheduled: item.status === "rescheduled"
     readonly property bool isEvent: item.sourceType === "calendarEvent"
-    readonly property bool hasPhotoWallpaper: !!(settings.customBackgroundPath || "").length
+    readonly property bool dimNonCurrent: settings.dimNonCurrentWeekCourses !== false
+    readonly property real dimMultiplier: (currentWeek || !dimNonCurrent) ? 1.0
+                                          : (settings.nonCurrentWeekOpacityRatio !== undefined
+                                             ? settings.nonCurrentWeekOpacityRatio : 0.5)
     readonly property real baseOpacity: {
-        var value = currentWeek
-                ? (settings.cardOpacity !== undefined ? settings.cardOpacity : 0.88)
-                : ((settings.cardOpacity !== undefined ? settings.cardOpacity : 0.88)
-                   * (settings.nonCurrentWeekOpacityRatio !== undefined ? settings.nonCurrentWeekOpacityRatio : 0.5))
-        return hasPhotoWallpaper ? Math.min(0.97, value + 0.06) : value
+        var opacity = settings.cardOpacity !== undefined ? settings.cardOpacity : 0.88
+        return currentWeek ? opacity : opacity * dimMultiplier
     }
+    readonly property real effectiveOpacity: Theme.darkMode ? Math.min(baseOpacity, 0.82) : baseOpacity
     readonly property color fgColor: isEvent
-                                     ? (Theme.darkMode ? Qt.rgba(1, 1, 1, currentWeek ? 0.95 : 0.76)
-                                                       : Theme.textPrimary)
+                                     ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.95 * dimMultiplier)
+                                                       : Qt.rgba(Theme.textPrimary.r, Theme.textPrimary.g,
+                                                                 Theme.textPrimary.b, 0.90 * dimMultiplier))
                                      : Theme.cardTextColor(themeColor, currentWeek,
                                                            settings.cardTextColorMode || "auto",
-                                                           !!settings.cardTextBlendCardColor)
+                                                           !!settings.cardTextBlendCardColor,
+                                                           effectiveOpacity, dimNonCurrent)
     readonly property color secondaryColor: isEvent
-                                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.72) : Theme.textSecondary)
+                                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.72 * dimMultiplier)
+                                                             : Qt.rgba(Theme.textSecondary.r, Theme.textSecondary.g,
+                                                                       Theme.textSecondary.b, dimMultiplier))
                                            : Theme.alpha(fgColor, fgColor.a * 0.82)
     readonly property real fontSize: settings.cardFontSize !== undefined ? settings.cardFontSize : 13
     readonly property bool centerText: !!settings.cardTextHorizontalCenter
@@ -46,33 +51,22 @@ Item {
         NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
     }
 
-    // Soft two-tier vector drop shadow replaces per-card offscreen RectangularShadow shader passes.
-    Rectangle {
-        visible: currentWeek || mouse.containsMouse
-        anchors.fill: card
-        anchors.topMargin: mouse.containsMouse ? 2.5 : 1.5
-        anchors.bottomMargin: mouse.containsMouse ? -2.5 : -1.5
-        anchors.leftMargin: mouse.containsMouse ? -0.5 : 0
-        anchors.rightMargin: mouse.containsMouse ? -0.5 : 0
-        radius: card.radius + 1
-        color: Qt.rgba(0, 0, 0, mouse.containsMouse ? 0.14 : 0.06)
-        z: -1
-    }
-
     Rectangle {
         id: card
         anchors.fill: parent
         radius: settings.cardCornerRadius !== undefined ? settings.cardCornerRadius : 6
         color: isEvent
-               ? Theme.alpha(themeColor, Theme.darkMode
-                             ? (currentWeek ? 0.30 : 0.22)
-                             : (currentWeek ? 0.16 : 0.10))
-               : Theme.alpha(themeColor, Theme.darkMode ? Math.min(baseOpacity, 0.82) : baseOpacity)
+               ? Theme.alpha(themeColor, (Theme.darkMode ? 0.30 : 0.16) * dimMultiplier)
+               : Theme.alpha(themeColor, effectiveOpacity)
         border.width: isSelected ? 2 : (settings.cardUseDottedBorder ? 1.2 : 0.5)
         border.color: isSelected
                       ? Theme.accent
                       : (isEvent
-                         ? Theme.alpha(themeColor, Theme.darkMode ? 0.28 : 0.16)
+                         ? (settings.cardBorderColorMode === "cardColor"
+                            ? (Theme.darkMode ? Theme.alpha(themeColor, 0.85) : themeColor)
+                            : (settings.cardBorderColorMode === "subtle"
+                               ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.40))
+                               : Theme.alpha(themeColor, Theme.darkMode ? 0.28 : 0.16)))
                          : Theme.cardBorderColor(themeColor,
                                                  settings.cardBorderColorMode || "none",
                                                  settings.cardBorderUseCardColor !== false))
@@ -100,15 +94,27 @@ Item {
             height: parent.height - 3
             radius: 1.5
             color: root.themeColor
-            opacity: root.currentWeek ? 1.0 : 0.62
+            opacity: root.dimMultiplier
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            z: 2
+            color: root.isEvent && !Theme.darkMode
+                   ? Qt.rgba(0, 0, 0, mouse.containsMouse ? 0.05 : 0.0)
+                   : Qt.rgba(1, 1, 1, mouse.containsMouse ? 0.09 : 0.0)
+            Behavior on color { ColorAnimation { duration: 100 } }
         }
 
         Column {
             id: contentColumn
-            width: parent.width - (root.isEvent ? 18 : 14)
+            width: parent.width - (root.isEvent ? 17 : 14)
             x: root.isEvent ? 10 : 7
-            y: root.centerVertical ? Math.max(6, (parent.height - implicitHeight) / 2) : 6
-            spacing: 3
+            y: root.centerVertical ? Math.max(6, (parent.height - implicitHeight) / 2)
+                                   : (root.isEvent ? 5 : 6)
+            spacing: root.isEvent ? 2 : 3
+            z: 3
 
             Row {
                 width: parent.width
@@ -171,7 +177,7 @@ Item {
                 text: root.item.teacher || ""
                 font.family: Theme.fontFamily
                 font.pixelSize: Math.max(8.5, root.fontSize - 3.5)
-                color: Theme.alpha(root.fgColor, root.fgColor.a * 0.74)
+                color: Theme.alpha(root.secondaryColor, root.secondaryColor.a * 0.9)
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 horizontalAlignment: root.centerText ? Text.AlignHCenter : Text.AlignLeft
@@ -185,7 +191,7 @@ Item {
                 font.family: Theme.monoFamily
                 font.pixelSize: 9
                 font.weight: Font.Medium
-                color: Theme.alpha(root.fgColor, root.fgColor.a * 0.65)
+                color: Theme.alpha(root.secondaryColor, root.secondaryColor.a * 0.85)
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 horizontalAlignment: root.centerText ? Text.AlignHCenter : Text.AlignLeft
@@ -198,7 +204,7 @@ Item {
                 text: root.item.notes || ""
                 font.family: Theme.fontFamily
                 font.pixelSize: 9
-                color: Theme.alpha(root.fgColor, root.fgColor.a * 0.6)
+                color: Theme.alpha(root.secondaryColor, root.secondaryColor.a * 0.75)
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 horizontalAlignment: root.centerText ? Text.AlignHCenter : Text.AlignLeft

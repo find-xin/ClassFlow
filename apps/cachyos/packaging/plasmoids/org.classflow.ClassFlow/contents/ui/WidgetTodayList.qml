@@ -211,7 +211,7 @@ Item {
                                 width: 4.5
                                 height: 4.5
                                 radius: 2.25
-                                color: "#34C759"
+                                color: "#1E8E3E"
                             }
                             PlasmaComponents.Label {
                                 anchors.verticalCenter: parent.verticalCenter

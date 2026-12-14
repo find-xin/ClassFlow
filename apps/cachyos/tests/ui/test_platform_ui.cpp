@@ -846,8 +846,16 @@ TEST(M4FocusParityTest, DetailTextAndPreferredModeMinutesPersist) {
     ASSERT_TRUE(state.focusHasSession());
     EXPECT_NE(state.focusDetailText().indexOf(QStringLiteral("已专注")), -1);
     EXPECT_NE(state.focusDetailText().indexOf(QStringLiteral("还剩")), -1);
+    // macOS FocusSession.detailedProgressText omits the task title from the detail line.
+    EXPECT_EQ(state.focusDetailText().indexOf(QStringLiteral("深度工作")), -1);
     EXPECT_EQ(state.payload().settings.preferredFocusMode, "pomodoro");
     EXPECT_EQ(state.payload().settings.preferredFocusMinutes, 45);
     state.stopFocus(false);
     EXPECT_FALSE(state.focusHasSession());
+
+    // Count-up with a target reports the remaining distance to that target, matching macOS.
+    state.startFocus("countUp", 45, "深度工作", "");
+    ASSERT_TRUE(state.focusHasSession());
+    EXPECT_NE(state.focusDetailText().indexOf(QStringLiteral("距目标还差")), -1);
+    state.stopFocus(false);
 }

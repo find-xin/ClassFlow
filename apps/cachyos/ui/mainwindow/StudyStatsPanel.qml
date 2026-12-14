@@ -77,9 +77,21 @@ Column {
     }
 
     readonly property var trendPoints: {
-        if (trendMode === "week") return aggregateTrend("week")
-        if (trendMode === "month") return aggregateTrend("month")
-        return trendDays
+        var points
+        if (trendMode === "week") points = aggregateTrend("week")
+        else if (trendMode === "month") points = aggregateTrend("month")
+        else points = trendDays
+        var out = []
+        for (var i = 0; i < points.length; ++i) {
+            var p = points[i]
+            out.push({
+                label: p.label,
+                minutes: p.minutes,
+                count: p.count,
+                isCurrent: i === points.length - 1
+            })
+        }
+        return out
     }
 
     readonly property bool trendHasData: {
@@ -137,12 +149,13 @@ Column {
     }
 
     function heatmapColor(level) {
+        // Mirrors macOS FocusHeatmapCard: accent-blue intensity ramp.
         switch (level) {
-        case 1: return Qt.rgba(0.93, 0.40, 0.35, 0.20)
-        case 2: return Qt.rgba(0.93, 0.36, 0.32, 0.42)
-        case 3: return Qt.rgba(0.92, 0.32, 0.30, 0.66)
-        case 4: return Qt.rgba(0.90, 0.27, 0.27, 0.90)
-        default: return Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.045)
+        case 1: return Theme.alpha(Theme.accent, 0.32)
+        case 2: return Theme.alpha(Theme.accent, 0.58)
+        case 3: return Theme.alpha(Theme.accent, 0.82)
+        case 4: return Theme.accent
+        default: return Theme.alpha(Theme.textPrimary, 0.05)
         }
     }
 
@@ -156,27 +169,34 @@ Column {
             model: [
                 {
                     title: "连续专注",
-                    value: String(statsContent.analytics.streakDays || 0) + "天",
-                    subtitle: (statsContent.analytics.streakDays || 0) > 0 ? "连续打卡中" : "今日待打卡",
+                    value: String(statsContent.analytics.streakDays || 0),
+                    unit: "天",
+                    subtitle: (statsContent.analytics.streakDays || 0) > 0 ? "心流保持中 🔥" : "今日待打卡",
                     color: Theme.accent
                 },
                 {
                     title: "累计专注天数",
-                    value: String(statsContent.analytics.totalActiveDays || 0) + "天",
+                    value: String(statsContent.analytics.totalActiveDays || 0),
+                    unit: "天",
                     subtitle: "日均 " + Math.round(statsContent.analytics.dailyAverageMinutes || 0) + " 分钟",
-                    color: Theme.amberAccent
+                    color: Theme.darkMode ? "#E8A87C" : "#C47A45"
                 },
                 {
                     title: "累计专注时长",
-                    value: ((statsContent.analytics.totalMinutes || 0) / 60).toFixed(1) + "小时",
-                    subtitle: "共 " + (statsContent.analytics.totalPomodoros || 0) + " 个番茄",
-                    color: Theme.accent
+                    value: ((statsContent.analytics.totalMinutes || 0) / 60).toFixed(1),
+                    unit: "小时",
+                    subtitle: "共 " + (statsContent.analytics.totalPomodoros || 0) + " 个番茄钟",
+                    color: "#5B7FB5"
                 },
                 {
                     title: "任务完成率",
-                    value: statsContent.completionPercent + "%",
-                    subtitle: "已完成 " + statsContent.completedTaskCount + "/" + statsContent.totalTaskCount + " 项",
-                    color: Theme.tealAccent
+                    value: statsContent.totalTaskCount > 0
+                           ? String(statsContent.completionPercent) : "—",
+                    unit: statsContent.totalTaskCount > 0 ? "%" : "",
+                    subtitle: statsContent.totalTaskCount > 0
+                              ? "已完成 " + statsContent.completedTaskCount + "/" + statsContent.totalTaskCount + " 项"
+                              : "暂无待办任务",
+                    color: "#56A3A6"
                 }
             ]
 
@@ -184,29 +204,42 @@ Column {
                 required property var modelData
                 width: (statsContent.width - 3 * 12) / 4
                 height: 96
-                radius: 16
-                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
-                border.width: 0.5
-                border.color: Qt.rgba(1, 1, 1, 0.42)
+                radius: 14
+                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                border.width: 0.6
+                border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                 Column {
-                    x: 16
-                    y: 14
-                    width: parent.width - 32
-                    spacing: 4
+                    x: 15
+                    y: 15
+                    width: parent.width - 30
+                    spacing: 6
 
                     Text {
                         text: modelData.title
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
+                        font.weight: Font.Medium
                         color: Theme.textSecondary
                     }
-                    Text {
-                        text: modelData.value
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 24
-                        font.weight: Font.Bold
-                        color: modelData.color
+                    Row {
+                        spacing: 3
+                        Text {
+                            text: modelData.value
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 26
+                            font.weight: Font.Bold
+                            color: modelData.color
+                        }
+                        Text {
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 4
+                            text: modelData.unit
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Bold
+                            color: Theme.alpha(modelData.color, 0.8)
+                        }
                     }
                     Text {
                         text: modelData.subtitle
@@ -224,9 +257,9 @@ Column {
         width: parent.width
         height: 242
         radius: 16
-        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
-        border.width: 0.5
-        border.color: Qt.rgba(1, 1, 1, 0.42)
+        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+        border.width: 0.6
+        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
         Column {
             x: 18
@@ -367,7 +400,7 @@ Column {
             width: (parent.width - 16) / 2
             height: 260
             radius: 16
-            color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
+            color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
             border.width: 0.5
             border.color: Qt.rgba(1, 1, 1, 0.42)
 
@@ -397,9 +430,9 @@ Column {
                         options: ["近7天", "按周趋势", "按月趋势"]
                         currentIndex: statsContent.trendMode === "week" ? 1
                                       : (statsContent.trendMode === "month" ? 2 : 0)
-                        segmentWidth: 56
+                        segmentWidth: 64
                         segmentHeight: 22
-                        fontSize: 10
+                        fontSize: 11
                         onActivated: function(index) {
                             statsContent.trendMode = index === 1 ? "week" : (index === 2 ? "month" : "7days")
                         }
@@ -411,7 +444,16 @@ Column {
                     width: parent.width
                     height: 150
                     property var chartData: statsContent.trendPoints
+                    property string accentBarColor: Theme.darkMode ? "rgba(10,132,255,0.92)"
+                                                                   : "rgba(0,122,255,0.92)"
+                    property string mutedBarColor: "rgba(91,127,181,0.92)"
+                    property string lineStrokeColor: Theme.darkMode ? "rgba(232,168,124,0.9)"
+                                                                    : "rgba(196,122,69,0.9)"
                     onChartDataChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    onVisibleChanged: if (visible) requestPaint()
+                    Component.onCompleted: requestPaint()
 
                     onPaint: {
                         var ctx = getContext("2d")
@@ -431,7 +473,7 @@ Column {
                         for (var j = 0; j < chartData.length; ++j) {
                             var cx = padLeft + step * (j + 0.5)
                             var h = ((chartData[j].minutes || 0) / maxMins) * chartH
-                            ctx.fillStyle = "rgba(59,130,246,0.55)"
+                            ctx.fillStyle = chartData[j].isCurrent ? accentBarColor : mutedBarColor
                             ctx.fillRect(cx - barW / 2, height - padBottom - h, barW, h)
                         }
                         ctx.beginPath()
@@ -441,7 +483,7 @@ Column {
                             if (k === 0) ctx.moveTo(x, y)
                             else ctx.lineTo(x, y)
                         }
-                        ctx.strokeStyle = "rgba(255,159,10,0.9)"
+                        ctx.strokeStyle = lineStrokeColor
                         ctx.lineWidth = 1.8
                         ctx.stroke()
                     }
@@ -478,7 +520,7 @@ Column {
 
                 Row {
                     spacing: 14
-                    Rectangle { width: 8; height: 8; radius: 2; color: Qt.rgba(0.23, 0.51, 0.96, 0.55) }
+                    Rectangle { width: 8; height: 8; radius: 2; color: Theme.alpha(Theme.accent, 0.55) }
                     Text {
                         text: "专注时长 (柱状)"
                         font.family: Theme.fontFamily
@@ -500,7 +542,7 @@ Column {
             width: (parent.width - 16) / 2
             height: 260
             radius: 16
-            color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.78)
+            color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
             border.width: 0.5
             border.color: Qt.rgba(1, 1, 1, 0.42)
 
@@ -531,9 +573,9 @@ Column {
                         currentIndex: statsContent.subjectRange === "30days" ? 1
                                       : (statsContent.subjectRange === "year" ? 2
                                          : (statsContent.subjectRange === "all" ? 3 : 0))
-                        segmentWidth: 48
+                        segmentWidth: 46
                         segmentHeight: 22
-                        fontSize: 10
+                        fontSize: 11
                         onActivated: function(index) {
                             statsContent.subjectRange = index === 1 ? "30days"
                                                    : (index === 2 ? "year"
@@ -563,7 +605,13 @@ Column {
                                 height: 150
                                 anchors.centerIn: parent
                                 property var chartData: statsContent.subjectPoints
+                                property var chartPalette: [Theme.darkMode ? "#0A84FF" : "#007AFF", "#5B7FB5", "#56A3A6",
+                                                            (Theme.darkMode ? "#E8A87C" : "#C47A45"), "#9B59B6", "#3498DB"]
                                 onChartDataChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                onHeightChanged: requestPaint()
+                                onVisibleChanged: if (visible) requestPaint()
+                                Component.onCompleted: requestPaint()
 
                                 onPaint: {
                                     var ctx = getContext("2d")
@@ -579,7 +627,7 @@ Column {
                                     ctx.fill()
 
                                     if (!chartData || chartData.length === 0) return
-                                    var colors = ["#FF5A5F", "#3B82F6", "#34C759", "#FF9F0A", "#8E7DBE", "#56A3A6"]
+                                    var colors = chartPalette
                                     var start = -Math.PI / 2
                                     for (var i = 0; i < chartData.length; ++i) {
                                         var sweep = Math.PI * 2 * (chartData[i].ratio || 0)
@@ -640,7 +688,8 @@ Column {
                                         radius: 4
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
-                                        color: ["#FF5A5F", "#3B82F6", "#34C759", "#FF9F0A", "#8E7DBE", "#56A3A6"][index % 6]
+                                        color: [Theme.accent, "#5B7FB5", "#56A3A6",
+                                                (Theme.darkMode ? "#E8A87C" : "#C47A45"), "#9B59B6", "#3498DB"][index % 6]
                                     }
 
                                     Text {

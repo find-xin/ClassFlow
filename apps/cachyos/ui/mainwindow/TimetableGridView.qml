@@ -544,9 +544,10 @@ Item {
                             anchors.fill: parent
                             radius: dayColumn.slotRadius
                             color: dayColumn.isToday
-                                   ? Qt.rgba(1, 1, 1, 0.035)
+                                   ? Theme.alpha(Theme.accent, 0.045)
                                    : "transparent"
-                            border.width: 0
+                            border.width: dayColumn.isToday ? 0.8 : 0
+                            border.color: Theme.alpha(Theme.accent, 0.16)
                         }
 
                         // Lightweight slot outlines only when guide lines or today highlight are active.
@@ -563,7 +564,7 @@ Item {
                                     width: dayColumn.width
                                     height: gridRoot.periodHeight
                                     radius: dayColumn.slotRadius
-                                    color: dayColumn.isToday ? Qt.rgba(1, 1, 1, 0.025) : "transparent"
+                                    color: dayColumn.isToday ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
                                     border.width: gridRoot.settings.showGridGuideLines ? 0.5 : 0
                                     border.color: Qt.rgba(1, 1, 1, 0.12)
                                 }

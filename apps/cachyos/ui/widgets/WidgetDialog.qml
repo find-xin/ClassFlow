@@ -187,7 +187,7 @@ Dialog {
                                                 width: statusS.implicitWidth + 12
                                                 height: 17
                                                 radius: 8.5
-                                                color: Qt.rgba(0.20, 0.78, 0.35, 0.14)
+                                                color: Theme.alpha(Theme.greenAccent, 0.12)
                                                 Text {
                                                     id: statusS
                                                     anchors.centerIn: parent

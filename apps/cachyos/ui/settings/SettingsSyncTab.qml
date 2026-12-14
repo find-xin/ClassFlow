@@ -57,7 +57,7 @@ Column {
         width: parent.width
         height: 54
         radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
         SettingRow {
             anchors.fill: parent
@@ -91,7 +91,7 @@ Column {
         width: parent.width
         height: s3FormColumn.implicitHeight
         radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
         Column {
             id: s3FormColumn
@@ -238,7 +238,7 @@ Column {
         width: parent.width
         height: 56
         radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
         Row {
             anchors.left: parent.left
@@ -295,7 +295,7 @@ Column {
         width: parent.width
         height: syncPolicyColumn.implicitHeight
         radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
         Column {
             id: syncPolicyColumn

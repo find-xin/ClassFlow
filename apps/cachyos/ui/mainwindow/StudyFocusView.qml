@@ -160,7 +160,7 @@ Item {
                 currentIndex: studyRoot.selectedSubTab === "focus" ? 0 : 1
                 segmentWidth: 108
                 segmentHeight: 28
-                fontSize: 12
+                fontSize: 13
                 onActivated: function(index) {
                     studyRoot.selectedSubTab = index === 0 ? "focus" : "stats"
                 }
@@ -199,9 +199,9 @@ Item {
                         width: parent.width
                         height: Math.max(540, focusCardContent.implicitHeight + 48)
                         radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
-                        border.width: 0.5
-                        border.color: Qt.rgba(1, 1, 1, 0.42)
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Column {
                             id: focusCardContent
@@ -222,9 +222,7 @@ Item {
                                     width: modeRow.implicitWidth + 6
                                     height: 32
                                     radius: 16
-                                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.58)
-                                    border.width: 0.5
-                                    border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.04)
+                                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.60)
 
                                     Row {
                                         id: modeRow
@@ -295,12 +293,10 @@ Item {
 
                                     Rectangle {
                                         id: targetButton
-                                        width: targetRow.implicitWidth + 22
-                                        height: 30
-                                        radius: 15
-                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.66)
-                                        border.width: 0.5
-                                        border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.05)
+                                        width: targetRow.implicitWidth + 24
+                                        height: 28
+                                        radius: 14
+                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.70)
 
                                         Row {
                                             id: targetRow
@@ -319,11 +315,11 @@ Item {
                                                       ? ("目标：" + studyRoot.activeTask.title)
                                                       : "点击关联目标待办..."
                                                 font.family: Theme.fontFamily
-                                                font.pixelSize: 13
-                                                font.weight: Font.DemiBold
-                                                color: Theme.textPrimary
+                                                font.pixelSize: studyRoot.activeTask ? 13 : 12
+                                                font.weight: studyRoot.activeTask ? Font.DemiBold : Font.Medium
+                                                color: studyRoot.activeTask ? Theme.textPrimary : Theme.textSecondary
                                                 elide: Text.ElideRight
-                                                width: Math.min(implicitWidth, 240)
+                                                width: Math.min(implicitWidth, 260)
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
 
@@ -333,7 +329,7 @@ Item {
                                                 width: activeCourseTag.implicitWidth + 10
                                                 height: 16
                                                 radius: 8
-                                                color: Qt.rgba(0.23, 0.51, 0.96, 0.12)
+                                                color: Theme.alpha(Theme.accent, 0.12)
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 Text {
                                                     id: activeCourseTag
@@ -395,9 +391,9 @@ Item {
                                         width: phaseLabel.implicitWidth + 18
                                         height: 26
                                         radius: 13
-                                        color: studyRoot.isRunning ? Qt.rgba(0.23, 0.51, 0.96, 0.12)
-                                               : (studyRoot.isPaused ? Qt.rgba(1, 0.62, 0.04, 0.12)
-                                                  : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.045)))
+                                        color: studyRoot.isRunning ? Theme.alpha(Theme.accent, 0.12)
+                                               : (studyRoot.isPaused ? Theme.alpha(Theme.amberAccent, 0.12)
+                                                  : Theme.alpha(Theme.textSecondary, 0.12))
                                         anchors.verticalCenter: parent.verticalCenter
 
                                         Text {
@@ -483,43 +479,41 @@ Item {
 
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
-                                        text: studyRoot.effectiveMode === "count_up"
-                                              ? "正向心流"
-                                              : (studyRoot.isRunning ? "保持专注..." : (studyRoot.isPaused ? "已暂停" : "准备就绪"))
+                                        text: {
+                                            if (studyRoot.effectiveMode === "count_up")
+                                                return studyRoot.isRunning ? "已专注" : "正向计时"
+                                            if (studyRoot.isPaused) return "已暂停"
+                                            return studyRoot.isRunning ? "剩余时间" : "准备就绪"
+                                        }
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
                                         color: Theme.textSecondary
-                                    }
-
-                                    Text {
-                                        visible: studyRoot.hasSession
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        width: Math.min(parent.width, 260)
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: appState.focusDetailText
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 10
-                                        color: Theme.textSecondary
-                                        elide: Text.ElideRight
                                     }
                                 }
                             }
 
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: planLabel.implicitWidth + 20
-                                height: 24
-                                radius: 12
-                                visible: !studyRoot.hasSession && studyRoot.effectiveMode !== "count_up"
-                                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.045)
+                                width: planLabel.implicitWidth + 24
+                                height: 26
+                                radius: 13
+                                color: Theme.alpha(Theme.textPrimary, 0.05)
 
                                 Text {
                                     id: planLabel
                                     anchors.centerIn: parent
-                                    text: "计划专注 " + studyRoot.selectedMinutes + " 分钟"
+                                    text: {
+                                        if (studyRoot.hasSession) return appState.focusDetailText
+                                        if (studyRoot.effectiveMode === "count_up") {
+                                            return studyRoot.activeTask
+                                                ? ("目标 " + studyRoot.activeTask.targetMinutes + " 分钟 · 随时可结算")
+                                                : "正向心流 · 实时记录专注时长"
+                                        }
+                                        return "计划专注 " + studyRoot.selectedMinutes + " 分钟"
+                                    }
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: 12
                                     font.weight: Font.Medium
                                     color: Theme.textSecondary
                                 }
@@ -643,9 +637,9 @@ Item {
                         width: parent.width
                         height: Math.max(170, taskCardContent.implicitHeight + 36)
                         radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
-                        border.width: 0.5
-                        border.color: Qt.rgba(1, 1, 1, 0.42)
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Column {
                             id: taskCardContent
@@ -760,7 +754,7 @@ Item {
                                                         width: taskCourseTag.implicitWidth + 12
                                                         height: 16
                                                         radius: 8
-                                                        color: Qt.rgba(0.23, 0.51, 0.96, 0.12)
+                                                        color: Theme.alpha(Theme.accent, 0.12)
                                                         anchors.verticalCenter: parent.verticalCenter
                                                         Text {
                                                             id: taskCourseTag
@@ -913,9 +907,9 @@ Item {
                         width: parent.width
                         height: Math.max(120, recentContent.implicitHeight + 36)
                         radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.95)
-                        border.width: 0.5
-                        border.color: Qt.rgba(1, 1, 1, 0.42)
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
+                        border.width: 0.6
+                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
                         Column {
                             id: recentContent

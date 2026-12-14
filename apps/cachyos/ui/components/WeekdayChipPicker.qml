@@ -8,26 +8,26 @@ Row {
     property var selectedDays: []
     signal daysToggled(var nextDays)
 
-    spacing: 6
+    spacing: 4
 
     Repeater {
-        model: ["一", "二", "三", "四", "五", "六", "日"]
+        model: ["日", "一", "二", "三", "四", "五", "六"]
 
         delegate: Item {
             required property string modelData
             required property int index
-            readonly property int day: index + 1
+            readonly property int day: index === 0 ? 7 : index
             readonly property bool selected: (root.selectedDays || []).indexOf(day) >= 0
 
-            width: (root.width - 6 * 6) / 7
-            height: 30
+            width: (root.width - 6 * 4) / 7
+            height: 28
 
             Rectangle {
                 anchors.fill: parent
-                radius: 8
+                radius: 6
                 color: parent.selected
-                       ? Qt.rgba(0.23, 0.51, 0.96, 0.18)
-                       : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.045))
+                       ? Theme.accent
+                       : Theme.alpha(Theme.textPrimary, Theme.darkMode ? 0.10 : 0.06)
             }
 
             Text {
@@ -35,8 +35,8 @@ Row {
                 text: modelData
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
-                font.weight: Font.DemiBold
-                color: parent.selected ? Theme.accent : Theme.textPrimary
+                font.weight: parent.selected ? Font.Bold : Font.Normal
+                color: parent.selected ? "#FFFFFF" : Theme.textPrimary
             }
 
             MouseArea {

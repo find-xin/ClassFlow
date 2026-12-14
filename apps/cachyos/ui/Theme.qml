@@ -12,15 +12,17 @@ QtObject {
     readonly property string fontFamily: "Inter"
     readonly property string monoFamily: "Noto Sans Mono"
 
-    // Accent follows the desktop palette (KDE Plasma system accent).
-    property SystemPalette systemPalette: SystemPalette { colorGroup: SystemPalette.Active }
-    readonly property color accent: systemPalette.highlight
-    readonly property color accentPressed: Qt.darker(systemPalette.highlight, 1.18)
+    // Accent matches macOS system blue (#007AFF light / #0A84FF dark). The
+    // KDE Breeze accent (#3DAEE9) is noticeably paler and shifts every CTA,
+    // selection ring and focus pill away from the macOS reference.
+    readonly property color accent: darkMode ? "#0A84FF" : "#007AFF"
+    readonly property color accentPressed: darkMode ? "#0071E3" : "#0068D9"
     readonly property color coralAccent: "#FF5A5F"
     readonly property color coralPressed: "#E84F54"
-    readonly property color greenAccent: "#34C759"
+    // macOS adaptive green: dark green on light surfaces, neon green in dark mode.
+    readonly property color greenAccent: darkMode ? "#30D158" : "#1E8E3E"
     readonly property color tealAccent: "#56A3A6"
-    readonly property color amberAccent: "#FF9F0A"
+    readonly property color amberAccent: "#FF9500"
     readonly property color redAccent: "#FF3B30"
     readonly property color purpleAccent: "#8E7DBE"
 
@@ -36,6 +38,8 @@ QtObject {
 
     // Surfaces
     readonly property color sheetBg: darkMode ? "#1A1C20" : "#FFFFFF"
+    // AppKit windowBackgroundColor equivalent: neutral gray app chrome/settings surface.
+    readonly property color windowBg: darkMode ? "#1E1E1E" : "#ECECEC"
     readonly property color barBg: darkMode ? Qt.rgba(0.12, 0.13, 0.16, 0.92) : Qt.rgba(1, 1, 1, 0.90)
     readonly property color groupBg: darkMode ? Qt.rgba(1, 1, 1, 0.08) : "#F2F2F7"
     readonly property color rowBg: darkMode ? Qt.rgba(1, 1, 1, 0.05) : "#FFFFFF"
@@ -90,7 +94,7 @@ QtObject {
 
     function isLightColor(color) {
         var c = toColor(color)
-        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.74
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.62
     }
 
     function deepShadeColor(color) {
@@ -112,19 +116,25 @@ QtObject {
                    + ("0" + b.toString(16)).slice(-2)
     }
 
-    function cardTextColor(hex, isCurrentWeek, textMode, blendCardColor) {
+    function cardTextColor(hex, isCurrentWeek, textMode, blendCardColor,
+                           effectiveOpacity, dimNonCurrent) {
         var c = toColor(hex)
         var light = isLightColor(c)
+        var opacity = effectiveOpacity === undefined ? (darkMode ? 0.82 : 0.88) : effectiveOpacity
+        var dim = dimNonCurrent === undefined ? true : !!dimNonCurrent
         if (blendCardColor) {
-            return (light && !darkMode) ? deepShadeColor(c) : c
+            if (light || (!darkMode && opacity < 0.55)) return deepShadeColor(c)
+            return Qt.rgba(1, 1, 1, 0.95)
         }
         if (textMode === "light") return "#FFFFFF"
         if (textMode === "dark") return Qt.rgba(0, 0, 0, 0.85)
-        if (darkMode) {
-            return isCurrentWeek ? Qt.rgba(1, 1, 1, 0.96) : Qt.rgba(1, 1, 1, 0.78)
+        if (!darkMode && (light || opacity < 0.55)) {
+            return isCurrentWeek ? deepShadeColor(c)
+                                 : Qt.rgba(c.r * 0.45, c.g * 0.45, c.b * 0.45, 0.80)
         }
-        if (light) {
-            return isCurrentWeek ? deepShadeColor(c) : Qt.rgba(0, 0, 0, 0.65)
+        if (darkMode && light) {
+            if (opacity < 0.55 || (!isCurrentWeek && dim)) return Qt.rgba(1, 1, 1, 0.90)
+            return deepShadeColor(c)
         }
         return isCurrentWeek ? Qt.rgba(1, 1, 1, 0.96) : Qt.rgba(1, 1, 1, 0.80)
     }
@@ -138,17 +148,16 @@ QtObject {
     }
 
     function cardBorderColor(hex, borderMode, useCardColor) {
-        if (borderMode === "subtle") {
-            return darkMode ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(1, 1, 1, 0.35)
-        }
-        var c = toColor(hex)
+        // Mirrors macOS `borderStrokeColor`: only "subtle" and "cardColor"
+        // modes paint a stroke; the default "none" mode stays transparent.
         if (borderMode === "cardColor") {
+            var c = toColor(hex)
             return darkMode ? Qt.rgba(c.r, c.g, c.b, 0.85) : c
         }
-        if (useCardColor) {
-            return darkMode ? Qt.rgba(c.r, c.g, c.b, 0.70) : c
+        if (borderMode === "subtle") {
+            return darkMode ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.40)
         }
-        return darkMode ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.25)
+        return "transparent"
     }
 
     function resolveDarkMode(themeModeStr) {

@@ -16,16 +16,16 @@ Item {
 
     signal selected(string id)
 
-    implicitHeight: 58
+    implicitHeight: 48
     property string hoveredTab: ""
 
     Rectangle {
         id: capsule
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -2
-        width: tabRow.implicitWidth + 12
-        height: 46
-        radius: 23
+        width: tabRow.implicitWidth + 8
+        height: 40
+        radius: 20
         color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.82)
                               : Qt.rgba(1, 1, 1, 0.78)
         border.width: 0.6
@@ -43,7 +43,7 @@ Item {
         Row {
             id: tabRow
             anchors.centerIn: parent
-            spacing: 4
+            spacing: 6
 
             Repeater {
                 model: root.tabs
@@ -58,13 +58,12 @@ Item {
                                                        ? String(modelData.label) : String(modelData)
                     readonly property bool selected: tabId === root.selectedTab
 
-                    width: Math.max(72, label.implicitWidth + 36)
-                    height: 38
+                    width: Math.max(62, label.implicitWidth + 36)
+                    height: 32
 
                     Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 2
-                        radius: 18
+                        radius: 16
                         color: tabItem.selected
                                ? Theme.alpha(Theme.accent, 0.14)
                                : (root.hoveredTab === tabItem.tabId ? Theme.hoverFill : "transparent")
@@ -76,8 +75,8 @@ Item {
                         anchors.centerIn: parent
                         text: tabItem.tabLabel
                         font.family: Theme.fontFamily
-                        font.pixelSize: 15
-                        font.weight: tabItem.selected ? Font.DemiBold : Font.Medium
+                        font.pixelSize: 13
+                        font.weight: tabItem.selected ? Font.Bold : Font.Medium
                         color: tabItem.selected ? Theme.accent : Theme.textSecondary
                     }
 
@@ -87,7 +86,7 @@ Item {
                         radius: 1.25
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 3
+                        anchors.bottomMargin: 2
                         opacity: tabItem.selected ? 1.0 : 0.0
                         color: Theme.accent
                         Behavior on width { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }

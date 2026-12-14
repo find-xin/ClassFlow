@@ -173,32 +173,32 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 开工先读：
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
-2. docs/PROJECT_HANDOVER.md（重点看 build 82–89 记录与第 7 节）
-3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.9 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 89 提交；若有未提交改动先阅读再动
+2. docs/PROJECT_HANDOVER.md（重点看 build 82–90 记录与第 7 节）
+3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.10 节
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 90 提交；若有未提交改动先阅读再动
 
 当前状态（2026-12-15）：
-- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 89 已完成并提交。
-- 已安装 classflow 1.2.0-89 并重启主程序用户服务加载新版本；最新包 dist/classflow-1.2.0-89-x86_64.pkg.tar.zst，SHA-256 a6c61472b50a76da3d81ccc65961cbdbbe5c2e7847988ed02895d343588de526。
-- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。
+- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 90 已完成并提交。
+- 已安装 classflow 1.2.0-90 并重启主程序用户服务加载新版本；最新包 dist/classflow-1.2.0-90-x86_64.pkg.tar.zst，SHA-256 9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72。dist/ 仅保留 build 64 与 90。
+- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。
 - 桌面 Plasma applet（Applet-103）当前 656×320 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×400），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 均未改动该几何。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，无需等待 60 秒轮询。
-- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线；build 89 修正课程详情 popover 箭头方向与锚点、伴侣页脚/字体/间距、学习页最近专注记录、课表/日程/设置字号与卡片圆角。
+- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线；build 89 修正课程详情 popover 箭头方向与锚点、伴侣页脚/字体/间距、学习页最近专注记录、课表/日程/设置字号与卡片圆角；build 90 按 macOS 参考对齐强调色、卡片配色/描边/文字对比度、热力图/趋势/环形图配色、设置窗口背景与日程星期胶囊。
 
 环境约定（重要）：
 - 构建：cd apps/cachyos && cmake -S . -B build && cmake --build build -j$(nproc)；系统 Kirigami 已升到 6.33，旧 build 目录链接失败时先重新 cmake 配置；headless 用 build-headless。
-- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 89）；结束后 dist/ 只保留 build 64 和最新版。
+- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 90）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
 - 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何。
 - 已授权：构建、本机安装、重启 plasmashell、验证；禁止发布任何产物。用户不想反复输密码，也不要询问密码。
 - 不要让用户删除重加桌面 widget。
 - 改完后的默认流程：测试通过 → 打包 → 免密安装 → 重启 → 离屏/真机截图验证 → 同步文档（README、docs/PROJECT_HANDOVER.md、docs/CACHYOS_MACOS_PARITY.md、docs/showcase/cachyos-2026-12-13/README.md 与截图）。
-- 真机视觉验证技巧（不打扰用户实例）：复制 `~/.local/share/classflow/database.json` 到临时 `XDG_DATA_HOME/classflow/`，把 `XDG_RUNTIME_DIR` 指向含 `wayland-1` 软链的临时目录；用 `build/classflow --open-tab study|schedule|timetable`、`--open-item <occurrence-id>` 切换页面/弹出 popover，`spectacle -b -n -a -o out.png` 截活动窗口。托盘伴侣用 SNI `Activate`（`:1.xxxx /StatusNotifierItem`），设置窗口用该 SNI 的 `/MenuBar` DBusMenu id 3。
+- 真机视觉验证技巧（不打扰用户实例）：复制 `~/.local/share/classflow/database.json` 到临时 `XDG_DATA_HOME/classflow/`，把 `XDG_RUNTIME_DIR` 指向含 `wayland-1` 软链的临时目录；用 `build/classflow --open-tab study|schedule|timetable`、`--open-item <occurrence-id>` 切换页面/弹出 popover。活动窗口截图 `spectacle -b -n -a -o out.png` 会受焦点/锁屏影响；更可靠的是 KWin 脚本列出该 PID 的 `internalId` 后用 `org.kde.KWin.ScreenShot2.CaptureWindow`（经 Gio `UnixFDList` 传管道）按窗口抓取，再用 `workspace.activeWindow = w` 激活窗口。为避免 tab 切换动画未完成，截图前建议把隔离数据库 `settings.selectedTab` 设为目标 tab 再启动，而不是运行时切换。托盘伴侣用 SNI `Activate`（`:1.xxxx /StatusNotifierItem`），设置窗口用该 SNI 的 `/MenuBar` DBusMenu id 3。
 
 视觉目标与用户偏好：
 - Plasma widget 要尽量贴近 macOS 小组件的 Small / Medium / Large / XL 四个 family；用户参考截图在 ~/.config/QQ/nt_qq_eba975cde56ffc381169d193ba762a60/nt_data/Pic/2026-12/Thumb/。
 - widget 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 最新 QML 离屏）；49b 为最新 656×320 离屏渲染。
-- 主窗口最新对照（build 89）：`12_course_detail_popover.png`（箭头指向卡片/中性灰底/字号）、`10_menubar_companion_light.png`（蓝色胶囊页脚/紧凑字号）、`50_recent_focus_records.png`（最近专注记录）、`20_settings_general.png`、`04_agenda_today_light.png`、`01_timetable_week_light.png`（均位于 docs/showcase/cachyos-2026-12-13/）。
+- 主窗口最新对照（build 90）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`20_settings_general.png`（build 90 用 KWin ScreenShot2 抓取窗口内容、不含标题栏）；`12_course_detail_popover.png`、`10_menubar_companion_light.png`、`50_recent_focus_records.png` 仍为 build 89 截图（待下次解锁会话后刷新）。
 - 用户反复反馈目前偏“基础显示”，并自 2026-12-15 起要求整窗逐屏对照 macOS 截图（已点名课程页 popover 箭头、托盘伴侣页脚、学习页最近专注记录）；继续只调排版/间距/颜色/字体渲染，不要推翻 7 日 focusedGrid 布局方向，也不要恢复 5 日/议程替代（仅 <520×250 才回退 compactAgenda）。
 - 改 QML 后跑 qmllint -I /usr/lib/qt6/qml，并用离屏 QML 在 648×308 等尺寸截图自查；widget 翻转逻辑可跑 ctest -R WidgetRolloverQmlTest。
 
@@ -206,9 +206,10 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 - WidgetKit 毛玻璃材质、SF/PingFang 字体、固定 family 行为无法在 Plasma 完全复刻。
 - WebDAV 已有本地严格 HTTP 回环测试（Basic Auth / 409 递归 MKCOL / PUT 重试 / PROPFIND），真实第三方 WebDAV 服务器仍未验证。
 - 菜单栏关闭态空视图、SyncEngine 三模块拆分仍未移植；跨午夜翻转已改为预载数据本地切换。
+- 2026-12-15 验证时用户会话已锁定（`spectacle -f` 显示锁屏），无法实际点击「统计与热力图」子页重新截取 08 统计页与 12 课程 popover；build 90 的统计页配色与 popover 配色已由源码/隔离启动截图/旧截图确认，待会话解锁后可补截 08/12。
 
 接下来可做的事（按优先级）：
-1. 继续按 macOS 48 屏参考逐页复查主窗口（build 89 已修课程 popover、伴侣、最近专注记录、日程/设置/课表排版）；等待用户对剩余页面的具体反馈。
+1. 继续按 macOS 48 屏参考逐页复查主窗口（build 89 已修课程 popover、伴侣、最近专注记录、日程/设置/课表排版；build 90 按颜色专项对齐系统蓝/热力图/环形图/卡片对比度）；等待用户对剩余页面的具体反馈。
 2. 对 widget 做不同字体/缩放下的截图回归。
 3. 真实第三方 WebDAV 服务器兼容性验证。
 4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.9 的映射增量移植。
@@ -612,6 +613,18 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **UI 细节**：今日卡使用课程色 0.12/0.22 半透明底 + 3pt 强调竖条；今日无课时显示「今日暂无课程或日程」，有已完成记录时显示「今日安排已结束」；周条显示每日课程色点；XL 网格按 8:00–22:00 时间比例排布课程块。
 - **验证**：GUI CTest 47/47、headless CTest 30/30；`qmllint`（Plasma 组件逐文件）、fresh-data offscreen、`--widget-data`、包内 offscreen、MCP 30 工具传输与 SHA-256 均通过；Widget Large/XL 已用真实 widget JSON 在离屏 QML 中渲染验证。
 - **交付包**：`dist/classflow-1.2.0-62-x86_64.pkg.tar.zst`（SHA-256 `0359c7932aaabf0ad7db67bfca6b47ff7fbf42a6a5e6f87c43aa44ee8744d733`），未安装、未发布。
+
+#### 2026-12-15 颜色专项对齐：macOS 系统蓝、卡片对比度与统计配色（build 90）
+
+- **用户反馈**：要求按 macOS 48 图逐屏再精修，并明确指出 CachyOS 颜色显示明显不如 macOS。
+- **强调色**：`Theme.accent` 不再跟随 KDE Breeze `#3DAEE9`，改为 macOS 系统蓝（浅色 `#007AFF` / 深色 `#0A84FF`），`accentPressed` 相应调整；`Theme.greenAccent` 改为 macOS 自适应绿（浅色 `#1E8E3E` / 深色 `#30D158`），`amberAccent` 改为 `.orange` `#FF9500`；所有标签/胶囊/开关/选中态随之更新。
+- **课程/日程卡**：`CourseCard` 去掉投影与默认彩色描边（`cardBorderColorMode = none` 时透明，仅 `subtle`/`cardColor` 才画）；卡片填充、`cardTextColor` 的 `isLight` 阈值（0.74→0.62）、暗/浅色文字、当前/非本周透明度、日程卡强调条与事件标签底色/文字全部按 macOS `CourseCardView` 公式；卡片 `center` 偏好保持用户设置不变。`TodayAgendaView` 的 hero 改为 `color → color@0.85` 渐变、按颜色亮度选深色/白色前景与「查看详情」按钮文字；日程星期胶囊选中态改为实心强调蓝 + 白字，容器/胶囊尺寸与日期字号对齐。
+- **统计页**：热力图由红色阶改为 macOS 的强调蓝四级（0.32/0.58/0.82/1.0）；环形图/图例采用 macOS 调色（accent、#5B7FB5、#56A3A6、#C47A45、#9B59B6、#3498DB）；趋势图柱与折线改为系统蓝/琥珀色，当前项使用强调蓝；四张指标卡改为 macOS 数值色、单位拆分、圆角 14/内边距 15/描边 `primary@0.09`；Canvas 调色板预计算以避开 Qt 6 Canvas 上下文对 Theme 单例的解析问题（`palette` 重命名为 `chartPalette` 避免覆盖 QQuickItem 属性）。
+- **设置与弹层**：新增 `Theme.windowBg`（浅 `#ECECEC` / 深 `#1E1E1E`），`SheetBackground` 支持 `sheetColor`；设置窗口背景与内容区改为 `windowBg`，卡片 `#FCFCFC`，`AppearanceDialog`/`CourseEditDialog`/`SettingsSyncTab` 同步；灰色/白色规则与 macOS AppKit 背景色一致。
+- **其余**：底部标签栏对齐 macOS（胶囊 40、标签 32、字号 13、间距 6）；课表今日列改为 `accent@0.045` 填充 + `accent@0.16` 描边，今日空槽 `white@0.04`；工具栏标题间距/图标大小、学习子标签字号；`WeekdayChipPicker` 选中填充 accent + 白字与 macOS 顺序；`focusDetailText` 去掉任务标题、改用 macOS compact duration 与倒计时目标文案，并为 `FocusSession` 补测试；明亮模式壁纸 `aurora`/`midnight` 预设改为 macOS 的浅色渐变并统一 0.5 stop；小组件状态绿标签文字改为 `#1E8E3E`。
+- **验证**：GUI CTest **52/52**、headless CTest **34/34**；`qmllint` 全部改动的 QML；隔离实例通过 KWin ScreenShot2 抓取 01 课表、04 日程、06 学习、20 设置并刷新 showcase；安装 `1.2.0-90`，重启主程序用户服务与 plasmashell，Applet-103 仍为 656×320，无需删除重加。
+- **限制**：验证期间用户会话已锁定，无法真实点击统计子页与课程 popover 重新截图（08/12 暂保留 build 89 图片）；已通过离屏/启动路径确认颜色代码与卡片样式，待解锁后补截。
+- **交付包**：`dist/classflow-1.2.0-90-x86_64.pkg.tar.zst`（SHA-256 `9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72`），已本机安装，未发布。
 
 #### 2026-12-15 主窗口逐屏视觉对齐：popover 锚点/箭头、托盘伴侣、最近专注记录（build 89）
 

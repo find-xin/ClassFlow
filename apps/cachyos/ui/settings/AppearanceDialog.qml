@@ -139,7 +139,7 @@ Dialog {
                 height: parent.height - 56
                 clip: true
                 background: Rectangle {
-                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
+                    color: Theme.windowBg
                 }
                 contentWidth: availableWidth
                 contentHeight: appearanceColumn.implicitHeight + 40
@@ -293,7 +293,7 @@ Dialog {
                                 width: parent.width
                                 height: interfaceGroup.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: interfaceGroup
@@ -435,7 +435,7 @@ Dialog {
                                 width: parent.width
                                 height: cardGroup.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: cardGroup

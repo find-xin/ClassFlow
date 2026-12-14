@@ -6,6 +6,8 @@
 >
 > **build 89 重新核对（2026-12-15）**：用户复核后确认 10–13 的弹出层/伴侣、学习页最近专注记录、课表表头、日程头部、设置页标题等仍与 macOS 不一致（部分「FIXED」结论过宽）。build 89 已按 macOS 源码重做这些区域：课程 popover 箭头方向与锚点、伴侣页脚/字号、最近专注记录、课表/日程/设置排版，详见 `CACHYOS_MACOS_PARITY.md` 13.9 与 `PROJECT_HANDOVER.md` build 89 记录。本表其余条目的结论在下一轮逐页复核前仅供参考。
 >
+> **build 90 颜色专项（2026-12-15）**：用户指出 CachyOS 颜色明显不如 macOS。build 90 已把强调色从 KDE Breeze `#3DAEE9` 改为 macOS 系统蓝（`#007AFF`/`#0A84FF`），并统一 green/amber 语义色、课程卡去阴影与默认描边、卡片文字对比度（isLight 0.62）、今日列强调色底、日程星期胶囊实心选中、设置窗口 `#ECECEC`/`#FCFCFC` 背景卡面，以及统计页热力图（蓝阶）/趋势/环形图配色。详见 `CACHYOS_MACOS_PARITY.md` 13.10 与 `PROJECT_HANDOVER.md` build 90 记录。08 统计页与 12 popover 的截图因验证时会话锁定尚未重拍，表中旧结论仅供参考。
+>
 > 状态说明：
 > - `[FIXED]` 本轮已修改并重新截图确认。
 > - `[VERIFIED]` 结构/尺寸与参考一致，本轮无需修改。

@@ -67,7 +67,7 @@ Window {
         open()
     }
 
-    SheetBackground { anchors.fill: parent }
+    SheetBackground { anchors.fill: parent; sheetColor: Theme.windowBg }
 
     Item {
         anchors.fill: parent
@@ -168,7 +168,7 @@ Window {
                 height: parent.height - 86
                 clip: true
                 background: Rectangle {
-                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
+                    color: Theme.windowBg
                 }
                 contentWidth: availableWidth
                 contentHeight: contentColumn.implicitHeight + 44
@@ -207,7 +207,7 @@ Window {
                                 width: parent.width
                                 height: generalAppearanceColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: generalAppearanceColumn
@@ -281,7 +281,7 @@ Window {
                                 width: parent.width
                                 height: quickColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: quickColumn
@@ -381,7 +381,7 @@ Window {
                                 width: parent.width
                                 height: 64
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 SettingRow {
                                     anchors.fill: parent
@@ -426,7 +426,7 @@ Window {
                                 width: parent.width
                                 height: aiGroupColumn.implicitHeight + 20
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: aiGroupColumn
@@ -537,7 +537,7 @@ Window {
                                 width: parent.width
                                 height: 128
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 ScrollView {
                                     anchors.fill: parent
@@ -580,7 +580,7 @@ Window {
                                 width: parent.width
                                 height: calendarGroup.implicitHeight + 32
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: calendarGroup
@@ -665,7 +665,7 @@ Window {
                                 width: parent.width
                                 height: calendarSettings.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: calendarSettings
@@ -731,7 +731,7 @@ Window {
                                 width: parent.width
                                 height: 54
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 SettingRow {
                                     anchors.fill: parent
@@ -772,7 +772,7 @@ Window {
                                 width: parent.width
                                 height: notifyStyleColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: notifyStyleColumn
@@ -886,7 +886,7 @@ Window {
                                 width: parent.width
                                 height: notifyReminderColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: notifyReminderColumn
@@ -952,7 +952,7 @@ Window {
                                 width: parent.width
                                 height: eventTaskNotifyColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: eventTaskNotifyColumn
@@ -1073,7 +1073,7 @@ Window {
                                 width: parent.width
                                 height: dailyBriefingColumn.implicitHeight
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Column {
                                     id: dailyBriefingColumn
@@ -1144,7 +1144,7 @@ Window {
                                 width: parent.width
                                 height: 56
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Row {
                                     anchors.left: parent.left
@@ -1249,7 +1249,7 @@ Window {
                                 width: parent.width
                                 height: aboutText.implicitHeight + 32
                                 radius: 12
-                                color: Theme.darkMode ? Theme.groupBg : "#FFFFFF"
+                                color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
                                 Text {
                                     id: aboutText

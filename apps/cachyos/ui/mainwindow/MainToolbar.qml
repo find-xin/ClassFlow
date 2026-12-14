@@ -83,7 +83,7 @@ Item {
 
             Row {
                 id: titleRow
-                spacing: 10
+                spacing: 6
 
                 Text {
                     text: "第" + appState.selectedWeek + "周"
@@ -98,7 +98,7 @@ Item {
                 AppIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     name: weekPopup.visible ? "chevron-up" : "chevron-down"
-                    iconSize: 12
+                    iconSize: 11
                     color: Theme.chromeTextSecondary
                     iconOpacity: 0.7
                 }
@@ -130,7 +130,7 @@ Item {
                     text: "·"
                     font.pixelSize: 12
                     color: Theme.chromeTextSecondary
-                    opacity: 0.55
+                    opacity: 0.5
                 }
 
                 Text {
@@ -140,7 +140,7 @@ Item {
                     font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.chromeTextSecondary
-                    opacity: 0.82
+                    opacity: 0.75
                     elide: Text.ElideRight
                 }
             }

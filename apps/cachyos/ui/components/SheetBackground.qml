@@ -6,11 +6,13 @@ import ClassFlow
 Item {
     id: root
 
+    property color sheetColor: Theme.sheetBg
+
     Rectangle {
         id: panel
         anchors.fill: parent
         radius: 14
-        color: Theme.sheetBg
+        color: root.sheetColor
         border.width: 0.5
         border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08)
         clip: true

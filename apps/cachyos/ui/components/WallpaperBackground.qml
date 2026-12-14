@@ -22,11 +22,11 @@ Item {
             }
         }
         switch (preset) {
-        case "aurora": return ["#1A2238", "#283C63", "#1B998B"]
+        case "aurora": return ["#C5D7F2", "#D5E6F5", "#BFEAE2"]
         case "mint": return ["#C6E8DB", "#DDF4EC", "#C3E3D6"]
         case "lavender": return ["#D6CAEC", "#ECE4F7", "#CFBFE8"]
         case "warm_cream": return ["#EFE0CE", "#F9F2E7", "#E8D5BF"]
-        case "midnight": return ["#151821", "#1E2433", "#11141B"]
+        case "midnight": return ["#D0D7E5", "#E1E6F0", "#C7D0E0"]
         case "sky": return ["#E0F2FE", "#BAE6FD", "#7DD3FC"]
         default: return ["#B7D2EC", "#CFE1F6", "#B9CCE6"]
         }
@@ -62,7 +62,7 @@ Item {
             ctx.reset()
             var g = ctx.createLinearGradient(0, 0, width, height)
             g.addColorStop(0.0, stops[0])
-            g.addColorStop(0.52, stops[1])
+            g.addColorStop(0.5, stops[1])
             g.addColorStop(1.0, stops[2])
             ctx.fillStyle = g
             ctx.fillRect(0, 0, width, height)
