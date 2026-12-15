@@ -531,6 +531,31 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(bannerObj, nullptr) << bannerComponent.errorString().toStdString();
         delete bannerObj;
 
+        // The next-class card's subtitle must be part of its measured height;
+        // otherwise later companion sections overlap it (build 117 regression).
+        QQmlComponent nextCardComponent(&engine);
+        nextCardComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 320; height: 240; visible: true\n"
+            "  CompanionNextCard { objectName: 'nextCard'; width: 300\n"
+            "    entry: ({ title: '测试课程', subtitleText: '第 7-8 节 · A415',\n"
+            "               startsInMinutes: 10, startsInText: '10 分钟',\n"
+            "               timeRangeText: '16:15-17:50' }) } }", QUrl());
+        ASSERT_EQ(nextCardComponent.status(), QQmlComponent::Ready)
+            << nextCardComponent.errorString().toStdString();
+        QObject* nextCardWindow = nextCardComponent.create(engine.rootContext());
+        ASSERT_NE(nextCardWindow, nullptr) << nextCardComponent.errorString().toStdString();
+        QCoreApplication::processEvents();
+        auto* nextCardItem = nextCardWindow->findChild<QQuickItem*>(QStringLiteral("nextCard"));
+        auto* nextSubtitle = nextCardWindow->findChild<QQuickItem*>(QStringLiteral("nextSubtitle"));
+        ASSERT_NE(nextCardItem, nullptr);
+        ASSERT_NE(nextSubtitle, nullptr);
+        const QPointF subtitleBottom =
+            nextSubtitle->mapToItem(nextCardItem, QPointF(0, nextSubtitle->height()));
+        EXPECT_LE(subtitleBottom.y(), nextCardItem->height() - 4.0);
+        if (auto* nextWindow = qobject_cast<QWindow*>(nextCardWindow)) nextWindow->close();
+        delete nextCardWindow;
+
         // The QML singleton used to return freed glibc arena pages after page
         // loaders unload must be resolvable from the ClassFlow module.
         QQmlComponent memoryComponent(&engine);

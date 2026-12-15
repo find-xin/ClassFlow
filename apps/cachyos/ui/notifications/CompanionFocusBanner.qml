@@ -35,6 +35,7 @@ Item {
         spacing: 6
 
         Row {
+            width: parent.width
             spacing: 7
 
             AppIcon {
@@ -49,6 +50,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 Text {
+                    width: parent.width
                     text: appState.activeTaskTitle
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
@@ -57,6 +59,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
+                    width: parent.width
                     text: root.focusSubtitle
                     font.family: Theme.fontFamily
                     font.pixelSize: 10
@@ -78,6 +81,7 @@ Item {
         }
 
         Rectangle {
+            width: parent.width
             height: 2.5
             radius: 1.25
             color: Theme.alpha(Theme.accent, 0.16)
@@ -92,6 +96,7 @@ Item {
         }
 
         RowLayout {
+            width: parent.width
             spacing: 6
 
             PillButton {
