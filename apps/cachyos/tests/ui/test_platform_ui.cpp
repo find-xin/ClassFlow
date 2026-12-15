@@ -467,6 +467,30 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(QMetaObject::invokeMethod(rootObj, "unloadInactivePages"));
         EXPECT_FALSE(agendaLoader->property("active").toBool());
         EXPECT_EQ(agendaLoader->property("item").value<QObject*>(), nullptr);
+
+        // Returning to a reclaimed page must lazily recreate it.
+        state.updateSettings({{"selectedTab", "schedule"}});
+        QCoreApplication::processEvents();
+        EXPECT_TRUE(agendaLoader->property("active").toBool());
+        EXPECT_NE(agendaLoader->property("item").value<QObject*>(), nullptr);
+        state.updateSettings({{"selectedTab", "timetable"}});
+        QCoreApplication::processEvents();
+        QMetaObject::invokeMethod(rootObj, "unloadInactivePages");
+
+        // The study page is feature-gated; load it through the real binding,
+        // then make sure its newly split cards instantiate and the page is
+        // reclaimable like the agenda page.
+        state.updateSettings({{"enableStudyModule", true}, {"selectedTab", "study"}});
+        QCoreApplication::processEvents();
+        QObject* studyLoader = rootObj->findChild<QObject*>(QStringLiteral("studyLoader"));
+        ASSERT_NE(studyLoader, nullptr);
+        EXPECT_TRUE(studyLoader->property("active").toBool());
+        EXPECT_NE(studyLoader->property("item").value<QObject*>(), nullptr);
+        state.updateSettings({{"selectedTab", "timetable"}});
+        QCoreApplication::processEvents();
+        QMetaObject::invokeMethod(rootObj, "unloadInactivePages");
+        EXPECT_FALSE(studyLoader->property("active").toBool());
+        EXPECT_EQ(studyLoader->property("item").value<QObject*>(), nullptr);
     }
 }
 
