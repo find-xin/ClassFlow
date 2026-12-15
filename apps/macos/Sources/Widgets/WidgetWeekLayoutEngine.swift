@@ -71,9 +71,12 @@ public enum WidgetWeekLayoutEngine {
     ) -> WidgetGridCardTypography {
         if height >= 30 {
             let padV: CGFloat = 2.5
-            let fontSize: CGFloat = isDenseWidth ? 8.0 : 8.5
-            let estLineH: CGFloat = isDenseWidth ? 9.6 : 10.2
-            let footerReserve: CGFloat = hasFooter ? 10.5 : 0.0
+            // Grow the title font on taller cards instead of only adding more tiny lines.
+            let sizeTier: CGFloat = height >= 70 ? 2 : (height >= 52 ? 1 : 0)
+            let fontSize: CGFloat = (isDenseWidth ? 8.0 : 8.5) + sizeTier * 1.0
+            let footerFontSize: CGFloat = (isDenseWidth ? 6.5 : 7.0) + (sizeTier >= 1 ? 0.5 : 0)
+            let estLineH: CGFloat = fontSize * 1.2
+            let footerReserve: CGFloat = hasFooter ? (footerFontSize + 3.5) : 0.0
             let availH = max(0, height - padV * 2 - footerReserve)
             let lines = max(1, Int(floor((availH + 0.5) / estLineH)))
             return WidgetGridCardTypography(
@@ -82,7 +85,7 @@ public enum WidgetWeekLayoutEngine {
                 titleLineLimit: lines,
                 lineSpacing: -0.5,
                 showFooter: hasFooter,
-                footerFontSize: isDenseWidth ? 6.5 : 7.0,
+                footerFontSize: footerFontSize,
                 paddingVertical: padV,
                 minimumScaleFactor: lines >= 2 ? 0.85 : 0.80
             )

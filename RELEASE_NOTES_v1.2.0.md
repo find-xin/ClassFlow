@@ -1,3 +1,20 @@
+## 2026-12-16 修订（macOS build 52，小组件紧凑头部与课表空间回收）
+
+- [macOS build 52 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（与 Android build 28 预览 APK 共用 `SHA256SUMS.txt` 校验）
+- **压缩小组件顶部占用（build 52）**：
+  - `WidgetWakeUpHeaderBar` 从“标题 + 副标题两行”改为紧凑单行：左侧加粗周次/星期，中间内联日期范围与学期，右侧保留状态胶囊；字号收紧为 11.5/7.5（密集宽度）与 12.5/8.5（宽布局）。
+  - `WidgetWakeUpDayHeaderCell` 星期字号 8.5–9pt、今日日期徽章 15–16pt、月列 9–9.5pt/7–7.5pt，网格顶部间距由 5pt 收紧到 3pt。
+  - 三个 Widget 配置统一启用 `.contentMarginsDisabled()`，取消系统默认内容边距叠加，真实桌面小组件与 `--export-showcase` 预览使用同一 12pt 内边距，课表网格获得更多可用高度。
+- **高卡片字号放大（build 52）**：
+  - `WidgetWeekLayoutEngine.gridCardTypography` 在 52pt / 70pt 高度分档将标题字号逐级 +1pt（宽布局 8.5→9.5→10.5pt，密集列 8.0→9.0→10.0pt），footer 同步 +0.5pt，行高按 `字号 × 1.2` 计算，不再只是堆叠 8pt 小字号行。
+  - 保留标题优先、footer 让位、严格行数预算与 Build 50 的其余规则；回归测试同步覆盖高卡片字号分档。
+- **测试与打包**：macOS **180 项**、`ClassFlowCore` **87 项**、Android app **91 项 + adapter 2 项**通过；Build 52 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。Android 本轮未改动，保持 build 28。
+- **CachyOS 双端对齐说明**：CachyOS 端仍为 **build 47**；紧凑头部与系统边距策略记入 [`docs/CACHYOS_MACOS_PARITY.md`](https://github.com/find-xin/ClassFlow/blob/main/docs/CACHYOS_MACOS_PARITY.md) 供后续 Plasma 小组件追平。
+
+`[VERIFIED]` 核心引擎 **87 项**、macOS **180 项**、Android app **91 项 + adapter 2 项**测试全部通过；Build 52 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` macOS 实机桌面小组件注册后的最终视觉与跨天交互仍需真机复核。
+
+---
+
 ## 2026-12-14 修订（macOS build 51 / Android build 28，课程冲突时通知只保留课程）
 
 - [macOS build 51 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip) · [Android build 28 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build28-preview.apk)（SHA-256 校验见 `SHA256SUMS.txt`）

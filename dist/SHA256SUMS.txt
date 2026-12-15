@@ -1,6 +1,6 @@
-ab438f3ee217a8aef41835ad1339cd7fd1a0fe22a35376ff989ac8d74b7b44bc  ClassFlow-1.2.0-macOS-arm64.dmg
-2306539128d204dcf9ffcf7543b0f16cc47466d4157604376310e7dc702c1d41  ClassFlow-1.2.0-macOS-arm64.zip
-28a54c827f93d5402f6ebd23b46283f0505adcf20d65b302b41d35dec5843d56  ClassFlow-1.2.0-macOS-Showcase.zip
+ce7c8f6bd762f8d3244326f00582420f97c764aef5cbda626bb350591eb5fe7c  ClassFlow-1.2.0-macOS-arm64.dmg
+df7860348541708c69cb44a89f02223b4a8bde4a2a0b86e8a73e66d3f5308312  ClassFlow-1.2.0-macOS-arm64.zip
+0d214ae1a4a269be25cc07bbb4c9136193f97d0cf172f8826fbcb5d6ae11f5f0  ClassFlow-1.2.0-macOS-Showcase.zip
 4db6489c8aeb9de51703737831954887d40e81d1c4c730774d241b7cbe56e992  ClassFlow-1.2.0-android.apk
 4db6489c8aeb9de51703737831954887d40e81d1c4c730774d241b7cbe56e992  ClassFlow-Android-1.2.0-build27-preview.apk
 6680835203f967bc9afbbb4c798119ccb5bdb51bd441edb2b01d22cc639c870a  ClassFlow-Android-1.2.0-build28-preview.apk
