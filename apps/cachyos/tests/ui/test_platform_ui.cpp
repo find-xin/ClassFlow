@@ -5,6 +5,7 @@
 #include "core/sync/MockStorageProvider.h"
 #include "platform/notifications/NotificationService.h"
 #include "platform/secrets/SecretStore.h"
+#include "platform/integrations/SystemNotificationState.h"
 #include "platform/integrations/TintedIconProvider.h"
 #include "platform/wallpaper/WallpaperCache.h"
 
@@ -18,6 +19,7 @@
 #include <QTimer>
 #include <QWindow>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 
 namespace {
@@ -46,6 +48,42 @@ TEST(AppStateMinuteTimerTest, NextMinuteDelayStaysWithinOneMinute) {
     EXPECT_EQ(AppState::nextMinuteDelayMs(59850), 300);
     EXPECT_EQ(AppState::nextMinuteDelayMs(59900), 250);
     EXPECT_EQ(AppState::nextMinuteDelayMs(59999), 250);
+}
+
+TEST(SystemNotificationStateTest, ParsesKdeDoNotDisturbFlags) {
+    TempDir tmp("notif_state");
+    const auto configPath = tmp.dir / "plasmanotifyrc";
+    {
+        std::ofstream out(configPath);
+        out << "[DoNotDisturb]\n"
+               "NotificationsMuted=true\n"
+               "NotificationSoundsMuted=false\n";
+    }
+    auto state = SystemNotificationState::readMutedState(
+        QString::fromStdString(configPath.string()));
+    EXPECT_TRUE(state.notificationsMuted);
+    EXPECT_FALSE(state.soundsMuted);
+
+    {
+        std::ofstream out(configPath);
+        out << "[DoNotDisturb]\n"
+               "NotificationsMuted=false\n"
+               "NotificationSoundsMuted=true\n";
+    }
+    state = SystemNotificationState::readMutedState(
+        QString::fromStdString(configPath.string()));
+    EXPECT_FALSE(state.notificationsMuted);
+    EXPECT_TRUE(state.soundsMuted);
+
+    TempDir emptyTmp("notif_state_empty");
+    const auto emptyPath = emptyTmp.dir / "plasmanotifyrc";
+    {
+        std::ofstream out(emptyPath);
+    }
+    state = SystemNotificationState::readMutedState(
+        QString::fromStdString(emptyPath.string()));
+    EXPECT_FALSE(state.notificationsMuted);
+    EXPECT_FALSE(state.soundsMuted);
 }
 
 TEST(M4CloudSyncTaskTest, SyncAndConnectionRunOutsideUiThread) {

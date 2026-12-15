@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QString>
 #include <QtQml/qqmlregistration.h>
 
 class QFileSystemWatcher;
@@ -26,6 +27,13 @@ public:
 
     bool popupsMuted() const;
     bool soundsMuted() const;
+
+    struct MutedState {
+        bool notificationsMuted = false;
+        bool soundsMuted = false;
+    };
+    /// Pure KDE-config reader; exposed so tests can verify parsing.
+    static MutedState readMutedState(const QString& configPath);
 
 public slots:
     void refresh();

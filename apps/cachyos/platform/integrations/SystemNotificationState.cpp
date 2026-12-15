@@ -52,6 +52,19 @@ bool SystemNotificationState::soundsMuted() const
     return configSoundsMuted_;
 }
 
+SystemNotificationState::MutedState
+SystemNotificationState::readMutedState(const QString& configPath)
+{
+    QSettings settings(configPath, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("DoNotDisturb"));
+    MutedState state;
+    state.notificationsMuted =
+        settings.value(QStringLiteral("NotificationsMuted"), false).toBool();
+    state.soundsMuted =
+        settings.value(QStringLiteral("NotificationSoundsMuted"), false).toBool();
+    return state;
+}
+
 void SystemNotificationState::refresh()
 {
     const bool oldPopups = popupsMuted();
@@ -67,12 +80,9 @@ void SystemNotificationState::refresh()
 
 void SystemNotificationState::readPlasmaNotificationConfig()
 {
-    QSettings settings(notificationConfigPath(), QSettings::IniFormat);
-    settings.beginGroup(QStringLiteral("DoNotDisturb"));
-    configNotificationsMuted_ =
-        settings.value(QStringLiteral("NotificationsMuted"), false).toBool();
-    configSoundsMuted_ =
-        settings.value(QStringLiteral("NotificationSoundsMuted"), false).toBool();
+    const MutedState state = readMutedState(notificationConfigPath());
+    configNotificationsMuted_ = state.notificationsMuted;
+    configSoundsMuted_ = state.soundsMuted;
 }
 
 void SystemNotificationState::readNotificationDaemonInhibited()
