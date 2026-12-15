@@ -70,7 +70,11 @@ ApplicationWindow {
         onTriggered: mainWin.unloadInactivePages()
     }
 
-    onVisibilityChanged: function() { appState.setUiSurfaceVisible(mainWin.visible && mainWin.visibility !== Window.Minimized) }
+    onVisibilityChanged: function() {
+        const surfaceVisible = mainWin.visible && mainWin.visibility !== Window.Minimized
+        appState.setUiSurfaceVisible(surfaceVisible)
+        if (!surfaceVisible) mainWin.unloadClosedLazyDialogs()
+    }
 
     Connections {
         target: Qt.styleHints
@@ -182,13 +186,6 @@ ApplicationWindow {
             }
         }
         if (unloaded) Qt.callLater(function() { ProcessMemory.trim() })
-    }
-
-    Timer {
-        interval: 60000
-        repeat: true
-        running: true
-        onTriggered: mainWin.unloadClosedLazyDialogs()
     }
 
     function openCourseEditorFor(course) {
@@ -417,6 +414,9 @@ ApplicationWindow {
 
     Connections {
         target: appState
+        function onMinuteTick() {
+            mainWin.unloadClosedLazyDialogs()
+        }
         function onToastChanged() {
             if (appState.toastMessage.length > 0) {
                 toastLabel.text = appState.toastMessage

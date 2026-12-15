@@ -294,6 +294,7 @@ public:
 signals:
     void dataChanged();
     void liveClockChanged();
+    void minuteTick();
     void settingsChanged();
     void focusTick();
     void maintenanceChanged();

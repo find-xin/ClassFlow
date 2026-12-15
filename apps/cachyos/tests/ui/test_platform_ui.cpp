@@ -511,9 +511,9 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(foundRow);
         delete rowRoot;
 
-        // Closed lazy dialogs must be reclaimable without waiting for the
-        // production 60 s timer; open settings through MainWindow, close it,
-        // then exercise the same cleanup function the timer runs.
+        // Closed lazy dialogs must be reclaimable when AppState emits its
+        // minute tick; open settings through MainWindow, close it, then emit
+        // the production minute signal instead of waiting a real minute.
         emit state.openSettingsRequested();
         QCoreApplication::processEvents();
         QObject* settingsLoader = rootObj->findChild<QObject*>(QStringLiteral("settingsDlgLoader"));
@@ -526,7 +526,8 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         mainSettingsWindow->close();
         QCoreApplication::processEvents();
         EXPECT_FALSE(mainSettingsWindow->isVisible());
-        EXPECT_TRUE(QMetaObject::invokeMethod(rootObj, "unloadClosedLazyDialogs"));
+        emit state.minuteTick();
+        QCoreApplication::processEvents();
         EXPECT_EQ(settingsLoader->property("item").value<QObject*>(), nullptr);
 
         // Inactive tab pages are unloaded by the 5 minute timer; exercise the

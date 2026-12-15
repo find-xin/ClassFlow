@@ -85,6 +85,7 @@ AppState::AppState(QObject* parent,
             emit liveClockChanged();
         }
         scheduleMinuteTimer();
+        emit minuteTick();
     });
     scheduleMinuteTimer();
 
