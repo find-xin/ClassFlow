@@ -572,6 +572,45 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         if (auto* ongoingWin = qobject_cast<QWindow*>(ongoingWindow)) ongoingWin->close();
         delete ongoingWindow;
 
+        // Completed/later sections are independent modules with expandable rows.
+        QQmlComponent completedComponent(&engine);
+        completedComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 340; height: 260; visible: true\n"
+            "  CompanionCompletedSection { objectName: 'completedSection'; width: 300\n"
+            "    count: 1; expanded: true\n"
+            "    entries: [{ title: '已完成课程', subtitleText: '第 1-2 节', color: '#56A3A6',\n"
+            "                timeRangeText: '08:00-09:00' }] }\n"
+            "}", QUrl());
+        ASSERT_EQ(completedComponent.status(), QQmlComponent::Ready)
+            << completedComponent.errorString().toStdString();
+        QObject* completedWindow = completedComponent.create(engine.rootContext());
+        ASSERT_NE(completedWindow, nullptr) << completedComponent.errorString().toStdString();
+        EXPECT_NE(completedWindow->findChild<QObject*>(QStringLiteral("completedSection")), nullptr);
+        if (auto* completedWin = qobject_cast<QWindow*>(completedWindow)) completedWin->close();
+        delete completedWindow;
+
+        QQmlComponent laterComponent(&engine);
+        laterComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 340; height: 260; visible: true\n"
+            "  CompanionLaterSection { objectName: 'laterSection'; width: 300\n"
+            "    count: 3; expanded: true\n"
+            "    entries: [{ title: '稍后课程一', subtitleText: '第 3-4 节', color: '#56A3A6',\n"
+            "                timeRangeText: '10:00-11:30' },\n"
+            "              { title: '稍后课程二', subtitleText: '第 5-6 节', color: '#56A3A6',\n"
+            "                timeRangeText: '14:00-15:30' },\n"
+            "              { title: '稍后课程三', subtitleText: '第 7-8 节', color: '#56A3A6',\n"
+            "                timeRangeText: '16:00-17:30' }] }\n"
+            "}", QUrl());
+        ASSERT_EQ(laterComponent.status(), QQmlComponent::Ready)
+            << laterComponent.errorString().toStdString();
+        QObject* laterWindow = laterComponent.create(engine.rootContext());
+        ASSERT_NE(laterWindow, nullptr) << laterComponent.errorString().toStdString();
+        EXPECT_NE(laterWindow->findChild<QObject*>(QStringLiteral("laterSection")), nullptr);
+        if (auto* laterWin = qobject_cast<QWindow*>(laterWindow)) laterWin->close();
+        delete laterWindow;
+
         // The companion footer is a reusable module with its own action signals.
         QQmlComponent footerComponent(&engine);
         footerComponent.setData(
