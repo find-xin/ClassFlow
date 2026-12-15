@@ -595,111 +595,23 @@ Window {
             }
 
             // Footer
-            RowLayout {
+            CompanionFooter {
                 width: parent.width
-                height: 26
-                spacing: 6
-
-                PillButton {
-                    text: "打开主课表"
-                    variant: "primary"
-                    fontSize: 12
-                    horizontalPadding: 11
-                    verticalPadding: 4
-                    minimumHeight: 24
-                    Layout.alignment: Qt.AlignVCenter
-                    onClicked: {
-                        popupWin.visible = false
-                        popupWin.requestOpenMainWindow()
-                    }
+                onOpenMainRequested: {
+                    popupWin.visible = false
+                    popupWin.requestOpenMainWindow()
                 }
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {
-                    width: 24
-                    height: 24
-                    radius: 6
-                    Layout.alignment: Qt.AlignVCenter
-                    color: plusMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
-
-                    AppIcon {
-                        anchors.centerIn: parent
-                        name: "plus"
-                        iconSize: 12
-                        color: plusMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                    }
-                    MouseArea {
-                        id: plusMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            popupWin.visible = false
-                            popupWin.requestQuickAdd()
-                        }
-                    }
+                onQuickAddRequested: {
+                    popupWin.visible = false
+                    popupWin.requestQuickAdd()
                 }
-
-                Rectangle {
-                    width: 24
-                    height: 24
-                    radius: 6
-                    Layout.alignment: Qt.AlignVCenter
-                    color: settingsMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
-
-                    AppIcon {
-                        anchors.centerIn: parent
-                        name: "settings"
-                        iconSize: 12
-                        color: settingsMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                    }
-                    MouseArea {
-                        id: settingsMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            popupWin.visible = false
-                            popupWin.requestOpenSettings()
-                        }
-                    }
+                onSettingsRequested: {
+                    popupWin.visible = false
+                    popupWin.requestOpenSettings()
                 }
-
-                Rectangle {
-                    id: quitButton
-                    width: quitLabel.implicitWidth + 16
-                    height: 24
-                    radius: 6
-                    Layout.alignment: Qt.AlignVCenter
-                    color: quitMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.10))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.05))
-
-                    Text {
-                        id: quitLabel
-                        anchors.centerIn: parent
-                        text: "退出"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: quitMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
-                    }
-
-                    MouseArea {
-                        id: quitMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            popupWin.visible = false
-                            popupWin.requestQuit()
-                        }
-                    }
+                onQuitRequested: {
+                    popupWin.visible = false
+                    popupWin.requestQuit()
                 }
             }
         }

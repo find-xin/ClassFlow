@@ -51,7 +51,8 @@ TEST(AppStateMinuteTimerTest, NextMinuteDelayStaysWithinOneMinute) {
 }
 
 TEST(SystemNotificationStateTest, ParsesKdeDoNotDisturbFlags) {
-    TempDir tmp("notif_state");
+    const std::string notifSuffix = std::to_string(QCoreApplication::applicationPid());
+    TempDir tmp("notif_state_" + notifSuffix);
     const auto configPath = tmp.dir / "plasmanotifyrc";
     {
         std::ofstream out(configPath);
@@ -75,7 +76,7 @@ TEST(SystemNotificationStateTest, ParsesKdeDoNotDisturbFlags) {
     EXPECT_FALSE(state.notificationsMuted);
     EXPECT_TRUE(state.soundsMuted);
 
-    TempDir emptyTmp("notif_state_empty");
+    TempDir emptyTmp("notif_state_empty_" + notifSuffix);
     const auto emptyPath = emptyTmp.dir / "plasmanotifyrc";
     {
         std::ofstream out(emptyPath);
@@ -519,6 +520,21 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* statsObj = statsComponent.create(engine.rootContext());
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
+
+        // The companion footer is a reusable module with its own action signals.
+        QQmlComponent footerComponent(&engine);
+        footerComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 320; height: 80; visible: true\n"
+            "  CompanionFooter { objectName: 'companionFooter'; width: 300 }\n"
+            "}", QUrl());
+        ASSERT_EQ(footerComponent.status(), QQmlComponent::Ready)
+            << footerComponent.errorString().toStdString();
+        QObject* footerWindow = footerComponent.create(engine.rootContext());
+        ASSERT_NE(footerWindow, nullptr) << footerComponent.errorString().toStdString();
+        EXPECT_NE(footerWindow->findChild<QObject*>(QStringLiteral("companionFooter")), nullptr);
+        if (auto* footerWin = qobject_cast<QWindow*>(footerWindow)) footerWin->close();
+        delete footerWindow;
 
         // Timeline row delegates must resolve and accept the companion row model.
         QQmlComponent timelineRowComponent(&engine);
