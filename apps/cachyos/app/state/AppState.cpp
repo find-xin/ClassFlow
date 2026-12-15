@@ -70,7 +70,7 @@ AppState::AppState(QObject* parent,
     focusTimer_.setInterval(1000);
     connect(&focusTimer_, &QTimer::timeout, this, &AppState::handleFocusTimerTick);
 
-    minuteTimer_.setInterval(30000);
+    minuteTimer_.setSingleShot(true);
     connect(&minuteTimer_, &QTimer::timeout, this, [this]() {
         const std::string tz = cachedSemester_ ? cachedSemester_->timeZone : "Asia/Shanghai";
         const auto [today, _] = localDateAndMinutes(std::chrono::system_clock::now(), tz);
@@ -84,8 +84,9 @@ AppState::AppState(QObject* parent,
         if (recomputeLiveClockCaches(false)) {
             emit liveClockChanged();
         }
+        scheduleMinuteTimer();
     });
-    minuteTimer_.start();
+    scheduleMinuteTimer();
 
     autoSyncTimer_.setSingleShot(false);
     connect(&autoSyncTimer_, &QTimer::timeout, this, [this]() {
@@ -542,11 +543,21 @@ void AppState::updateSettings(const QVariantMap& patch) {
     }
 }
 
+void AppState::scheduleMinuteTimer() {
+    if (!uiSurfaceVisible_) {
+        minuteTimer_.start(15 * 60 * 1000);
+        return;
+    }
+    // Wake once at the next wall-clock minute instead of polling every 30 s.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 untilNextMinute = 60000 - (now % 60000);
+    minuteTimer_.start(static_cast<int>(qBound<qint64>(qint64(250), untilNextMinute + qint64(150), qint64(60000))));
+}
+
 void AppState::setUiSurfaceVisible(bool visible) {
     if (uiSurfaceVisible_ == visible) return;
     uiSurfaceVisible_ = visible;
-    minuteTimer_.setInterval(visible ? 30000 : 15 * 60 * 1000);
-    minuteTimer_.start();
+    scheduleMinuteTimer();
     if (visible) {
         recomputeLiveClockCaches(true);
         emit liveClockChanged();

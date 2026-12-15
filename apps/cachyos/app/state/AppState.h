@@ -434,6 +434,7 @@ private:
     void recomputeTasksAndRecordsCaches();
     void recomputeAllCaches();
     bool recomputeLiveClockCaches(bool force = true);
+    void scheduleMinuteTimer();
     void recomputeAnalyticsCache();
     void rebuildNotificationsIfAttached();
     void updateTraySummary();
