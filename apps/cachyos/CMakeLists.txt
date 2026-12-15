@@ -134,6 +134,8 @@ if(CLASSFLOW_BUILD_GUI)
             platform/integrations/ProcessMemory.cpp
             platform/integrations/SystemSettingsLauncher.h
             platform/integrations/SystemSettingsLauncher.cpp
+            platform/integrations/SystemNotificationState.h
+            platform/integrations/SystemNotificationState.cpp
         QML_FILES
             ui/Theme.qml
             ui/mainwindow/MainWindow.qml
@@ -203,7 +205,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/sectiontime/TimetableProfilesDialog.qml
             ui/widgets/WidgetDialog.qml
     )
-    target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2 KF6::WindowSystem)
+    target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::DBus KF6::WindowSystem)
     target_include_directories(classflow_qml_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/integrations)
 
     set(CLASSFLOW_ICON_FILES

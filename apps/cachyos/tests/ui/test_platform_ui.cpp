@@ -452,6 +452,8 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         }
         EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("openNotificationSettingsButton")),
                   nullptr);
+        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("popupStyleValue")), nullptr);
+        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("systemSoundValue")), nullptr);
         settingsWindow->setVisible(false);
         delete settingsObj;
 

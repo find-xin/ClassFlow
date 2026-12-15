@@ -8,6 +8,8 @@ Column {
     property bool notifAvailable: false
     spacing: 10
 
+    Component.onCompleted: SystemNotificationState.refresh()
+
                             Text {
                                 text: "系统权限"
                                 font.family: Theme.fontFamily
@@ -48,6 +50,45 @@ Column {
                                                 color: notifAvailable ? Theme.greenAccent : Theme.redAccent
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    // Read-only KDE notification status. Values are
+                                    // sourced from org.freedesktop.Notifications and
+                                    // plasmanotifyrc; the app never changes them.
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "弹窗样式"
+                                        Text {
+                                            objectName: "popupStyleValue"
+                                            text: !notifAvailable ? "不可用"
+                                                  : (SystemNotificationState.popupsMuted ? "不显示" : "提醒")
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: notifAvailable && !SystemNotificationState.popupsMuted
+                                                   ? Theme.greenAccent : Theme.textSecondary
+                                        }
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "系统提示音"
+                                        Text {
+                                            objectName: "systemSoundValue"
+                                            text: !notifAvailable ? "不可用"
+                                                  : (SystemNotificationState.soundsMuted ? "已静音" : "已开启")
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            color: Theme.textSecondary
                                         }
                                     }
 
