@@ -98,6 +98,10 @@ public:
     /// Delay until the next wall-clock minute boundary, bounded for QTimer.
     static int nextMinuteDelayMs(qint64 nowMs);
 
+    /// Test-only hook: arm minuteTimer_ with a short interval to verify re-arming.
+    /// Production code never calls this with a non-zero value.
+    void setMinuteTimerIntervalForTest(int intervalMs);
+
     explicit AppState(QObject* parent = nullptr,
                       std::optional<LocalDatabase> customDb = std::nullopt,
                       NotificationService* notifications = nullptr,
@@ -394,6 +398,7 @@ private:
     // Timers & MCP mailbox
     QTimer focusTimer_;
     QTimer minuteTimer_;
+    int minuteTimerTestIntervalMs_ = 0;
     QTimer autoSyncTimer_;
     QTimer syncWatchdogTimer_;
     QTimer saveSettingsDebounceTimer_;

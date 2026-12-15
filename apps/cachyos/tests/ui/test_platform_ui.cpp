@@ -567,6 +567,21 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QMetaObject::invokeMethod(rootObj, "unloadInactivePages");
         EXPECT_FALSE(studyLoader->property("active").toBool());
         EXPECT_EQ(studyLoader->property("item").value<QObject*>(), nullptr);
+
+        // Verify the production QTimer actually fires and re-arms. The test
+        // seam shortens only the interval; production uses the wall-clock
+        // aligned delay verified by NextMinuteDelayStaysWithinOneMinute.
+        int minuteTicks = 0;
+        QObject::connect(&state, &classflow::AppState::minuteTick, &state,
+                         [&minuteTicks]() { ++minuteTicks; });
+        state.setMinuteTimerIntervalForTest(50);
+        {
+            QEventLoop timerLoop;
+            QTimer::singleShot(300, &timerLoop, &QEventLoop::quit);
+            timerLoop.exec();
+        }
+        state.setMinuteTimerIntervalForTest(0);
+        EXPECT_GE(minuteTicks, 2);
     }
 }
 

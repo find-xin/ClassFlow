@@ -545,6 +545,10 @@ void AppState::updateSettings(const QVariantMap& patch) {
 }
 
 void AppState::scheduleMinuteTimer() {
+    if (minuteTimerTestIntervalMs_ > 0) {
+        minuteTimer_.start(minuteTimerTestIntervalMs_);
+        return;
+    }
     if (!uiSurfaceVisible_) {
         minuteTimer_.start(15 * 60 * 1000);
         return;
@@ -556,6 +560,11 @@ void AppState::scheduleMinuteTimer() {
 int AppState::nextMinuteDelayMs(qint64 nowMs) {
     const qint64 untilNextMinute = 60000 - (nowMs % 60000);
     return static_cast<int>(qBound<qint64>(qint64(250), untilNextMinute + qint64(150), qint64(60000)));
+}
+
+void AppState::setMinuteTimerIntervalForTest(int intervalMs) {
+    minuteTimerTestIntervalMs_ = intervalMs;
+    scheduleMinuteTimer();
 }
 
 void AppState::setUiSurfaceVisible(bool visible) {
