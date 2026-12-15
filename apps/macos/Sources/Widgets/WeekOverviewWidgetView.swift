@@ -77,7 +77,7 @@ public struct WeekOverviewWidgetView: View {
         let prioritized = WidgetWeekLayoutEngine.prioritizeTodayItems(payload.todayClasses, limit: 5)
         let allCourses = !payload.todayClasses.isEmpty && payload.todayClasses.allSatisfy(\.isCourse)
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             WidgetWakeUpHeaderBar(
                 currentWeek: payload.currentWeek,
                 semesterName: payload.semesterName,
@@ -121,21 +121,21 @@ public struct WeekOverviewWidgetView: View {
                         .frame(height: 4)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 1.5)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(isToday ? Color.primary.opacity(0.05) : Color.clear)
                     )
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(Color.primary.opacity(0.03))
             )
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3.5) {
                 if prioritized.visible.isEmpty {
                     Spacer(minLength: 4)
                     VStack(spacing: 5) {
@@ -176,7 +176,7 @@ public struct WeekOverviewWidgetView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -189,8 +189,8 @@ public struct WeekOverviewWidgetView: View {
         let allDays = WidgetWeekLayoutEngine.filteredDays(from: payload, coursesOnlyOverride: false)
         let hdr = headerAppearance
 
-        return HStack(spacing: 11) {
-            VStack(alignment: .leading, spacing: 5) {
+        return HStack(spacing: 9) {
+            VStack(alignment: .leading, spacing: 4) {
                 Link(destination: URL(string: "classflow://today")!) {
                     HStack(alignment: .center, spacing: 6) {
                         Text(todayShortDateText)
@@ -219,7 +219,7 @@ public struct WeekOverviewWidgetView: View {
 
                 Divider().opacity(0.45)
 
-                VStack(alignment: .leading, spacing: 4.5) {
+                VStack(alignment: .leading, spacing: 3.5) {
                     if prioritized.visible.isEmpty {
                         Spacer(minLength: 4)
                         VStack(spacing: 5) {
@@ -260,7 +260,7 @@ public struct WeekOverviewWidgetView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .frame(width: 244, alignment: .leading)
+            .frame(width: 232, alignment: .leading)
 
             Rectangle()
                 .fill(Color.primary.opacity(0.08))
@@ -281,7 +281,8 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
-                        headerAppearance: headerAppearance
+                        headerAppearance: headerAppearance,
+                        showsHeaderBar: false
                     )
                 } else {
                     let focusedRange = WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: currentMinutesFromMidnight)
@@ -296,13 +297,14 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
-                        headerAppearance: headerAppearance
+                        headerAppearance: headerAppearance,
+                        showsHeaderBar: false
                     )
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

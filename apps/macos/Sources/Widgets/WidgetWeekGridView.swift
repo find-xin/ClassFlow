@@ -14,6 +14,8 @@ struct WidgetWeekGridView: View {
     let todayDateString: String
     let referenceDate: Date
     let headerAppearance: (color: Color, badgeTextColor: Color)
+    /// Smart ExtraLarge already shows the week/weekday in its left agenda pane, so the right grid can omit its own header.
+    var showsHeaderBar: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -34,14 +36,16 @@ struct WidgetWeekGridView: View {
         )
 
         VStack(alignment: .leading, spacing: 3) {
-            WidgetWakeUpHeaderBar(
-                currentWeek: payload.currentWeek,
-                semesterName: payload.semesterName,
-                days: days,
-                rightBadge: headerBadge,
-                compact: isDenseWidth,
-                referenceDate: referenceDate
-            )
+            if showsHeaderBar {
+                WidgetWakeUpHeaderBar(
+                    currentWeek: payload.currentWeek,
+                    semesterName: payload.semesterName,
+                    days: days,
+                    rightBadge: headerBadge,
+                    compact: isDenseWidth,
+                    referenceDate: referenceDate
+                )
+            }
 
             HStack(alignment: .center, spacing: axisGap) {
                 VStack(spacing: -2) {

@@ -45,6 +45,38 @@ std::string resolveZone(const std::string& preferred) {
     return preferred.empty() ? "Asia/Shanghai" : preferred;
 }
 
+std::optional<int> clockMinutes(const std::optional<std::string>& raw) {
+    if (!raw.has_value() || raw->size() < 5 || (*raw)[2] != ':') return std::nullopt;
+    try {
+        const int hour = std::stoi(raw->substr(0, 2));
+        const int minute = std::stoi(raw->substr(3, 2));
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return std::nullopt;
+        return hour * 60 + minute;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+bool overlapsInTime(const TimelineItem& a, const TimelineItem& b) {
+    const auto aStart = clockMinutes(a.startTime);
+    const auto aEnd = clockMinutes(a.endTime);
+    const auto bStart = clockMinutes(b.startTime);
+    const auto bEnd = clockMinutes(b.endTime);
+    if (!aStart || !aEnd || !bStart || !bEnd) return false;
+    return *aStart < *bEnd && *bStart < *aEnd;
+}
+
+bool isSuppressedByCourse(const TimelineItem& eventOccurrence,
+                          const std::vector<TimelineItem>& activeCourses) {
+    if (eventOccurrence.isAllDay) return false;
+    for (const auto& course : activeCourses) {
+        if (course.date == eventOccurrence.date && overlapsInTime(eventOccurrence, course)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 std::vector<TimelineItem> NotificationPlanner::eligibleCourseItems(const std::vector<TimelineItem>& items) {
@@ -112,10 +144,12 @@ std::vector<NotificationPlanItem> NotificationPlanner::buildCalendarAlerts(
     const std::vector<ScheduleException>& exceptions,
     std::chrono::system_clock::time_point now,
     const std::string& timeZoneId,
-    size_t limit) {
+    size_t limit,
+    const std::vector<TimelineItem>& courseOccurrences) {
     if (limit == 0) return {};
 
     const std::string tz = resolveZone(timeZoneId);
+    const auto activeCourses = eligibleCourseItems(courseOccurrences);
     WeekCalculator calc(tz);
     auto [todayStr, _] = localDateAndMinutes(now, tz);
     auto todayYmd = parseIsoDate(todayStr);
@@ -159,6 +193,7 @@ std::vector<NotificationPlanItem> NotificationPlanner::buildCalendarAlerts(
                 if (!validDates.contains(item.date)) continue;
                 if (freq == "none" && item.date != baseDate) continue;
                 if (!seenDates.insert(item.date).second) continue;
+                if (isSuppressedByCourse(item, activeCourses)) continue;
 
                 auto startTp = parseDateAndTimeInZone(item.date, item.startTime.value_or("00:00"), tz);
                 if (!startTp.has_value()) continue;
@@ -249,7 +284,7 @@ std::vector<NotificationPlanItem> NotificationPlanner::buildFullSchedule(
         auto cls = buildPreClassAlerts(occurrences, settings.classAlertMinutes, now, timeZoneId, kMaxPreClassAlerts);
         combined.insert(combined.end(), cls.begin(), cls.end());
     }
-    auto cal = buildCalendarAlerts(events, semesters, exceptions, now, timeZoneId, kMaxCalendarAlerts);
+    auto cal = buildCalendarAlerts(events, semesters, exceptions, now, timeZoneId, kMaxCalendarAlerts, occurrences);
     combined.insert(combined.end(), cal.begin(), cal.end());
     if (settings.enableDailyBriefing) {
         auto br = buildDailyBriefings(occurrences, settings.dailyBriefingHour, settings.dailyBriefingMinute, now, timeZoneId);

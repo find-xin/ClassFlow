@@ -179,6 +179,56 @@ TEST(M4NotificationTest, Enforces27Course27Event7BriefingCapsAndExcludesGhostsAn
     EXPECT_EQ(dispatched, 1);
 }
 
+TEST(M4NotificationTest, CourseConflictSuppressesEventReminderButKeepsCourseAndFreeEvent) {
+    using namespace std::chrono;
+    const auto now = system_clock::now() - hours(1);
+    classflow::Semester sem;
+    sem.id = "term-conflict";
+    sem.name = "Conflict Term";
+    sem.startDate = "2099-09-07";
+    sem.endDate = "2100-01-31";
+    sem.totalWeeks = 20;
+    sem.isCurrent = true;
+    sem.timeZone = "Asia/Shanghai";
+
+    classflow::CalendarEvent conflict;
+    conflict.id = "ev_conflict";
+    conflict.semesterId = sem.id;
+    conflict.title = "Conflict Event";
+    conflict.startTime = "2099-09-07T08:30:00";
+    conflict.endTime = "2099-09-07T09:00:00";
+    conflict.frequency = "none";
+    conflict.startDate = "2099-09-07";
+    conflict.alertMinutesBefore = 15;
+
+    classflow::CalendarEvent freeSlot = conflict;
+    freeSlot.id = "ev_free";
+    freeSlot.title = "Free Event";
+    freeSlot.startTime = "2099-09-07T10:00:00";
+    freeSlot.endTime = "2099-09-07T11:00:00";
+
+    classflow::TimelineItem course;
+    course.id = "course_occ_conflict";
+    course.sourceType = classflow::TimelineItem::SourceType::Course;
+    course.title = "Data Structures";
+    course.date = "2099-09-07";
+    course.startTime = "08:00";
+    course.endTime = "09:35";
+    course.isCurrentWeek = true;
+    course.status = classflow::TimelineItem::OccurrenceStatus::Normal;
+
+    const std::vector<classflow::CalendarEvent> events{conflict, freeSlot};
+    const auto withoutCourse = classflow::NotificationPlanner::buildCalendarAlerts(
+        events, {sem}, {}, now, "Asia/Shanghai", 27);
+    EXPECT_EQ(withoutCourse.size(), 2u);
+
+    const auto withCourse = classflow::NotificationPlanner::buildCalendarAlerts(
+        events, {sem}, {}, now, "Asia/Shanghai", 27, {course});
+    EXPECT_EQ(withCourse.size(), 1u);
+    ASSERT_FALSE(withCourse.empty());
+    EXPECT_NE(withCourse.front().id.find("ev_free"), std::string::npos);
+}
+
 TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngineLoad) {
     TempDir tmp("appstate");
     classflow::LocalDatabase db(tmp.dir / "database.json");

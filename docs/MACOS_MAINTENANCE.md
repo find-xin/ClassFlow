@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 52 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 53 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -147,6 +147,7 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - WidgetKit 预渲染多条目时间线时统一把 `entry.date` 作为 `referenceDate` 传入视图，`WeekOverviewWidgetView` 不再于 body 内直接读取 `Date()`；跨午夜预渲染的日期、星期与当前分钟线均与条目时间一致。
    - Large / ExtraLarge 课卡不再使用 `height >= 44 ? 2 : 1` 的硬编码行数：`WidgetWeekLayoutEngine.gridCardTypography(...)` 依据卡片高度、列宽、课程/日程类型与 footer 预留动态计算 `titleLineLimit` 与 `minimumScaleFactor`，行数按实际可用高度严格向下取整以避免“预算 2 行、实际只画 1 行”的幽灵行；当 footer 挤占标题时，若去掉 footer 能增加标题行数则优先标题，footer 只在不牺牲标题排版时显示。40–96pt 卡片可展开多行标题；高度达到 52pt / 70pt 时标题字号分档 +1pt（宽布局 8.5→9.5→10.5pt，密集列 8.0→9.0→10.0pt），footer 同步 +0.5pt，行高按 `字号 × 1.2` 计算。
    - 小组件顶部使用紧凑单行 `WidgetWakeUpHeaderBar`（周次/星期 + 内联日期范围/学期 + 状态胶囊），日表头徽章 15–16pt、月列 9–9.5pt、网格顶部间距 3pt；三个 Widget 配置启用 `.contentMarginsDisabled()`，避免系统默认内容边距叠加，真实桌面组件与 Showcase 预览统一使用 12pt 内边距，把纵向空间归还课表网格。
+   - 巨幕智能双视图（ExtraLarge Smart）右栏通过 `showsHeaderBar: false` 复用左侧今日面板的日期 + 周次标题，不再重复显示「第 N 周 · 周 X / 日期范围」；左栏宽 232pt、双栏间距 9pt、列表行距与内边距收紧，把空间让给右侧周网格与今日列表。
    - `AppState+CloudSync.swift` 监听 `NSProcessInfoPowerStateDidChange`，在启用系统低电量模式时延长自动云同步间隔以减少后台网络唤醒。
 6. **通知与画布的课程优先一致性**：
    - `Utilities/TimelineItemOverlap.swift` 提供非隔离的时间/节次重叠规则，`TimetableGridView.itemsOverlap` 与 `Notifications/CourseEventConflictResolver.swift` 共用同一实现。

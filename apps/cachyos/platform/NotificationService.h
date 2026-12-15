@@ -47,7 +47,8 @@ public:
         const std::vector<ScheduleException>& exceptions,
         std::chrono::system_clock::time_point now = std::chrono::system_clock::now(),
         const std::string& timeZoneId = "Asia/Shanghai",
-        size_t limit = kMaxCalendarAlerts);
+        size_t limit = kMaxCalendarAlerts,
+        const std::vector<TimelineItem>& courseOccurrences = {});
 
     static std::vector<NotificationPlanItem> buildDailyBriefings(
         const std::vector<TimelineItem>& occurrences,

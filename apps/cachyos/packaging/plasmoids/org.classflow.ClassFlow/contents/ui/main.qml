@@ -27,6 +27,21 @@ PlasmoidItem {
         return Qt.rgba(r, g, b, alpha === undefined ? 1.0 : alpha)
     }
 
+    // Height-aware card typography mirrored from macOS Build 50-53 widget rules.
+    function cardTitlePixelSize(cardHeight) {
+        if (cardHeight >= 44) return 9.5
+        if (cardHeight >= 30) return 8.5
+        return 8
+    }
+
+    function cardTitleLineLimit(cardHeight) {
+        return cardHeight >= 44 ? 3 : 2
+    }
+
+    function cardFooterPixelSize(cardHeight) {
+        return cardHeight >= 30 ? 7.5 : 7
+    }
+
     function entry() {
         return widgetData.ongoing || widgetData.next || null
     }
@@ -557,12 +572,12 @@ PlasmoidItem {
             Item {
                 Column {
                     anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 6
+                    anchors.margins: 10
+                    spacing: 4
 
                     Row {
                         width: parent.width
-                        height: 20
+                        height: 18
                         spacing: 6
                         PlasmaComponents.Label {
                             text: root.widgetData.semester || "ClassFlow"
@@ -607,7 +622,7 @@ PlasmoidItem {
 
                     Row {
                         width: parent.width
-                        height: parent.height - 33
+                        height: parent.height - 27
                         spacing: 4
 
                         Repeater {
@@ -619,26 +634,26 @@ PlasmoidItem {
 
                                 Column {
                                     width: parent.width
-                                    spacing: 3
+                                    spacing: 2
 
                                     PlasmaComponents.Label {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         text: (modelData.dayName || "").replace("周", "")
-                                        font.pixelSize: 9
+                                        font.pixelSize: 8.5
                                         font.weight: modelData.date === root.widgetData.date ? Font.Bold : Font.Medium
                                         color: modelData.date === root.widgetData.date ? "#FF5A5F" : fullRoot.secondary
                                     }
 
                                     Item {
                                         width: parent.width
-                                        height: 17
+                                        height: 15
 
                                         Rectangle {
                                             anchors.centerIn: parent
-                                            width: 17
-                                            height: 17
-                                            radius: 8.5
+                                            width: 15
+                                            height: 15
+                                            radius: 7.5
                                             color: modelData.date === root.widgetData.date ? "#FF5A5F" : "transparent"
                                         }
 
@@ -648,7 +663,7 @@ PlasmoidItem {
                                                 var value = String(modelData.date || "")
                                                 return value.length >= 10 ? String(parseInt(value.substring(8, 10), 10)) : ""
                                             }
-                                            font.pixelSize: 9
+                                            font.pixelSize: 8.5
                                             font.weight: Font.Bold
                                             color: modelData.date === root.widgetData.date ? "#FFFFFF" : fullRoot.secondary
                                         }
@@ -656,7 +671,7 @@ PlasmoidItem {
 
                                     Column {
                                         width: parent.width
-                                        spacing: 3
+                                        spacing: 2
                                         Repeater {
                                             model: modelData.courses.slice(0, 5)
                                             delegate: Rectangle {
@@ -668,23 +683,23 @@ PlasmoidItem {
 
                                                 Column {
                                                     anchors.fill: parent
-                                                    anchors.margins: 4
+                                                    anchors.margins: 3
                                                     spacing: 1
                                                     PlasmaComponents.Label {
                                                         width: parent.width
                                                         text: modelData.title || ""
-                                                        font.pixelSize: 8
+                                                        font.pixelSize: root.cardTitlePixelSize(parent.parent.height)
                                                         font.weight: Font.Bold
                                                         color: "#FFFFFF"
                                                         wrapMode: Text.Wrap
-                                                        maximumLineCount: 2
+                                                        maximumLineCount: root.cardTitleLineLimit(parent.parent.height)
                                                         elide: Text.ElideRight
                                                     }
                                                     PlasmaComponents.Label {
                                                         width: parent.width
-                                                        visible: !!modelData.location
+                                                        visible: !!modelData.location && parent.parent.height >= 24
                                                         text: modelData.location || ""
-                                                        font.pixelSize: 7
+                                                        font.pixelSize: root.cardFooterPixelSize(parent.parent.height)
                                                         color: Qt.rgba(1, 1, 1, 0.85)
                                                         elide: Text.ElideRight
                                                     }
