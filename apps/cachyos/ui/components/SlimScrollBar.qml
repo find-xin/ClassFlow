@@ -2,13 +2,13 @@ import QtQuick
 import QtQuick.Controls
 import ClassFlow
 
-/// Slim scrollbar for long settings and content sheets. Set autoHide for
-/// macOS-style overlay behavior (visible only on hover/scroll).
+/// Slim scrollbar for long settings and content sheets. It follows macOS
+/// overlay behavior by default (visible only on hover/scroll).
 ScrollBar {
     id: root
 
     policy: ScrollBar.AsNeeded
-    property bool autoHide: false
+    property bool autoHide: true
     width: 12
     padding: 3
     minimumSize: 0.08
