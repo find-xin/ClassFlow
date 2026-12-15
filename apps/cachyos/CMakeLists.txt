@@ -190,6 +190,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/coursedetail/ImportPreviewDialog.qml
             ui/coursedetail/PasteJsonDialog.qml
             ui/settings/SettingsDialog.qml
+            ui/settings/SettingsGeneralTab.qml
             ui/settings/SettingsAiTab.qml
             ui/settings/SettingsCalendarTab.qml
             ui/settings/SettingsNotificationsTab.qml

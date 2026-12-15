@@ -422,6 +422,10 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "open"));
         EXPECT_TRUE(settingsWindow->isVisible());
         EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("general")))));
+        QCoreApplication::processEvents();
+        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("generalContent")), nullptr);
+        EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
                                               Q_ARG(QVariant, QVariant(QStringLiteral("sync")))));
         EXPECT_TRUE(settingsWindow->isVisible());
         // Exercise every lazy settings tab: they are separate QML modules, so
