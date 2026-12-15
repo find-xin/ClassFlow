@@ -34,6 +34,7 @@ Window {
         if (visible) {
             openedAtMs = Date.now()
             contentLoaded = true
+            WindowEffects.setBlurBehind(popupWin, true)
         } else {
             showCompleted = false
             showLater = false
@@ -53,8 +54,10 @@ Window {
     }
 
     readonly property var snap: appState.companionSnapshot
-    readonly property color surfaceColor: Theme.darkMode ? Qt.rgba(0.165, 0.165, 0.173, 0.99)
-                                                         : Qt.rgba(0.949, 0.949, 0.957, 0.99)
+    readonly property color surfaceColor: Theme.darkMode ? Qt.rgba(0.165, 0.165, 0.173, 0.86)
+                                                         : Qt.rgba(0.965, 0.965, 0.973, 0.84)
+
+    Component.onCompleted: WindowEffects.setBlurBehind(popupWin, true)
 
     function compactDuration(totalSeconds) {
         var total = Math.max(0, totalSeconds)

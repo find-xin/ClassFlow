@@ -258,3 +258,15 @@
 - **其他**：tab 栏（胶囊 40/项 32/字号 13/间距 6）、工具栏标题行间距与 chevron、学习页子标签字号、课表今日列强调色底/描边、`WeekdayChipPicker` 选中态与周日→周六顺序、明亮模式 `aurora`/`midnight` 壁纸预设（改为 macOS 浅色渐变）、`focusDetailText`（去掉标题、改用 compact duration 与 countUp 目标倒计时）及对应测试、Plasma 小组件成功标签文字 `#1E8E3E`。
 - **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint`；隔离实例用 KWin ScreenShot2 抓取 01/04/06/20 并刷新 showcase，安装 `1.2.0-90`，重启主程序用户服务与 plasmashell，Applet-103 仍为 656×320。验证时会话被锁定，08 统计页与 12 popover 未重新截图（保留 build 89 图片），待解锁后补截。
 - **交付包**：`dist/classflow-1.2.0-90-x86_64.pkg.tar.zst`（SHA-256 `9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72`），已本机安装，未发布。
+
+### 13.11 CachyOS build 91–93：毛玻璃材质、统计图 QML 化与内存/功耗优化
+
+- **应用内毛玻璃**：`FrostedMaterial.qml` 采样 `contentHost` 背景 → `ShaderEffectSource` → `MultiEffect`（blur + saturation + 圆角 mask）→ tint；标签栏、课程 popover、周 popup、快速操作 popup、MenuPopup 使用。固定材质只在打开/切 tab 时快照（`liveBackdrop:false` + 60/180ms 刷新），避免常驻背景采样导致 GPU/耗电升高。
+- **独立窗口毛玻璃**：`WindowEffects` QML 单例封装 KF6 `KWindowEffects::enableBlurBehind`/`enableBackgroundContrast`；托盘伴侣、提醒 HUD、专注胶囊在 `Component.onCompleted`/visible 时启用。伴侣/HUD/胶囊表面透明度下调到 0.84–0.90；临时降到 0.35 做过全屏对照截图，确认 KWin 模糊了窗口后的 Konsole/桌面，再恢复。
+- **统计图**：`StudyTrendChart.qml`（柱状 + `Shape` 折线 + 数值 + 图例）与 `StudySubjectDonut.qml`（`Shape` 描边环 + macOS 调色 + top5 图例）替换 Canvas；解决懒加载/启动路径 Canvas 空白，减少 Canvas FBO；`StudyStatsPanel` 只留数据聚合/布局。
+- **内存/功耗**：`MainWindow` 每 60s 检查已关闭的懒加载 Window Loader 并置 `active=false`；`PillButton` 去掉颜色动画；实测空闲 10s CPU **0.0%**，新进程 RSS 约 298MB（build 90 292MB，含毛玻璃标签栏约 +6MB），设置窗口打开 +约 21MB（等待新 Timer 回收验证）。
+- **验证**：GUI 52/52、headless 34/34；新增 `StudyStatsPanel` offscreen 实例化测试；`qmllint`；安装 `1.2.0-93` 并重启主程序服务/plasmashell，Applet-103 仍为 656×320。
+- **build 92**：修正 `StudySubjectDonut` 的 `palette` 属性覆盖 QQuickItem 内置 `palette` 的 QML 告警，重命名为 `chartPalette`；无视觉变化。
+- **build 93**：修正 `FrostedMaterial` 的绘制层级——tint 必须在 `MultiEffect` 之后叠加，否则会被模糊层完全覆盖，导致 popover/标签栏偏透明；修正后重拍 01/04/06/12。
+- **截图**：01/04/06/12 刷新磨砂材质，08 刷新新 QML 图表；10/50 暂保留旧图。
+- **限制**：固定材质不实时更新（性能取舍）；Plasma 小组件内部毛玻璃未做；关闭弹窗内存回落的端到端测量待补；KDE/KWin 的 blur-behind 对 layer-shell 的支持依赖合成器实现（本机已验证托盘伴侣）。

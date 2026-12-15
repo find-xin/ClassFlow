@@ -424,6 +424,16 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(settingsWindow->isVisible());
         settingsWindow->setVisible(false);
         delete settingsObj;
+
+        // Statistics view: load the split trend/donut cards in isolation so a
+        // broken QML signal/property binding fails the GUI test suite.
+        QQmlComponent statsComponent(&engine);
+        statsComponent.setData("import QtQuick\nimport ClassFlow\nStudyStatsPanel { width: 800 }", QUrl());
+        ASSERT_EQ(statsComponent.status(), QQmlComponent::Ready)
+            << statsComponent.errorString().toStdString();
+        QObject* statsObj = statsComponent.create(engine.rootContext());
+        ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
+        delete statsObj;
     }
 }
 

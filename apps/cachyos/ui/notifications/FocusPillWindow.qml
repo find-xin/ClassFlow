@@ -20,6 +20,9 @@ Window {
     x: Math.max(8, Screen.width - width - 18)
     y: 18
 
+    Component.onCompleted: WindowEffects.setBlurBehind(pill, true)
+    onVisibleChanged: if (visible) WindowEffects.setBlurBehind(pill, true)
+
     readonly property string accentHex: appState.focusIsPaused
                                         ? "#FF9F0A"
                                         : (appState.focusMode === "count_up" ? "#56A3A6" : Theme.colorHex(Theme.accent))
@@ -46,8 +49,8 @@ Window {
     Rectangle {
         anchors.fill: parent
         radius: 14
-        color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.94)
-                              : Qt.rgba(1, 1, 1, 0.92)
+        color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.88)
+                              : Qt.rgba(1, 1, 1, 0.86)
         border.width: 1
         border.color: Theme.alpha(pill.accentHex, 0.28)
 

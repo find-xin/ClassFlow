@@ -13,8 +13,11 @@ Item {
         { id: "study", label: "学习" }
     ]
     property string selectedTab: "timetable"
+    property Item backdropItem: null
 
     signal selected(string id)
+
+    onSelectedTabChanged: tabMaterialRefresh.restart()
 
     implicitHeight: 48
     property string hoveredTab: ""
@@ -26,10 +29,27 @@ Item {
         width: tabRow.implicitWidth + 8
         height: 40
         radius: 20
-        color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.82)
-                              : Qt.rgba(1, 1, 1, 0.78)
+        color: "transparent"
         border.width: 0.6
         border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.72)
+
+        FrostedMaterial {
+            id: tabFrost
+            anchors.fill: parent
+            radius: parent.radius
+            tint: Theme.darkMode ? "#1C1C1E" : "#FFFFFF"
+            tintOpacity: 0.70
+            backdrop: root.backdropItem
+            liveBackdrop: false
+            blurAmount: 0.55
+        }
+
+        Timer {
+            id: tabMaterialRefresh
+            interval: 180
+            repeat: false
+            onTriggered: tabFrost.refresh()
+        }
 
         RectangularShadow {
             anchors.fill: parent

@@ -127,6 +127,9 @@ if(CLASSFLOW_BUILD_GUI)
         URI ClassFlow
         VERSION 1.0
         OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ClassFlow"
+        SOURCES
+            platform/integrations/WindowEffects.h
+            platform/integrations/WindowEffects.cpp
         QML_FILES
             ui/Theme.qml
             ui/mainwindow/MainWindow.qml
@@ -140,6 +143,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/components/SheetBackground.qml
             ui/components/SlimScrollBar.qml
             ui/components/GlassPanel.qml
+            ui/components/FrostedMaterial.qml
             ui/components/MenuPopup.qml
             ui/mainwindow/BottomTabBar.qml
             ui/components/SettingRow.qml
@@ -160,6 +164,8 @@ if(CLASSFLOW_BUILD_GUI)
             ui/mainwindow/TodayAgendaView.qml
             ui/mainwindow/StudyFocusView.qml
             ui/mainwindow/StudyStatsPanel.qml
+            ui/mainwindow/StudyTrendChart.qml
+            ui/mainwindow/StudySubjectDonut.qml
             ui/notifications/TrayCompanionPopup.qml
             ui/notifications/ReminderHudWindow.qml
             ui/notifications/FocusPillWindow.qml
@@ -178,7 +184,8 @@ if(CLASSFLOW_BUILD_GUI)
             ui/sectiontime/TimetableProfilesDialog.qml
             ui/widgets/WidgetDialog.qml
     )
-    target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2)
+    target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2 KF6::WindowSystem)
+    target_include_directories(classflow_qml_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/integrations)
 
     set(CLASSFLOW_ICON_FILES
         ui/icons/plus.svg

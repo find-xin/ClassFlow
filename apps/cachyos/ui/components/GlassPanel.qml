@@ -11,14 +11,30 @@ Item {
     property color panelBorder: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.55)
     property real shadowBlur: 34
     property real shadowOffsetY: 12
+    property Item backdrop: null
+    property bool frosted: true
+    property real tintOpacity: 0.80
+    property real blurAmount: 0.55
+    property bool liveBackdrop: false
 
     Rectangle {
         id: panel
         anchors.fill: parent
         radius: root.panelRadius
-        color: root.panelColor
+        color: "transparent"
         border.width: 0.75
         border.color: root.panelBorder
+
+        FrostedMaterial {
+            anchors.fill: parent
+            radius: root.panelRadius
+            tint: root.panelColor
+            tintOpacity: root.tintOpacity
+            backdrop: root.backdrop
+            frosted: root.frosted
+            blurAmount: root.blurAmount
+            liveBackdrop: root.liveBackdrop
+        }
     }
 
     RectangularShadow {

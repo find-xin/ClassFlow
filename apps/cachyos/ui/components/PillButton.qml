@@ -58,7 +58,6 @@ Item {
         border.color: root.isTinted
                       ? Theme.alpha(root.tintColor, 0.22)
                       : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.58))
-        Behavior on color { ColorAnimation { duration: 85 } }
 
         Rectangle {
             anchors.fill: parent

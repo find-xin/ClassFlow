@@ -16,6 +16,7 @@ Popup {
     property var item: ({})
     property bool contentLoaded: false
     property string arrowEdge: "bottom"
+    property Item backdropItem: null
 
     onAboutToShow: contentLoaded = true
 
@@ -53,7 +54,14 @@ Popup {
                : (root.arrowEdge === "top" ? root.height - 7 : root.height / 2 - 6)
         }
 
-        GlassPanel { anchors.fill: parent; panelRadius: 16; shadowBlur: 34; shadowOffsetY: 12 }
+        GlassPanel {
+            anchors.fill: parent
+            panelRadius: 16
+            shadowBlur: 34
+            shadowOffsetY: 12
+            backdrop: root.backdropItem
+            liveBackdrop: false
+        }
 
         Rectangle {
             anchors.fill: parent

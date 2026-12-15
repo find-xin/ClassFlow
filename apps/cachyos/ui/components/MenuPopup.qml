@@ -10,6 +10,7 @@ Popup {
     property var items: []
     property bool large: false
     property int menuWidth: 220
+    property Item backdrop: null
 
     signal triggered(string actionId)
 
@@ -18,7 +19,13 @@ Popup {
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: GlassPanel { panelRadius: 10; shadowBlur: 18; shadowOffsetY: 6 }
+    background: GlassPanel {
+        panelRadius: 10
+        shadowBlur: 18
+        shadowOffsetY: 6
+        backdrop: menu.backdrop
+        liveBackdrop: false
+    }
     enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 } }
     exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
 

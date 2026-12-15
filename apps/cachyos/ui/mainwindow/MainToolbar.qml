@@ -10,6 +10,7 @@ Item {
 
     property int leftInset: 24
     property var settings: appState.settingsMap
+    property Item backdropItem: null
 
     signal openAddCourse()
     signal openAddCalendarEvent()
@@ -254,7 +255,14 @@ Item {
                 border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.55)
             }
 
-            GlassPanel { anchors.fill: parent; panelRadius: 16; shadowBlur: 34; shadowOffsetY: 12 }
+            GlassPanel {
+                anchors.fill: parent
+                panelRadius: 16
+                shadowBlur: 34
+                shadowOffsetY: 12
+                backdrop: toolbar.backdropItem
+                liveBackdrop: false
+            }
 
             Rectangle {
                 anchors.fill: parent
@@ -583,6 +591,7 @@ Item {
     // ===== Add menu =====
     MenuPopup {
         id: addMenu
+        backdrop: toolbar.backdropItem
         x: toolbar.anchoredMenuX(plusBtn, 292)
         y: plusBtn.mapToItem(toolbar, 0, 0).y + plusBtn.height + 2
         menuWidth: 292
@@ -601,6 +610,7 @@ Item {
 
     MenuPopup {
         id: importMenu
+        backdrop: toolbar.backdropItem
         x: toolbar.anchoredMenuX(importBtn, 270)
         y: importBtn.mapToItem(toolbar, 0, 0).y + importBtn.height + 2
         menuWidth: 270
@@ -618,6 +628,7 @@ Item {
 
     MenuPopup {
         id: exportMenu
+        backdrop: toolbar.backdropItem
         x: toolbar.anchoredMenuX(exportBtn, 250)
         y: exportBtn.mapToItem(toolbar, 0, 0).y + exportBtn.height + 2
         menuWidth: 250

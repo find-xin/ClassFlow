@@ -139,6 +139,30 @@ ApplicationWindow {
         }
     }
 
+    // Lazily-created dialogs keep their full QML trees (and any charts/fonts)
+    // alive after closing. Reclaim that memory once they have been hidden for a
+    // while, without sacrificing the fast first open.
+    function unloadClosedLazyDialogs() {
+        const loaders = [
+            courseDlgLoader, itemDlgLoader, pasteJsonDlgLoader,
+            entityMgrLoader, settingsDlgLoader, appearanceDlgLoader,
+            profilesDlgLoader, semesterCreateDlgLoader, semesterSectionsDlgLoader,
+            semesterDlgLoader, importPreviewDlgLoader, widgetDlgLoader
+        ]
+        for (let i = 0; i < loaders.length; ++i) {
+            const loader = loaders[i]
+            if (loader && loader.active && loader.item && loader.item.visible === false)
+                loader.active = false
+        }
+    }
+
+    Timer {
+        interval: 60000
+        repeat: true
+        running: true
+        onTriggered: mainWin.unloadClosedLazyDialogs()
+    }
+
     function openCourseEditorFor(course) {
         if (!course || !course.id) return
         var scheds = course.schedules || []
@@ -226,6 +250,7 @@ ApplicationWindow {
                 width: parent.width
                 visible: mainWin.activeTab === "timetable"
                 leftInset: 40
+                backdropItem: contentHost
                 onOpenAddCourse: mainWin.openLazyDialog(courseDlgLoader, function(d) { d.openNewCourse(appState.selectedDayOfWeek, 1) })
                 onOpenAddCalendarEvent: mainWin.openLazyDialog(itemDlgLoader, function(d) { d.openNewEvent() })
                 onOpenAddTask: mainWin.openLazyDialog(itemDlgLoader, function(d) { d.openNewTask() })
@@ -308,6 +333,7 @@ ApplicationWindow {
         anchors.bottomMargin: 7
         height: 54
         selectedTab: mainWin.activeTab
+        backdropItem: contentHost
         tabs: {
             var out = [
                 { id: "schedule", label: "日程" },
@@ -406,6 +432,7 @@ ApplicationWindow {
 
     CoursePopover {
         id: popover
+        backdropItem: contentHost
         parent: mainWin.contentItem
         onClosed: {
             timetableView.selectedOccurrenceId = ""
