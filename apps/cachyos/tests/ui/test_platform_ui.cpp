@@ -520,6 +520,17 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
 
+        // Extracted companion subview must resolve as its own QML module and
+        // accept the context AppState it reads.
+        QQmlComponent bannerComponent(&engine);
+        bannerComponent.setData("import QtQuick\nimport ClassFlow\n"
+                                "CompanionFocusBanner { width: 280; focusSubtitle: 'test' }", QUrl());
+        ASSERT_EQ(bannerComponent.status(), QQmlComponent::Ready)
+            << bannerComponent.errorString().toStdString();
+        QObject* bannerObj = bannerComponent.create(engine.rootContext());
+        ASSERT_NE(bannerObj, nullptr) << bannerComponent.errorString().toStdString();
+        delete bannerObj;
+
         // The QML singleton used to return freed glibc arena pages after page
         // loaders unload must be resolvable from the ClassFlow module.
         QQmlComponent memoryComponent(&engine);
