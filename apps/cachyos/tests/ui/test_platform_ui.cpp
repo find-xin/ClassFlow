@@ -440,6 +440,8 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
             EXPECT_NE(settingsObj->findChild<QObject*>(rootName), nullptr)
                 << "settings tab failed to load: " << category;
         }
+        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("openNotificationSettingsButton")),
+                  nullptr);
         settingsWindow->setVisible(false);
         delete settingsObj;
 

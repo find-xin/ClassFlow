@@ -132,6 +132,8 @@ if(CLASSFLOW_BUILD_GUI)
             platform/integrations/WindowEffects.cpp
             platform/integrations/ProcessMemory.h
             platform/integrations/ProcessMemory.cpp
+            platform/integrations/SystemSettingsLauncher.h
+            platform/integrations/SystemSettingsLauncher.cpp
         QML_FILES
             ui/Theme.qml
             ui/mainwindow/MainWindow.qml

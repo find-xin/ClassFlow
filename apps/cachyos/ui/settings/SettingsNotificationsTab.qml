@@ -19,30 +19,61 @@ Column {
 
                             Rectangle {
                                 width: parent.width
-                                height: 54
+                                height: notifyPermissionColumn.implicitHeight
                                 radius: 12
                                 color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
-                                SettingRow {
-                                    anchors.fill: parent
-                                    leftPadding: 18
-                                    rightPadding: 18
-                                    title: "通知授权"
-                                    Row {
-                                        spacing: 6
-                                        AppIcon {
-                                            name: "circle-check"
-                                            iconSize: 15
-                                            color: notifAvailable ? Theme.greenAccent : Theme.redAccent
-                                            anchors.verticalCenter: parent.verticalCenter
+                                Column {
+                                    id: notifyPermissionColumn
+                                    width: parent.width
+
+                                    SettingRow {
+                                        width: parent.width
+                                        leftPadding: 18
+                                        rightPadding: 18
+                                        title: "通知授权"
+                                        Row {
+                                            spacing: 6
+                                            AppIcon {
+                                                name: "circle-check"
+                                                iconSize: 15
+                                                color: notifAvailable ? Theme.greenAccent : Theme.redAccent
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Text {
+                                                text: notifAvailable ? "已允许" : "D-Bus 通知服务不可用"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                                color: notifAvailable ? Theme.greenAccent : Theme.redAccent
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
                                         }
-                                        Text {
-                                            text: notifAvailable ? "已允许" : "D-Bus 通知服务不可用"
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 13
-                                            font.weight: Font.DemiBold
-                                            color: notifAvailable ? Theme.greenAccent : Theme.redAccent
+                                    }
+
+                                    Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+
+                                    Item {
+                                        width: parent.width
+                                        height: 44
+
+                                        PillButton {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 18
                                             anchors.verticalCenter: parent.verticalCenter
+                                            text: "打开系统通知设置"
+                                            variant: "material"
+                                            fontSize: 11
+                                            horizontalPadding: 12
+                                            verticalPadding: 5
+                                            fillColor: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08)
+                                                                      : Qt.rgba(1, 1, 1, 0.92)
+                                            borderWidth: 1
+                                            borderColor: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14)
+                                                                        : Qt.rgba(0, 0, 0, 0.10)
+                                            objectName: "openNotificationSettingsButton"
+                                            enabled: SystemSettingsLauncher.canOpenNotificationSettings()
+                                            onClicked: SystemSettingsLauncher.openNotificationSettings()
                                         }
                                     }
                                 }
