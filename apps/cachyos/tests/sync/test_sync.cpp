@@ -345,6 +345,30 @@ TEST(M2WebDAVTest, ValidatesConfigAndParsesPropfindXml) {
     EXPECT_EQ(objects[0].etag, "\"abcd1234\"");
 }
 
+TEST(M2WebDAVTest, SkipsCollectionVariantsAndTrailingSlashHrefs) {
+    const std::string propfindXml = R"(<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:" xmlns:C="urn:custom">
+  <D:response>
+    <D:href>/dav/ClassFlow/empty/</D:href>
+    <D:propstat><D:prop><D:resourcetype><D:collection></D:collection></D:resourcetype></D:prop></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>/dav/ClassFlow/prefixed-dir</D:href>
+    <D:propstat><D:prop><D:resourcetype><C:collection xmlns:C="DAV:" /></D:resourcetype></D:prop></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>/dav/ClassFlow/file.json</D:href>
+    <D:propstat><D:prop>
+      <D:getcontentlength>42</D:getcontentlength>
+    </D:prop></D:propstat>
+  </D:response>
+</D:multistatus>)";
+    auto objects = classflow::WebDAVStorageProvider::parseWebDAVPropfindXml(propfindXml);
+    ASSERT_EQ(objects.size(), 1u);
+    EXPECT_EQ(objects[0].key, "/dav/ClassFlow/file.json");
+    EXPECT_EQ(objects[0].size, 42);
+}
+
 TEST(M2SyncEngineTest, MultiDeviceBidirectionalSyncAndAndroidAliases) {
     classflow::MockStorageProvider storage;
     classflow::SyncEngine engineA("dev_cachy_01", "CachyOS Desktop");
@@ -419,6 +443,57 @@ TEST(M2SyncEngineTest, MultiDeviceBidirectionalSyncAndAndroidAliases) {
     EXPECT_EQ(decoded.pomodoroTasks.size(), 1u);
     EXPECT_EQ(decoded.pomodoroTasks[0].totalFocusMinutes, 20);
     EXPECT_EQ(decoded.pomodoroRecords.size(), 1u);
+}
+
+TEST(M2SyncEngineTest, IdleSyncKeepsSequenceAndSnapshotStable) {
+    classflow::MockStorageProvider storage;
+    classflow::SyncEngine engine("dev_idle", "Idle Desk");
+
+    classflow::Course course;
+    course.semesterId = classflow::generateUuid();
+    course.name = "高等数学";
+    std::vector<classflow::Course> courses{course};
+    std::vector<classflow::ScheduleException> exceptions;
+    engine.recordOperation("INSERT", "course", course.id, nlohmann::json(course).dump());
+
+    auto first = engine.executeSync(storage, courses, exceptions);
+    ASSERT_EQ(first.uploadedOperationsCount, 1);
+    EXPECT_TRUE(first.snapshotPublished);
+    ASSERT_FALSE(engine.lastPublishedStateFingerprint().empty());
+    const int sequence = engine.latestSequence();
+    const std::string fingerprint = engine.lastPublishedStateFingerprint();
+    const std::string snapshot =
+        storage.readObject("devices/dev_idle/snapshots/snapshot.json");
+    const std::string manifest =
+        storage.readObject("devices/dev_idle/device_manifest.json");
+    const size_t objectCount = storage.objectCount();
+
+    // Same engine, no local edits: no sequence bump, no PUTs.
+    auto second = engine.executeSync(storage, courses, exceptions);
+    EXPECT_EQ(second.uploadedOperationsCount, 0);
+    EXPECT_FALSE(second.snapshotPublished);
+    EXPECT_EQ(engine.latestSequence(), sequence);
+    EXPECT_EQ(engine.lastPublishedStateFingerprint(), fingerprint);
+    EXPECT_EQ(storage.readObject("devices/dev_idle/snapshots/snapshot.json"), snapshot);
+    EXPECT_EQ(storage.readObject("devices/dev_idle/device_manifest.json"), manifest);
+    EXPECT_EQ(storage.objectCount(), objectCount);
+
+    // New engine instance with the persisted fingerprint is equally idle.
+    classflow::SyncEngine next("dev_idle", "Idle Desk", sequence, {}, fingerprint);
+    auto third = next.executeSync(storage, courses, exceptions);
+    EXPECT_FALSE(third.snapshotPublished);
+    EXPECT_EQ(next.latestSequence(), sequence);
+    EXPECT_EQ(storage.readObject("devices/dev_idle/device_manifest.json"), manifest);
+    EXPECT_EQ(storage.objectCount(), objectCount);
+
+    // Legacy direct mutation without recordOperation still publishes once.
+    courses[0].name = "高等数学（改）";
+    classflow::SyncEngine changed("dev_idle", "Idle Desk", sequence, {}, fingerprint);
+    auto fourth = changed.executeSync(storage, courses, exceptions);
+    EXPECT_TRUE(fourth.snapshotPublished);
+    EXPECT_EQ(changed.latestSequence(), sequence + 1);
+    EXPECT_NE(changed.lastPublishedStateFingerprint(), fingerprint);
+    EXPECT_NE(storage.readObject("devices/dev_idle/device_manifest.json"), manifest);
 }
 
 TEST(M2LocalSyncRebaseTest, ConcurrentFieldMergeAndExcludedDatesUnion) {

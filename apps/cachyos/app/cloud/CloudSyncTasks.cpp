@@ -68,7 +68,8 @@ CloudSyncTaskResult runCloudSyncTask(const QVariantMap& config,
                                      DatabasePayload payload,
                                      const QString& deviceId,
                                      int localSequence,
-                                     const std::map<std::string, int>& peerSequences) {
+                                     const std::map<std::string, int>& peerSequences,
+                                     const std::string& lastPublishedStateFingerprint) {
     QString configError;
     auto provider = makeConfiguredStorageProvider(config, &configError);
     if (!provider) {
@@ -76,18 +77,20 @@ CloudSyncTaskResult runCloudSyncTask(const QVariantMap& config,
         result.payload = std::move(payload);
         result.localSequence = localSequence;
         result.peerSequences = peerSequences;
+        result.stateFingerprint = lastPublishedStateFingerprint;
         result.message = configError;
         return result;
     }
     return runCloudSyncTask(*provider, std::move(payload), deviceId,
-                            localSequence, peerSequences);
+                            localSequence, peerSequences, lastPublishedStateFingerprint);
 }
 
 CloudSyncTaskResult runCloudSyncTask(StorageProvider& provider,
                                      DatabasePayload payload,
                                      const QString& deviceId,
                                      int localSequence,
-                                     const std::map<std::string, int>& peerSequences) {
+                                     const std::map<std::string, int>& peerSequences,
+                                     const std::string& lastPublishedStateFingerprint) {
     CloudSyncTaskResult result;
     result.payload = std::move(payload);
     result.localSequence = localSequence;
@@ -95,7 +98,7 @@ CloudSyncTaskResult runCloudSyncTask(StorageProvider& provider,
 
     try {
         SyncEngine engine(deviceId.toStdString(), "CachyOS Desktop",
-                          localSequence, peerSequences);
+                          localSequence, peerSequences, lastPublishedStateFingerprint);
         engine.queueInitialDataIfNeeded(
             result.payload.courses, result.payload.exceptions, result.payload.semesters,
             result.payload.calendarEvents, result.payload.pomodoroTasks,
@@ -108,6 +111,7 @@ CloudSyncTaskResult runCloudSyncTask(StorageProvider& provider,
             result.payload.tombstones);
         result.localSequence = engine.latestSequence();
         result.peerSequences = engine.peerSequenceSnapshot();
+        result.stateFingerprint = engine.lastPublishedStateFingerprint();
         result.success = true;
         result.message = QStringLiteral("同步成功：上传 %1，拉取 %2")
                              .arg(summary.uploadedOperationsCount)
@@ -153,6 +157,7 @@ CloudSyncTaskResult runCloudForcePullTask(StorageProvider& provider,
             result.payload.tombstones);
         result.localSequence = engine.latestSequence();
         result.peerSequences = engine.peerSequenceSnapshot();
+        result.stateFingerprint = engine.lastPublishedStateFingerprint();
         result.success = true;
         result.message = QStringLiteral("已从云端全量恢复最新数据");
     } catch (const std::exception& e) {

@@ -16,16 +16,31 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
 
     property var widgetData: ({})
+    property var liveSnapshot: ({})
     property bool loading: true
     property string loadError: ""
 
+    function activeData() {
+        return (liveSnapshot && liveSnapshot.date) ? liveSnapshot : widgetData
+    }
+
     function entry() {
-        return widgetData.ongoing || widgetData.next || null
+        var data = activeData()
+        return data.ongoing || data.next || null
+    }
+
+    function minutesText(minutes) {
+        var m = Math.max(0, Math.round(Number(minutes) || 0))
+        if (m < 60) return m + " 分钟"
+        var h = Math.floor(m / 60)
+        var rem = m % 60
+        return rem === 0 ? (h + " 小时") : (h + " 小时 " + rem + " 分钟")
     }
 
     function statusText() {
-        if (widgetData.ongoing) return "进行中 · 还剩 " + (widgetData.ongoing.remainingMinutes || 0) + " 分钟"
-        if (widgetData.next) return "下一项 · " + (widgetData.next.startsInText || "") + "后"
+        var data = activeData()
+        if (data.ongoing) return "进行中 · 还剩 " + (data.ongoing.remainingMinutes || 0) + " 分钟"
+        if (data.next) return "下一项 · " + minutesText(data.next.startsInMinutes) + "后"
         return "今日暂无安排"
     }
 
@@ -47,6 +62,11 @@ PlasmoidItem {
         var now = new Date()
         var next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0)
         return Math.max(1000, next.getTime() - now.getTime())
+    }
+
+    function msUntilNextMinute() {
+        var now = new Date()
+        return Math.max(1000, (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50)
     }
 
     function openItem(itemId) {
@@ -113,8 +133,9 @@ PlasmoidItem {
             PlasmaComponents.Label {
                 visible: !!root.entry()
                 text: {
-                    if (root.widgetData.ongoing) return (root.widgetData.ongoing.remainingMinutes || 0) + "m"
-                    if (root.widgetData.next) return (root.widgetData.next.startsInMinutes || 0) + "m"
+                    var data = root.activeData()
+                    if (data.ongoing) return (data.ongoing.remainingMinutes || 0) + "m"
+                    if (data.next) return (data.next.startsInMinutes || 0) + "m"
                     return ""
                 }
                 font.pixelSize: Kirigami.Theme.smallFont.pixelSize
@@ -147,28 +168,45 @@ PlasmoidItem {
             id: widgetCard
             anchors.fill: parent
             widgetData: root.widgetData
+            onEffectiveDataChanged: root.liveSnapshot = effectiveData
+            Component.onCompleted: root.liveSnapshot = effectiveData
             onOpenRequested: root.openApp()
             onItemRequested: function(itemId) { root.openItem(itemId) }
         }
 
-        // Only poll while the full widget is instantiated. Compact panel
-        // representations use the data fetched at load/expand time.
+        // Update countdowns/ongoing state from the bundled 14-day payload
+        // locally each wall-clock minute; no subprocess is needed.
         Timer {
-            interval: 60000
+            id: minuteClockTimer
+            interval: Math.max(1000, root.msUntilNextMinute())
+            repeat: false
+            running: true
+            onTriggered: {
+                widgetCard.clockTick += 1
+                interval = Math.max(1000, root.msUntilNextMinute())
+                restart()
+            }
+        }
+
+        // Only poll the database periodically while the full widget is
+        // instantiated (expanding the applet also refreshes immediately).
+        Timer {
+            id: dataRefreshTimer
+            interval: 300000
             repeat: true
             running: true
-            triggeredOnStart: true
             onTriggered: root.refresh()
         }
 
-        // Roll the bundled 14-day payload over at local midnight without
-        // waiting for the next `classflow --widget-data` refresh.
+        // Roll the bundled 14-day payload over at local midnight and fetch the
+        // new day's all-day/next-week data without waiting for the next poll.
         Timer {
             id: midnightRolloverTimer
             interval: Math.max(1000, root.msUntilNextMidnight())
             repeat: false
             running: true
             onTriggered: {
+                root.refresh()
                 widgetCard.clockTick += 1
                 interval = Math.max(1000, root.msUntilNextMidnight())
                 restart()

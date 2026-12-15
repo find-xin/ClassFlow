@@ -20,7 +20,8 @@ public:
         const CalendarEvent& event,
         const Semester& semester,
         const std::string& through,
-        bool includingExcluded = false) const;
+        bool includingExcluded = false,
+        const std::string& fromDate = {}) const;
 
     std::vector<TimelineItem> project(
         const CalendarEvent& event,

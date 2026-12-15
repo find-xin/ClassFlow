@@ -19,6 +19,7 @@ struct CloudSyncTaskResult {
     DatabasePayload payload;
     int localSequence = 0;
     std::map<std::string, int> peerSequences;
+    std::string stateFingerprint;
     QString message;
 };
 
@@ -36,14 +37,16 @@ CloudSyncTaskResult runCloudSyncTask(const QVariantMap& config,
                                      DatabasePayload payload,
                                      const QString& deviceId,
                                      int localSequence,
-                                     const std::map<std::string, int>& peerSequences);
+                                     const std::map<std::string, int>& peerSequences,
+                                     const std::string& lastPublishedStateFingerprint = {});
 
 /// Provider-injected overload used by tests and by the config overload above.
 CloudSyncTaskResult runCloudSyncTask(StorageProvider& provider,
                                      DatabasePayload payload,
                                      const QString& deviceId,
                                      int localSequence,
-                                     const std::map<std::string, int>& peerSequences);
+                                     const std::map<std::string, int>& peerSequences,
+                                     const std::string& lastPublishedStateFingerprint = {});
 
 CloudSyncTaskResult runCloudForcePullTask(const QVariantMap& config,
                                           DatabasePayload payload,

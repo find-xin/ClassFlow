@@ -78,6 +78,7 @@ Rectangle {
                     border.color: taskHover.containsMouse
                                  ? Theme.alpha(Theme.textPrimary, 0.10)
                                  : Theme.alpha(Theme.textPrimary, 0.06)
+                    clip: true
                     Behavior on color { ColorAnimation { duration: 90 } }
 
                     MouseArea {
@@ -92,7 +93,7 @@ Rectangle {
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
-                        spacing: 10
+                        spacing: 8
 
                         Item {
                             width: 20
@@ -113,17 +114,18 @@ Rectangle {
                         }
 
                         Column {
-                            width: parent.width - 20 - 10 - 26 - 30
+                            width: parent.width - 36 - (taskDurationPill.visible ? taskDurationPill.width : 0)
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
                             RowLayout {
-                                width: Math.min(parent.width, implicitWidth)
-                                spacing: 6
+                                width: parent.width
+                                clip: true
+                                spacing: 5
 
                                 Text {
-                                    Layout.fillWidth: false
-                                    Layout.minimumWidth: 60
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 40
                                     Layout.alignment: Qt.AlignVCenter
                                     text: modelData.title || ""
                                     font.family: Theme.fontFamily
@@ -137,7 +139,7 @@ Rectangle {
                                 Rectangle {
                                     visible: !!(modelData.courseName || "").length
                                     Layout.alignment: Qt.AlignVCenter
-                                    width: courseTag.implicitWidth + 12
+                                    width: courseTag.implicitWidth + 10
                                     height: 16
                                     radius: 8
                                     color: Theme.alpha(Theme.accent, 0.12)
@@ -154,7 +156,7 @@ Rectangle {
 
                                 Rectangle {
                                     Layout.alignment: Qt.AlignVCenter
-                                    width: priorityTag.implicitWidth + 10
+                                    width: priorityTag.implicitWidth + 8
                                     height: 16
                                     radius: 8
                                     color: Theme.alpha(Theme.priorityColor(modelData.priority), 0.12)
@@ -172,11 +174,11 @@ Rectangle {
                                 Row {
                                     visible: !!(modelData.dueDate || "").length
                                     Layout.alignment: Qt.AlignVCenter
-                                    spacing: 3
+                                    spacing: 2
 
                                     AppIcon {
                                         name: "calendar-days"
-                                        iconSize: 11
+                                        iconSize: 10
                                         color: Theme.textSecondary
                                         iconOpacity: 0.7
                                         anchors.verticalCenter: parent.verticalCenter
@@ -184,7 +186,7 @@ Rectangle {
                                     Text {
                                         text: modelData.dueDate || ""
                                         font.family: Theme.monoFamily
-                                        font.pixelSize: 11
+                                        font.pixelSize: 10
                                         color: Theme.textSecondary
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
@@ -211,15 +213,48 @@ Rectangle {
                             }
                         }
 
-                        GhostIconButton {
+                        Rectangle {
+                            id: taskDurationPill
+                            objectName: "agendaTaskDuration"
                             visible: !modelData.isCompleted
                                      && appState.settingsMap.enableStudyModule !== false
-                            iconName: "timer"
-                            iconSize: 12
-                            buttonSize: 24
-                            tip: "开始专注"
+                            readonly property int minutes: Math.max(1, Number(modelData.targetMinutes) || 25)
+                            width: durationContent.implicitWidth + 12
+                            height: 22
+                            radius: 11
                             anchors.verticalCenter: parent.verticalCenter
-                            onClicked: appState.startFocusForItem(modelData.title, modelData.id)
+                            color: durationMouse.containsMouse
+                                   ? Theme.alpha(Theme.accent, 0.14)
+                                   : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08)
+                                                     : Qt.rgba(0, 0, 0, 0.045))
+
+                            Row {
+                                id: durationContent
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                AppIcon {
+                                    name: "clock"
+                                    iconSize: 10
+                                    color: durationMouse.containsMouse ? Theme.accent : Theme.textSecondary
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    text: taskDurationPill.minutes + "m"
+                                    font.family: Theme.monoFamily
+                                    font.pixelSize: 11
+                                    color: durationMouse.containsMouse ? Theme.accent : Theme.textSecondary
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
+                            MouseArea {
+                                id: durationMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appState.startFocusForItem(modelData.title, modelData.id)
+                            }
                         }
                     }
                 }

@@ -384,6 +384,7 @@ private:
     bool keychainAvailable_ = false;
     int syncLocalSequence_ = 0;
     std::map<std::string, int> syncPeerSequences_;
+    std::string syncLastPublishedFingerprint_;
     bool syncInProgress_ = false;
     int syncGeneration_ = 0;
 
@@ -433,6 +434,7 @@ private:
     void finishCloudSyncSuccess(const DatabasePayload& syncedPayload,
                                 int localSequence,
                                 const std::map<std::string, int>& peerSequences,
+                                const std::string& stateFingerprint,
                                 const QString& message,
                                 int expectedRevision,
                                 int generation);

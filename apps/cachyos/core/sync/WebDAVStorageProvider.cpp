@@ -66,6 +66,7 @@ DavResponse performWebDavRequest(
     } readCtx{&body, 0};
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, webdavWriteCb);
@@ -351,13 +352,18 @@ std::vector<StorageObjectSummary> WebDAVStorageProvider::parseWebDAVPropfindXml(
 
     for (auto it = begin; it != end; ++it) {
         std::string block = (*it)[1].str();
-        if (block.find("collection/>") != std::string::npos ||
-            block.find("collection />") != std::string::npos ||
-            block.find("<iscollection>1") != std::string::npos) {
-            continue;
-        }
         std::string href = extractXmlTag("href", block);
         if (href.empty()) continue;
+
+        // Collection elements may use a namespace prefix, attributes or an
+        // explicit closing tag; hrefs may also end with a trailing slash.
+        static const std::regex kCollectionRe(
+            "<(?:[a-zA-Z0-9_]+:)?collection(?:\\s[^>]*)?/?>", std::regex::icase);
+        std::string decodedHref = percentDecodeHref(href);
+        if ((!decodedHref.empty() && decodedHref.back() == '/') ||
+            std::regex_search(block, kCollectionRe)) {
+            continue;
+        }
 
         std::string lenStr = extractXmlTag("getcontentlength", block);
         int64_t size = 0;
@@ -369,7 +375,7 @@ std::vector<StorageObjectSummary> WebDAVStorageProvider::parseWebDAVPropfindXml(
         std::string lmStr = extractXmlTag("getlastmodified", block);
         std::string etag = extractXmlTag("getetag", block);
 
-        std::string key = percentDecodeHref(href);
+        std::string key = decodedHref;
         auto schemeEnd = key.find("://");
         if (schemeEnd != std::string::npos) {
             auto pathPos = key.find('/', schemeEnd + 3);

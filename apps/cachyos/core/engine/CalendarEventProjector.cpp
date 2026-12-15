@@ -31,7 +31,8 @@ std::vector<std::string> CalendarEventProjector::occurrenceDates(
     const CalendarEvent& event,
     const Semester& semester,
     const std::string& through,
-    bool includingExcluded) const {
+    bool includingExcluded,
+    const std::string& fromDate) const {
     std::string start = event.startDate.has_value()
                             ? *event.startDate
                             : event.startTime.substr(0, std::min<size_t>(10, event.startTime.size()));
@@ -92,8 +93,18 @@ std::vector<std::string> CalendarEventProjector::occurrenceDates(
     bool hasCustomWeeks = event.customWeeks.has_value() && !event.customWeeks->empty();
     bool applyCustomDaysFilter = (freq == "daily" || freq == "workdays" || freq == "weekends");
 
+    // Count-limited series must count matches from the series origin, but
+    // open-ended / until-date series can skip days before the projection
+    // window because every rule uses absolute week/day comparisons.
+    std::chrono::sys_days loopStart = *firstOpt;
+    if (!isCountLimited && !fromDate.empty()) {
+        if (auto fromOpt = parseIsoDate(fromDate); fromOpt && *fromOpt > loopStart) {
+            loopStart = *fromOpt;
+        }
+    }
+
     std::vector<std::string> result;
-    for (auto d = *firstOpt; d <= effectiveLast; d = addDays(d, 1)) {
+    for (auto d = loopStart; d <= effectiveLast; d = addDays(d, 1)) {
         if (isCountLimited && static_cast<int>(result.size()) >= maxCount) {
             break;
         }
@@ -231,7 +242,10 @@ std::vector<TimelineItem> CalendarEventProjector::project(
             span = std::max(0, diff);
         }
 
-        auto occDates = occurrenceDates(event, semester, lastKey, false);
+        // Occurrences whose duration extends into this week can have started
+        // up to `span` days before its first day.
+        const std::string windowStart = formatIsoDate(addDays(*firstOpt, -span));
+        auto occDates = occurrenceDates(event, semester, lastKey, false, windowStart);
         std::string evLowerId = toLowerAscii(event.id);
         auto evExMapIt = exceptionIndex.find(evLowerId);
 

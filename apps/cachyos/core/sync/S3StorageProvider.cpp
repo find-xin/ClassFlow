@@ -81,6 +81,7 @@ HttpResponse performCurlRequest(
     } readCtx{&body, 0};
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
@@ -313,7 +314,7 @@ void S3StorageProvider::deleteObject(const std::string& path) {
 
 std::vector<StorageObjectSummary> S3StorageProvider::listObjects(const std::string& prefix) {
     std::string fullPrefix = sanitizeKey(prefix);
-    if (!prefix.empty() && prefix.back() == '/' && fullPrefix.back() != '/') {
+    if (!prefix.empty() && prefix.back() == '/' && !fullPrefix.empty() && fullPrefix.back() != '/') {
         fullPrefix.push_back('/');
     }
     std::vector<StorageObjectSummary> all;

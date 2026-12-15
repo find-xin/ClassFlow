@@ -77,7 +77,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        cache: true
+        cache: false
         source: root.hasCustomWallpaper
                 ? ("image://wallpaper/" + encodeURIComponent(settings.customBackgroundPath))
                 : ""

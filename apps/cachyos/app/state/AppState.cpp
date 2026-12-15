@@ -78,6 +78,7 @@ AppState::AppState(QObject* parent,
             notificationDateKey_ != QString::fromStdString(today)) {
             recomputeWeekCaches();
             recomputeLiveClockCaches(true);
+            recomputeAnalyticsCache();
             rebuildNotificationsIfAttached();
             emit dataChanged();
         }

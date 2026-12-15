@@ -33,11 +33,13 @@ public:
     explicit SyncEngine(std::string deviceId = "",
                         std::string deviceName = "CachyOS Desktop",
                         int initialSequence = 0,
-                        std::map<std::string, int> initialPeerSequences = {});
+                        std::map<std::string, int> initialPeerSequences = {},
+                        std::string lastPublishedStateFingerprint = {});
 
     const std::string& deviceId() const { return deviceId_; }
     const std::string& deviceName() const { return deviceName_; }
     int latestSequence() const { return localSequence_; }
+    const std::string& lastPublishedStateFingerprint() const { return lastPublishedStateFingerprint_; }
     size_t pendingCount() const { return pendingOperations_.size(); }
     const std::map<std::string, int>& peerSequenceSnapshot() const { return peerSequences_; }
     const std::vector<SyncOperation>& pendingOperations() const { return pendingOperations_; }
@@ -104,6 +106,7 @@ private:
     int localSequence_ = 0;
     std::vector<SyncOperation> pendingOperations_;
     std::map<std::string, int> peerSequences_;
+    std::string lastPublishedStateFingerprint_;
 
     void applyPeerSnapshot(
         const DeviceSnapshot& snapshot,

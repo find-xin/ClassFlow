@@ -18,6 +18,7 @@ Item {
     }
 
     property int leftInset: 24
+    property bool pageActive: true
     property string selectedSubTab: "focus"
     property bool statsLoaded: selectedSubTab === "stats"
     property int quoteIndex: 0
@@ -70,7 +71,7 @@ Item {
         onTriggered: {
             if (studyRoot.selectedSubTab !== "stats" && studyRoot.statsLoaded) {
                 studyRoot.statsLoaded = false
-                Qt.callLater(function() { ProcessMemory.trim() })
+                ProcessMemory.scheduleCleanup()
             }
         }
     }
@@ -319,7 +320,8 @@ Item {
     Timer {
         interval: 45000
         repeat: true
-        running: studyRoot.isRunning
+        running: studyRoot.isRunning && studyRoot.pageActive
+                 && studyRoot.selectedSubTab === "focus"
         onTriggered: studyRoot.quoteIndex = (studyRoot.quoteIndex + 1) % studyRoot.studyQuotes.length
     }
 }

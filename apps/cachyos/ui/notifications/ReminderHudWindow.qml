@@ -62,13 +62,14 @@ Window {
 
     function showSubtitle(plan) {
         if (!plan) return false
-        var subtitle = String(plan.subtitle || "")
-        if (!subtitle.length) return false
-        if (plan.category === "daily_briefing") return true
-        return countdownText(plan).length === 0
+        return String(plan.subtitle || "").length > 0
     }
 
     function countdownText(plan) {
+        // Read the tick counter so the QML binding re-evaluates on every
+        // timer tick; Date.now() alone is not an observable dependency.
+        var tick = hud.tick
+        if (tick < 0) return ""
         if (!plan || plan.category === "daily_briefing") return plan ? (plan.subtitle || "") : ""
         if (plan.category === "focus_complete") return ""
         var now = Date.now() / 1000
@@ -185,6 +186,7 @@ Window {
 
                                     Text {
                                         id: countdownLabel
+                                        objectName: "hudCountdownLabel"
                                         anchors.centerIn: parent
                                         text: hud.countdownText(cardDelegate.modelData)
                                         font.family: Theme.fontFamily
@@ -241,6 +243,7 @@ Window {
                                 }
 
                                 Text {
+                                    objectName: "hudSubtitle"
                                     visible: hud.showSubtitle(cardDelegate.modelData)
                                     width: parent.width
                                     text: cardDelegate.modelData.subtitle || ""

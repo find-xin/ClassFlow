@@ -95,6 +95,53 @@ TEST(M1RecurrenceTest, AllFrequenciesAndLegacyEmptyFiltersMatchSwift) {
               (std::vector<std::string>{"2026-10-19", "2026-11-02"}));
 }
 
+TEST(M1RecurrenceTest, WindowedProjectionSkipsAncientDaysButKeepsCountSemantics) {
+    auto sem = makeSemester("2020-01-06", 400);
+    classflow::CalendarEventProjector projector("Asia/Shanghai");
+
+    // Long-running recurring event starting years before the projected week.
+    classflow::CalendarEvent weekly;
+    weekly.title = "Weekly";
+    weekly.startDate = "2020-01-06";
+    weekly.startTime = "2020-01-06T09:00:00";
+    weekly.endTime = "2020-01-06T10:00:00";
+    weekly.frequency = "weekly";
+    weekly.endRepeatType = "never";
+
+    const auto dates = classflow::WeekCalculator("Asia/Shanghai").dateStringsInWeek(363, sem.startDate);
+    ASSERT_EQ(dates.front(), "2026-12-14");
+    auto projected = projector.project(weekly, sem, 363);
+    ASSERT_EQ(projected.size(), 1u);
+    EXPECT_EQ(projected[0].date, "2026-12-14");
+
+    // Multi-day series: an origin on Sunday before the week still projects
+    // its tail into Monday, even though enumeration starts near the window.
+    classflow::CalendarEvent overnight = weekly;
+    overnight.frequency = "customDays";
+    overnight.customDaysOfWeek = std::set<int>{1, 7};
+    overnight.startDate = "2020-01-05";
+    overnight.startTime = "2020-01-05T19:00:00";
+    overnight.endTime = "2020-01-06T10:00:00";
+    auto overnightItems = projector.project(overnight, sem, 363);
+    ASSERT_EQ(overnightItems.size(), 4u);
+    EXPECT_EQ(overnightItems[0].date, "2026-12-14");
+    EXPECT_EQ(overnightItems[0].startTime, "00:00");
+    EXPECT_EQ(overnightItems[0].recurrenceOriginDate, "2026-12-13");
+    EXPECT_EQ(overnightItems[1].date, "2026-12-14");
+    EXPECT_EQ(overnightItems[1].startTime, "19:00");
+    EXPECT_EQ(overnightItems[2].date, "2026-12-15");
+    EXPECT_EQ(overnightItems[2].endTime, "10:00");
+    EXPECT_EQ(overnightItems[3].date, "2026-12-20");
+    EXPECT_EQ(overnightItems[3].startTime, "19:00");
+
+    // A count-limited series that ended years ago must not reappear.
+    classflow::CalendarEvent oldCount = weekly;
+    oldCount.frequency = "daily";
+    oldCount.endRepeatType = "count";
+    oldCount.endRepeatCount = 3;
+    EXPECT_TRUE(projector.project(oldCount, sem, 363).empty());
+}
+
 TEST(M1RecurrenceTest, ExclusionsPreserveOriginDateAndDoNotExtendCount) {
     auto sem = makeSemester();
     classflow::CalendarEventProjector projector("Asia/Shanghai");

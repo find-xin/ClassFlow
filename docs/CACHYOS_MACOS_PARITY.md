@@ -304,3 +304,15 @@
 - **交付状态（build 123）**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`）已构建并安装为 **1.2.0-123**；用户服务已重启，安装后 MCP 传输校验通过。
 - **截图**：01 在 build 111 刷新（主内容滚动条隐藏）；04/06 在 build 107 更新为自动隐藏滚动条；10 在 build 123 以焦点会话重拍（完整进度条+右对齐按钮+进行中专注胶囊+全天条目/下一项卡片）；08/12 在 build 110 用当前数据重拍；20/22/23/24/25/26 为设置页最新截图（24 在 build 113 刷新，25 在 build 116 以 WebDAV 配置态刷新）；50 在 build 114 更新，22/23/25 的功能集仍与 mac 参考不同。
 - **限制**：固定材质不实时更新（性能取舍）；Plasma 小组件内部毛玻璃未做；Qt/QML 缓存仍使页面卸载后的私有内存高于启动约 18MB；KDE/KWin 的 blur-behind 对 layer-shell 的支持依赖合成器实现（本机已验证托盘伴侣）；AI/日历/云同步设置页的 mac 参考包含 CachyOS 尚未实现的功能（ChatGPT 隧道、EventKit 日历等），当前只对齐已有功能样式，不伪造缺失功能；通知页的「弹窗样式」「系统提示音」自 build 113 读取 KDE 真实状态（只读），KDE 不提供 mac 的持续显示弹窗样式；「打开系统通知设置」仅能启动桌面系统设置。
+
+### 13.12 CachyOS build 124：提醒/待办 UI、Widget 功耗、内存回收与云同步空闲写放大修复
+
+- **提醒 HUD 与日程待办**：`ReminderHudWindow` 倒计时文本改为依赖 `hud.tick`，15 秒 Timer 能真正把“15 分钟后”更新为“现在开始”；副标题不再因 countdown 徽标而隐藏，与 macOS 16/17 一致。`AgendaTaskPanel` 右侧改为 macOS 风格的「时钟 + 25m」时长胶囊（点击开始专注），任务行 `clip` + 标题 elide，避免窄窗口标签/胶囊溢出；新增离屏截图 `04b_agenda_task_duration_offscreen.png`、`16b_reminder_hud_subtitle_offscreen.png`。
+- **学习页功耗**：`StudyFocusView.pageActive` 由 MainWindow 的当前 tab、窗口可见性和最小化状态驱动，45 秒引语 Timer 只在学习页可见且停留在「专注时钟」子页时运行。
+- **内存回收**：`ProcessMemory.scheduleCleanup()` 在 0ms Timer 中处理 `QEvent::DeferredDelete` → `QQmlEngine::collectGarbage()` → `malloc_trim(0)`，不再在 Loader 对象尚未真正析构时立即 trim；关闭弹窗、非活跃页、统计面板卸载均改用该路径。GUI 测试覆盖单例调用。
+- **Widget 功耗/跨日**：同一天也按墙钟 `nowMinutes` 重算 `today/ongoing/next/completed` 并保留 allDay；`main.qml` 增加分钟对齐 Timer，数据拉取从 60 秒降为 **5 分钟**，展开时即时刷新，午夜额外 `root.refresh()`。tooltip/compact 使用 `effectiveData` 快照；qml6 离屏 656×368 / 656×320 / 648×308 / 648×648 / 560×274 无裁切，实际 Applet 几何仍为 656×368。
+- **云同步**：新增持久化 `stateFingerprint`（`cloud_sync.json`），仅在上传本地操作、首次 bootstrap 或检测到未记录的本地直接变更时发布 snapshot/manifest；空闲同步不再递增序号、重写快照或引发 peer 序号乒乓；endpoint/bucket/pathPrefix 变化会清空指纹/peer 序号并强制一次 bootstrap。新增 `IdleSyncKeepsSequenceAndSnapshotStable` 回归。
+- **递归投影**：`CalendarEventProjector::occurrenceDates` 增加窗口起始日跳过；开放重复日程不再从数年前逐日枚举，多日跨周尾段仍保留，count 限制仍从原点计数。新增长历史 weekly/customDays 与 count 回归。
+- **其它 bug**：`SystemNotificationState` 的 `Inhibited` 改为异步 DBus `Properties.Get`；S3/WebDAV 增加 `CURLOPT_NOSIGNAL`；WebDAV collection 变体与尾部 `/`、S3 空前缀 `back()`、WallpaperCache 亮度缓存、午夜统计缓存均有修复。
+- **验证**：GUI CTest **58/58**、headless **37/37**、`qmllint`、离屏启动无 QML 错误、包内 `--widget-data`/MCP 传输通过；`1.2.0-124` 已安装，plasmashell 重启后 Applet-103 仍为 656×368。为遵守“不弹测试窗口”的要求，本轮截图使用 offscreen `grabWindow`/qml6，未启动可见主程序。
+- **限制**：Widget 卡面仍不透明；FrostedMaterial 仍为打开时快照；真实第三方 WebDAV 仍为 `[UNVERIFIED]`；Qt/QML 缓存使卸载后的私有内存仍高于启动。

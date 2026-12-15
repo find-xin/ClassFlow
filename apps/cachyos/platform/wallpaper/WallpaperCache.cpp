@@ -134,6 +134,7 @@ void WallpaperCache::setActivePath(const QString& filePath) {
     if (activePath_ == filePath) return;
     activePath_ = filePath;
     ++generation_;
+    luminanceCache_.clear();
     if (filePath.isEmpty()) {
         cache_.clear();
         lruOrder_.clear();

@@ -684,11 +684,13 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         // loaders unload must be resolvable from the ClassFlow module.
         QQmlComponent memoryComponent(&engine);
         memoryComponent.setData("import QtQuick\nimport ClassFlow\n"
-                                "QtObject { Component.onCompleted: ProcessMemory.trim() }", QUrl());
+                                "QtObject { Component.onCompleted: {"
+                                " ProcessMemory.scheduleCleanup(); ProcessMemory.trim() } }", QUrl());
         ASSERT_EQ(memoryComponent.status(), QQmlComponent::Ready)
             << memoryComponent.errorString().toStdString();
         QObject* memoryObj = memoryComponent.create(engine.rootContext());
         ASSERT_NE(memoryObj, nullptr) << memoryComponent.errorString().toStdString();
+        QCoreApplication::processEvents();
         delete memoryObj;
 
         // A custom component used as a Repeater delegate must declare its
@@ -776,9 +778,12 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* studyLoader = rootObj->findChild<QObject*>(QStringLiteral("studyLoader"));
         ASSERT_NE(studyLoader, nullptr);
         EXPECT_TRUE(studyLoader->property("active").toBool());
-        EXPECT_NE(studyLoader->property("item").value<QObject*>(), nullptr);
+        QObject* studyItem = studyLoader->property("item").value<QObject*>();
+        ASSERT_NE(studyItem, nullptr);
+        EXPECT_TRUE(studyItem->property("pageActive").toBool());
         state.updateSettings({{"selectedTab", "timetable"}});
         QCoreApplication::processEvents();
+        EXPECT_FALSE(studyItem->property("pageActive").toBool());
         QMetaObject::invokeMethod(rootObj, "unloadInactivePages");
         EXPECT_FALSE(studyLoader->property("active").toBool());
         EXPECT_EQ(studyLoader->property("item").value<QObject*>(), nullptr);
@@ -1231,4 +1236,45 @@ TEST(M4FocusParityTest, DetailTextAndPreferredModeMinutesPersist) {
     ASSERT_TRUE(state.focusHasSession());
     EXPECT_NE(state.focusDetailText().indexOf(QStringLiteral("距目标还差")), -1);
     state.stopFocus(false);
+}
+
+TEST(M4ReminderHudTest, ActiveReminderShowsAndDismissesOffscreen) {
+    TempDir tmp("reminder_hud");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+    classflow::NotificationService notif(nullptr,
+        [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wp;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wp, false);
+    state.updateSettings({{"notificationSoundName", "none"}});
+    state.previewReminder();
+    ASSERT_EQ(state.activeReminders().size(), 1);
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("icon"), new classflow::TintedIconProvider());
+    engine.rootContext()->setContextProperty(QStringLiteral("appState"), &state);
+    QQmlComponent hudComponent(&engine);
+    hudComponent.setData("import QtQuick\nimport ClassFlow\nReminderHudWindow {}", QUrl());
+    ASSERT_EQ(hudComponent.status(), QQmlComponent::Ready)
+        << hudComponent.errorString().toStdString();
+    QObject* hudObj = hudComponent.create(engine.rootContext());
+    ASSERT_NE(hudObj, nullptr) << hudComponent.errorString().toStdString();
+    auto* hudWindow = qobject_cast<QWindow*>(hudObj);
+    ASSERT_NE(hudWindow, nullptr);
+    hudWindow->show();
+    {
+        QEventLoop waitLoop;
+        QTimer::singleShot(100, &waitLoop, &QEventLoop::quit);
+        waitLoop.exec();
+    }
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(hudWindow->isVisible());
+
+    ASSERT_EQ(state.activeReminders().size(), 1);
+    const QString reminderId = state.activeReminders().first().toMap()
+                                   .value("id").toString();
+    state.dismissReminder(reminderId);
+    QCoreApplication::processEvents();
+    EXPECT_FALSE(hudWindow->isVisible());
+    delete hudObj;
 }

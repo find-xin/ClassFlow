@@ -36,6 +36,14 @@ namespace {
 using detail::boolVal;
 using detail::strVal;
 
+QString remoteIdentity(const QVariantMap& config) {
+    if (strVal(config, "provider", "none") == QStringLiteral("none")) return {};
+    return strVal(config, "provider", "none")
+           + QStringLiteral("|") + strVal(config, "endpoint")
+           + QStringLiteral("|") + strVal(config, "bucket")
+           + QStringLiteral("|") + strVal(config, "pathPrefix");
+}
+
 } // namespace
 
 QString AppState::toLocalPath(const QString& localPathOrUrl) {
@@ -369,6 +377,9 @@ void AppState::loadCloudSyncConfig() {
             if (j.contains("usePathStyle") && j.at("usePathStyle").is_boolean()) cfg["usePathStyle"] = j.at("usePathStyle").get<bool>();
             if (j.contains("allowInsecureTls") && j.at("allowInsecureTls").is_boolean()) cfg["allowInsecureTls"] = j.at("allowInsecureTls").get<bool>();
             if (j.contains("localSequence") && j.at("localSequence").is_number_integer()) syncLocalSequence_ = j.at("localSequence").get<int>();
+            if (j.contains("stateFingerprint") && j.at("stateFingerprint").is_string()) {
+                syncLastPublishedFingerprint_ = j.at("stateFingerprint").get<std::string>();
+            }
             if (j.contains("peerSequences") && j.at("peerSequences").is_object()) {
                 for (auto& [k, v] : j.at("peerSequences").items()) {
                     if (v.is_number_integer()) syncPeerSequences_[k] = v.get<int>();
@@ -407,6 +418,7 @@ void AppState::saveCloudSyncMetadataLocked() const {
         {"accessKey", strVal(cachedSyncConfig_, "accessKey").toStdString()},
         {"deviceId", strVal(cachedSyncConfig_, "deviceId").toStdString()},
         {"localSequence", syncLocalSequence_},
+        {"stateFingerprint", syncLastPublishedFingerprint_},
         {"peerSequences", peerJson},
     };
     LocalDatabase::atomicWriteFile(cloudSyncConfigPath(), j.dump(2), true);
@@ -425,7 +437,16 @@ bool AppState::saveCloudSyncConfig(const QVariantMap& config, const QString& sec
     for (auto it = config.begin(); it != config.end(); ++it) {
         merged[it.key()] = it.value();
     }
+    const QString oldRemote = remoteIdentity(cachedSyncConfig_);
     cachedSyncConfig_ = merged;
+    const QString newRemote = remoteIdentity(cachedSyncConfig_);
+    if (!oldRemote.isEmpty() && oldRemote != newRemote) {
+        // A different endpoint/bucket/prefix is a fresh remote; force one
+        // bootstrap publish instead of trusting the previous remote's
+        // sequence/fingerprint/peer state.
+        syncLastPublishedFingerprint_.clear();
+        syncPeerSequences_.clear();
+    }
     saveCloudSyncMetadataLocked();
 
     const QString provider = strVal(cachedSyncConfig_, "provider", "none");
@@ -543,23 +564,25 @@ void AppState::startCloudAction(CloudAction action, int generation) {
     const QString deviceId = strVal(cachedSyncConfig_, "deviceId");
     const int localSequence = syncLocalSequence_;
     const auto peerSequences = syncPeerSequences_;
+    const std::string lastPublishedFingerprint = syncLastPublishedFingerprint_;
     const int snapshotRevision = revision_;
 
     try {
         std::thread([this, config, snapshot, deviceId, localSequence, peerSequences,
-                     snapshotRevision, generation, forcePull]() mutable {
+                     lastPublishedFingerprint, snapshotRevision, generation, forcePull]() mutable {
             try {
                 auto result = forcePull
                                   ? runCloudForcePullTask(config, std::move(snapshot),
                                                           deviceId, localSequence)
                                   : runCloudSyncTask(config, std::move(snapshot),
-                                                     deviceId, localSequence, peerSequences);
+                                                     deviceId, localSequence, peerSequences,
+                                                     lastPublishedFingerprint);
                 QMetaObject::invokeMethod(this,
                     [this, result = std::move(result), snapshotRevision, generation]() mutable {
                         if (result.success) {
                             finishCloudSyncSuccess(result.payload, result.localSequence,
-                                                   result.peerSequences, result.message,
-                                                   snapshotRevision, generation);
+                                                   result.peerSequences, result.stateFingerprint,
+                                                   result.message, snapshotRevision, generation);
                         } else {
                             finishCloudSyncFailure(result.message, generation);
                         }
@@ -622,6 +645,7 @@ void AppState::handleCloudSyncTimeout() {
 void AppState::finishCloudSyncSuccess(const DatabasePayload& syncedPayload,
                                       int localSequence,
                                       const std::map<std::string, int>& peerSequences,
+                                      const std::string& stateFingerprint,
                                       const QString& message,
                                       int expectedRevision,
                                       int generation) {
@@ -650,6 +674,7 @@ void AppState::finishCloudSyncSuccess(const DatabasePayload& syncedPayload,
     payload_ = std::move(merged);
     syncLocalSequence_ = localSequence;
     syncPeerSequences_ = peerSequences;
+    syncLastPublishedFingerprint_ = stateFingerprint;
     saveCloudSyncMetadataLocked();
     saveAndRefresh(true, true);
     syncStateKey_ = QStringLiteral("synced");

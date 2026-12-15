@@ -37,6 +37,22 @@ Window {
         var ok = true
         ok = check(card.effectiveData.date === "2026-12-14", "initial date") && ok
         ok = check(card.effectiveData.today.length === 1 && card.effectiveData.today[0].id === "mon", "initial today") && ok
+        ok = check(!!card.effectiveData.ongoing && card.effectiveData.ongoing.remainingMinutes === 69,
+                   "initial ongoing remaining") && ok
+
+        // Same calendar day: a local minute tick refreshes countdowns and
+        // transitions from the bundled day schedule without new payload data.
+        card.referenceDate = new Date(2026, 11, 14, 10, 30)
+        ok = check(!!card.effectiveData.ongoing && card.effectiveData.ongoing.id === "mon"
+                   && card.effectiveData.ongoing.remainingMinutes === 30, "same-day ongoing remaining") && ok
+        ok = check(card.effectiveData.today[0].isOngoing === true
+                   && card.effectiveData.today[0].startsInMinutes === -1, "same-day today fields") && ok
+        card.referenceDate = new Date(2026, 11, 14, 11, 30)
+        ok = check(card.effectiveData.ongoing === null, "same-day ended ongoing cleared") && ok
+        ok = check(card.effectiveData.completedCount === 1 && card.effectiveData.completed.length === 1
+                   && card.effectiveData.completed[0].id === "mon", "same-day completed count") && ok
+        ok = check(card.effectiveData.today.length === 1 && card.effectiveData.today[0].isOngoing === false,
+                   "same-day ended today item") && ok
 
         // Same week: Monday -> Tuesday promotes that day from weekSchedule.
         card.referenceDate = new Date(2026, 11, 15, 0, 1)

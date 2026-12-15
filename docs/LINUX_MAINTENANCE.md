@@ -172,13 +172,13 @@ nohup plasmashell >/tmp/plasmashell.log 2>&1 &
 classflow --widget-data
 ```
 
-`--widget-data` 同时输出当前周 `weekSchedule` 与下周 `nextWeekNumber` / `nextWeekSchedule`（共 14 天）；小部件每 60 秒轮询一次，并在本地午夜用预载数据直接跨日/跨周翻转。默认 7 日 `focusedGrid`，桌面 Applet 尺寸与时间窗会自动适配。
+`--widget-data` 同时输出当前周 `weekSchedule` 与下周 `nextWeekNumber` / `nextWeekSchedule`（共 14 天）；小部件每 **5 分钟**拉取一次 `--widget-data`；本地按墙钟分钟重算倒计时/进行中状态，午夜额外刷新一次，并用预载数据直接跨日/跨周翻转。默认 7 日 `focusedGrid`，桌面 Applet 尺寸与时间窗会自动适配。
 
 常见错误：
 
 - `Invalid property assignment: int expected`：`PlasmaComponents.Label.font.pixelSize` 必须是整数，不要写 `10.5`。
 - `Cannot assign to non-existent property "toolTipSubText"`：应直接写在 `PlasmoidItem`，不要写 `Plasmoid.toolTipSubText`。
-- 小部件不更新：先确认 `classflow --widget-data` 输出已更新（含 `nextWeekSchedule`），等待最多 60 秒；若仍不更新重启 plasmashell。
+- 小部件不更新：先确认 `classflow --widget-data` 输出已更新（含 `nextWeekSchedule`），等待最多 5 分钟；展开/点击小组件会立即刷新，若仍不更新重启 plasmashell。
 - 不要在小部件里依赖 `Qt.rect` 等 scripting API 不存在的类型。
 
 ## 7. 性能排查
@@ -195,7 +195,7 @@ echo "CPU% = $(( (u2+s2)-(u1+s1) )) / 5"
 ```
 
 - 截图、切换窗口会触发重绘，测量前先让窗口静置几秒。
-- 时间线只有 30 秒时钟、专注计时器和 15 秒小部件轮询，不应持续高 CPU。
+- 时间线只有 30 秒时钟、专注计时器；小部件数据 5 分钟拉取、本地分钟时钟只重算轻量快照，不应持续高 CPU。
 - 统计页趋势/环形图只在数据变化时重绘；如果发现持续重绘，检查 Canvas 的 `requestPaint`。
 - 大列表（课表、日程、统计）必须使用 `SlimScrollBar`，不要实例化全部隐藏行。
 - 小部件 CLI 每次只读取一次数据库，开销很小；不要改成每秒轮询。
@@ -203,7 +203,7 @@ echo "CPU% = $(( (u2+s2)-(u1+s1) )) / 5"
 
 ## 8. 清理
 
-清理旧 CachyOS 包，仅保留最近 2 个 build：
+清理旧 CachyOS 包，仅保留 build 64 与最新版（示例按需调整）：
 
 ```bash
 # 查看

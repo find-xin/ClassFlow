@@ -1,4 +1,5 @@
 #include "core/sync/SyncEngine.h"
+#include "core/utils/CryptoUtils.h"
 #include "core/utils/DateUtils.h"
 #include "core/utils/Uuid.h"
 
@@ -102,11 +103,13 @@ std::vector<SectionTime> syncStandardSections() {
 SyncEngine::SyncEngine(std::string deviceId,
                        std::string deviceName,
                        int initialSequence,
-                       std::map<std::string, int> initialPeerSequences)
+                       std::map<std::string, int> initialPeerSequences,
+                       std::string lastPublishedStateFingerprint)
     : deviceId_(deviceId.empty() ? ("dev_" + toLowerAscii(generateUuid().substr(0, 8))) : std::move(deviceId)),
       deviceName_(std::move(deviceName)),
       localSequence_(initialSequence),
-      peerSequences_(std::move(initialPeerSequences)) {}
+      peerSequences_(std::move(initialPeerSequences)),
+      lastPublishedStateFingerprint_(std::move(lastPublishedStateFingerprint)) {}
 
 std::vector<SyncTombstone> SyncEngine::garbageCollectTombstones(
     const std::vector<SyncTombstone>& tombstones,
@@ -235,11 +238,25 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         storage.writeObject(registryPath, nlohmann::json(registry).dump(2));
     }
 
+    auto stateFingerprint = [&]() {
+        nlohmann::json j;
+        j["courses"] = courses;
+        j["exceptions"] = exceptions;
+        j["semesters"] = semesters;
+        j["calendarEvents"] = calendarEvents;
+        j["pomodoroTasks"] = pomodoroTasks;
+        j["pomodoroRecords"] = pomodoroRecords;
+        j["timetableProfiles"] = timetableProfiles;
+        j["tombstones"] = tombstones;
+        return sha256Hex(j.dump());
+    };
+
     // 2. Upload pending operations
     std::string latestRevFile = "revisions/latest.json";
     size_t uploadedThisRound = 0;
+    const bool uploadedLocalOps = !pendingOperations_.empty();
     int publishedSequence = localSequence_;
-    if (!pendingOperations_.empty()) {
+    if (uploadedLocalOps) {
         // Snapshot the upload batch before touching the network/storage. Any
         // operation queued while this batch is uploading stays pending and is
         // never advertised as part of the published revision.
@@ -261,49 +278,39 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
             pendingOperations_.insert(pendingOperations_.begin(), batch.begin(), batch.end());
             throw;
         }
-    } else {
-        ++localSequence_;
-        publishedSequence = localSequence_;
     }
 
-    std::string snapshotFile = "snapshots/snapshot.json";
-    if (uploadedThisRound > 100 || (publishedSequence > 0 && publishedSequence % 100 == 0)) {
-        snapshotFile = "snapshots/snapshot_seq" + std::to_string(publishedSequence) + ".json";
+    const std::string preSyncFingerprint = stateFingerprint();
+    bool hasPublishedToStorage = !lastPublishedStateFingerprint_.empty();
+    bool needsBootstrapPublish = false;
+    if (!uploadedLocalOps && !hasPublishedToStorage) {
+        bool ownManifestExists = false;
+        try {
+            (void)storage.readObject("devices/" + deviceId_ + "/device_manifest.json");
+            ownManifestExists = true;
+        } catch (...) {
+        }
+        if (!ownManifestExists) {
+            needsBootstrapPublish = true;
+            if (localSequence_ == 0) localSequence_ = 1;
+        } else {
+            hasPublishedToStorage = true;
+        }
     }
+
+    // Direct array/tombstone mutations made without recordOperation (legacy
+    // peers and tests) still publish once; a normal idle sync does not bump
+    // the sequence or rewrite its snapshot/manifest.
+    bool hasUnqueuedLocalMutations = false;
+    if (!uploadedLocalOps && !needsBootstrapPublish && hasPublishedToStorage
+        && !lastPublishedStateFingerprint_.empty()
+        && preSyncFingerprint != lastPublishedStateFingerprint_) {
+        hasUnqueuedLocalMutations = true;
+        ++localSequence_;
+    }
+    if (!uploadedLocalOps) publishedSequence = localSequence_;
 
     tombstones = garbageCollectTombstones(tombstones);
-
-    auto publishSnapshotAndManifest = [&](const std::string& targetSnapFile) {
-        DeviceSyncManifest manifest;
-        manifest.schemaVersion = 1;
-        manifest.deviceId = deviceId_;
-        manifest.deviceName = deviceName_;
-        manifest.clientVersion = "1.2.0";
-        manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
-        manifest.latestSequence = publishedSequence;
-        manifest.latestRevisionFile = latestRevFile;
-        manifest.snapshotFile = targetSnapFile;
-        storage.writeObject("devices/" + deviceId_ + "/device_manifest.json", nlohmann::json(manifest).dump(2));
-
-        DeviceSnapshot snapshot;
-        snapshot.deviceId = deviceId_;
-        snapshot.sequence = publishedSequence;
-        snapshot.courses = courses;
-        snapshot.exceptions = exceptions;
-        snapshot.semesters = semesters;
-        snapshot.calendarEvents = calendarEvents;
-        snapshot.pomodoroTasks = pomodoroTasks;
-        snapshot.pomodoroRecords = pomodoroRecords;
-        snapshot.timetableProfiles = timetableProfiles;
-        snapshot.tombstones = tombstones;
-        std::string snapDump = nlohmann::json(snapshot).dump(2);
-        storage.writeObject("devices/" + deviceId_ + "/" + targetSnapFile, snapDump);
-        if (targetSnapFile != "snapshots/snapshot.json") {
-            storage.writeObject("devices/" + deviceId_ + "/snapshots/snapshot.json", snapDump);
-        }
-    };
-
-    publishSnapshotAndManifest(snapshotFile);
 
     // 3. Ingest peers
     for (const auto& [peerId, _] : registry.devices) {
@@ -362,13 +369,49 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         }
     }
 
-    if (summary.downloadedPeerOperationsCount > 0) {
-        ++localSequence_;
-        publishSnapshotAndManifest(snapshotFile);
+    // 4. Publish authoritative local snapshot/manifest only when needed.
+    if (uploadedLocalOps || needsBootstrapPublish || hasUnqueuedLocalMutations) {
+        std::string snapshotFile = "snapshots/snapshot.json";
+        if (uploadedThisRound > 100 || (publishedSequence > 0 && publishedSequence % 100 == 0)) {
+            snapshotFile = "snapshots/snapshot_seq" + std::to_string(publishedSequence) + ".json";
+        }
+
+        DeviceSyncManifest manifest;
+        manifest.schemaVersion = 1;
+        manifest.deviceId = deviceId_;
+        manifest.deviceName = deviceName_;
+        manifest.clientVersion = "1.2.0";
+        manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
+        manifest.latestSequence = publishedSequence;
+        manifest.latestRevisionFile = latestRevFile;
+        manifest.snapshotFile = snapshotFile;
+        storage.writeObject("devices/" + deviceId_ + "/device_manifest.json", nlohmann::json(manifest).dump(2));
+
+        DeviceSnapshot snapshot;
+        snapshot.deviceId = deviceId_;
+        snapshot.sequence = publishedSequence;
+        snapshot.courses = courses;
+        snapshot.exceptions = exceptions;
+        snapshot.semesters = semesters;
+        snapshot.calendarEvents = calendarEvents;
+        snapshot.pomodoroTasks = pomodoroTasks;
+        snapshot.pomodoroRecords = pomodoroRecords;
+        snapshot.timetableProfiles = timetableProfiles;
+        snapshot.tombstones = tombstones;
+        std::string snapDump = nlohmann::json(snapshot).dump(2);
+        storage.writeObject("devices/" + deviceId_ + "/" + snapshotFile, snapDump);
+        if (snapshotFile != "snapshots/snapshot.json") {
+            storage.writeObject("devices/" + deviceId_ + "/snapshots/snapshot.json", snapDump);
+        }
+        hasPublishedToStorage = true;
+        summary.snapshotPublished = true;
+    }
+
+    if (hasPublishedToStorage) {
+        lastPublishedStateFingerprint_ = stateFingerprint();
     }
 
     summary.activeCoursesCount = static_cast<int>(courses.size());
-    summary.snapshotPublished = true;
     return summary;
 }
 
@@ -546,6 +589,19 @@ SyncEngine::SyncSummary SyncEngine::executeForcePull(
     summary.downloadedPeerOperationsCount = static_cast<int>(courses.size());
     summary.activeCoursesCount = static_cast<int>(courses.size());
     summary.snapshotPublished = true;
+
+    {
+        nlohmann::json j;
+        j["courses"] = courses;
+        j["exceptions"] = exceptions;
+        j["semesters"] = semesters;
+        j["calendarEvents"] = calendarEvents;
+        j["pomodoroTasks"] = pomodoroTasks;
+        j["pomodoroRecords"] = pomodoroRecords;
+        j["timetableProfiles"] = timetableProfiles;
+        j["tombstones"] = tombstones;
+        lastPublishedStateFingerprint_ = sha256Hex(j.dump());
+    }
     return summary;
 }
 

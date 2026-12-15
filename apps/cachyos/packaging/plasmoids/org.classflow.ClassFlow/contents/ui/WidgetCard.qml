@@ -154,7 +154,7 @@ Item {
         return out
     }
 
-    function applyRolledDay(working, day, nowMinutes) {
+    function applyRolledDay(working, day, nowMinutes, preserveAllDay) {
         var items = recomputeDayCourses(day && day.courses, nowMinutes)
         working.today = items
         var sorted = items.slice().sort(function(a, b) {
@@ -189,26 +189,41 @@ Item {
         working.completed = completed
         working.completedCount = completed.length
         working.laterCount = later.length
-        working.allDay = []
+        if (!preserveAllDay) working.allDay = []
         return working
     }
 
     /// Port of macOS WidgetWeekLayoutEngine.recomputeLivePayload: roll a cached
     /// snapshot across midnight using the bundled 14-day window, promoting
-    /// nextWeekSchedule when crossing Sunday -> Monday.
+    /// nextWeekSchedule when crossing Sunday -> Monday. On the same calendar
+    /// day it still refreshes nowMinutes/ongoing/next/completed from the
+    /// bundled day schedule so a local minute clock can advance countdowns
+    /// without spawning `classflow --widget-data`.
     function recomputeLiveData(source, now) {
         if (!source || !source.date) return source || {}
         var dateString = localDateString(now)
-        if (String(source.date) === dateString) return source
-
         var nowMinutes = now.getHours() * 60 + now.getMinutes()
+        var weekDays = source.weekSchedule || []
+
+        if (String(source.date) === dateString) {
+            for (var i = 0; i < weekDays.length; ++i) {
+                if (String(weekDays[i].date || "") === dateString) {
+                    var sameDay = copyPlainObject(source)
+                    sameDay.nowMinutes = nowMinutes
+                    return applyRolledDay(sameDay, weekDays[i], nowMinutes, true)
+                }
+            }
+            var unchanged = copyPlainObject(source)
+            unchanged.nowMinutes = nowMinutes
+            return unchanged
+        }
+
         var working = copyPlainObject(source)
         working.nowMinutes = nowMinutes
-        var weekDays = source.weekSchedule || []
-        for (var i = 0; i < weekDays.length; ++i) {
-            if (String(weekDays[i].date || "") === dateString) {
+        for (var w = 0; w < weekDays.length; ++w) {
+            if (String(weekDays[w].date || "") === dateString) {
                 working.date = dateString
-                return applyRolledDay(working, weekDays[i], nowMinutes)
+                return applyRolledDay(working, weekDays[w], nowMinutes, false)
             }
         }
         var nextDays = source.nextWeekSchedule
@@ -220,7 +235,7 @@ Item {
                     working.nextWeekNumber = null
                     working.nextWeekSchedule = null
                     working.date = dateString
-                    return applyRolledDay(working, nextDays[j], nowMinutes)
+                    return applyRolledDay(working, nextDays[j], nowMinutes, false)
                 }
             }
         }

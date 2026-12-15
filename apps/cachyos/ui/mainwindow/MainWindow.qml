@@ -60,7 +60,7 @@ ApplicationWindow {
             studyLoaded = false
             unloaded = true
         }
-        if (unloaded) Qt.callLater(function() { ProcessMemory.trim() })
+        if (unloaded) ProcessMemory.scheduleCleanup()
     }
 
     Timer {
@@ -185,7 +185,7 @@ ApplicationWindow {
                 unloaded = true
             }
         }
-        if (unloaded) Qt.callLater(function() { ProcessMemory.trim() })
+        if (unloaded) ProcessMemory.scheduleCleanup()
     }
 
     function openCourseEditorFor(course) {
@@ -346,6 +346,8 @@ ApplicationWindow {
                 Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 sourceComponent: StudyFocusView {
                     leftInset: 40
+                    pageActive: mainWin.activeTab === "study" && mainWin.visible
+                                && mainWin.visibility !== Window.Minimized
                     onOpenAddTask: mainWin.openLazyDialog(itemDlgLoader, function(d) { d.openNewTaskStandalone() })
                 }
             }

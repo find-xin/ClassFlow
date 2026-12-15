@@ -43,10 +43,13 @@ signals:
 
 private:
     void readPlasmaNotificationConfig();
-    void readNotificationDaemonInhibited();
+    void queryNotificationDaemonAsync();
+    void updateDaemonInhibited(bool inhibited);
 
     QFileSystemWatcher* configWatcher_ = nullptr;
     bool daemonInhibited_ = false;
     bool configNotificationsMuted_ = false;
     bool configSoundsMuted_ = false;
+    bool daemonQueryInFlight_ = false;
+    bool daemonQueryPending_ = false;
 };

@@ -1,8 +1,10 @@
 #include "SystemNotificationState.h"
 
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QSettings>
@@ -71,11 +73,10 @@ void SystemNotificationState::refresh()
     const bool oldSounds = soundsMuted();
 
     readPlasmaNotificationConfig();
-    readNotificationDaemonInhibited();
-
     if (oldPopups != popupsMuted() || oldSounds != soundsMuted()) {
         emit changed();
     }
+    queryNotificationDaemonAsync();
 }
 
 void SystemNotificationState::readPlasmaNotificationConfig()
@@ -85,23 +86,53 @@ void SystemNotificationState::readPlasmaNotificationConfig()
     configSoundsMuted_ = state.soundsMuted;
 }
 
-void SystemNotificationState::readNotificationDaemonInhibited()
+void SystemNotificationState::queryNotificationDaemonAsync()
 {
-    daemonInhibited_ = false;
-
-    const QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected() || !bus.interface()) return;
-    if (!bus.interface()->isServiceRegistered(
-            QStringLiteral("org.freedesktop.Notifications"))) {
+    if (daemonQueryInFlight_) {
+        daemonQueryPending_ = true;
         return;
     }
 
-    QDBusInterface notifications(
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        updateDaemonInhibited(false);
+        return;
+    }
+
+    // Async property read: a hung notification daemon must never freeze the
+    // settings window while its "弹窗样式" row is populated.
+    QDBusMessage msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.Notifications"),
         QStringLiteral("/org/freedesktop/Notifications"),
-        QStringLiteral("org.freedesktop.Notifications"), bus);
-    if (!notifications.isValid()) return;
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    msg << QStringLiteral("org.freedesktop.Notifications")
+        << QStringLiteral("Inhibited");
 
-    const QVariant inhibited = notifications.property("Inhibited");
-    daemonInhibited_ = inhibited.isValid() && inhibited.toBool();
+    daemonQueryInFlight_ = true;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher* w) {
+        daemonQueryInFlight_ = false;
+        QDBusPendingReply<QDBusVariant> reply = *w;
+        bool inhibited = false;
+        if (!reply.isError()) {
+            inhibited = reply.value().variant().toBool();
+        }
+        w->deleteLater();
+        updateDaemonInhibited(inhibited);
+        if (daemonQueryPending_) {
+            daemonQueryPending_ = false;
+            queryNotificationDaemonAsync();
+        }
+    });
+}
+
+void SystemNotificationState::updateDaemonInhibited(bool inhibited)
+{
+    const bool oldPopups = popupsMuted();
+    daemonInhibited_ = inhibited;
+    if (oldPopups != popupsMuted()) {
+        emit changed();
+    }
 }
