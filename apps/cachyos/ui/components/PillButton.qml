@@ -16,6 +16,8 @@ Item {
     property string colorOverride: ""
     property color tintColor: Theme.accent
     property color fillColor: "transparent"
+    property color borderColor: "transparent"
+    property int borderWidth: -1
     property int cornerRadius: -1
     property int minimumHeight: 28
 
@@ -54,10 +56,14 @@ Item {
                    ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.90))
                    : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.58))
         }
-        border.width: (root.isPlain || root.isCoral || root.isPrimary || root.isDark || root.fillColor.a > 0) ? 0 : 1
-        border.color: root.isTinted
-                      ? Theme.alpha(root.tintColor, 0.22)
-                      : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.58))
+        border.width: root.borderWidth >= 0
+                      ? root.borderWidth
+                      : ((root.isPlain || root.isCoral || root.isPrimary || root.isDark || root.fillColor.a > 0) ? 0 : 1)
+        border.color: root.borderColor.a > 0
+                      ? root.borderColor
+                      : (root.isTinted
+                         ? Theme.alpha(root.tintColor, 0.22)
+                         : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.58)))
 
         Rectangle {
             anchors.fill: parent

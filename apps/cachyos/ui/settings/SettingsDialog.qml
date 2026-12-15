@@ -171,15 +171,15 @@ Window {
                     color: Theme.windowBg
                 }
                 contentWidth: availableWidth
-                contentHeight: contentColumn.implicitHeight + 44
+                contentHeight: contentColumn.implicitHeight + 32
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
                     implicitWidth: contentScroll.availableWidth
-                    implicitHeight: contentColumn.implicitHeight + 44
+                    implicitHeight: contentColumn.implicitHeight + 32
                     width: contentScroll.availableWidth
-                    height: contentColumn.implicitHeight + 44
+                    height: contentColumn.implicitHeight + 32
 
                     Column {
                         id: contentColumn
@@ -221,7 +221,7 @@ Window {
                                         rowHeight: 46
 
                                         SegmentedControl {
-                                            options: ["跟随系统", "浅色模式", "深色模式"]
+                                            options: ["跟随系统", "浅色", "深色"]
                                             currentIndex: settings.themeMode === "dark" ? 2
                                                           : (settings.themeMode === "light" ? 1 : 0)
                                             segmentWidth: 66
@@ -242,8 +242,7 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "菜单栏常驻图标"
-                                        subtitle: "通过 StatusNotifierItem 在一日内快速查看进行中与下一项"
-                                        rowHeight: 52
+                                        rowHeight: 46
                                         ToggleSwitch {
                                             checked: !!settings.enableMenuBarExtra
                                             onToggled: appState.updateSettings({ enableMenuBarExtra: checked })
@@ -394,9 +393,14 @@ Window {
                                     PillButton {
                                         text: "清空历史"
                                         variant: "material"
-                                        fontSize: 11
-                                        horizontalPadding: 11
-                                        verticalPadding: 4
+                                        fontSize: 12
+                                        horizontalPadding: 12
+                                        verticalPadding: 5
+                                        fillColor: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08)
+                                                                  : Qt.rgba(1, 1, 1, 0.92)
+                                        borderWidth: 1
+                                        borderColor: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.14)
+                                                                    : Qt.rgba(0, 0, 0, 0.10)
                                         enabled: dlg.recordCount > 0
                                         onClicked: appState.clearPomodoroRecords()
                                     }
