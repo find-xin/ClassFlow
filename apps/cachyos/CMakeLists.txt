@@ -185,6 +185,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/notifications/TrayCompanionPopup.qml
             ui/notifications/CompanionFocusBanner.qml
             ui/notifications/CompanionNextCard.qml
+            ui/notifications/CompanionTimelineRow.qml
             ui/notifications/ReminderHudWindow.qml
             ui/notifications/FocusPillWindow.qml
             ui/coursedetail/CourseEditDialog.qml

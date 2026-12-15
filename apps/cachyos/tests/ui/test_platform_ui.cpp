@@ -520,6 +520,24 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
 
+        // Timeline row delegates must resolve and accept the companion row model.
+        QQmlComponent timelineRowComponent(&engine);
+        timelineRowComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 300; height: 80; visible: true\n"
+            "  CompanionTimelineRow { objectName: 'timelineRow'; modelData: ({\n"
+            "    title: '测试课程', subtitleText: '第 1-2 节', color: '#56A3A6',\n"
+            "    timeRangeText: '08:00-09:00' })\n"
+            "  }\n"
+            "}", QUrl());
+        ASSERT_EQ(timelineRowComponent.status(), QQmlComponent::Ready)
+            << timelineRowComponent.errorString().toStdString();
+        QObject* rowWindow = timelineRowComponent.create(engine.rootContext());
+        ASSERT_NE(rowWindow, nullptr) << timelineRowComponent.errorString().toStdString();
+        EXPECT_NE(rowWindow->findChild<QObject*>(QStringLiteral("timelineRow")), nullptr);
+        if (auto* rowWin = qobject_cast<QWindow*>(rowWindow)) rowWin->close();
+        delete rowWindow;
+
         // Extracted companion subview must resolve as its own QML module and
         // accept the context AppState it reads.
         QQmlComponent bannerComponent(&engine);
