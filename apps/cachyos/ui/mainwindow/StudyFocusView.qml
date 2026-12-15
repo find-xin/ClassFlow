@@ -194,7 +194,7 @@ Item {
             contentWidth: availableWidth
             contentHeight: studyContent.height
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical: SlimScrollBar {}
+            ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
             Item {
                 id: studyContent

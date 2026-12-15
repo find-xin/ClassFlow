@@ -252,7 +252,7 @@ Item {
             contentWidth: availableWidth
             contentHeight: agendaColumn.implicitHeight + 96
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical: SlimScrollBar {}
+            ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
             Column {
                 id: agendaColumn

@@ -393,7 +393,7 @@ Window {
                     contentWidth: availableWidth
                     contentHeight: completedColumn.implicitHeight
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ScrollBar.vertical: SlimScrollBar {}
+                    ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
                     Column {
                         id: completedColumn
@@ -727,7 +727,7 @@ Window {
                     contentWidth: availableWidth
                     contentHeight: laterColumn.implicitHeight
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ScrollBar.vertical: SlimScrollBar {}
+                    ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
                     Column {
                         id: laterColumn

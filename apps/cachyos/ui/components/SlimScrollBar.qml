@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import ClassFlow
 
-/// Slim, always-discoverable scrollbar for long settings and content sheets.
+/// Slim scrollbar for long settings and content sheets. Set autoHide for
+/// macOS-style overlay behavior (visible only on hover/scroll).
 ScrollBar {
     id: root
 

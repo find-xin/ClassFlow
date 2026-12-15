@@ -448,7 +448,7 @@ Item {
             contentWidth: availableWidth
             contentHeight: gridCanvas.height
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ScrollBar.vertical: SlimScrollBar {}
+            ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
             Item {
                 id: gridCanvas
