@@ -424,6 +424,12 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
                                               Q_ARG(QVariant, QVariant(QStringLiteral("sync")))));
         EXPECT_TRUE(settingsWindow->isVisible());
+        // Exercise the About tab too: it owns the app icon and clipboard
+        // button resources, and a broken Loader must not fail silently.
+        EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
+                                              Q_ARG(QVariant, QVariant(QStringLiteral("about")))));
+        QCoreApplication::processEvents();
+        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("aboutContent")), nullptr);
         settingsWindow->setVisible(false);
         delete settingsObj;
 

@@ -199,6 +199,7 @@ if(CLASSFLOW_BUILD_GUI)
 
     set(CLASSFLOW_ICON_FILES
         ui/icons/plus.svg
+        ui/icons/clipboard.svg
         ui/icons/minus.svg
         ui/icons/download.svg
         ui/icons/share.svg

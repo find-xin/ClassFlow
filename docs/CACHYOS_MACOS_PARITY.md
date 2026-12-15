@@ -259,13 +259,13 @@
 - **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint`；隔离实例用 KWin ScreenShot2 抓取 01/04/06/20 并刷新 showcase，安装 `1.2.0-90`，重启主程序用户服务与 plasmashell，Applet-103 仍为 656×320。验证时会话被锁定，08 统计页与 12 popover 未重新截图（保留 build 89 图片），待解锁后补截。
 - **交付包**：`dist/classflow-1.2.0-90-x86_64.pkg.tar.zst`（SHA-256 `9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72`），已本机安装，未发布。
 
-### 13.11 CachyOS build 91–100：毛玻璃材质、统计图 QML 化、内存/功耗与隐藏 bug 修复
+### 13.11 CachyOS build 91–101：毛玻璃材质、统计图 QML 化、内存/功耗与隐藏 bug 修复
 
 - **应用内毛玻璃**：`FrostedMaterial.qml` 采样 `contentHost` 背景 → `ShaderEffectSource` → `MultiEffect`（blur + saturation + 圆角 mask）→ tint；标签栏、课程 popover、周 popup、快速操作 popup、MenuPopup 使用。固定材质只在打开/切 tab 时快照（`liveBackdrop:false` + 60/180ms 刷新），避免常驻背景采样导致 GPU/耗电升高。
 - **独立窗口毛玻璃**：`WindowEffects` QML 单例封装 KF6 `KWindowEffects::enableBlurBehind`/`enableBackgroundContrast`；托盘伴侣、提醒 HUD、专注胶囊在 `Component.onCompleted`/visible 时启用。伴侣/HUD/胶囊表面透明度下调到 0.84–0.90；临时降到 0.35 做过全屏对照截图，确认 KWin 模糊了窗口后的 Konsole/桌面，再恢复。
 - **统计图**：`StudyTrendChart.qml`（柱状 + `Shape` 折线 + 数值 + 图例）与 `StudySubjectDonut.qml`（`Shape` 描边环 + macOS 调色 + top5 图例）替换 Canvas；解决懒加载/启动路径 Canvas 空白，减少 Canvas FBO；`StudyStatsPanel` 只留数据聚合/布局。
 - **内存/功耗**：`MainWindow` 每 60s 检查已关闭的懒加载 Window Loader 并置 `active=false`；`PillButton` 去掉颜色动画；实测空闲 10s CPU **0.0%**，新进程 RSS 约 298MB（build 90 292MB，含毛玻璃标签栏约 +6MB），设置窗口打开 +约 21MB（等待新 Timer 回收验证）。
-- **验证**：GUI 52/52、headless 34/34；新增 `StudyStatsPanel` offscreen 实例化测试；`qmllint`；最新包 `1.2.0-100` 已构建（安装暂被用户 `pacman -Syu` 锁阻塞；已安装 93），Applet-103 仍为 656×320。
+- **验证**：GUI 52/52、headless 34/34；新增 `StudyStatsPanel` offscreen 实例化测试、build 101 About 页加载断言；`qmllint`；最新包 `1.2.0-101` 已构建（安装暂被用户 `pacman -Syu` 锁阻塞；已安装 93），Applet-103 仍为 656×320。
 - **build 92**：修正 `StudySubjectDonut` 的 `palette` 属性覆盖 QQuickItem 内置 `palette` 的 QML 告警，重命名为 `chartPalette`；无视觉变化。
 - **build 93**：修正 `FrostedMaterial` 的绘制层级——tint 必须在 `MultiEffect` 之后叠加，否则会被模糊层完全覆盖，导致 popover/标签栏偏透明；修正后重拍 01/04/06/12。
 - **build 94 隐藏 bug**：KF6 Wayland 把 BlurBehind 报告为不可用，但 `enableBlurBehind` 在 KWin 上实际有效；若不修，新的可用性 fallback 会让伴侣/HUD/胶囊恢复不透明。现对 KDE Wayland 假定可用（runtime 日志确认），其他合成器才回退不透明；offscreen/minimal 不调用 KWindowEffects。补 `icon` image provider 到 GUI 测试引擎；为标签栏刷新 Timer 增加初始化时序保护；磨砂层之上补画 GlassPanel/标签栏边框；趋势折线在 <2 点时隐藏。
@@ -277,6 +277,8 @@
 - **build 98 QML 结构**：新增 `StudyFocusClock.qml`，将目标、时长预设、引语、会话操作整卡拆出；`StudyFocusView` 600→323 行；学习页 GUI 加载测试覆盖。
 - **build 99 设置页**：主题选项改为「跟随系统/浅色/深色」；移除菜单栏图标副标题；`PillButton` 增加边框覆盖，清空历史改为带描边白胶囊；设置内容高度收紧到 `contentColumn + 32` 消除滚动条；排查确认 60s 卸载 Timer 不会清掉可见设置窗口。
 - **build 100 通知设置页**：对齐 mac 24（系统权限/通知授权/已允许）；移除提醒行副标题；设置窗口 `SlimScrollBar.autoHide` 让滚动条仅在悬停/滚动时显示。mac 专有的「弹窗样式/系统提示音/打开系统通知设置」未伪造，保留真实 D-Bus 可用性状态。
-- **交付状态（build 100）**：`dist/classflow-1.2.0-100-x86_64.pkg.tar.zst`（SHA-256 `002b58c5f4163256f12232380cb843f6ea18bfeba3c8bb7fe9645434595c8497`）已构建；用户正在执行 `sudo pacman -Syu` 持有 pacman db 锁，因此尚未安装，已安装版本仍为 1.2.0-93。
-- **截图**：01/04/06/12 刷新磨砂材质，08 刷新新 QML 图表；10/50 暂保留旧图。
-- **限制**：固定材质不实时更新（性能取舍）；Plasma 小组件内部毛玻璃未做；关闭弹窗内存回落的端到端测量待补；KDE/KWin 的 blur-behind 对 layer-shell 的支持依赖合成器实现（本机已验证托盘伴侣）。
+- **build 101 关于页**：按 mac 26 对齐实际应用图标、版本胶囊、平台说明、四行信息卡（运行平台/核心引擎/数据模式/开源协议）、GitHub 主页/复制版本按钮和版权；新增 `clipboard.svg` 图标。26 设置页已重拍，GUI 测试打开 About 页断言内容加载。
+- **build 100 页面卸载实测**：隔离实例 `--open-tab` 依次加载 timetable→schedule→study→timetable，5 分钟非活跃卸载后 RSS 373,680→303,404 kB（−70,276），PSS 273,273→237,490 kB（−35,783）；`Private_Dirty` 171,740→171,704 kB 基本未回落，堆内存归还与关闭弹窗 RSS 仍待进一步采样/优化。
+- **交付状态（build 101）**：`dist/classflow-1.2.0-101-x86_64.pkg.tar.zst`（SHA-256 `4aa200e40b8b1faa1c8a7a99c28b211de420764fb3fa0e4b858e703446d1234a`）已构建；用户正在执行 `sudo pacman -Syu` 持有 pacman db 锁，因此尚未安装，已安装版本仍为 1.2.0-93。
+- **截图**：01/04/06/12 刷新磨砂材质，08 刷新新 QML 图表，20/24/26 为设置页最新截图；10/50 暂保留旧图，22/23/25 仍为旧窗口尺寸且功能集与 mac 参考不同。
+- **限制**：固定材质不实时更新（性能取舍）；Plasma 小组件内部毛玻璃未做；关闭弹窗 RSS 回落与 glibc 堆归还待优化；KDE/KWin 的 blur-behind 对 layer-shell 的支持依赖合成器实现（本机已验证托盘伴侣）；AI/日历/云同步设置页的 mac 参考包含 CachyOS 尚未实现的功能（ChatGPT 隧道、EventKit 日历等），当前只对齐已有功能样式，不伪造缺失功能。
