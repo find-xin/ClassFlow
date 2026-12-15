@@ -476,6 +476,21 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
                                               Q_ARG(QVariant, QVariant(QStringLiteral("sync")))));
         EXPECT_TRUE(settingsWindow->isVisible());
+        QCoreApplication::processEvents();
+        QObject* syncTab = settingsObj->findChild<QObject*>(QStringLiteral("syncContent"));
+        ASSERT_NE(syncTab, nullptr);
+        syncTab->setProperty("syncProvider", "webdav");
+        QCoreApplication::processEvents();
+        QObject* webdavHeading = syncTab->findChild<QObject*>(QStringLiteral("webdavConfigHeading"));
+        QObject* pathStyleRow = syncTab->findChild<QObject*>(QStringLiteral("pathStyleEndpointRow"));
+        ASSERT_NE(webdavHeading, nullptr);
+        ASSERT_NE(pathStyleRow, nullptr);
+        EXPECT_TRUE(webdavHeading->property("visible").toBool());
+        EXPECT_FALSE(pathStyleRow->property("visible").toBool());
+        syncTab->setProperty("syncProvider", "s3");
+        QCoreApplication::processEvents();
+        EXPECT_FALSE(webdavHeading->property("visible").toBool());
+        EXPECT_TRUE(pathStyleRow->property("visible").toBool());
         // Exercise every lazy settings tab: they are separate QML modules, so
         // a broken Loader, property binding, or missing import must fail here.
         const char* settingsTabs[] = {"ai", "calendar", "notifications", "about"};

@@ -5,6 +5,7 @@ import ClassFlow
 /// Cloud sync settings tab, lazy-loaded when opening the Sync category.
 Column {
     id: syncTab
+    objectName: "syncContent"
 
     property var settings: appState.settingsMap
     property string syncProvider: "none"
@@ -76,6 +77,18 @@ Column {
     }
 
     Text {
+        visible: syncTab.syncProvider === "webdav"
+        objectName: "webdavConfigHeading"
+        text: "WebDAV 服务器配置"
+        font.family: Theme.fontFamily
+        font.pixelSize: 14
+        font.weight: Font.DemiBold
+        color: Theme.textPrimary
+        leftPadding: 2
+        topPadding: 4
+    }
+
+    Text {
         visible: syncTab.syncProvider === "s3"
         text: "S3 对象存储配置"
         font.family: Theme.fontFamily
@@ -101,11 +114,12 @@ Column {
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
-                title: syncTab.syncProvider === "webdav" ? "WebDAV 服务地址" : "Endpoint 服务地址"
+                title: syncTab.syncProvider === "webdav" ? "服务器地址 (Server URL)" : "Endpoint 服务地址"
                 ValueField {
-                    width: 300
+                    width: 220
                     text: syncTab.syncEndpoint
-                    placeholderText: "https://..."
+                    placeholderText: syncTab.syncProvider === "webdav"
+                                     ? "https://example.com/dav/" : "https://..."
                     onTextEdited: function(value) { syncTab.syncEndpoint = value }
                 }
             }
@@ -152,9 +166,9 @@ Column {
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
-                title: "存储路径前缀"
+                title: syncTab.syncProvider === "webdav" ? "同步目录 (Path)" : "存储路径前缀"
                 ValueField {
-                    width: 260
+                    width: 220
                     text: syncTab.syncPathPrefix
                     onTextEdited: function(value) { syncTab.syncPathPrefix = value }
                 }
@@ -166,9 +180,9 @@ Column {
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
-                title: syncTab.syncProvider === "webdav" ? "用户名" : "Access Key (AK)"
+                title: syncTab.syncProvider === "webdav" ? "账号 / 邮箱 (Username)" : "Access Key (AK)"
                 ValueField {
-                    width: 300
+                    width: 220
                     text: syncTab.syncProvider === "webdav" ? syncTab.syncUsername : syncTab.syncAccessKey
                     onTextEdited: function(value) {
                         if (syncTab.syncProvider === "webdav") syncTab.syncUsername = value
@@ -183,12 +197,12 @@ Column {
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
-                title: syncTab.syncProvider === "webdav" ? "应用密码 (存入钥匙串)" : "Secret Key (SK)"
+                title: syncTab.syncProvider === "webdav" ? "应用授权密码 (App Password)" : "Secret Key (SK)"
                 subtitle: appState.keychainAvailable
-                          ? "已通过 org.freedesktop.secrets 加密保存；留空保留原密钥"
+                          ? "已存入系统钥匙串；留空保留原密钥"
                           : "系统钥匙串不可用"
                 ValueField {
-                    width: 300
+                    width: 220
                     password: true
                     text: syncTab.syncSecretInput
                     placeholderText: appState.keychainAvailable ? "留空保留原密钥" : "输入凭据..."
@@ -196,9 +210,14 @@ Column {
                 }
             }
 
-            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+            Rectangle {
+                visible: syncTab.syncProvider === "s3"
+                x: 18; width: parent.width - 18; height: 1; color: Theme.separator
+            }
 
             Item {
+                objectName: "pathStyleEndpointRow"
+                visible: syncTab.syncProvider === "s3"
                 width: parent.width
                 height: 48
 
