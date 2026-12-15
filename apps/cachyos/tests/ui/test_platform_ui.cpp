@@ -521,6 +521,26 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
 
+        // The ongoing-class card is another self-contained companion subview.
+        QQmlComponent ongoingComponent(&engine);
+        ongoingComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 320; height: 180; visible: true\n"
+            "  CompanionOngoingCard { objectName: 'ongoingCard'; width: 300\n"
+            "    entry: ({ title: '进行中课程', subtitleText: '第 3-4 节 · A415',\n"
+            "               timeRangeText: '10:00-11:30', remainingMinutes: 62, progress: 0.4,\n"
+            "               color: '#56A3A6' })\n"
+            "  }\n"
+            "}", QUrl());
+        ASSERT_EQ(ongoingComponent.status(), QQmlComponent::Ready)
+            << ongoingComponent.errorString().toStdString();
+        QObject* ongoingWindow = ongoingComponent.create(engine.rootContext());
+        ASSERT_NE(ongoingWindow, nullptr) << ongoingComponent.errorString().toStdString();
+        EXPECT_NE(ongoingWindow->findChild<QObject*>(QStringLiteral("ongoingCard")), nullptr);
+        EXPECT_NE(ongoingWindow->findChild<QObject*>(QStringLiteral("ongoingFocusPill")), nullptr);
+        if (auto* ongoingWin = qobject_cast<QWindow*>(ongoingWindow)) ongoingWin->close();
+        delete ongoingWindow;
+
         // The companion footer is a reusable module with its own action signals.
         QQmlComponent footerComponent(&engine);
         footerComponent.setData(
