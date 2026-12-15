@@ -169,6 +169,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/mainwindow/StudyStatsPanel.qml
             ui/mainwindow/StudyRecentRecordsCard.qml
             ui/mainwindow/StudyTaskListCard.qml
+            ui/mainwindow/StudyFocusClock.qml
             ui/mainwindow/FocusRing.qml
             ui/mainwindow/FocusModeSelector.qml
             ui/mainwindow/StudyMetricCards.qml
