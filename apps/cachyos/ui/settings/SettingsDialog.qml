@@ -173,7 +173,7 @@ Window {
                 contentWidth: availableWidth
                 contentHeight: contentColumn.implicitHeight + 32
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ScrollBar.vertical: SlimScrollBar {}
+                ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
                 Item {
                     implicitWidth: contentScroll.availableWidth
@@ -490,7 +490,7 @@ Window {
                                             anchors.fill: parent
                                             anchors.margins: 8
                                             clip: true
-                                            ScrollBar.vertical: SlimScrollBar {}
+                                            ScrollBar.vertical: SlimScrollBar { autoHide: true }
                                             TextArea {
                                                 readOnly: true
                                                 text: appState.generateAntigravityMcpJson()
@@ -547,7 +547,7 @@ Window {
                                     anchors.fill: parent
                                     anchors.margins: 12
                                     clip: true
-                                    ScrollBar.vertical: SlimScrollBar {}
+                                    ScrollBar.vertical: SlimScrollBar { autoHide: true }
                                     TextArea {
                                         readOnly: true
                                         text: appState.generateWaybarConfigSnippet()
@@ -723,7 +723,7 @@ Window {
                                 spacing: 10
 
                             Text {
-                                text: "系统通知权限"
+                                text: "系统权限"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
@@ -741,7 +741,7 @@ Window {
                                     anchors.fill: parent
                                     leftPadding: 18
                                     rightPadding: 18
-                                    title: "通知状态"
+                                    title: "通知授权"
                                     Row {
                                         spacing: 6
                                         AppIcon {
@@ -751,7 +751,7 @@ Window {
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                         Text {
-                                            text: dlg.notifAvailable ? "已允许发送通知" : "D-Bus 通知服务不可用"
+                                            text: dlg.notifAvailable ? "已允许" : "D-Bus 通知服务不可用"
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
@@ -787,7 +787,6 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "桌面悬浮提醒卡片"
-                                        subtitle: "通知触发时在屏幕右上角显示可操作提醒卡"
                                         ToggleSwitch {
                                             checked: !!settings.enableFloatingReminderHUD
                                             onToggled: appState.updateSettings({ enableFloatingReminderHUD: checked })
@@ -801,7 +800,6 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "高优先级时效性通知"
-                                        subtitle: "使用 urgency=2 提示桌面环境优先展示"
                                         ToggleSwitch {
                                             checked: !!settings.enableTimeSensitiveAlerts
                                             onToggled: appState.updateSettings({ enableTimeSensitiveAlerts: checked })
@@ -815,7 +813,6 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "菜单栏实时倒计时"
-                                        subtitle: "在托盘标题中显示下一项/专注剩余时间"
                                         ToggleSwitch {
                                             checked: settings.showMenuBarCountdown !== false
                                             onToggled: appState.updateSettings({ showMenuBarCountdown: checked })
@@ -829,7 +826,6 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "专注时显示桌面悬浮胶囊"
-                                        subtitle: "切页或最小化主窗口后仍显示剩余时间"
                                         ToggleSwitch {
                                             checked: !!settings.enableFloatingFocusPill
                                             onToggled: appState.updateSettings({ enableFloatingFocusPill: checked })
@@ -843,7 +839,6 @@ Window {
                                         leftPadding: 18
                                         rightPadding: 18
                                         title: "提示音"
-                                        subtitle: "系统无对应音效时使用 freedesktop 近似音"
                                         Row {
                                             spacing: 6
                                             SelectField {

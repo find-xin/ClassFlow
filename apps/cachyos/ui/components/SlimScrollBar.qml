@@ -7,6 +7,7 @@ ScrollBar {
     id: root
 
     policy: ScrollBar.AsNeeded
+    property bool autoHide: false
     width: 12
     padding: 3
     minimumSize: 0.08
@@ -23,7 +24,10 @@ ScrollBar {
         implicitHeight: 6
         radius: 3
         color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.38)
-        opacity: root.pressed ? 1.0 : (root.active ? 0.95 : 0.80)
+        opacity: root.pressed ? 1.0
+                 : (root.active ? 0.95
+                    : (root.autoHide && !root.hovered ? 0.0 : 0.80))
+        Behavior on opacity { NumberAnimation { duration: 140 } }
     }
 
     background: Rectangle {
