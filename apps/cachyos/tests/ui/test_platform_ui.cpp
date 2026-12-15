@@ -424,12 +424,18 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
                                               Q_ARG(QVariant, QVariant(QStringLiteral("sync")))));
         EXPECT_TRUE(settingsWindow->isVisible());
-        // Exercise the About tab too: it owns the app icon and clipboard
-        // button resources, and a broken Loader must not fail silently.
-        EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
-                                              Q_ARG(QVariant, QVariant(QStringLiteral("about")))));
-        QCoreApplication::processEvents();
-        EXPECT_NE(settingsObj->findChild<QObject*>(QStringLiteral("aboutContent")), nullptr);
+        // Exercise every lazy settings tab: they are separate QML modules, so
+        // a broken Loader, property binding, or missing import must fail here.
+        const char* settingsTabs[] = {"ai", "calendar", "notifications", "about"};
+        for (const char* category : settingsTabs) {
+            const QString categoryName = QString::fromLatin1(category);
+            EXPECT_TRUE(QMetaObject::invokeMethod(settingsObj, "openCategory",
+                                                  Q_ARG(QVariant, QVariant(categoryName))));
+            QCoreApplication::processEvents();
+            const QString rootName = categoryName + QStringLiteral("Content");
+            EXPECT_NE(settingsObj->findChild<QObject*>(rootName), nullptr)
+                << "settings tab failed to load: " << category;
+        }
         settingsWindow->setVisible(false);
         delete settingsObj;
 
