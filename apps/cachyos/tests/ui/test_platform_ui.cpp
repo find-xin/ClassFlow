@@ -443,6 +443,17 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
 
+        // The QML singleton used to return freed glibc arena pages after page
+        // loaders unload must be resolvable from the ClassFlow module.
+        QQmlComponent memoryComponent(&engine);
+        memoryComponent.setData("import QtQuick\nimport ClassFlow\n"
+                                "QtObject { Component.onCompleted: ProcessMemory.trim() }", QUrl());
+        ASSERT_EQ(memoryComponent.status(), QQmlComponent::Ready)
+            << memoryComponent.errorString().toStdString();
+        QObject* memoryObj = memoryComponent.create(engine.rootContext());
+        ASSERT_NE(memoryObj, nullptr) << memoryComponent.errorString().toStdString();
+        delete memoryObj;
+
         // A custom component used as a Repeater delegate must declare its
         // modelData as a required property, otherwise the context-injected
         // modelData is shadowed by the component's own property and the row

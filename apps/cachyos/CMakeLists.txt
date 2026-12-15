@@ -130,6 +130,8 @@ if(CLASSFLOW_BUILD_GUI)
         SOURCES
             platform/integrations/WindowEffects.h
             platform/integrations/WindowEffects.cpp
+            platform/integrations/ProcessMemory.h
+            platform/integrations/ProcessMemory.cpp
         QML_FILES
             ui/Theme.qml
             ui/mainwindow/MainWindow.qml

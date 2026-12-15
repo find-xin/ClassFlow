@@ -68,8 +68,10 @@ Item {
         interval: 120000
         repeat: false
         onTriggered: {
-            if (studyRoot.selectedSubTab !== "stats")
+            if (studyRoot.selectedSubTab !== "stats" && studyRoot.statsLoaded) {
                 studyRoot.statsLoaded = false
+                Qt.callLater(function() { ProcessMemory.trim() })
+            }
         }
     }
 

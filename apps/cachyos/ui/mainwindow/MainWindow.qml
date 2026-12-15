@@ -51,8 +51,16 @@ ApplicationWindow {
     // alive forever. Keep switching cheap for five minutes, then let the
     // inactive page loaders drop their items.
     function unloadInactivePages() {
-        if (activeTab !== "schedule") agendaLoaded = false
-        if (activeTab !== "study") studyLoaded = false
+        let unloaded = false
+        if (activeTab !== "schedule" && agendaLoaded) {
+            agendaLoaded = false
+            unloaded = true
+        }
+        if (activeTab !== "study" && studyLoaded) {
+            studyLoaded = false
+            unloaded = true
+        }
+        if (unloaded) Qt.callLater(function() { ProcessMemory.trim() })
     }
 
     Timer {
@@ -165,11 +173,15 @@ ApplicationWindow {
             profilesDlgLoader, semesterCreateDlgLoader, semesterSectionsDlgLoader,
             semesterDlgLoader, importPreviewDlgLoader, widgetDlgLoader
         ]
+        let unloaded = false
         for (let i = 0; i < loaders.length; ++i) {
             const loader = loaders[i]
-            if (loader && loader.active && loader.item && loader.item.visible === false)
+            if (loader && loader.active && loader.item && loader.item.visible === false) {
                 loader.active = false
+                unloaded = true
+            }
         }
+        if (unloaded) Qt.callLater(function() { ProcessMemory.trim() })
     }
 
     Timer {
