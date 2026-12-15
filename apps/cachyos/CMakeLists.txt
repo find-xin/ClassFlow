@@ -162,12 +162,15 @@ if(CLASSFLOW_BUILD_GUI)
             ui/mainwindow/CourseCard.qml
             ui/coursedetail/CoursePopover.qml
             ui/mainwindow/TodayAgendaView.qml
+            ui/mainwindow/AgendaClassRow.qml
             ui/mainwindow/AgendaTaskPanel.qml
             ui/mainwindow/AgendaHeroCard.qml
             ui/mainwindow/StudyFocusView.qml
             ui/mainwindow/StudyStatsPanel.qml
             ui/mainwindow/StudyRecentRecordsCard.qml
             ui/mainwindow/StudyTaskListCard.qml
+            ui/mainwindow/FocusRing.qml
+            ui/mainwindow/FocusModeSelector.qml
             ui/mainwindow/StudyMetricCards.qml
             ui/mainwindow/StudyHeatmapCard.qml
             ui/mainwindow/StudyTrendChart.qml

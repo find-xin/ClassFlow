@@ -14,6 +14,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QTimer>
 #include <QWindow>
 #include <filesystem>
@@ -435,6 +436,41 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* statsObj = statsComponent.create(engine.rootContext());
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
+
+        // A custom component used as a Repeater delegate must declare its
+        // modelData as a required property, otherwise the context-injected
+        // modelData is shadowed by the component's own property and the row
+        // renders with undefined fields.
+        QQmlComponent rowComponent(&engine);
+        rowComponent.setData(
+            "import QtQuick\nimport ClassFlow\n"
+            "Item { width: 600; height: 200\n"
+            "  Repeater {\n"
+            "    model: [{ title: 'RowTitle', startTime: '09:00', endTime: '10:00', isAllDay: false,\n"
+            "               color: '#FF0000', sourceType: 'course', isCurrentWeek: true,\n"
+            "               showsSections: true, startSection: 1, endSection: 2,\n"
+            "               location: 'A', teacher: 'B' }]\n"
+            "    delegate: AgendaClassRow {\n"
+            "      objectName: 'agenda-row-' + modelData.title\n"
+            "      width: parent.width\n"
+            "    }\n"
+            "  }\n"
+            "}", QUrl());
+        ASSERT_EQ(rowComponent.status(), QQmlComponent::Ready)
+            << rowComponent.errorString().toStdString();
+        QObject* rowRoot = rowComponent.create(engine.rootContext());
+        ASSERT_NE(rowRoot, nullptr) << rowComponent.errorString().toStdString();
+        auto* rowItem = qobject_cast<QQuickItem*>(rowRoot);
+        ASSERT_NE(rowItem, nullptr);
+        bool foundRow = false;
+        for (QQuickItem* child : rowItem->childItems()) {
+            if (child->objectName() == QStringLiteral("agenda-row-RowTitle")) {
+                foundRow = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(foundRow);
+        delete rowRoot;
 
         // Closed lazy dialogs must be reclaimable without waiting for the
         // production 60 s timer; open settings through MainWindow, close it,

@@ -232,71 +232,12 @@ Item {
                                 width: parent.width
                                 height: 34
 
-                                Rectangle {
-                                    id: modeTrack
+                                FocusModeSelector {
                                     anchors.left: parent.left
                                     anchors.top: parent.top
-                                    width: modeRow.implicitWidth + 6
-                                    height: 32
-                                    radius: 16
-                                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.60)
-
-                                    Row {
-                                        id: modeRow
-                                        anchors.centerIn: parent
-                                        spacing: 2
-
-                                        Repeater {
-                                            model: [
-                                                { id: "pomodoro", label: "番茄钟", icon: "timer" },
-                                                { id: "countup", label: "正向计时", icon: "alarm-clock" }
-                                            ]
-
-                                            delegate: Item {
-                                                id: modeItem
-                                                required property var modelData
-                                                readonly property bool selected: studyRoot.effectiveMode === "count_up"
-                                                                                ? modelData.id === "countup"
-                                                                                : modelData.id === "pomodoro"
-
-                                                width: modelData.id === "countup" ? 100 : 86
-                                                height: 28
-
-                                                Rectangle {
-                                                    anchors.fill: parent
-                                                    radius: 14
-                                                    color: modeItem.selected ? Theme.alpha(Theme.accent, 0.14) : "transparent"
-                                                }
-
-                                                Row {
-                                                    anchors.centerIn: parent
-                                                    spacing: 5
-
-                                                    AppIcon {
-                                                        name: modeItem.modelData.icon
-                                                        iconSize: 11
-                                                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                    Text {
-                                                        text: modeItem.modelData.label
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 13
-                                                        font.weight: modeItem.selected ? Font.DemiBold : Font.Medium
-                                                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                }
-
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    enabled: !studyRoot.hasSession
-                                                    cursorShape: studyRoot.hasSession ? Qt.ArrowCursor : Qt.PointingHandCursor
-                                                    onClicked: studyRoot.localMode = modeItem.modelData.id
-                                                }
-                                            }
-                                        }
-                                    }
+                                    effectiveMode: studyRoot.effectiveMode
+                                    locked: studyRoot.hasSession
+                                    onModeSelected: function(mode) { studyRoot.localMode = mode }
                                 }
 
                                 Row {
@@ -423,86 +364,14 @@ Item {
                                 }
                             }
 
-                            // ring (hardware vector Shape avoids per-second 220x220 Canvas FBO repaints)
-                            Item {
-                                width: parent.width
-                                height: 244
-
-                                Shape {
-                                    id: ringCanvas
-                                    width: 220
-                                    height: 220
-                                    anchors.centerIn: parent
-                                    preferredRendererType: Shape.CurveRenderer
-
-                                    property real progress: studyRoot.ringProgress
-                                    readonly property color accentColor: Theme.accent
-                                    readonly property color trackColor: Theme.darkMode
-                                                                          ? Qt.rgba(1, 1, 1, 0.08)
-                                                                          : Qt.rgba(0, 0, 0, 0.06)
-
-                                    ShapePath {
-                                        strokeWidth: 14
-                                        strokeColor: ringCanvas.trackColor
-                                        fillColor: "transparent"
-                                        capStyle: ShapePath.RoundCap
-
-                                        PathAngleArc {
-                                            centerX: 110
-                                            centerY: 110
-                                            radiusX: 103
-                                            radiusY: 103
-                                            startAngle: -90
-                                            sweepAngle: 360
-                                        }
-                                    }
-
-                                    ShapePath {
-                                        strokeWidth: 14
-                                        strokeColor: ringCanvas.progress > 0.001 ? ringCanvas.accentColor : "transparent"
-                                        fillColor: "transparent"
-                                        capStyle: ShapePath.RoundCap
-
-                                        PathAngleArc {
-                                            centerX: 110
-                                            centerY: 110
-                                            radiusX: 103
-                                            radiusY: 103
-                                            startAngle: -90
-                                            sweepAngle: Math.max(0, Math.min(1, ringCanvas.progress)) * 360
-                                            Behavior on sweepAngle {
-                                                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Column {
-                                    anchors.centerIn: parent
-                                    spacing: 4
-
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        text: studyRoot.displayTime
-                                        font.family: Theme.monoFamily
-                                        font.pixelSize: 46
-                                        font.weight: Font.Bold
-                                        color: Theme.textPrimary
-                                    }
-
-                                    Text {
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        text: {
-                                            if (studyRoot.effectiveMode === "count_up")
-                                                return studyRoot.isRunning ? "已专注" : "正向计时"
-                                            if (studyRoot.isPaused) return "已暂停"
-                                            return studyRoot.isRunning ? "剩余时间" : "准备就绪"
-                                        }
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.weight: Font.Medium
-                                        color: Theme.textSecondary
-                                    }
+                            FocusRing {
+                                progress: studyRoot.ringProgress
+                                displayTime: studyRoot.displayTime
+                                phaseText: {
+                                    if (studyRoot.effectiveMode === "count_up")
+                                        return studyRoot.isRunning ? "已专注" : "正向计时"
+                                    if (studyRoot.isPaused) return "已暂停"
+                                    return studyRoot.isRunning ? "剩余时间" : "准备就绪"
                                 }
                             }
 
