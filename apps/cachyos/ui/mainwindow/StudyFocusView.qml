@@ -265,7 +265,7 @@ Item {
                                                 Rectangle {
                                                     anchors.fill: parent
                                                     radius: 14
-                                                    color: modeItem.selected ? Theme.accent : "transparent"
+                                                    color: modeItem.selected ? Theme.alpha(Theme.accent, 0.14) : "transparent"
                                                 }
 
                                                 Row {
@@ -275,9 +275,7 @@ Item {
                                                     AppIcon {
                                                         name: modeItem.modelData.icon
                                                         iconSize: 11
-                                                        color: modeItem.selected
-                                                               ? (Theme.isLightColor(Theme.accent) ? "#1C1C1E" : "#FFFFFF")
-                                                               : Theme.textPrimary
+                                                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
                                                         anchors.verticalCenter: parent.verticalCenter
                                                     }
                                                     Text {
@@ -285,9 +283,7 @@ Item {
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 13
                                                         font.weight: modeItem.selected ? Font.DemiBold : Font.Medium
-                                                        color: modeItem.selected
-                                                               ? (Theme.isLightColor(Theme.accent) ? "#1C1C1E" : "#FFFFFF")
-                                                               : Theme.textPrimary
+                                                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
                                                         anchors.verticalCenter: parent.verticalCenter
                                                     }
                                                 }
@@ -649,273 +645,14 @@ Item {
                         }
                     }
 
-                    // Task list card
-                    Rectangle {
+                    StudyTaskListCard {
                         width: parent.width
-                        height: Math.max(170, taskCardContent.implicitHeight + 36)
-                        radius: 16
-                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.84)
-                        border.width: 0.6
-                        border.color: Theme.alpha(Theme.textPrimary, 0.09)
-
-                        Column {
-                            id: taskCardContent
-                            x: 18
-                            y: 18
-                            width: parent.width - 36
-                            spacing: 14
-
-                            Item {
-                                width: parent.width
-                                height: 28
-
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "待办清单"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 16
-                                    font.weight: Font.Bold
-                                    color: Theme.textPrimary
-                                }
-
-                                Row {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 10
-
-                                    SegmentedControl {
-                                        options: ["进行中", "全部", "已完成"]
-                                        currentIndex: studyRoot.taskFilter === "inProgress" ? 0
-                                                      : (studyRoot.taskFilter === "all" ? 1 : 2)
-                                        segmentWidth: 58
-                                        segmentHeight: 24
-                                        fontSize: 11
-                                        onActivated: function(index) {
-                                            studyRoot.taskFilter = index === 0 ? "inProgress" : (index === 1 ? "all" : "completed")
-                                        }
-                                    }
-
-                                    PillButton {
-                                        text: "新建待办"
-                                        iconName: "plus"
-                                        iconSize: 10
-                                        variant: "material"
-                                        fontSize: 12
-                                        horizontalPadding: 12
-                                        verticalPadding: 5
-                                        onClicked: studyRoot.openAddTask()
-                                    }
-                                }
-                            }
-
-                            Column {
-                                width: parent.width
-                                spacing: 9
-
-                                Repeater {
-                                    model: studyRoot.filteredTasks
-
-                                    delegate: Rectangle {
-                                        id: studyTaskRow
-                                        required property var modelData
-
-                                        width: parent.width
-                                        height: 56
-                                        radius: 11
-                                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.54)
-
-                                        Row {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 10
-                                            spacing: 10
-
-                                            Item {
-                                                width: 20
-                                                height: 20
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                AppIcon {
-                                                    anchors.centerIn: parent
-                                                    name: modelData.isCompleted ? "circle-check" : "circle"
-                                                    iconSize: 20
-                                                    color: modelData.isCompleted ? Theme.tealAccent : Theme.textSecondary
-                                                    iconOpacity: modelData.isCompleted ? 1.0 : 0.55
-                                                }
-                                                MouseArea {
-                                                    anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: appState.toggleTaskCompleted(modelData.id)
-                                                }
-                                            }
-
-                                            Column {
-                                                width: parent.width - 20 - 10 - 10 - 70 - 160
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 3
-
-                                                Row {
-                                                    spacing: 6
-
-                                                    Text {
-                                                        text: modelData.title || ""
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 14
-                                                        font.weight: Font.DemiBold
-                                                        color: modelData.isCompleted ? Theme.textSecondary : Theme.textPrimary
-                                                        font.strikeout: !!modelData.isCompleted
-                                                    }
-
-                                                    Rectangle {
-                                                        visible: !!(modelData.courseName || "").length
-                                                        width: taskCourseTag.implicitWidth + 12
-                                                        height: 16
-                                                        radius: 8
-                                                        color: Theme.alpha(Theme.accent, 0.12)
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        Text {
-                                                            id: taskCourseTag
-                                                            anchors.centerIn: parent
-                                                            text: modelData.courseName || ""
-                                                            font.family: Theme.fontFamily
-                                                            font.pixelSize: 10
-                                                            font.weight: Font.DemiBold
-                                                            color: Theme.accent
-                                                        }
-                                                    }
-
-                                                    Rectangle {
-                                                        width: taskPriorityTag.implicitWidth + 10
-                                                        height: 16
-                                                        radius: 8
-                                                        color: Theme.alpha(Theme.priorityColor(modelData.priority), 0.12)
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        Text {
-                                                            id: taskPriorityTag
-                                                            anchors.centerIn: parent
-                                                            text: modelData.priority || ""
-                                                            font.family: Theme.fontFamily
-                                                            font.pixelSize: 9
-                                                            font.weight: Font.DemiBold
-                                                            color: Theme.priorityColor(modelData.priority)
-                                                        }
-                                                    }
-
-                                                    Text {
-                                                        visible: !!(modelData.notes || "").length
-                                                        text: modelData.notes || ""
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 11
-                                                        color: Theme.textSecondary
-                                                        elide: Text.ElideRight
-                                                        width: 160
-                                                    }
-                                                }
-
-                                                Row {
-                                                    spacing: 8
-                                                    Text {
-                                                        visible: !!(modelData.dueDate || "").length
-                                                        text: "截止 " + (modelData.dueDate || "")
-                                                        font.family: Theme.monoFamily
-                                                        font.pixelSize: 10
-                                                        color: Theme.textSecondary
-                                                    }
-                                                    Text {
-                                                        visible: (modelData.frequency || "none") !== "none"
-                                                        text: Theme.frequencyLabel(modelData.frequency)
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 10
-                                                        color: Theme.textSecondary
-                                                    }
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                width: focusBadge.implicitWidth + 14
-                                                height: 22
-                                                radius: 11
-                                                color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.045)
-                                                anchors.verticalCenter: parent.verticalCenter
-
-                                                Row {
-                                                    id: focusBadge
-                                                    anchors.centerIn: parent
-                                                    spacing: 3
-                                                    AppIcon {
-                                                        name: "clock"
-                                                        iconSize: 10
-                                                        color: Theme.textSecondary
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                    Text {
-                                                        text: (modelData.totalFocusMinutes || 0) + "/"
-                                                              + (modelData.targetMinutes || 45) + "m"
-                                                        font.family: Theme.monoFamily
-                                                        font.pixelSize: 11
-                                                        color: Theme.textSecondary
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                    }
-                                                }
-                                            }
-
-                                            PillButton {
-                                                visible: !modelData.isCompleted
-                                                text: (appState.activeTaskId === modelData.id && studyRoot.isRunning)
-                                                      ? "计时中" : "开始"
-                                                iconName: (appState.activeTaskId === modelData.id && studyRoot.isRunning)
-                                                         ? "timer" : "play"
-                                                iconSize: 9
-                                                variant: (appState.activeTaskId === modelData.id && studyRoot.isRunning)
-                                                         ? "primary" : "material"
-                                                fontSize: 11
-                                                horizontalPadding: 10
-                                                verticalPadding: 4
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                onClicked: studyRoot.startTask(modelData)
-                                            }
-
-                                            GhostIconButton {
-                                                iconName: "trash-2"
-                                                iconSize: 12
-                                                buttonSize: 26
-                                                iconColor: Theme.textSecondary
-                                                iconOpacity: 0.55
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                onClicked: appState.deleteTask(modelData.id)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    visible: studyRoot.filteredTasks.length === 0
-                                    width: parent.width
-                                    height: 110
-
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 8
-                                        AppIcon {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            name: "check"
-                                            iconSize: 28
-                                            color: Theme.textSecondary
-                                            iconOpacity: 0.4
-                                        }
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: studyRoot.taskFilter === "completed"
-                                                  ? "暂无已完成待办"
-                                                  : "暂无待办任务，点击上方新建添加"
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 13
-                                            color: Theme.textSecondary
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        tasks: studyRoot.filteredTasks
+                        taskFilter: studyRoot.taskFilter
+                        isRunning: studyRoot.isRunning
+                        onFilterChanged: function(filter) { studyRoot.taskFilter = filter }
+                        onAddTaskRequested: studyRoot.openAddTask()
+                        onStartTaskRequested: function(task) { studyRoot.startTask(task) }
                     }
 
                     StudyRecentRecordsCard {

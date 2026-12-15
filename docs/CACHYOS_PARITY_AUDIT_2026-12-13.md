@@ -8,7 +8,7 @@
 >
 > **build 90 颜色专项（2026-12-15）**：用户指出 CachyOS 颜色明显不如 macOS。build 90 已把强调色从 KDE Breeze `#3DAEE9` 改为 macOS 系统蓝（`#007AFF`/`#0A84FF`），并统一 green/amber 语义色、课程卡去阴影与默认描边、卡片文字对比度（isLight 0.62）、今日列强调色底、日程星期胶囊实心选中、设置窗口 `#ECECEC`/`#FCFCFC` 背景卡面，以及统计页热力图（蓝阶）/趋势/环形图配色。详见 `CACHYOS_MACOS_PARITY.md` 13.10 与 `PROJECT_HANDOVER.md` build 90 记录。08 统计页与 12 popover 的截图因验证时会话锁定尚未重拍，表中旧结论仅供参考。
 >
-> **build 91–95 材质与性能（2026-12-15）**：新增应用内 `FrostedMaterial` 与独立窗口 `WindowEffects`（KWin blur-behind）；标签栏、课程 popover、周/快速弹层、托盘伴侣/HUD/专注胶囊开始使用 macOS 风格毛玻璃。统计页趋势/环形图由 Canvas 改为 QML Shapes 并拆为 `StudyTrendChart.qml`/`StudySubjectDonut.qml`，懒加载下不再空白；关闭的懒加载弹窗 60s 后释放，空闲 CPU 实测 0.0%。build 92 修正 QML `palette` 告警，build 93 修正 tint 层顺序；build 94 修复 KDE Wayland blur 探测假阴性、标签栏刷新时序、磨砂边框/空折线，并新增关闭弹窗与非活跃页卸载回归测试；build 95 拆出统计指标/热力图、最近专注记录、日程 Hero 卡片并补学习页加载回归。详见 `CACHYOS_MACOS_PARITY.md` 13.11。
+> **build 91–96 材质与性能（2026-12-15）**：新增应用内 `FrostedMaterial` 与独立窗口 `WindowEffects`（KWin blur-behind）；标签栏、课程 popover、周/快速弹层、托盘伴侣/HUD/专注胶囊开始使用 macOS 风格毛玻璃。统计页趋势/环形图由 Canvas 改为 QML Shapes 并拆为 `StudyTrendChart.qml`/`StudySubjectDonut.qml`，懒加载下不再空白；关闭的懒加载弹窗 60s 后释放，空闲 CPU 实测 0.0%。build 92 修正 QML `palette` 告警，build 93 修正 tint 层顺序；build 94 修复 KDE Wayland blur 探测假阴性、标签栏刷新时序、磨砂边框/空折线，并新增关闭弹窗与非活跃页卸载回归测试；build 95 拆出统计指标/热力图、最近专注记录、日程 Hero 卡片并补学习页加载回归；build 96 拆出待办清单/日程待办列并对齐待办行与专注模式选中态。详见 `CACHYOS_MACOS_PARITY.md` 13.11。
 >
 > 状态说明：
 > - `[FIXED]` 本轮已修改并重新截图确认。

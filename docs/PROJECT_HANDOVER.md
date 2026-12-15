@@ -175,19 +175,19 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
 2. docs/PROJECT_HANDOVER.md（重点看 build 82–94 记录与第 7 节）
 3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.11 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 95 提交；若有未提交改动先阅读再动
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 96 提交；若有未提交改动先阅读再动
 
 当前状态（2026-12-15）：
-- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 95 源码/测试/包已完成并提交（安装暂被系统 pacman 锁阻塞）。
-- 当前已安装 classflow **1.2.0-93**（用户服务 PID 1282152 运行中）；最新包 dist/classflow-1.2.0-95-x86_64.pkg.tar.zst，SHA-256 5c62d5209010e9d8cb6e506287f6be86a6ba8a242649f6c0296c991159ed6fd6。安装 94/95 时检测到用户正在运行 `sudo pacman -Syu` 并持有 `/var/lib/pacman/db.lck`，因此**尚未安装**；待系统升级结束后再执行 `sudo -n /usr/local/bin/classflow-update` 并重启用户服务。dist/ 仅保留 build 64 与 95。
-- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–95 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
+- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 96 源码/测试/包已完成并提交（安装暂被系统 pacman 锁阻塞）。
+- 当前已安装 classflow **1.2.0-93**（用户服务 PID 1282152 运行中）；最新包 dist/classflow-1.2.0-96-x86_64.pkg.tar.zst，SHA-256 b4b95807abdcd63eb3448b588c26a81466f719f44b6d94c4f69c0ed5c1c9d402。安装 94–96 时检测到用户正在运行 `sudo pacman -Syu` 并持有 `/var/lib/pacman/db.lck`，因此**尚未安装**；待系统升级结束后再执行 `sudo -n /usr/local/bin/classflow-update` 并重启用户服务。dist/ 仅保留 build 64 与 96。
+- GUI CTest 52/52、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–96 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×320 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×400），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 均未改动该几何。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，无需等待 60 秒轮询。
-- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线；build 89 修正课程详情 popover 箭头方向与锚点、伴侣页脚/字体/间距、学习页最近专注记录、课表/日程/设置字号与卡片圆角；build 90 按 macOS 参考对齐强调色、卡片配色/描边/文字对比度、热力图/趋势/环形图配色、设置窗口背景与日程星期胶囊；build 91–94 新增毛玻璃材质、QML 趋势/环形图组件、懒加载弹窗关闭后释放，并把固定材质改为懒刷新以保持空闲 CPU 0%；build 92 修正 QML `palette` 覆盖告警；build 93 修正磨砂 tint 层级；build 94 修复 KDE Wayland blur 探测假阴性、标签栏刷新时序、磨砂边框与空趋势折线，并新增关闭弹窗/非活跃页卸载的 GUI 回归测试；build 95 拆分 `StudyMetricCards`、`StudyHeatmapCard`、`StudyRecentRecordsCard`、`AgendaHeroCard`，并把学习页加载/卸载纳入回归测试。
+- 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线；build 89 修正课程详情 popover 箭头方向与锚点、伴侣页脚/字体/间距、学习页最近专注记录、课表/日程/设置字号与卡片圆角；build 90 按 macOS 参考对齐强调色、卡片配色/描边/文字对比度、热力图/趋势/环形图配色、设置窗口背景与日程星期胶囊；build 91–94 新增毛玻璃材质、QML 趋势/环形图组件、懒加载弹窗关闭后释放，并把固定材质改为懒刷新以保持空闲 CPU 0%；build 92 修正 QML `palette` 覆盖告警；build 93 修正磨砂 tint 层级；build 94 修复 KDE Wayland blur 探测假阴性、标签栏刷新时序、磨砂边框与空趋势折线，并新增关闭弹窗/非活跃页卸载的 GUI 回归测试；build 95 拆分 `StudyMetricCards`、`StudyHeatmapCard`、`StudyRecentRecordsCard`、`AgendaHeroCard`，并把学习页加载/卸载纳入回归测试；build 96 拆分 `StudyTaskListCard`、`AgendaTaskPanel`，待办行按 mac 参考重排（标题/标签/到期日第一行，备注第二行），专注模式选中态改为浅蓝。
 
 环境约定（重要）：
 - 构建：cd apps/cachyos && cmake -S . -B build && cmake --build build -j$(nproc)；系统 Kirigami 已升到 6.33，旧 build 目录链接失败时先重新 cmake 配置；headless 用 build-headless。
-- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 95）；结束后 dist/ 只保留 build 64 和最新版。
+- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 96）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
 - 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何。
 - 已授权：构建、本机安装、重启 plasmashell、验证；禁止发布任何产物。用户不想反复输密码，也不要询问密码。
@@ -198,7 +198,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 视觉目标与用户偏好：
 - Plasma widget 要尽量贴近 macOS 小组件的 Small / Medium / Large / XL 四个 family；用户参考截图在 ~/.config/QQ/nt_qq_eba975cde56ffc381169d193ba762a60/nt_data/Pic/2026-12/Thumb/。
 - widget 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 最新 QML 离屏）；49b 为最新 656×320 离屏渲染。
-- 主窗口最新对照（build 91–95）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover）；`10_menubar_companion_light.png`、`50_recent_focus_records.png` 仍为 build 89 截图。
+- 主窗口最新对照（build 91–96）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover）；`10_menubar_companion_light.png`、`50_recent_focus_records.png` 仍为 build 89 截图。
 - 用户反复反馈目前偏“基础显示”，并自 2026-12-15 起要求整窗逐屏对照 macOS 截图（已点名课程页 popover 箭头、托盘伴侣页脚、学习页最近专注记录）；继续只调排版/间距/颜色/字体渲染，不要推翻 7 日 focusedGrid 布局方向，也不要恢复 5 日/议程替代（仅 <520×250 才回退 compactAgenda）。
 - 改 QML 后跑 qmllint -I /usr/lib/qt6/qml，并用离屏 QML 在 648×308 等尺寸截图自查；widget 翻转逻辑可跑 ctest -R WidgetRolloverQmlTest。
 
@@ -206,7 +206,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 - WidgetKit 毛玻璃材质、SF/PingFang 字体、固定 family 行为无法在 Plasma 完全复刻。
 - WebDAV 已有本地严格 HTTP 回环测试（Basic Auth / 409 递归 MKCOL / PUT 重试 / PROPFIND），真实第三方 WebDAV 服务器仍未验证。
 - 菜单栏关闭态空视图、SyncEngine 三模块拆分仍未移植；跨午夜翻转已改为预载数据本地切换。
-- 2026-12-15 验证 build 90 时用户会话一度锁定，08/12 未及时重拍；build 91–95 已解锁并重拍 08/12，08 的图表在懒加载/启动参数路径下均正常。
+- 2026-12-15 验证 build 90 时用户会话一度锁定，08/12 未及时重拍；build 91–96 已解锁并重拍 08/12，08 的图表在懒加载/启动参数路径下均正常。
 - 关闭弹窗/非活跃页面卸载逻辑：GUI 测试已覆盖“打开设置→关闭→unloadClosedLazyDialogs→item 为空”和“切到日程→切回→unloadInactivePages→agenda Loader 清空→再切回可重新加载”；真实进程的 RSS 回落仍待端到端采样。
 - 应用内磨砂材质是打开时快照（`liveBackdrop: false`），popover 打开期间背后内容滚动不会实时更新；这是为功耗做的取舍。
 - 桌面 Widget 卡面仍为不透明材质；Plasma 小组件内部毛玻璃未做（需 Plasma 主题/合成器配合）。
@@ -617,7 +617,7 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **验证**：GUI CTest 47/47、headless CTest 30/30；`qmllint`（Plasma 组件逐文件）、fresh-data offscreen、`--widget-data`、包内 offscreen、MCP 30 工具传输与 SHA-256 均通过；Widget Large/XL 已用真实 widget JSON 在离屏 QML 中渲染验证。
 - **交付包**：`dist/classflow-1.2.0-62-x86_64.pkg.tar.zst`（SHA-256 `0359c7932aaabf0ad7db67bfca6b47ff7fbf42a6a5e6f87c43aa44ee8744d733`），未安装、未发布。
 
-#### 2026-12-15 毛玻璃材质、统计图重构与内存/功耗优化（build 91–95）
+#### 2026-12-15 毛玻璃材质、统计图重构与内存/功耗优化（build 91–96）
 
 - **用户目标**：实现 macOS 毛玻璃、性能/内存/耗电优化、按 macOS 模块拆分 QML，并继续逐屏精修 UI。
 - **应用内毛玻璃**：新增 `ui/components/FrostedMaterial.qml`：对 `ShaderEffectSource` 采样下方页面 → `MultiEffect` GPU 高斯模糊 → 圆角遮罩 + 半透明 tint；标签栏、课程 popover、周/快速操作弹层、`MenuPopup` 全部接入。背景源由 `MainWindow.contentHost` 提供；固定材质 `liveBackdrop: false`，打开时 60ms 后刷新一次，标签栏在切换 tab 后 180ms 刷新，避免常驻重绘。
@@ -635,8 +635,13 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
   - `StudyStatsPanel`（414 → 169 行）只保留数据聚合/布局，拆出 `StudyMetricCards.qml`、`StudyHeatmapCard.qml`；热力图选中日期通过 `dateSelected` 信号回传，颜色/日期格式化留在卡片内。
   - `StudyFocusView` 拆出 `StudyRecentRecordsCard.qml`（最近 5 条专注记录 + 清空历史入口，确认框仍留在页面层）；`TodayAgendaView` 拆出 `AgendaHeroCard.qml`（下一节日程横幅、颜色推导前景色、查看详情/空态添加事件信号）。
   - GUI 测试新增学习页真实加载/卸载路径（feature gate 打开后切到 study），覆盖拆出的卡片与页面回收。
-- **最新包**：`dist/classflow-1.2.0-95-x86_64.pkg.tar.zst`（SHA-256 `5c62d5209010e9d8cb6e506287f6be86a6ba8a242649f6c0296c991159ed6fd6`），**尚未安装**：用户正在运行 `sudo pacman -Syu`（PID 1271956）持有 pacman db 锁；待其结束后安装并重启服务。
-- **后续**：继续拆出 `StudyTaskListCard`（待办清单）、`StudyFocusClock`、`AgendaClassRow`/`AgendaTaskPanel`；补真实 RSS 端到端采样；安装 build 95 后重启验证并刷新文档状态。
+- **build 96 QML/UI 精修**：
+  - 拆出 `StudyTaskListCard.qml`（待办清单，筛选/新建/开始/删除沿用页面信号）与 `AgendaTaskPanel.qml`（学期待办列，悬停/点击编辑/新建/专注快捷沿用页面信号）。
+  - 两处待办行对齐 macOS 参考：第一行“标题 + 课程/优先级标签 + 日历图标到期日 + 重复周期”，第二行备注；行高 68/圆角 12，标题 15、课程 11、优先级 10、到期日 11、备注 12。
+  - 学习页模式选择（番茄钟/正向计时）选中态改为 `accent@0.14` 浅蓝底 + accent 文字/图标，未选中为 textSecondary，贴近 mac 截图。
+  - 04/06 截图使用隔离测试库中的两条示例待办以展示行样式（未写入用户主数据库）。
+- **最新包**：`dist/classflow-1.2.0-96-x86_64.pkg.tar.zst`（SHA-256 `b4b95807abdcd63eb3448b588c26a81466f719f44b6d94c4f69c0ed5c1c9d402`），**尚未安装**：用户正在运行 `sudo pacman -Syu`（PID 1271956）持有 pacman db 锁；待其结束后安装并重启服务。
+- **后续**：继续拆出 `StudyFocusClock`、`AgendaClassRow`（日程课程行）；补真实 RSS 端到端采样；安装 build 96 后重启验证并刷新文档状态。
 
 #### 2026-12-15 颜色专项对齐：macOS 系统蓝、卡片对比度与统计配色（build 90）
 

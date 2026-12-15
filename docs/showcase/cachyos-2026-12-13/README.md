@@ -1,4 +1,4 @@
-# CachyOS 实机截图对照（build 95 · 2026-12-15）
+# CachyOS 实机截图对照（build 96 · 2026-12-15）
 
 这些截图来自真实运行的 CachyOS Qt 6 客户端（隔离 `XDG_DATA_HOME` + 独立 `XDG_RUNTIME_DIR`，载入当前数据库副本），用于与 `../macos/` 的 48 张参考图逐屏比对。build 54 起偏好设置为独立无边框窗口；43b–49c 为 Plasma Widget Small/Medium/Large/XL、深色、全宽网格与当前 656×320 桌面 7 日网格（build 88 更新了 49b/49c）；Large/XL 使用 macOS focusedGrid；49b 为最新 656×320 离屏渲染（上午 08–16 时间窗，外框留白 + 去竖向表格线），49c 为 648×308 macOS 参考与最新 QML 离屏渲染对照。
 
@@ -6,7 +6,9 @@ build 89 刷新了 01 课表（轴宽/表头字号）、04 日程（14pt 头部/
 
 build 90 为颜色专项：强调色改为 macOS 系统蓝、课程卡去阴影与默认描边、卡片文字对比度、今日列强调底、日程星期胶囊实心选中、设置窗口 `#ECECEC`/`#FCFCFC`、统计页热力图蓝阶与 macOS 图表调色。01/04/06/20 已用 KWin `ScreenShot2.CaptureWindow` 重新抓取（仅窗口内容，不含 KDE 标题栏）。
 
-build 91–95 为材质与性能专项（build 92 修正 QML `palette` 覆盖告警；build 93 修正磨砂 tint 层级；build 94 补磨砂边框、修复 KDE Wayland blur 探测并新增页面/弹窗卸载回归测试；build 95 继续拆出统计指标/热力图、最近专注记录、日程 Hero 卡片，04/06/08 已重拍）：新增应用内 `FrostedMaterial`（标签栏/课程 popover/周与快速操作弹层）和独立窗口 KWin blur-behind（托盘伴侣/HUD/专注胶囊）；统计页趋势与环形图改为 QML Shapes 并拆成独立组件，08 已刷新为可正常显示的新图表；12 刷新为磨砂 popover，01/04/06 同步刷新磨砂标签栏。
+build 91–96 为材质与性能专项（build 92 修正 QML `palette` 覆盖告警；build 93 修正磨砂 tint 层级；build 94 补磨砂边框、修复 KDE Wayland blur 探测并新增页面/弹窗卸载回归测试；build 95 继续拆出统计指标/热力图、最近专注记录、日程 Hero 卡片；build 96 拆出待办清单/日程待办列并对齐待办行与专注模式选中态，04/06 已重拍）：新增应用内 `FrostedMaterial`（标签栏/课程 popover/周与快速操作弹层）和独立窗口 KWin blur-behind（托盘伴侣/HUD/专注胶囊）；统计页趋势与环形图改为 QML Shapes 并拆成独立组件，08 已刷新为可正常显示的新图表；12 刷新为磨砂 popover，01/04/06 同步刷新磨砂标签栏。
+
+说明：为展示待办行布局，build 96 的 04/06 截图使用隔离测试库中的两条示例待办；未写入用户主数据库。
 
 - build 89 及更早截图包含 KDE 窗口标题栏（Linux 原生窗口装饰）；build 90 的 01/04/06/20 使用 KWin ScreenShot2 抓取窗口内容，不含标题栏。
 - build 89 新截图载入当前数据库副本，其余旧截图为审查用演示数据；课程/专注记录数量与颜色差异不代表组件样式差异。

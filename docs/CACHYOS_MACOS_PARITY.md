@@ -259,18 +259,19 @@
 - **验证**：GUI CTest **52/52**、headless **34/34**；`qmllint`；隔离实例用 KWin ScreenShot2 抓取 01/04/06/20 并刷新 showcase，安装 `1.2.0-90`，重启主程序用户服务与 plasmashell，Applet-103 仍为 656×320。验证时会话被锁定，08 统计页与 12 popover 未重新截图（保留 build 89 图片），待解锁后补截。
 - **交付包**：`dist/classflow-1.2.0-90-x86_64.pkg.tar.zst`（SHA-256 `9779c9ac8be1e3f63599b2cb97f39584b80971609aa543117205c972513a3e72`），已本机安装，未发布。
 
-### 13.11 CachyOS build 91–95：毛玻璃材质、统计图 QML 化、内存/功耗与隐藏 bug 修复
+### 13.11 CachyOS build 91–96：毛玻璃材质、统计图 QML 化、内存/功耗与隐藏 bug 修复
 
 - **应用内毛玻璃**：`FrostedMaterial.qml` 采样 `contentHost` 背景 → `ShaderEffectSource` → `MultiEffect`（blur + saturation + 圆角 mask）→ tint；标签栏、课程 popover、周 popup、快速操作 popup、MenuPopup 使用。固定材质只在打开/切 tab 时快照（`liveBackdrop:false` + 60/180ms 刷新），避免常驻背景采样导致 GPU/耗电升高。
 - **独立窗口毛玻璃**：`WindowEffects` QML 单例封装 KF6 `KWindowEffects::enableBlurBehind`/`enableBackgroundContrast`；托盘伴侣、提醒 HUD、专注胶囊在 `Component.onCompleted`/visible 时启用。伴侣/HUD/胶囊表面透明度下调到 0.84–0.90；临时降到 0.35 做过全屏对照截图，确认 KWin 模糊了窗口后的 Konsole/桌面，再恢复。
 - **统计图**：`StudyTrendChart.qml`（柱状 + `Shape` 折线 + 数值 + 图例）与 `StudySubjectDonut.qml`（`Shape` 描边环 + macOS 调色 + top5 图例）替换 Canvas；解决懒加载/启动路径 Canvas 空白，减少 Canvas FBO；`StudyStatsPanel` 只留数据聚合/布局。
 - **内存/功耗**：`MainWindow` 每 60s 检查已关闭的懒加载 Window Loader 并置 `active=false`；`PillButton` 去掉颜色动画；实测空闲 10s CPU **0.0%**，新进程 RSS 约 298MB（build 90 292MB，含毛玻璃标签栏约 +6MB），设置窗口打开 +约 21MB（等待新 Timer 回收验证）。
-- **验证**：GUI 52/52、headless 34/34；新增 `StudyStatsPanel` offscreen 实例化测试；`qmllint`；最新包 `1.2.0-95` 已构建（安装暂被用户 `pacman -Syu` 锁阻塞；已安装 93），Applet-103 仍为 656×320。
+- **验证**：GUI 52/52、headless 34/34；新增 `StudyStatsPanel` offscreen 实例化测试；`qmllint`；最新包 `1.2.0-96` 已构建（安装暂被用户 `pacman -Syu` 锁阻塞；已安装 93），Applet-103 仍为 656×320。
 - **build 92**：修正 `StudySubjectDonut` 的 `palette` 属性覆盖 QQuickItem 内置 `palette` 的 QML 告警，重命名为 `chartPalette`；无视觉变化。
 - **build 93**：修正 `FrostedMaterial` 的绘制层级——tint 必须在 `MultiEffect` 之后叠加，否则会被模糊层完全覆盖，导致 popover/标签栏偏透明；修正后重拍 01/04/06/12。
 - **build 94 隐藏 bug**：KF6 Wayland 把 BlurBehind 报告为不可用，但 `enableBlurBehind` 在 KWin 上实际有效；若不修，新的可用性 fallback 会让伴侣/HUD/胶囊恢复不透明。现对 KDE Wayland 假定可用（runtime 日志确认），其他合成器才回退不透明；offscreen/minimal 不调用 KWindowEffects。补 `icon` image provider 到 GUI 测试引擎；为标签栏刷新 Timer 增加初始化时序保护；磨砂层之上补画 GlassPanel/标签栏边框；趋势折线在 <2 点时隐藏。
 - **内存/功耗（build 94）**：`MainWindow.unloadInactivePages()` 每 5 分钟释放非活跃日程/学习页；统计面板离开 2 分钟后释放；GUI 测试直接验证“关闭设置弹窗→深清理”“日程页卸载→重新加载”，避免仅靠 Timer 长等待。
 - **build 95 QML 结构**：`StudyStatsPanel` 拆出 `StudyMetricCards.qml`/`StudyHeatmapCard.qml`；`StudyFocusView` 拆出 `StudyRecentRecordsCard.qml`；`TodayAgendaView` 拆出 `AgendaHeroCard.qml`；统计面板从 414 行减到 169 行。新增 GUI 回归覆盖学习页真实加载（`enableStudyModule`）与卸载。
-- **交付状态（build 95）**：`dist/classflow-1.2.0-95-x86_64.pkg.tar.zst`（SHA-256 `5c62d5209010e9d8cb6e506287f6be86a6ba8a242649f6c0296c991159ed6fd6`）已构建；用户正在执行 `sudo pacman -Syu` 持有 pacman db 锁，因此尚未安装，已安装版本仍为 1.2.0-93。
+- **build 96 QML/UI**：拆出 `StudyTaskListCard.qml`、`AgendaTaskPanel.qml`；学习/日程待办行改为 mac 风格的“标题+标签+日历到期日+重复”第一行、备注第二行；学习模式选中态改为浅蓝 accent@0.14。04/06 截图用隔离测试库两条示例待办展示行样式。
+- **交付状态（build 96）**：`dist/classflow-1.2.0-96-x86_64.pkg.tar.zst`（SHA-256 `b4b95807abdcd63eb3448b588c26a81466f719f44b6d94c4f69c0ed5c1c9d402`）已构建；用户正在执行 `sudo pacman -Syu` 持有 pacman db 锁，因此尚未安装，已安装版本仍为 1.2.0-93。
 - **截图**：01/04/06/12 刷新磨砂材质，08 刷新新 QML 图表；10/50 暂保留旧图。
 - **限制**：固定材质不实时更新（性能取舍）；Plasma 小组件内部毛玻璃未做；关闭弹窗内存回落的端到端测量待补；KDE/KWin 的 blur-behind 对 layer-shell 的支持依赖合成器实现（本机已验证托盘伴侣）。
