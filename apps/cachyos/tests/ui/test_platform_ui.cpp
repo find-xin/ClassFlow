@@ -53,31 +53,31 @@ TEST(AppStateMinuteTimerTest, NextMinuteDelayStaysWithinOneMinute) {
 TEST(SystemNotificationStateTest, ParsesKdeDoNotDisturbFlags) {
     const std::string notifSuffix = std::to_string(QCoreApplication::applicationPid());
     TempDir tmp("notif_state_" + notifSuffix);
-    const auto configPath = tmp.dir / "plasmanotifyrc";
+    const auto firstPath = tmp.dir / "first.ini";
     {
-        std::ofstream out(configPath);
+        std::ofstream out(firstPath);
         out << "[DoNotDisturb]\n"
                "NotificationsMuted=true\n"
                "NotificationSoundsMuted=false\n";
     }
     auto state = SystemNotificationState::readMutedState(
-        QString::fromStdString(configPath.string()));
+        QString::fromStdString(firstPath.string()));
     EXPECT_TRUE(state.notificationsMuted);
     EXPECT_FALSE(state.soundsMuted);
 
+    const auto secondPath = tmp.dir / "second.ini";
     {
-        std::ofstream out(configPath);
+        std::ofstream out(secondPath);
         out << "[DoNotDisturb]\n"
                "NotificationsMuted=false\n"
                "NotificationSoundsMuted=true\n";
     }
     state = SystemNotificationState::readMutedState(
-        QString::fromStdString(configPath.string()));
+        QString::fromStdString(secondPath.string()));
     EXPECT_FALSE(state.notificationsMuted);
     EXPECT_TRUE(state.soundsMuted);
 
-    TempDir emptyTmp("notif_state_empty_" + notifSuffix);
-    const auto emptyPath = emptyTmp.dir / "plasmanotifyrc";
+    const auto emptyPath = tmp.dir / "empty.ini";
     {
         std::ofstream out(emptyPath);
     }
@@ -520,6 +520,37 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* statsObj = statsComponent.create(engine.rootContext());
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
+
+        // All-day strip and empty-state subviews accept their own data.
+        QQmlComponent allDayComponent(&engine);
+        allDayComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 320; height: 80; visible: true\n"
+            "  CompanionAllDayStrip { objectName: 'allDayStrip'; width: 300\n"
+            "    items: [{ title: '期中项目里程碑提交日' }] }\n"
+            "}", QUrl());
+        ASSERT_EQ(allDayComponent.status(), QQmlComponent::Ready)
+            << allDayComponent.errorString().toStdString();
+        QObject* allDayWindow = allDayComponent.create(engine.rootContext());
+        ASSERT_NE(allDayWindow, nullptr) << allDayComponent.errorString().toStdString();
+        EXPECT_NE(allDayWindow->findChild<QObject*>(QStringLiteral("allDayStrip")), nullptr);
+        if (auto* allDayWin = qobject_cast<QWindow*>(allDayWindow)) allDayWin->close();
+        delete allDayWindow;
+
+        QQmlComponent emptyComponent(&engine);
+        emptyComponent.setData(
+            "import QtQuick\nimport QtQuick.Window\nimport ClassFlow\n"
+            "Window { width: 320; height: 100; visible: true\n"
+            "  CompanionEmptyState { objectName: 'emptyState'; width: 300\n"
+            "    completedCount: 0; hasOngoing: false; hasNext: false }\n"
+            "}", QUrl());
+        ASSERT_EQ(emptyComponent.status(), QQmlComponent::Ready)
+            << emptyComponent.errorString().toStdString();
+        QObject* emptyWindow = emptyComponent.create(engine.rootContext());
+        ASSERT_NE(emptyWindow, nullptr) << emptyComponent.errorString().toStdString();
+        EXPECT_NE(emptyWindow->findChild<QObject*>(QStringLiteral("emptyState")), nullptr);
+        if (auto* emptyWin = qobject_cast<QWindow*>(emptyWindow)) emptyWin->close();
+        delete emptyWindow;
 
         // The ongoing-class card is another self-contained companion subview.
         QQmlComponent ongoingComponent(&engine);

@@ -123,64 +123,12 @@ Window {
             }
 
             // All-day strip
-            Item {
-                visible: (snap.allDayItems || []).length > 0
+            CompanionAllDayStrip {
                 width: parent.width
-                height: 32
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 8
-                    color: Qt.rgba(0, 0, 0, Theme.darkMode ? 0.18 : 0.04)
-                }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 6
-
-                    AppIcon {
-                        name: "sun"
-                        iconSize: 10
-                        color: Theme.amberAccent
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "全天"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        color: Theme.textSecondary
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: {
-                            var titles = []
-                            var list = snap.allDayItems || []
-                            for (var i = 0; i < list.length; ++i) titles.push(list[i].title)
-                            return titles.join("、")
-                        }
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        font.weight: Font.Medium
-                        color: Theme.textPrimary
-                        width: parent.width - 70
-                        elide: Text.ElideRight
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        var list = snap.allDayItems || []
-                        if (list.length > 0) {
-                            popupWin.visible = false
-                            popupWin.requestOpenOccurrence(list[0])
-                        }
-                    }
+                items: snap.allDayItems || []
+                onOpenRequested: function(item) {
+                    popupWin.visible = false
+                    popupWin.requestOpenOccurrence(item)
                 }
             }
 
@@ -392,51 +340,11 @@ Window {
             }
 
             // Empty state
-            Item {
-                visible: !snap.hasOngoing && !snap.hasNext
+            CompanionEmptyState {
                 width: parent.width
-                height: 56
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 10
-                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.04)
-                }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 10
-
-                    AppIcon {
-                        name: (snap.completedCount || 0) > 0 ? "circle-check" : "coffee"
-                        iconSize: 18
-                        color: (snap.completedCount || 0) > 0 ? Theme.greenAccent : Theme.tealAccent
-                        iconOpacity: 0.85
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Text {
-                            text: (snap.completedCount || 0) > 0 ? "今日安排已全部完成" : "今日暂无安排"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            color: Theme.textPrimary
-                        }
-                        Text {
-                            text: (snap.completedCount || 0) > 0
-                                  ? "已完成 " + snap.completedCount + " 项"
-                                  : "点击下方 + 快速添加"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
-                    }
-                }
+                completedCount: snap.completedCount || 0
+                hasOngoing: !!snap.hasOngoing
+                hasNext: !!snap.hasNext
             }
 
             Rectangle {

@@ -188,6 +188,8 @@ if(CLASSFLOW_BUILD_GUI)
             ui/notifications/CompanionTimelineRow.qml
             ui/notifications/CompanionFooter.qml
             ui/notifications/CompanionOngoingCard.qml
+            ui/notifications/CompanionAllDayStrip.qml
+            ui/notifications/CompanionEmptyState.qml
             ui/notifications/ReminderHudWindow.qml
             ui/notifications/FocusPillWindow.qml
             ui/coursedetail/CourseEditDialog.qml
