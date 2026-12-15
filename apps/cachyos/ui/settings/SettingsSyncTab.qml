@@ -244,7 +244,7 @@ Column {
     }
 
     Text {
-        text: "连接诊断与授权验证"
+        text: "连接测试"
         font.family: Theme.fontFamily
         font.pixelSize: 14
         font.weight: Font.DemiBold
@@ -301,7 +301,7 @@ Column {
     }
 
     Text {
-        text: "云同步策略 (Remote Save 两步选择)"
+        text: "自动同步"
         font.family: Theme.fontFamily
         font.pixelSize: 14
         font.weight: Font.DemiBold
