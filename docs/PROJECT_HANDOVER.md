@@ -178,8 +178,8 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 123 提交；若有未提交改动先阅读再动
 
 当前状态（2026-12-15）：
-- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 123 源码/测试/包已完成并提交（安装暂被系统 pacman 锁阻塞）。
-- 当前已安装 classflow **1.2.0-93**（用户服务 PID 1282152 运行中）；最新包 dist/classflow-1.2.0-123-x86_64.pkg.tar.zst，SHA-256 b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50。安装 94–123 时检测到用户正在运行 `sudo pacman -Syu` 并持有 `/var/lib/pacman/db.lck`，因此**尚未安装**；待系统升级结束后再执行 `sudo -n /usr/local/bin/classflow-update` 并重启用户服务。dist/ 仅保留 build 64 与 123。
+- 上游基线 126f2c6（macOS Build 51 / Android 28）；CachyOS Qt 6 客户端在 apps/cachyos，build 123 源码/测试/包已完成并提交，且已安装 1.2.0-123（用户服务已重启验证）。
+- 当前已安装 classflow **1.2.0-123**（用户服务 PID 1606677 运行中）；最新包 dist/classflow-1.2.0-123-x86_64.pkg.tar.zst，SHA-256 b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50。用户于 2026-12-15 18:19 结束占用系统升级的 `sudo pacman -Syu` 并释放 `/var/lib/pacman/db.lck` 后，`sudo -n /usr/local/bin/classflow-update` 成功完成 1.2.0-93→123 升级，用户服务已重启；dist/ 仅保留 build 64 与 123。
 - GUI CTest 54/54、headless CTest 34/34 通过；qmllint、qml6 离屏（560×274 / 648×308 / 656×320 / 648×648 / 656×432 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–123 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×320 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×400），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 均未改动该几何。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，无需等待 60 秒轮询。
@@ -744,9 +744,10 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
   - 列表组件接收 `entries`、`count`、`expanded`，通过 `toggleRequested`/`openRequested` 信号与父窗口连接；父文件继续持有 `showCompleted`/`showLater` 状态。
   - GUI 测试为两个组件各构造含多行数据的展开状态并断言解析；GUI **54/54**、headless **34/34**。
   - 10 截图重拍确认完成/稍后折叠头、进行中/下一项与底栏布局未变。
-- **第 30/30 轮最终复核（2026-12-15）**：build 123 全量 GUI CTest **54/54**、headless **34/34** 通过；空闲 60 秒 CPU `0` ticks（**0.000%**），RSS 301,148 kB、PSS 254,477 kB、`Private_Dirty` 115,884 kB。最新包 123 仍未安装，已安装仍为 1.2.0-93；用户 `sudo pacman -Syu`（PID 1271933/1271955）自 11:13 起持有 `/var/lib/pacman/db.lck`，安装与重启验收在 30 轮内始终无法执行，目标以该外部阻塞状态交接。
-- **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），**尚未安装**：用户正在运行 `sudo pacman -Syu`（PID 1271956）持有 pacman db 锁；待其结束后安装并重启服务。
-- **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节；安装 build 123 后重启验证并刷新文档状态。
+- **第 30/30 轮最终复核（2026-12-15，安装前）**：build 123 全量 GUI CTest **54/54**、headless **34/34** 通过；空闲 60 秒 CPU `0` ticks（**0.000%**），RSS 301,148 kB、PSS 254,477 kB、`Private_Dirty` 115,884 kB。当时最新包 123 仍未安装，已安装仍为 1.2.0-93；用户 `sudo pacman -Syu`（PID 1271933/1271955）自 11:13 起持有 `/var/lib/pacman/db.lck`，安装与重启验收在 30 轮内始终无法执行。该外部阻塞随后在用户结束系统升级后解除（见下一条）。
+- **安装与重启验证（2026-12-15 18:19，安装后）**：`sudo -n /usr/local/bin/classflow-update` 成功将 classflow 从 1.2.0-93 升级到 **1.2.0-123**；用户服务已重启并处于 active，MainPID 1606677。对已安装的 `/usr/bin/classflow-mcp` 与 `/usr/bin/classflow --mcp` 运行 MCP 传输校验均通过（initialize/notification/30 tool schemas/annotations/ping/JSON-RPC error/clean EOF），安装后 journal 仅见正常启停。锁文件当时已消失。
+- **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），已安装为 1.2.0-123（用户服务 PID 1606677 运行中）。
+- **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节。
 
 #### 2026-12-15 颜色专项对齐：macOS 系统蓝、卡片对比度与统计配色（build 90）
 
