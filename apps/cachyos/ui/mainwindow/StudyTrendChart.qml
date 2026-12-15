@@ -129,6 +129,7 @@ Rectangle {
 
             Shape {
                 anchors.fill: parent
+                visible: root.points.length > 1
                 preferredRendererType: Shape.CurveRenderer
 
                 ShapePath {

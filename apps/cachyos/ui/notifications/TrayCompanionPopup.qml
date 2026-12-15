@@ -54,8 +54,10 @@ Window {
     }
 
     readonly property var snap: appState.companionSnapshot
-    readonly property color surfaceColor: Theme.darkMode ? Qt.rgba(0.165, 0.165, 0.173, 0.86)
-                                                         : Qt.rgba(0.965, 0.965, 0.973, 0.84)
+    readonly property bool blurAvailable: WindowEffects.blurBehindAvailable()
+    readonly property color surfaceColor: Theme.darkMode
+        ? Qt.rgba(0.165, 0.165, 0.173, blurAvailable ? 0.86 : 0.98)
+        : Qt.rgba(0.965, 0.965, 0.973, blurAvailable ? 0.84 : 0.98)
 
     Component.onCompleted: WindowEffects.setBlurBehind(popupWin, true)
 

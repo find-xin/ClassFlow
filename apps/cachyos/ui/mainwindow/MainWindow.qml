@@ -43,7 +43,23 @@ ApplicationWindow {
     onActiveTabChanged: {
         if (activeTab === "schedule") agendaLoaded = true
         if (activeTab === "study") studyLoaded = true
+        if (pageUnloadTimer) pageUnloadTimer.restart()
         popover.close()
+    }
+
+    // A long-lived process should not keep the off-screen tabs' full QML trees
+    // alive forever. Keep switching cheap for five minutes, then let the
+    // inactive page loaders drop their items.
+    function unloadInactivePages() {
+        if (activeTab !== "schedule") agendaLoaded = false
+        if (activeTab !== "study") studyLoaded = false
+    }
+
+    Timer {
+        id: pageUnloadTimer
+        interval: 300000
+        repeat: false
+        onTriggered: mainWin.unloadInactivePages()
     }
 
     onVisibilityChanged: function() { appState.setUiSurfaceVisible(mainWin.visible && mainWin.visibility !== Window.Minimized) }
@@ -290,6 +306,7 @@ ApplicationWindow {
 
             Loader {
                 id: agendaLoader
+                objectName: "agendaLoader"
                 anchors.fill: parent
                 active: mainWin.agendaLoaded
                 visible: opacity > 0.01
@@ -312,6 +329,7 @@ ApplicationWindow {
 
             Loader {
                 id: studyLoader
+                objectName: "studyLoader"
                 anchors.fill: parent
                 active: mainWin.studyLoaded
                 visible: opacity > 0.01
@@ -578,6 +596,7 @@ ApplicationWindow {
     }
     Loader {
         id: settingsDlgLoader
+        objectName: "settingsDlgLoader"
         active: false
         sourceComponent: SettingsDialog {
             onOpenAppearance: mainWin.openLazyDialog(appearanceDlgLoader)

@@ -20,6 +20,8 @@ Window {
     x: Math.max(8, Screen.width - width - 18)
     y: 18
 
+    readonly property bool blurAvailable: WindowEffects.blurBehindAvailable()
+
     Component.onCompleted: WindowEffects.setBlurBehind(pill, true)
     onVisibleChanged: if (visible) WindowEffects.setBlurBehind(pill, true)
 
@@ -49,8 +51,9 @@ Window {
     Rectangle {
         anchors.fill: parent
         radius: 14
-        color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.88)
-                              : Qt.rgba(1, 1, 1, 0.86)
+        color: Theme.darkMode
+            ? Qt.rgba(0.10, 0.11, 0.14, pill.blurAvailable ? 0.88 : 0.98)
+            : Qt.rgba(1, 1, 1, pill.blurAvailable ? 0.86 : 0.98)
         border.width: 1
         border.color: Theme.alpha(pill.accentHex, 0.28)
 

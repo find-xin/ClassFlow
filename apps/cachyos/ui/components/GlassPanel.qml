@@ -22,8 +22,7 @@ Item {
         anchors.fill: parent
         radius: root.panelRadius
         color: "transparent"
-        border.width: 0.75
-        border.color: root.panelBorder
+        border.width: 0
 
         FrostedMaterial {
             anchors.fill: parent
@@ -34,6 +33,15 @@ Item {
             frosted: root.frosted
             blurAmount: root.blurAmount
             liveBackdrop: root.liveBackdrop
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: root.panelRadius
+            color: "transparent"
+            enabled: false
+            border.width: 0.75
+            border.color: root.panelBorder
         }
     }
 

@@ -21,6 +21,8 @@ Window {
 
     property int tick: 0
 
+    readonly property bool blurAvailable: WindowEffects.blurBehindAvailable()
+
     Component.onCompleted: WindowEffects.setBlurBehind(hud, true)
     onVisibleChanged: if (visible) WindowEffects.setBlurBehind(hud, true)
 
@@ -113,8 +115,9 @@ Window {
                         width: parent.width
                         height: cardContent.implicitHeight + 24
                         radius: 14
-                        color: Theme.darkMode ? Qt.rgba(0.10, 0.11, 0.14, 0.90)
-                                              : Qt.rgba(1, 1, 1, 0.88)
+                        color: Theme.darkMode
+                            ? Qt.rgba(0.10, 0.11, 0.14, hud.blurAvailable ? 0.90 : 0.98)
+                            : Qt.rgba(1, 1, 1, hud.blurAvailable ? 0.88 : 0.98)
                         border.width: 1
                         border.color: Theme.alpha(cardDelegate.accent, 0.32)
 

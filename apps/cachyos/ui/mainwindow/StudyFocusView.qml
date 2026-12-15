@@ -53,7 +53,24 @@ Item {
     property string selectedHeatmapDate: ""
 
     onSelectedSubTabChanged: {
-        if (selectedSubTab === "stats") statsLoaded = true
+        if (selectedSubTab === "stats") {
+            statsLoaded = true
+            if (statsUnloadTimer) statsUnloadTimer.stop()
+        } else if (statsLoaded && statsUnloadTimer) {
+            statsUnloadTimer.restart()
+        }
+    }
+
+    // Statistics needs a lot of item/graphics resources; release it after the
+    // user has spent a couple of minutes back on the focus clock.
+    Timer {
+        id: statsUnloadTimer
+        interval: 120000
+        repeat: false
+        onTriggered: {
+            if (studyRoot.selectedSubTab !== "stats")
+                studyRoot.statsLoaded = false
+        }
     }
 
     readonly property var settings: appState.settingsMap

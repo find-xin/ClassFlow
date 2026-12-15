@@ -17,7 +17,7 @@ Item {
 
     signal selected(string id)
 
-    onSelectedTabChanged: tabMaterialRefresh.restart()
+    onSelectedTabChanged: if (tabMaterialRefresh) tabMaterialRefresh.restart()
 
     implicitHeight: 48
     property string hoveredTab: ""
@@ -30,8 +30,7 @@ Item {
         height: 40
         radius: 20
         color: "transparent"
-        border.width: 0.6
-        border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.72)
+        border.width: 0
 
         FrostedMaterial {
             id: tabFrost
@@ -123,6 +122,15 @@ Item {
                     }
                 }
             }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: "transparent"
+            enabled: false
+            border.width: 0.6
+            border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.72)
         }
     }
 }

@@ -394,6 +394,7 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
     if (QCoreApplication::instance()) {
         QQmlApplicationEngine engine;
         engine.addImageProvider(QStringLiteral("wallpaper"), new classflow::WallpaperImageProvider(&wpCache));
+        engine.addImageProvider(QStringLiteral("icon"), new classflow::TintedIconProvider());
         engine.rootContext()->setContextProperty(QStringLiteral("appState"), &state);
         engine.loadFromModule(QStringLiteral("ClassFlow"), QStringLiteral("MainWindow"));
         ASSERT_FALSE(engine.rootObjects().isEmpty());
@@ -434,6 +435,38 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* statsObj = statsComponent.create(engine.rootContext());
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
+
+        // Closed lazy dialogs must be reclaimable without waiting for the
+        // production 60 s timer; open settings through MainWindow, close it,
+        // then exercise the same cleanup function the timer runs.
+        emit state.openSettingsRequested();
+        QCoreApplication::processEvents();
+        QObject* settingsLoader = rootObj->findChild<QObject*>(QStringLiteral("settingsDlgLoader"));
+        ASSERT_NE(settingsLoader, nullptr);
+        QObject* settingsDlgItem = settingsLoader->property("item").value<QObject*>();
+        ASSERT_NE(settingsDlgItem, nullptr);
+        auto* mainSettingsWindow = qobject_cast<QWindow*>(settingsDlgItem);
+        ASSERT_NE(mainSettingsWindow, nullptr);
+        EXPECT_TRUE(mainSettingsWindow->isVisible());
+        mainSettingsWindow->close();
+        QCoreApplication::processEvents();
+        EXPECT_FALSE(mainSettingsWindow->isVisible());
+        EXPECT_TRUE(QMetaObject::invokeMethod(rootObj, "unloadClosedLazyDialogs"));
+        EXPECT_EQ(settingsLoader->property("item").value<QObject*>(), nullptr);
+
+        // Inactive tab pages are unloaded by the 5 minute timer; exercise the
+        // cleanup directly and make sure the active page is never dropped.
+        state.updateSettings({{"selectedTab", "schedule"}});
+        QCoreApplication::processEvents();
+        QObject* agendaLoader = rootObj->findChild<QObject*>(QStringLiteral("agendaLoader"));
+        ASSERT_NE(agendaLoader, nullptr);
+        EXPECT_TRUE(agendaLoader->property("active").toBool());
+        EXPECT_NE(agendaLoader->property("item").value<QObject*>(), nullptr);
+        state.updateSettings({{"selectedTab", "timetable"}});
+        QCoreApplication::processEvents();
+        EXPECT_TRUE(QMetaObject::invokeMethod(rootObj, "unloadInactivePages"));
+        EXPECT_FALSE(agendaLoader->property("active").toBool());
+        EXPECT_EQ(agendaLoader->property("item").value<QObject*>(), nullptr);
     }
 }
 
