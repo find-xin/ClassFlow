@@ -38,6 +38,16 @@ struct TempDir {
 
 } // namespace
 
+TEST(AppStateMinuteTimerTest, NextMinuteDelayStaysWithinOneMinute) {
+    using classflow::AppState;
+    EXPECT_EQ(AppState::nextMinuteDelayMs(0), 60000);
+    EXPECT_EQ(AppState::nextMinuteDelayMs(30000), 30150);
+    EXPECT_EQ(AppState::nextMinuteDelayMs(59000), 1150);
+    EXPECT_EQ(AppState::nextMinuteDelayMs(59850), 300);
+    EXPECT_EQ(AppState::nextMinuteDelayMs(59900), 250);
+    EXPECT_EQ(AppState::nextMinuteDelayMs(59999), 250);
+}
+
 TEST(M4CloudSyncTaskTest, SyncAndConnectionRunOutsideUiThread) {
     auto payload = classflow::LocalDatabase::makeBootstrapData();
     classflow::MockStorageProvider provider;

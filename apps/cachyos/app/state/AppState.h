@@ -95,6 +95,9 @@ class AppState : public QObject {
     Q_PROPERTY(bool focusPillHiddenForSession READ focusPillHiddenForSession NOTIFY focusTick)
 
 public:
+    /// Delay until the next wall-clock minute boundary, bounded for QTimer.
+    static int nextMinuteDelayMs(qint64 nowMs);
+
     explicit AppState(QObject* parent = nullptr,
                       std::optional<LocalDatabase> customDb = std::nullopt,
                       NotificationService* notifications = nullptr,

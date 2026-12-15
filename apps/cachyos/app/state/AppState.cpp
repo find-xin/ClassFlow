@@ -549,9 +549,12 @@ void AppState::scheduleMinuteTimer() {
         return;
     }
     // Wake once at the next wall-clock minute instead of polling every 30 s.
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const qint64 untilNextMinute = 60000 - (now % 60000);
-    minuteTimer_.start(static_cast<int>(qBound<qint64>(qint64(250), untilNextMinute + qint64(150), qint64(60000))));
+    minuteTimer_.start(nextMinuteDelayMs(QDateTime::currentMSecsSinceEpoch()));
+}
+
+int AppState::nextMinuteDelayMs(qint64 nowMs) {
+    const qint64 untilNextMinute = 60000 - (nowMs % 60000);
+    return static_cast<int>(qBound<qint64>(qint64(250), untilNextMinute + qint64(150), qint64(60000)));
 }
 
 void AppState::setUiSurfaceVisible(bool visible) {
