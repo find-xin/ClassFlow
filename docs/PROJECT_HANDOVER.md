@@ -744,6 +744,7 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
   - 列表组件接收 `entries`、`count`、`expanded`，通过 `toggleRequested`/`openRequested` 信号与父窗口连接；父文件继续持有 `showCompleted`/`showLater` 状态。
   - GUI 测试为两个组件各构造含多行数据的展开状态并断言解析；GUI **54/54**、headless **34/34**。
   - 10 截图重拍确认完成/稍后折叠头、进行中/下一项与底栏布局未变。
+- **第 30/30 轮最终复核（2026-12-15）**：build 123 全量 GUI CTest **54/54**、headless **34/34** 通过；空闲 60 秒 CPU `0` ticks（**0.000%**），RSS 301,148 kB、PSS 254,477 kB、`Private_Dirty` 115,884 kB。最新包 123 仍未安装，已安装仍为 1.2.0-93；用户 `sudo pacman -Syu`（PID 1271933/1271955）自 11:13 起持有 `/var/lib/pacman/db.lck`，安装与重启验收在 30 轮内始终无法执行，目标以该外部阻塞状态交接。
 - **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），**尚未安装**：用户正在运行 `sudo pacman -Syu`（PID 1271956）持有 pacman db 锁；待其结束后安装并重启服务。
 - **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节；安装 build 123 后重启验证并刷新文档状态。
 
