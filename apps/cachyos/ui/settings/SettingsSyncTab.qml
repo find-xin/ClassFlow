@@ -64,12 +64,12 @@ Column {
             leftPadding: 18
             rightPadding: 18
             title: "同步驱动"
-            SegmentedControl {
-                options: ["关闭", "WebDAV", "S3 兼容"]
+            SelectField {
+                width: 210
+                fieldHeight: 28
+                fontSize: 12
+                options: ["关闭", "WebDAV (标准协议)", "S3 兼容"]
                 currentIndex: syncTab.providerIndex()
-                segmentWidth: 62
-                segmentHeight: 26
-                fontSize: 11
                 onActivated: function(index) { syncTab.setProviderIndex(index) }
             }
         }

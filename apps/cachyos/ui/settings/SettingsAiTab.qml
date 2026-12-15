@@ -79,9 +79,11 @@ Column {
                                             anchors.fill: parent
                                             anchors.margins: 8
                                             clip: true
+                                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                                             ScrollBar.vertical: SlimScrollBar { autoHide: true }
                                             TextArea {
                                                 readOnly: true
+                                                wrapMode: TextArea.Wrap
                                                 text: appState.generateAntigravityMcpJson()
                                                 font.family: Theme.monoFamily
                                                 font.pixelSize: 10
@@ -136,9 +138,11 @@ Column {
                                     anchors.fill: parent
                                     anchors.margins: 12
                                     clip: true
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                                     ScrollBar.vertical: SlimScrollBar { autoHide: true }
                                     TextArea {
                                         readOnly: true
+                                        wrapMode: TextArea.Wrap
                                         text: appState.generateWaybarConfigSnippet()
                                         font.family: Theme.monoFamily
                                         font.pixelSize: 10
