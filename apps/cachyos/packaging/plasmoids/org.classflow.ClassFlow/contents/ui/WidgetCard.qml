@@ -495,39 +495,47 @@ Item {
         onClicked: root.openRequested()
     }
 
-    // Instantiate only the active widget family; keeping every layout tree
-    // alive in plasmashell wastes memory and binding work on mode changes.
-    Loader {
-        anchors.fill: parent
-        active: (root.layoutMode === "large"
-                 || (root.layoutMode === "xl" && !root.gridReadable))
-                && (!root.fullGridMode || !root.gridReadable)
-        sourceComponent: Component { WidgetLargeView { host: root } }
-    }
+    // Views are laid out inside the visible card bounds (not the applet frame)
+    // so their padding is measured from the rounded card edge. The 8px outer
+    // margin belongs to the shadow, not to the content safe area.
+    Item {
+        id: contentLayer
+        anchors.fill: card
 
-    Loader {
-        anchors.fill: parent
-        active: root.layoutMode === "xl" && root.gridReadable && !root.fullGridMode
-        sourceComponent: Component { WidgetSmartXlView { host: root } }
-    }
+        // Instantiate only the active widget family; keeping every layout tree
+        // alive in plasmashell wastes memory and binding work on mode changes.
+        Loader {
+            anchors.fill: parent
+            active: (root.layoutMode === "large"
+                     || (root.layoutMode === "xl" && !root.gridReadable))
+                    && (!root.fullGridMode || !root.gridReadable)
+            sourceComponent: Component { WidgetLargeView { host: root } }
+        }
 
-    Loader {
-        anchors.fill: parent
-        active: (root.layoutMode === "large" || root.layoutMode === "xl")
-                && root.fullGridMode && root.gridReadable
-        sourceComponent: Component { WidgetFocusedGridView { host: root } }
-    }
+        Loader {
+            anchors.fill: parent
+            active: root.layoutMode === "xl" && root.gridReadable && !root.fullGridMode
+            sourceComponent: Component { WidgetSmartXlView { host: root } }
+        }
 
-    Loader {
-        anchors.fill: parent
-        active: root.layoutMode === "medium"
-        sourceComponent: Component { WidgetMediumView { host: root } }
-    }
+        Loader {
+            anchors.fill: parent
+            active: (root.layoutMode === "large" || root.layoutMode === "xl")
+                    && root.fullGridMode && root.gridReadable
+            sourceComponent: Component { WidgetFocusedGridView { host: root } }
+        }
 
-    Loader {
-        anchors.fill: parent
-        active: root.layoutMode === "small"
-        sourceComponent: Component { WidgetSmallView { host: root } }
+        Loader {
+            anchors.fill: parent
+            active: root.layoutMode === "medium"
+            sourceComponent: Component { WidgetMediumView { host: root } }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: root.layoutMode === "small"
+            sourceComponent: Component { WidgetSmallView { host: root } }
+        }
     }
 
 }

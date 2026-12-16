@@ -7,6 +7,8 @@ import "."
 /// ExtraLarge smart layout: today dashboard + proportional week grid.
 Item {
     property Item host: null
+    readonly property var visibleToday: host ? host.prioritizedToday(6) : []
+    readonly property int hiddenToday: host ? Math.max(0, host.orderedToday.length - visibleToday.length) : 0
     anchors.fill: parent
     anchors.margins: 10
     visible: host.layoutMode === "xl" && host.gridReadable && !host.fullGridMode
@@ -16,7 +18,7 @@ Item {
         spacing: 9
 
         Item {
-            Layout.preferredWidth: 232
+            Layout.preferredWidth: Math.max(190, Math.min(232, Math.round(host.width * 0.34)))
             Layout.minimumWidth: 190
             Layout.fillHeight: true
 
@@ -74,8 +76,8 @@ Item {
                 WidgetTodayList {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    items: host.prioritizedToday(6)
-                    trailingCount: host.remainingToday(6)
+                    items: visibleToday
+                    trailingCount: hiddenToday
                     allCourses: host.allCoursesToday
                     compact: true
                     darkTheme: host.darkTheme

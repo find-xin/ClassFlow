@@ -337,3 +337,10 @@
 - **排版**：Smart XL 左侧今日列表对齐 macOS compact 字号（标题 11、时间 10/8、meta 9、状态胶囊 8px/15 高、内边距 4/5、行高上限 38），周次徽章 18→16、今日计数 10px、行距 4；网格根间距 2→3 并传入 `fullGridScale`。
 - **中文行高**：为卡片标题/footer 与今日行标题/meta 设置 `Text.FixedHeight` 行高，网格卡片标题底部锚定 footer 并裁剪省略，修复 CJK 回退字体行高偏大导致的两行标题与位置 footer 重叠。
 - **验证**：GUI CTest **60/60**、Headless **39/39**、qmllint 全部通过；新增 49g 656×368 Smart XL 离屏截图；安装 `1.2.0-128`，Applet-103 几何保持 656×368。
+
+### 13.16 CachyOS build 129：Widget 卡片圆角安全区、Smart XL 响应式左栏与布局性能精修
+
+- **根因修复**：`WidgetCard` 新增 `contentLayer { anchors.fill: card }`，所有视图 Loader 在卡片边界内布局，SmartXL/Large 的 10px 与 Medium/Small 的 14px padding 从圆角卡片边缘起算，左上「12月…」不再落入 20px 圆角外被截断；`FocusedGridView` 边距 28/26→20/18 保持全宽网格原几何。
+- **macOS 对齐**：Smart XL 左栏宽度按宽度 0.34×响应式（190–232，656 宽约 223）为右侧 7 日网格释放列宽；网格间距与 `fullGridScale` 对齐。
+- **性能/结构**：`WidgetTodayList` 用整数模型 + `items[index]` 保留行 delegate，分钟刷新不再整批重建；SmartXL/Large/Medium 缓存 `visibleToday`/`hiddenToday`；`WidgetWeekGrid.totalBlocks` 轻量计数，block `typography` 单次计算。
+- **验证**：GUI CTest **60/60**、Headless **39/39**、qmllint 全部通过；49g（656×368）与 49e（656×432）Smart XL 离屏截图刷新；安装 `1.2.0-129`，Applet-103 几何保持 656×368。

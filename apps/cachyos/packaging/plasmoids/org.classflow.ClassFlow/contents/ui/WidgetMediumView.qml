@@ -7,6 +7,8 @@ import "."
 /// Medium widget layout: date column + prioritized today rows.
 Item {
     property Item host: null
+    readonly property var visibleToday: host ? host.prioritizedToday(3) : []
+    readonly property int hiddenToday: host ? Math.max(0, host.orderedToday.length - visibleToday.length) : 0
     anchors.fill: parent
     anchors.margins: 14
     visible: host.layoutMode === "medium"
@@ -114,8 +116,8 @@ Item {
         WidgetTodayList {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            items: host.prioritizedToday(3)
-            trailingCount: host.remainingToday(3)
+            items: visibleToday
+            trailingCount: hiddenToday
             allCourses: host.allCoursesToday
             compact: true
             darkTheme: host.darkTheme

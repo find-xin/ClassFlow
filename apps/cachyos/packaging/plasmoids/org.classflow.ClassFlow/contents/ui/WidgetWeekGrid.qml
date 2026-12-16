@@ -64,9 +64,21 @@ Item {
         return String(parseInt(first.substring(5, 7), 10))
     }
     readonly property int totalBlocks: {
+        // Cheap visibility count for the empty state; blocksFor() runs the
+        // full lane placement pass and is reserved for the visible delegates.
         var count = 0
-        for (var i = 0; i < days.length; ++i)
-            count += blocksFor(days[i]).length
+        for (var i = 0; i < days.length; ++i) {
+            var list = (days[i] && days[i].courses) || []
+            for (var j = 0; j < list.length; ++j) {
+                var item = list[j]
+                if (!includeEvents && item.isEvent) continue
+                var start = timeMinutes(item.startTime)
+                var end = timeMinutes(item.endTime)
+                if (start < 0 || end <= start) continue
+                if (filterToRange && (end <= topMinutes || start >= bottomMinutes)) continue
+                count += 1
+            }
+        }
         return count
     }
 
@@ -488,16 +500,6 @@ Item {
                             }
                             readonly property bool roomFooter: roomText.length > 0 && logicalWidth >= 24
                             readonly property bool hasFooter: metaText.length > 0
-                            readonly property int titlePixelSize: Math.max(6, Math.round(
-                                root.gridCardTypography(height / root.blockScale, logicalWidth, root.dense,
-                                                        !eventItem, hasFooter, modelData.laneCount,
-                                                        blockItem.title || "", padLeading / root.blockScale,
-                                                        padTrailing / root.blockScale).titleFontSize * root.blockScale))
-                            readonly property int footerPixelSize: Math.max(6, Math.round(
-                                root.gridCardTypography(height / root.blockScale, logicalWidth, root.dense,
-                                                        !eventItem, hasFooter, modelData.laneCount,
-                                                        blockItem.title || "", padLeading / root.blockScale,
-                                                        padTrailing / root.blockScale).footerFontSize * root.blockScale))
                             readonly property var typography: root.gridCardTypography(
                                 height / root.blockScale,
                                 logicalWidth,
@@ -509,6 +511,10 @@ Item {
                                 padLeading / root.blockScale,
                                 padTrailing / root.blockScale
                             )
+                            readonly property int titlePixelSize: Math.max(6, Math.round(
+                                typography.titleFontSize * root.blockScale))
+                            readonly property int footerPixelSize: Math.max(6, Math.round(
+                                typography.footerFontSize * root.blockScale))
 
                             x: modelData.laneIndex * (laneWidth + laneGap)
                             y: root.yFor(modelData.start)

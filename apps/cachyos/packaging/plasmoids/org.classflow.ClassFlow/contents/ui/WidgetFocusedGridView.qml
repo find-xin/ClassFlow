@@ -8,11 +8,13 @@ import "."
 Item {
     property Item host: null
     anchors.fill: parent
-    anchors.leftMargin: Math.round(28 * host.fullGridScale)
-    anchors.rightMargin: Math.round(28 * host.fullGridScale)
-    anchors.topMargin: Math.round(26 * host.fullGridScale)
+    // contentLayer is anchored to the 8px-inset card, so subtract that old
+    // outer margin to preserve the established full-grid content geometry.
+    anchors.leftMargin: Math.round(20 * host.fullGridScale)
+    anchors.rightMargin: Math.round(20 * host.fullGridScale)
+    anchors.topMargin: Math.round(18 * host.fullGridScale)
               + (host.layoutMode === "large" ? Math.round(8 * host.fullGridScale) : 0)
-    anchors.bottomMargin: Math.round(26 * host.fullGridScale)
+    anchors.bottomMargin: Math.round(18 * host.fullGridScale)
                  + (host.layoutMode === "large" ? Math.round(16 * host.fullGridScale) : 0)
     visible: (host.layoutMode === "large" || host.layoutMode === "xl")
              && host.fullGridMode && host.gridReadable

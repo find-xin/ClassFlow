@@ -1,14 +1,17 @@
-## 2026-12-16 修订（macOS build 53 + CachyOS build 128，双端对齐与 CachyOS 性能/结构/UI 精修）
+## 2026-12-16 修订（macOS build 53 + CachyOS build 129，双端对齐与 CachyOS 性能/结构/UI 精修）
 
 - **macOS build 53**：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)
   - Build 52：`WidgetWakeUpHeaderBar` 压缩为单行（周次/星期 + 内联日期范围/学期 + 状态胶囊）；日表头/月轴字号与日期徽章收紧；三个 Widget 配置启用 `.contentMarginsDisabled()`；高卡片在 52/70pt 按档放大标题与 footer 字号，行高按 `字号 × 1.2`。
   - Build 53：巨幕智能双视图（ExtraLarge Smart）右栏关闭重复周次/日期头部，复用左侧今日面板标题；左右分栏间距 11→9pt、左栏 244→232pt、列表间距与内边距收紧。
-- **CachyOS build 128（最新）**：[`classflow-1.2.0-128-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-128-x86_64.pkg.tar.zst)（SHA-256 `a482a96904d87ff26ed4dccb74e4b8a7d821b29031862824455c0184b71ffecf`）
+- **CachyOS build 129（最新）**：[`classflow-1.2.0-129-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-129-x86_64.pkg.tar.zst)（SHA-256 `49fd6290f822bb695a204253214bffd0f801efe6e364db0af75a79d9e12bb907`）
+  - 修复 Widget 卡片圆角安全区：全部视图改在 `contentLayer { anchors.fill: card }` 内布局，左上角「12月…」不再贴近并被 20px 圆角截断，同时保持全宽 focusedGrid 几何不变。
+  - Smart XL 左栏按宽度响应式 190–232 为右侧 7 日网格释放列宽；`WidgetTodayList` 整数模型保留行 delegate、视图缓存今日切片、`totalBlocks` 轻量计数与 block typography 单次计算，降低每分钟刷新与布局开销。
+- **CachyOS build 128**：[`classflow-1.2.0-128-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-128-x86_64.pkg.tar.zst)（SHA-256 `a482a96904d87ff26ed4dccb74e4b8a7d821b29031862824455c0184b71ffecf`）
   - 智能双视图（Smart XL）精修：左侧今日列表对齐 macOS compact 字号/行高/状态胶囊，周次徽章与间距收紧；网格卡片标题改为固定行高并约束在 footer 之上，修复中文回退字体行高偏大导致的两行标题与位置信息重叠。
 - **CachyOS build 126–127**：[`classflow-1.2.0-127-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-127-x86_64.pkg.tar.zst)（SHA-256 `bdf82cdefc67e3d00c9ef1266504edd309699e3598bf41570f4d4e58796dccc4`）
   - 桌面小部件右键新增「智能双视图 / 仅课程 / 聚焦周表」与时间轴「智能适配 / 全天 08:00-23:00」`contextualActions`，按当前模式同步勾选，点击后立即刷新 `--widget-data`，不再需要等 5 分钟轮询。
   - 新增 `classflow --set-widget-display-mode <smart|coursesOnly|focusedGrid>` 与 `--set-widget-time-range <auto|fullDay>`；运行中的新主程序通过独立 `classflow-widget-settings.sock` 落盘并回执，旧版主程序/未运行时直接更新数据库。
-  - GUI CTest **60/60**、Headless **39/39**、`qmllint` 与隔离 DB/IPC 验证通过；已安装为 `1.2.0-128`，Applet-103 几何保持 656×368。
+  - GUI CTest **60/60**、Headless **39/39**、`qmllint` 与隔离 DB/IPC 验证通过；已安装为 `1.2.0-129`，Applet-103 几何保持 656×368。
 - **CachyOS build 125**：[`classflow-1.2.0-125-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-125-x86_64.pkg.tar.zst)
   - 双端对齐：`WidgetHeaderBar` 改为 Build 52 风格的紧凑单行；`WidgetWeekGrid` 收紧月轴/日表头/日期徽章与表头高度（30→26），实现 52/70pt 字号分档与 footer +0.5pt；Smart XL 右栏移除重复头部，Large/XL 智能列表按 Build 53 收紧边距与行距；通知课程优先规则已在 CachyOS 本地实现并保持回归通过。
   - 结构/内存/电池：`WidgetCard`（1189 行）拆出 `WidgetLargeView` / `WidgetSmartXlView` / `WidgetFocusedGridView` / `WidgetMediumView` / `WidgetSmallView`，主文件降至约 500 行；五个布局用 `Loader` 仅实例化当前尺寸，避免 plasmashell 同时保留全部布局树；托盘伴侣隐藏 5 分钟后卸载内容并触发 GC/堆回收。

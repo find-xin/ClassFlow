@@ -110,10 +110,14 @@ Item {
         spacing: root.rowSpacing
 
         Repeater {
-            model: root.items.slice(0, root.shownCount)
+            // Integer model + index lookup keeps delegates alive across the
+            // per-minute payload refresh; only the visible rows' bindings
+            // update instead of destroying and recreating every delegate.
+            model: Math.min(root.items ? root.items.length : 0, root.shownCount)
 
             delegate: Rectangle {
-                required property var modelData
+                required property int index
+                readonly property var modelData: (root.items && root.items[index]) || ({})
 
                 width: rowsColumn.width
                 height: root.rowHeight
