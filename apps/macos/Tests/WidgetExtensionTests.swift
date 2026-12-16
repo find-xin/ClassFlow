@@ -690,4 +690,58 @@ struct WidgetExtensionTests {
         #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("人工智能安全", fontSize: 8, availableWidth: 48) == 1)
         #expect(WidgetWeekLayoutEngine.estimatedTitleLineCount("ABCDEF", fontSize: 8, availableWidth: 20) == 2)
     }
+
+    @Test
+    func timelineCoversEveningTransitionsAndRefreshesWithinFifteenMinutes() throws {
+        let cal = Calendar.current
+        let morning = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 0)))
+        let evening = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23, minute: 36)))
+        let specs: [(String, String)] = [
+            ("08:30", "10:05"), ("10:15", "11:50"), ("14:00", "15:20"),
+            ("15:30", "17:30"), ("17:30", "18:00"), ("18:00", "19:00"),
+            ("19:00", "20:30"), ("20:30", "20:50"), ("20:50", "21:50")
+        ]
+        let items = specs.enumerated().map { index, spec in
+            WidgetCourseItem(
+                id: "c_\(index)",
+                title: "课程\(index)",
+                location: "A\(index)",
+                teacher: nil,
+                startTime: spec.0,
+                endTime: spec.1,
+                startSection: 1,
+                endSection: 2,
+                colorHex: "#5B7FB5",
+                isOngoing: index == 3,
+                minutesUntilStart: index == 4 ? 120 : nil,
+                isCourse: true
+            )
+        }
+        let payload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-16",
+            todayClasses: items
+        )
+
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: morning, maxCount: 48)
+        #expect(dates.count > 8)
+        let lastTransition = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 21, minute: 50)))
+        let midnight = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0)))
+        #expect(dates.contains(lastTransition))
+        #expect(dates.last == midnight)
+
+        // At 23:36 the latest entry must be 21:50 (all classes finished), never a stale 15:30 entry.
+        let latestBeforeNight = try #require(dates.last(where: { $0 <= evening }))
+        #expect(latestBeforeNight == lastTransition)
+        let live = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: latestBeforeNight)
+        #expect(live.todayClasses.allSatisfy { !$0.isOngoing && $0.minutesUntilStart == nil })
+        #expect(live.nextClass == nil)
+
+        let fallback = WidgetWeekLayoutEngine.nextTimelineRefreshDate(from: morning, calendar: cal)
+        #expect(fallback == cal.date(byAdding: .minute, value: 15, to: morning))
+        let lateNight = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23, minute: 55)))
+        let midnightRefresh = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0, second: 5)))
+        #expect(WidgetWeekLayoutEngine.nextTimelineRefreshDate(from: lateNight, calendar: cal) == midnightRefresh)
+    }
 }

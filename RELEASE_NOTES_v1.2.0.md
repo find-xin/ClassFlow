@@ -1,3 +1,17 @@
+## 2026-12-16 修订（macOS build 54，修复小组件停留在 15:30 旧状态的时间线截断）
+
+- [macOS build 54 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包见下方，校验见 `SHA256SUMS.txt`）
+- **小组件时间线/状态陈旧修复（build 54，本轮核心）**：
+  - 根因：`upcomingTransitionDates` 仅生成未来 6 小时且被 `maxCount: 8` 截断（前缀 7 条 + 零点），而刷新策略又把下一次刷新锚定到 timeline 最后一条（通常是零点），导致上午生成的 timeline 可能只覆盖到下午某个 entry；23:36 时 WidgetKit 仍选中 15:30 的 entry，于是左侧显示「15:30 进行中 / 17:30 还有 120 分后」。
+  - 修复：`upcomingTransitionDates` 移除 6 小时视界，生成当天剩余所有课程/日程开始与结束时间 + 零点（默认上限 48 条），`getTimeline` 使用 `maxCount: 48`；新增 `nextTimelineRefreshDate`，刷新策略取「15 分钟后」与「次日 00:00:05」两者较早值，不再被最后一条 entry 推迟到午夜。
+  - `getSnapshot` 在非空快照下即使图库预览也会按当前时间 `recomputeLivePayload`，避免预览/持久化快照暴露旧的「进行中/倒计时」标记；新增 `timelineCoversEveningTransitionsAndRefreshesWithinFifteenMinutes` 回归测试覆盖 23:36 场景。
+- **同时包含**：build 53 的巨幕智能双视图右栏去重周次标题与智能列表收紧；CachyOS 端已由后续提交更新至 **build 129**（Smart XL 排版精修、圆角安全区、响应式左栏等，见下方）。
+- **验证与打包**：macOS **181 项**、`ClassFlowCore` **87 项**、Android app **91 项 + adapter 2 项**测试通过；Build 54 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` macOS **181 项**、核心 **87 项**、Android **91+2 项**测试通过；Build 54 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` macOS 实机小组件注册后的跨时段自动切换（依赖 WidgetKit 刷新调度）。
+
+---
+
 ## 2026-12-16 修订（macOS build 53 + CachyOS build 129，双端对齐与 CachyOS 性能/结构/UI 精修）
 
 - **macOS build 53**：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)

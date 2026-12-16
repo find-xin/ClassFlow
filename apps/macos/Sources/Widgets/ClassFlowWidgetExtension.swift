@@ -31,7 +31,8 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
         if payload.todayDateString.isEmpty {
             resolvedPayload = context.isPreview ? Self.makePreviewPayload() : Self.makeEmptyPayload()
         } else {
-            resolvedPayload = context.isPreview ? payload : WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
+            // Recompute even for gallery previews so persisted snapshots never expose stale countdown/ongoing badges.
+            resolvedPayload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
         }
         completion(ClassFlowWidgetEntry(date: now, payload: resolvedPayload))
     }
@@ -48,7 +49,7 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
         }
 
         let livePayload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
-        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: livePayload, from: now, maxCount: 8)
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: livePayload, from: now, maxCount: 48)
         let entries = dates.map { entryDate in
             ClassFlowWidgetEntry(
                 date: entryDate,
@@ -56,19 +57,10 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
             )
         }
 
-        let fallbackNext = calNextRefresh(from: now)
-        let anchorCandidate = max(fallbackNext, (dates.last ?? now).addingTimeInterval(60))
-        let nextMidnight = Calendar.current.nextDate(
-            after: now,
-            matching: DateComponents(hour: 0, minute: 0, second: 5),
-            matchingPolicy: .nextTime
-        ) ?? anchorCandidate
-        let refreshAnchor = min(anchorCandidate, nextMidnight)
+        // Keep a 15-minute fallback refresh so a delayed/throttled timeline can never stay
+        // pinned to a stale afternoon entry until midnight.
+        let refreshAnchor = WidgetWeekLayoutEngine.nextTimelineRefreshDate(from: now)
         completion(Timeline(entries: entries, policy: .after(refreshAnchor)))
-    }
-
-    private func calNextRefresh(from now: Date) -> Date {
-        Calendar.current.date(byAdding: .minute, value: 15, to: now) ?? now.addingTimeInterval(900)
     }
 
     public static func makeEmptyPayload() -> WidgetTimelinePayload {

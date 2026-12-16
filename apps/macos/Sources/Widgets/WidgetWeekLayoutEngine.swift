@@ -511,13 +511,12 @@ public enum WidgetWeekLayoutEngine {
     public static func upcomingTransitionDates(
         for payload: WidgetTimelinePayload,
         from now: Date,
-        maxCount: Int = 8
+        maxCount: Int = 48
     ) -> [Date] {
         guard maxCount > 0 else { return [] }
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: now)
         let nextDayStart = cal.date(byAdding: .day, value: 1, to: dayStart)
-        let horizon = now.addingTimeInterval(6 * 3600)
 
         var candidates: [Date] = [now]
         var seenSeconds: Set<Int> = [Int(now.timeIntervalSince1970)]
@@ -530,11 +529,12 @@ public enum WidgetWeekLayoutEngine {
             }
         }
 
+        // Cover every remaining start/end transition of the day. The old 6-hour horizon
+        // silently dropped evening entries when the widget refreshed in the morning.
         for item in payload.todayClasses {
             for timeStr in [item.startTime, item.endTime] {
                 guard let mins = parseMinutes(timeStr), mins < 1440 else { continue }
-                if let candidate = cal.date(byAdding: .minute, value: mins, to: dayStart),
-                   candidate <= horizon {
+                if let candidate = cal.date(byAdding: .minute, value: mins, to: dayStart) {
                     appendCandidate(candidate)
                 }
             }
@@ -560,5 +560,23 @@ public enum WidgetWeekLayoutEngine {
             sliced.append(sorted[maxCount - 1])
         }
         return sliced.sorted()
+    }
+
+    /// Returns the earlier of the periodic fallback refresh and the next midnight rollover (00:00:05).
+    /// Previously the provider anchored refresh to the last entry (often midnight), leaving sparse
+    /// timelines stuck on an afternoon entry for hours.
+    public static func nextTimelineRefreshDate(
+        from now: Date,
+        fallbackMinutes: Int = 15,
+        calendar: Calendar = .current
+    ) -> Date {
+        let fallback = calendar.date(byAdding: .minute, value: max(1, fallbackMinutes), to: now)
+            ?? now.addingTimeInterval(900)
+        let nextMidnight = calendar.nextDate(
+            after: now,
+            matching: DateComponents(hour: 0, minute: 0, second: 5),
+            matchingPolicy: .nextTime
+        ) ?? fallback
+        return min(fallback, nextMidnight)
     }
 }
