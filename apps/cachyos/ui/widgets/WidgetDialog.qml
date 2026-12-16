@@ -558,7 +558,7 @@ Dialog {
 
                                 Text {
                                     width: parent.width
-                                    text: "「智能双视图」将今日实时日程与周课表结合；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段。"
+                                    text: "「智能双视图」将今日实时日程与周课表结合；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段。也可在桌面小部件上右键直接切换并立即生效。"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 10
                                     color: Theme.textSecondary
@@ -608,7 +608,7 @@ Dialog {
                                 }
                                 Text {
                                     width: parent.width
-                                    text: "小部件每 60 秒读取一次 classflow --widget-data，显示进行中课程、下一项与今日剩余安排；点击卡片可打开主程序。"
+                                    text: "小部件每 5 分钟读取一次 classflow --widget-data，显示进行中课程、下一项与今日剩余安排；右键小部件可快速切换显示模式与时间轴；点击卡片可打开主程序。"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     color: Theme.textSecondary

@@ -15,10 +15,50 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
 
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            id: smartModeAction
+            text: "智能双视图"
+            checkable: true
+            onTriggered: root.setWidgetDisplayMode("smart")
+        },
+        PlasmaCore.Action {
+            id: coursesOnlyModeAction
+            text: "仅课程"
+            checkable: true
+            onTriggered: root.setWidgetDisplayMode("coursesOnly")
+        },
+        PlasmaCore.Action {
+            id: focusedGridModeAction
+            text: "聚焦周表"
+            checkable: true
+            onTriggered: root.setWidgetDisplayMode("focusedGrid")
+        },
+        PlasmaCore.Action {
+            id: modeSeparator
+            isSeparator: true
+        },
+        PlasmaCore.Action {
+            id: autoRangeAction
+            text: "时间轴：智能适配"
+            checkable: true
+            onTriggered: root.setWidgetTimeRangeMode("auto")
+        },
+        PlasmaCore.Action {
+            id: fullDayRangeAction
+            text: "时间轴：全天 08:00-23:00"
+            checkable: true
+            onTriggered: root.setWidgetTimeRangeMode("fullDay")
+        }
+    ]
+
     property var widgetData: ({})
     property var liveSnapshot: ({})
     property bool loading: true
     property string loadError: ""
+
+    readonly property string widgetDisplayMode: activeData().weekDisplayMode || "focusedGrid"
+    readonly property string widgetTimeRangeMode: activeData().weekTimeRangeMode || "auto"
 
     function activeData() {
         return (liveSnapshot && liveSnapshot.date) ? liveSnapshot : widgetData
@@ -44,12 +84,33 @@ PlasmoidItem {
         return "今日暂无安排"
     }
 
-    function refresh() {
-        if (loading && Object.keys(widgetData).length > 0) return
+    function refresh(force) {
+        if (!force && loading && Object.keys(widgetData).length > 0) return
         loading = true
         var source = "classflow --widget-data"
         if (executable.connectedSources.indexOf(source) < 0)
             executable.connectSource(source)
+    }
+
+    function syncModeActions() {
+        smartModeAction.checked = widgetDisplayMode === "smart"
+        coursesOnlyModeAction.checked = widgetDisplayMode === "coursesOnly"
+        focusedGridModeAction.checked = widgetDisplayMode === "focusedGrid"
+        autoRangeAction.checked = widgetTimeRangeMode !== "fullDay"
+        fullDayRangeAction.checked = widgetTimeRangeMode === "fullDay"
+    }
+
+    function runWidgetCommand(command) {
+        if (commandRunner.connectedSources.indexOf(command) < 0)
+            commandRunner.connectSource(command)
+    }
+
+    function setWidgetDisplayMode(mode) {
+        runWidgetCommand("classflow --set-widget-display-mode " + mode)
+    }
+
+    function setWidgetTimeRangeMode(range) {
+        runWidgetCommand("classflow --set-widget-time-range " + range)
     }
 
     function openApp() {
@@ -106,11 +167,26 @@ PlasmoidItem {
         }
     }
 
+    Plasma5Support.DataSource {
+        id: commandRunner
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            commandRunner.disconnectSource(sourceName)
+            root.refresh(true)
+            root.syncModeActions()
+        }
+    }
+
     onExpandedChanged: function(expanded) {
         if (expanded) refresh()
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        refresh()
+        syncModeActions()
+        Plasmoid.contextualActionsAboutToShow.connect(syncModeActions)
+    }
 
     toolTipMainText: "ClassFlow 课表"
     toolTipSubText: statusText()

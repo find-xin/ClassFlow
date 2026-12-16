@@ -89,6 +89,8 @@ int main(int argc, char* argv[]) {
     bool hasNotifyDaemonFlag = false;
     bool hasVersionFlag = false;
     bool hasHelpFlag = false;
+    bool hasSetWidgetDisplayModeFlag = false;
+    bool hasSetWidgetTimeRangeFlag = false;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i] ? argv[i] : "";
         if (a == "--mcp" || a == "-mcp") hasMcpFlag = true;
@@ -97,6 +99,8 @@ int main(int argc, char* argv[]) {
         if (a == "--notify-daemon") hasNotifyDaemonFlag = true;
         if (a == "--version" || a == "-v") hasVersionFlag = true;
         if (a == "--help" || a == "-h") hasHelpFlag = true;
+        if (a == "--set-widget-display-mode") hasSetWidgetDisplayModeFlag = true;
+        if (a == "--set-widget-time-range") hasSetWidgetTimeRangeFlag = true;
         args.push_back(std::move(a));
     }
 
@@ -111,10 +115,95 @@ int main(int argc, char* argv[]) {
                   << "  --mcp             Run stdio MCP JSON-RPC 2.0 server\n"
                   << "  --waybar-status   Print single-line Waybar JSON status\n"
                   << "  --widget-data     Print Plasma widget JSON snapshot\n"
+                  << "  --set-widget-display-mode <smart|coursesOnly|focusedGrid>\n"
+                  << "                    Update the desktop widget display mode\n"
+                  << "  --set-widget-time-range <auto|fullDay>\n"
+                  << "                    Update the desktop widget timeline range\n"
                   << "  --notify-daemon   Run background D-Bus notification scheduler\n"
                   << "  -v, --version     Show version and exit\n"
                   << "  -h, --help        Show this help and exit\n";
         return 0;
+    }
+
+    if (hasSetWidgetDisplayModeFlag || hasSetWidgetTimeRangeFlag) {
+        QCoreApplication core(argc, argv);
+        core.setApplicationName(QStringLiteral("ClassFlow"));
+        QString mode;
+        QString range;
+        for (int i = 1; i < argc; ++i) {
+            const QString value = (i + 1 < argc) ? QString::fromLocal8Bit(argv[i + 1]) : QString();
+            if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--set-widget-display-mode")) {
+                if (value.isEmpty()) {
+                    std::cerr << "Missing value for --set-widget-display-mode\n";
+                    return 2;
+                }
+                mode = value;
+                ++i;
+            } else if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--set-widget-time-range")) {
+                if (value.isEmpty()) {
+                    std::cerr << "Missing value for --set-widget-time-range\n";
+                    return 2;
+                }
+                range = value;
+                ++i;
+            }
+        }
+        QJsonObject patch;
+        if (hasSetWidgetDisplayModeFlag) {
+            if (mode != QStringLiteral("smart") && mode != QStringLiteral("coursesOnly") &&
+                mode != QStringLiteral("focusedGrid")) {
+                std::cerr << "Invalid widget display mode: " << mode.toStdString() << "\n";
+                return 2;
+            }
+            patch.insert(QStringLiteral("widgetWeekDisplayMode"), mode);
+        }
+        if (hasSetWidgetTimeRangeFlag) {
+            if (range != QStringLiteral("auto") && range != QStringLiteral("fullDay")) {
+                std::cerr << "Invalid widget time range: " << range.toStdString() << "\n";
+                return 2;
+            }
+            patch.insert(QStringLiteral("widgetWeekTimeRangeMode"), range);
+        }
+
+        // Dedicated settings socket so a running pre-126 instance (which only
+        // knows the deep-link protocol on classflow-gui.sock) is never sent an
+        // unknown request; fall back to a direct database update when absent.
+        const QString ipcPath = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+            + QStringLiteral("/classflow-widget-settings.sock");
+        QLocalSocket probe;
+        probe.connectToServer(ipcPath);
+        if (probe.waitForConnected(200)) {
+            const QJsonObject request{{QStringLiteral("settingsPatch"), patch}};
+            probe.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
+            probe.flush();
+            if (probe.waitForReadyRead(2000) && probe.readAll().contains("ok")) {
+                probe.disconnectFromServer();
+                return 0;
+            }
+            std::cerr << "ClassFlow IPC settings update failed\n";
+            return 1;
+        }
+
+        try {
+            classflow::LocalDatabase db;
+            std::error_code ec;
+            if (!std::filesystem::exists(db.filePath(), ec)) {
+                std::cerr << "ClassFlow database not found\n";
+                return 1;
+            }
+            auto payload = db.load();
+            if (patch.contains(QStringLiteral("widgetWeekDisplayMode"))) {
+                payload.settings.widgetWeekDisplayMode = mode.toStdString();
+            }
+            if (patch.contains(QStringLiteral("widgetWeekTimeRangeMode"))) {
+                payload.settings.widgetWeekTimeRangeMode = range.toStdString();
+            }
+            db.save(payload);
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << "Failed to update widget settings: " << e.what() << "\n";
+            return 1;
+        }
     }
 
     if (hasMcpFlag) {
@@ -242,6 +331,14 @@ int main(int argc, char* argv[]) {
                   << ipcServer.errorString().toStdString() << "\n";
     }
 
+    const QString settingsIpcPath = runtimeDir + QStringLiteral("/classflow-widget-settings.sock");
+    QLocalServer settingsIpcServer;
+    QLocalServer::removeServer(settingsIpcPath);
+    if (!settingsIpcServer.listen(settingsIpcPath)) {
+        std::cerr << "ClassFlow settings IPC unavailable: "
+                  << settingsIpcServer.errorString().toStdString() << "\n";
+    }
+
     classflow::WallpaperCache wallpaperCache;
     classflow::NotificationService notifications;
     classflow::TrayCompanionController tray;
@@ -284,6 +381,25 @@ int main(int argc, char* argv[]) {
                          QMetaObject::invokeMethod(rootObj, "openOccurrenceFromCompanion",
                                                    Q_ARG(QVariant, QVariant::fromValue(plan)));
                      });
+    QObject::connect(&settingsIpcServer, &QLocalServer::newConnection, &appState,
+                     [&appState, &settingsIpcServer]() {
+        while (auto* socket = settingsIpcServer.nextPendingConnection()) {
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, [&appState, socket]() {
+                while (socket->canReadLine()) {
+                    const auto doc = QJsonDocument::fromJson(socket->readLine().trimmed());
+                    if (!doc.isObject()) continue;
+                    const QJsonObject patch = doc.object().value(QStringLiteral("settingsPatch")).toObject();
+                    if (patch.isEmpty()) continue;
+                    appState.updateSettings(patch.toVariantMap());
+                    appState.flushPendingWrites();
+                    socket->write("ok\n");
+                    socket->flush();
+                }
+            });
+            QObject::connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
+        }
+    });
+
     QObject::connect(&ipcServer, &QLocalServer::newConnection, &appState, [&appState, &ipcServer]() {
         while (auto* socket = ipcServer.nextPendingConnection()) {
             QObject::connect(socket, &QLocalSocket::readyRead, socket, [&appState, socket]() {

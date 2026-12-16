@@ -173,25 +173,26 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 开工先读：
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
-2. docs/PROJECT_HANDOVER.md（重点看 build 88–125 记录与第 7 节）
-3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.13 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 125 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
+2. docs/PROJECT_HANDOVER.md（重点看 build 88–127 记录与第 7 节）
+3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.14 节
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 127 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
 
 当前状态（2026-12-16）：
-- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 125 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-125（plasmashell 已重启；为避免弹窗未启动可见主程序）。
-- 当前已安装 classflow **1.2.0-125**；最新包 `dist/classflow-1.2.0-125-x86_64.pkg.tar.zst`，SHA-256 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775`。2026-12-16 12:03 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-124→125 升级，并重启 plasmashell；当前有用户主程序 PID 77792（00:07 启动，安装 125 前启动，仍为旧内存版本；未擅自重启以避免弹窗）；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 125。
+- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 127 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-127（plasmashell 已重启；为避免弹窗未启动可见主程序）。
+- 当前已安装 classflow **1.2.0-127**；最新包 `dist/classflow-1.2.0-127-x86_64.pkg.tar.zst`，SHA-256 `bdf82cdefc67e3d00c9ef1266504edd309699e3598bf41570f4d4e58796dccc4`。2026-12-16 16:43 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-126→127 升级（126 为过渡包，原包已清理）；当前有用户主程序 PID 200419（16:26 启动，安装 126/127 前启动，仍为旧进程；未擅自重启以避免弹窗）；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 127。
 - GUI CTest 60/60、headless CTest 39/39 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
-- 桌面 Plasma applet（Applet-103）当前 656×336 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×420），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 均未改动该几何；build 125 重启 plasmashell 后为 656×336。
+- 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，本地分钟 Timer 更新倒计时；数据拉取为 5 分钟一次。
 - build 124 额外完成：提醒 HUD 倒计时/副标题修复、日程待办时长胶囊、Widget 本地分钟时钟 + 5 分钟拉取、ProcessMemory 延迟 GC、云同步空闲写放大修复、开放重复日程窗口跳过、DBus 异步读取与 WebDAV/S3 边界修复。
+- build 126–127 为桌面小部件新增右键 `contextualActions`（智能双视图/仅课程/聚焦周表/时间轴）与 `--set-widget-display-mode`/`--set-widget-time-range` CLI、独立 `classflow-widget-settings.sock` IPC（旧主程序回退直写 DB）及命令完成后即时 `--widget-data` 刷新；WidgetDialog 说明修正为 5 分钟轮询。
 - build 125 合并上游 macOS Build 52–53：Widget 单行紧凑头部、日/月表头收紧、52/70pt 高卡片字号分档、Smart XL 去重头部、Large/XL 智能列表收紧；`WidgetCard` 拆成五个视图组件并用 Loader 只实例化当前布局；Companion 分钟快照按 `MenuBarDayTemplate` 缓存、选中日议程模型缓存、托盘伴侣隐藏 5 分钟卸载内容；详见下方 build 125 段。
 - 已移植：Build 50 widget 自适应排版（gridCardTypography 1–9 行动态行数、footer 让位标题、窄 lane 隐藏文字、Inter 字体随包）、Build 51 课程优先通知过滤（TimelineItemOverlap.h / CourseEventConflictResolver.h）、SyncEngine 上传批次快照、ZipArchive 128MB 上限 + 129MB 回归测试、footer 阈值 / deepShade / 2.5pt 事件条等 macOS 视觉细节；build 88 按 macOS 参考对齐 7 日网格留白、去竖向表格线、4pt 轴间距与首尾时刻线；build 89 修正课程详情 popover 箭头方向与锚点、伴侣页脚/字体/间距、学习页最近专注记录、课表/日程/设置字号与卡片圆角；build 90 按 macOS 参考对齐强调色、卡片配色/描边/文字对比度、热力图/趋势/环形图配色、设置窗口背景与日程星期胶囊；build 91–94 新增毛玻璃材质、QML 趋势/环形图组件、懒加载弹窗关闭后释放，并把固定材质改为懒刷新以保持空闲 CPU 0%；build 92 修正 QML `palette` 覆盖告警；build 93 修正磨砂 tint 层级；build 94 修复 KDE Wayland blur 探测假阴性、标签栏刷新时序、磨砂边框与空趋势折线，并新增关闭弹窗/非活跃页卸载的 GUI 回归测试；build 95 拆分 `StudyMetricCards`、`StudyHeatmapCard`、`StudyRecentRecordsCard`、`AgendaHeroCard`，并把学习页加载/卸载纳入回归测试；build 96 拆分 `StudyTaskListCard`、`AgendaTaskPanel`，待办行按 mac 参考重排（标题/标签/到期日第一行，备注第二行），专注模式选中态改为浅蓝；build 97 拆出 `FocusRing`、`FocusModeSelector`、`AgendaClassRow`，并修复自定义 Repeater delegate 的 `modelData` 被组件属性遮蔽问题；build 98 拆出 `StudyFocusClock`（目标选择/时长预设/引语/会话操作），`StudyFocusView` 降到 323 行；build 99 设置页按 macOS 对齐（主题选项文案、移除菜单栏图标副标题、清空历史描边胶囊、消除常驻滚动条）；build 100 对齐通知设置页（系统权限/通知授权、去掉提醒行副标题），设置滚动条改为悬停或滚动时显示；build 101 设置「关于」页对齐 macOS（实际应用图标、信息卡、GitHub/复制版本按钮、版权）；build 102 新增 `ProcessMemory` QML 单例，在卸载页面/关闭弹窗/统计面板后调用 glibc `malloc_trim(0)` 归还堆内存；build 103 将设置页 AI/日历/通知/关于四个标签拆成独立 QML 模块；build 104 再拆出通用设置标签，`SettingsDialog` 精简到 260 行，并实测关闭设置窗口后的惰性卸载与 trim 回收；build 105 将通知设置页的「打开系统通知设置」接到 KDE `systemsettings kcm_notifications`；build 106 对齐云同步驱动选择器、改善 AI 代码预览换行，并复测空闲 CPU/RSS；build 107 将主内容与托盘伴侣滚动条改为自动隐藏；build 108 把 `SlimScrollBar` 默认改为自动隐藏，覆盖剩余弹窗与表单，并刷新 10 伴侣截图；build 109 将分钟定时器对齐墙钟分钟，减少可见空闲唤醒；build 110 为分钟延迟抽取纯函数并补 6 个边界测试，同时刷新 08/12 截图；build 111 移除 60 秒 QML 清理 Timer，改由 `minuteTick` 驱动；build 112 通过短间隔测试钩子验证 QTimer 重新排程；build 113 通知设置页读取真实 KDE 通知/声音状态；build 114 为 DND 配置解析补测试并刷新 50 截图；build 115 清理 WebDAV/S3 串显并重拍 25；build 116 对齐云同步页区块标题；build 117 抽出伴侣专注横幅并修复卡片副标题高度；build 118 抽出下一项卡片、补齐宽度绑定并新增高度回归测试；build 119 抽出时间线行组件并补 QML 解析测试；build 120 抽出底栏组件并改善测试临时目录冲突；build 121 抽出进行中卡片并补齐宽度绑定；build 122 抽出全天条目/空状态组件并稳定通知配置单测；build 123 抽出完成/稍后列表组件。
 
 环境约定（重要）：
 - 构建：cd apps/cachyos && cmake -S . -B build && cmake --build build -j$(nproc)；系统 Kirigami 已升到 6.33，旧 build 目录链接失败时先重新 cmake 配置；headless 用 build-headless。
-- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 125）；结束后 dist/ 只保留 build 64 和最新版。
+- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 127）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
-- 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何（当前 656×336）。
+- 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何（当前 656×368）。
 - 已授权：构建、本机安装、重启 plasmashell、验证；本轮另获授权推送 `origin/main` 并更新 GitHub Release `v1.2.0`（已完成）。后续新增发布仍需用户明确指令。用户不想反复输密码，也不要询问密码。
 - 不要让用户删除重加桌面 widget。
 - 改完后的默认流程：测试通过 → 打包 → 免密安装 → 重启 → 离屏/真机截图验证 → 同步文档（README、docs/PROJECT_HANDOVER.md、docs/CACHYOS_MACOS_PARITY.md、docs/showcase/cachyos-2026-12-13/README.md 与截图）。
@@ -199,8 +200,8 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 视觉目标与用户偏好：
 - Plasma widget 要尽量贴近 macOS 小组件的 Small / Medium / Large / XL 四个 family；用户参考截图在 ~/.config/QQ/nt_qq_eba975cde56ffc381169d193ba762a60/nt_data/Pic/2026-12/Thumb/。
-- widget 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 离屏）；49b 为 build 125 656×320 离屏渲染，49d 为 656×368，49e 为 Smart XL 656×432，49f 为 build 125 当前 Applet 656×336 离屏渲染。
-- 主窗口最新对照（build 91–125）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover；08/12 在 build 110 再次更新；01 在 build 111 刷新）；`50_recent_focus_records.png` 已更新到 build 114 的当前卡片；10 在 build 123 以焦点会话重拍（含完整进度条、右对齐按钮、进行中专注胶囊、全天条目与进行中/下一项卡片），04/06 在 build 107 更新为隐藏滚动条，设置 20/22/23/24/25/26 均已更新到当前窗口（24 在 build 113 刷新，25 在 build 116 以 WebDAV 配置态刷新），22/23/25 的页面功能集仍与 mac 不同；build 124 新增 04b 日程待办时长胶囊与 16b 提醒 HUD 副标题离屏截图；build 125 更新 Widget 49b/49d 并新增 49e/49f。
+- widget 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 离屏）；49b 为 build 125 656×320 离屏渲染，49d 为 656×368，49e 为 Smart XL 656×432，49f 为 build 125 656×336 离屏渲染；当前 Applet 几何 656×368。
+- 主窗口最新对照（build 91–125）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover；08/12 在 build 110 再次更新；01 在 build 111 刷新）；`50_recent_focus_records.png` 已更新到 build 114 的当前卡片；10 在 build 123 以焦点会话重拍（含完整进度条、右对齐按钮、进行中专注胶囊、全天条目与进行中/下一项卡片），04/06 在 build 107 更新为隐藏滚动条，设置 20/22/23/24/25/26 均已更新到当前窗口（24 在 build 113 刷新，25 在 build 116 以 WebDAV 配置态刷新），22/23/25 的页面功能集仍与 mac 不同；build 124 新增 04b 日程待办时长胶囊与 16b 提醒 HUD 副标题离屏截图；build 125 更新 Widget 49b/49d 并新增 49e/49f；build 126–127 无新截图（仅交互/菜单与 CLI）。
 - 用户反复反馈目前偏“基础显示”，并自 2026-12-15 起要求整窗逐屏对照 macOS 截图（已点名课程页 popover 箭头、托盘伴侣页脚、学习页最近专注记录）；继续只调排版/间距/颜色/字体渲染，不要推翻 7 日 focusedGrid 布局方向，也不要恢复 5 日/议程替代（仅 <520×250 才回退 compactAgenda）。
 - 改 QML 后跑 qmllint -I /usr/lib/qt6/qml，并用离屏 QML 在 648×308 等尺寸截图自查；widget 翻转逻辑可跑 ctest -R WidgetRolloverQmlTest。
 
@@ -217,7 +218,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 1. 继续按 macOS 48 屏参考逐页复查主窗口（build 89 已修课程 popover、伴侣、最近专注记录、日程/设置/课表排版；build 90 按颜色专项对齐系统蓝/热力图/环形图/卡片对比度）；等待用户对剩余页面的具体反馈。
 2. 对 widget 做不同字体/缩放下的截图回归。
 3. 真实第三方 WebDAV 服务器兼容性验证。
-4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.13 的映射增量移植。
+4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.14 的映射增量移植。
 
 请先读上述文档并核对仓库当前状态，简要复述你的理解和计划，不要立即改代码。
 ```
@@ -750,6 +751,15 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **安装与重启验证（2026-12-15 18:19，安装后）**：`sudo -n /usr/local/bin/classflow-update` 成功将 classflow 从 1.2.0-93 升级到 **1.2.0-123**；用户服务已重启并处于 active，MainPID 1606677。对已安装的 `/usr/bin/classflow-mcp` 与 `/usr/bin/classflow --mcp` 运行 MCP 传输校验均通过（initialize/notification/30 tool schemas/annotations/ping/JSON-RPC error/clean EOF），安装后 journal 仅见正常启停。锁文件当时已消失。
 - **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），已安装为 1.2.0-123（用户服务 PID 1606677 运行中）。
 - **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节。
+
+#### 2026-12-16 build 126–127：桌面小部件右键切换显示模式与即时刷新
+
+- **用户反馈**：桌面上无法像 macOS 那样选择「智能双视图 / 仅课程 / 聚焦周表」；此前模式与时间轴设置只藏在主程序「更多 → 桌面小组件」弹窗，Plasma 小部件右键菜单没有入口，且主程序修改后需等待 5 分钟轮询才会更新。
+- **右键直接切换**：plasmoid `main.qml` 新增 `Plasmoid.contextualActions`（「智能双视图」「仅课程」「聚焦周表」+ 分隔符 +「时间轴：智能适配」「时间轴：全天 08:00-23:00」），`contextualActionsAboutToShow` 时按当前 `widget-data` 同步勾选态；选择后调用新增 CLI，并在命令完成后立即以 `refresh(true)` 重新拉取 `--widget-data`，不必重启 plasmashell 或等待轮询。
+- **CLI 与 IPC**：新增 `classflow --set-widget-display-mode <smart|coursesOnly|focusedGrid>` 与 `--set-widget-time-range <auto|fullDay>`（非法值返回 2）。build 126+ 主程序监听独立的 `classflow-widget-settings.sock`，收到 `settingsPatch` 后 `updateSettings` + `flushPendingWrites()` 落盘再回 `ok`；若独立 socket 不存在（主程序未运行或仍是旧版），直接原子更新 `database.json`，避免向旧版 `classflow-gui.sock` 发送未知请求而触发主窗口弹出。
+- **文案**：`WidgetDialog` 更新说明为每 5 分钟轮询并提示可在桌面小部件右键直接切换并立即生效，修正旧文案“每 60 秒”。
+- **验证**：GUI CTest **60/60**、Headless **39/39**、`qmllint` 通过；隔离环境验证直写 DB、新版 IPC 新 socket+ack、仅旧 socket 时不发送请求并回退直写 DB；安装 **1.2.0-127**，重启 plasmashell 后 Applet-103 几何保持 **656×368**，plasmashell 日志无 ClassFlow QML 错误；未弹出可见测试窗口。
+- **交付与限制**：`dist/classflow-1.2.0-127-x86_64.pkg.tar.zst`（SHA-256 `bdf82cdefc67e3d00c9ef1266504edd309699e3598bf41570f4d4e58796dccc4`）已本机安装并推送/更新 GitHub Release `v1.2.0`。用户主程序 PID 200419（16:26 启动）仍为升级前旧进程；旧进程运行期间右键切换走直写 DB 回退路径，主程序重开后使用独立 socket IPC 与更新后的 WidgetDialog 文案。旧版主程序在 WidgetDialog 中改模式仍需等下一次 5 分钟轮询或右键切换。
 
 #### 2026-12-16 build 125：同步上游 macOS Build 52–53、Widget 精修与拆分、Companion 缓存及内存/功耗优化
 

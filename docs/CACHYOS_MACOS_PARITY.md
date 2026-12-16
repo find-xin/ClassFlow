@@ -326,3 +326,8 @@
 - **验证**：GUI CTest **60/60**、Headless **39/39**、`qmllint`、qml6 多尺寸离屏渲染、包内 `--widget-data`/MCP 传输通过；`1.2.0-125` 已安装、plasmashell 已重启；当前 Applet-103 几何 656×336；截图 49b/49d/49e/49f 已更新/新增。
 - **发布**：`main` 已推送 `origin/main`（合并 `1ca956f`、build 125 `7890361`、包入库 `8d46f86`）；手动触发 Release 工作流（run `49717301535`）成功更新 GitHub Release `v1.2.0`，附件含 `classflow-1.2.0-125-x86_64.pkg.tar.zst`（SHA-256 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775`）及 macOS Build 53 产物。
 - **限制**：Widget 卡面仍不透明；真实第三方 WebDAV 仍 `[UNVERIFIED]`；用户主程序 PID 77792 为安装 125 前启动的旧内存版本，未为不弹窗而重启。
+### 13.14 CachyOS build 126–127：桌面小部件右键切换显示模式与即时刷新
+
+- **交互入口**：Plasma 小部件右键菜单新增 `Plasmoid.contextualActions`：智能双视图、仅课程、聚焦周表（分隔）时间轴智能适配/全天 08:00-23:00；打开菜单时按当前 payload 同步勾选；点击后立即重新拉取 `--widget-data`，无需等待 5 分钟轮询或重启 plasmashell。
+- **CLI/IPC**：新增 `classflow --set-widget-display-mode` 与 `--set-widget-time-range`；build 126+ 主程序通过独立 `classflow-widget-settings.sock` 写入设置并落盘后回执，旧版主程序或无主程序时回退直接更新 `database.json`，不会触发旧 `classflow-gui.sock` 的主窗口弹出。
+- **文案/验证**：WidgetDialog 说明更新为 5 分钟轮询与右键切换提示；GUI CTest **60/60**、Headless **39/39**、`qmllint`、隔离 DB/IPC 回归通过；安装 `1.2.0-127`，Applet-103 几何保持 656×368。

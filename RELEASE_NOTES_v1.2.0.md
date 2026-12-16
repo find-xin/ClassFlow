@@ -1,13 +1,17 @@
-## 2026-12-16 修订（macOS build 53 + CachyOS build 125，双端对齐与 CachyOS 性能/结构/UI 精修）
+## 2026-12-16 修订（macOS build 53 + CachyOS build 127，双端对齐与 CachyOS 性能/结构/UI 精修）
 
 - **macOS build 53**：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)
   - Build 52：`WidgetWakeUpHeaderBar` 压缩为单行（周次/星期 + 内联日期范围/学期 + 状态胶囊）；日表头/月轴字号与日期徽章收紧；三个 Widget 配置启用 `.contentMarginsDisabled()`；高卡片在 52/70pt 按档放大标题与 footer 字号，行高按 `字号 × 1.2`。
   - Build 53：巨幕智能双视图（ExtraLarge Smart）右栏关闭重复周次/日期头部，复用左侧今日面板标题；左右分栏间距 11→9pt、左栏 244→232pt、列表间距与内边距收紧。
+- **CachyOS build 126–127（最新）**：[`classflow-1.2.0-127-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-127-x86_64.pkg.tar.zst)（SHA-256 `bdf82cdefc67e3d00c9ef1266504edd309699e3598bf41570f4d4e58796dccc4`）
+  - 桌面小部件右键新增「智能双视图 / 仅课程 / 聚焦周表」与时间轴「智能适配 / 全天 08:00-23:00」`contextualActions`，按当前模式同步勾选，点击后立即刷新 `--widget-data`，不再需要等 5 分钟轮询。
+  - 新增 `classflow --set-widget-display-mode <smart|coursesOnly|focusedGrid>` 与 `--set-widget-time-range <auto|fullDay>`；运行中的新主程序通过独立 `classflow-widget-settings.sock` 落盘并回执，旧版主程序/未运行时直接更新数据库。
+  - GUI CTest **60/60**、Headless **39/39**、`qmllint` 与隔离 DB/IPC 验证通过；已安装为 `1.2.0-127`，Applet-103 几何保持 656×368。
 - **CachyOS build 125**：[`classflow-1.2.0-125-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-125-x86_64.pkg.tar.zst)
   - 双端对齐：`WidgetHeaderBar` 改为 Build 52 风格的紧凑单行；`WidgetWeekGrid` 收紧月轴/日表头/日期徽章与表头高度（30→26），实现 52/70pt 字号分档与 footer +0.5pt；Smart XL 右栏移除重复头部，Large/XL 智能列表按 Build 53 收紧边距与行距；通知课程优先规则已在 CachyOS 本地实现并保持回归通过。
   - 结构/内存/电池：`WidgetCard`（1189 行）拆出 `WidgetLargeView` / `WidgetSmartXlView` / `WidgetFocusedGridView` / `WidgetMediumView` / `WidgetSmallView`，主文件降至约 500 行；五个布局用 `Loader` 仅实例化当前尺寸，避免 plasmashell 同时保留全部布局树；托盘伴侣隐藏 5 分钟后卸载内容并触发 GC/堆回收。
   - 性能/CPU：`MenuBarTimelinePolicy` 新增 `MenuBarDayTemplate` + `snapshotFromTemplate`，Companion 分钟快照按 revision/当前周/日期缓存投影结果，分钟 tick 只重分区条目，不再每分钟重跑 TimelineEngine/CalendarEventProjector；`AppState` 的选中日议程列表也按 revision/周/日缓存，分钟更新不再重建 QVariant 列表。
-  - 验证：CachyOS GUI CTest **60/60**、Headless CTest **39/39**、`qmllint`、offscreen 启动、包内 `--widget-data`、MCP 30 工具传输与安装校验通过；安装为 `1.2.0-125`，plasmashell 重启后 Applet-103 当前几何 **656×336**。本轮未启动可见测试窗口，Widget 截图由 qml6 离屏渲染。
+  - 验证：CachyOS GUI CTest **60/60**、Headless CTest **39/39**、`qmllint`、offscreen 启动、包内 `--widget-data`、MCP 30 工具传输与安装校验通过；安装为 `1.2.0-125`，plasmashell 重启后 Applet-103 当前几何 **656×368**（后续 build 126–127 保持）。本轮未启动可见测试窗口，Widget 截图由 qml6 离屏渲染。
   - `[UNVERIFIED]` 真实第三方 WebDAV、物理机通知送达与桌面小组件在真实多显示器/缩放组合下的长期观感仍需后续真机复核。
 ---
 
