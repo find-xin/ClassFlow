@@ -144,8 +144,8 @@ macOS 客户端已升级至 **v1.2.0 build 51**（课程与日程冲突时，通
 
 | 下载 | 版本与用途 |
 | --- | --- |
-| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 51，Apple Silicon，macOS 15.8+ |
-| [macOS UI 展示图库 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip) | Build 51 全部 48 屏高分视觉截图与索引 |
+| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) | 1.2.0 build 53，Apple Silicon，macOS 15.8+ |
+| [macOS UI 展示图库 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip) | Build 53 全部 48 屏高分视觉截图与索引 |
 | [CachyOS / Arch Linux `.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-47-x86_64.pkg.tar.zst) | 1.2.0 build 47，Qt 6 + Kirigami 6 (`x86_64`) |
 | [Android 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build28-preview.apk) | 1.2.0 build 28 预览，API 26+ |
 | [Android 正式 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-android.apk) | 1.2.0，沿用已有开发签名 |
@@ -206,7 +206,7 @@ bash scripts/package_cachyos.sh
 
 新开 AI 对话时，复制 [项目接手提示词](docs/AI_HANDOFF_PROMPT.md)，并填写最后一行的具体任务。
 
-- **桌面展示与双端对照图库**：[macOS Build 51 完整 48 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-1.2.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
+- **桌面展示与双端对照图库**：[macOS Build 53 完整 48 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-1.2.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
 - 🍏 [macOS 维护与架构开发手册 (MACOS_MAINTENANCE.md)](docs/MACOS_MAINTENANCE.md)
 - 🐧 [CachyOS / Linux 维护手册 (LINUX_MAINTENANCE.md)](docs/LINUX_MAINTENANCE.md)
 - 📘 [系统架构设计 (ARCHITECTURE.md)](docs/ARCHITECTURE.md)

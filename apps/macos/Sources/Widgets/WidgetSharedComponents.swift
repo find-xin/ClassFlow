@@ -115,34 +115,38 @@ struct WidgetWakeUpHeaderBar: View {
         let rangeStr = weekRangeText(from: days)
         let subtitleParts = [rangeStr, semesterName].filter { !$0.isEmpty }.joined(separator: " · ")
 
-        HStack(alignment: .center, spacing: 6) {
+        // Single-line header keeps vertical budget for the timetable grid instead of a two-row title block.
+        HStack(alignment: .center, spacing: 5) {
             Link(destination: URL(string: "classflow://timetable")!) {
-                VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("第\(currentWeek)周 · 周\(todayWeekdayChar(for: referenceDate))")
-                        .font(.system(size: compact ? 12.5 : 14, weight: .bold))
+                        .font(.system(size: compact ? 11.5 : 12.5, weight: .bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     if !subtitleParts.isEmpty {
                         Text(subtitleParts)
-                            .font(.system(size: compact ? 8.5 : 9.5, weight: .medium))
+                            .font(.system(size: compact ? 7.5 : 8.5, weight: .medium))
                             .foregroundStyle(.secondary.opacity(0.85))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
             }
             .buttonStyle(.plain)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
             if let rightBadge, !rightBadge.isEmpty {
                 Text(rightBadge)
-                    .font(.system(size: compact ? 8.5 : 9.5, weight: .semibold))
+                    .font(.system(size: compact ? 8 : 8.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
                     .background(Capsule().fill(Color.primary.opacity(0.06)))
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
@@ -158,33 +162,33 @@ struct WidgetWakeUpDayHeaderCell: View {
     var body: some View {
         let dayNum = extractWidgetDayNumber(from: day.dateString)
         let shortDayName = day.dayName.replacingOccurrences(of: "周", with: "")
-        let badgeSize: CGFloat = dense ? 17 : 19
+        let badgeSize: CGFloat = dense ? 15 : 16
 
-        VStack(spacing: 2) {
-            HStack(spacing: 2) {
+        VStack(spacing: 1) {
+            HStack(spacing: 1.5) {
                 Text(shortDayName)
-                    .font(.system(size: dense ? 9.5 : 10, weight: isToday ? .bold : .medium))
+                    .font(.system(size: dense ? 8.5 : 9, weight: isToday ? .bold : .medium))
                     .foregroundStyle(isToday ? Color.primary : Color.secondary.opacity(0.85))
 
                 if hasMutedEventDot {
                     Circle()
                         .fill(Color.secondary.opacity(0.45))
-                        .frame(width: 3, height: 3)
+                        .frame(width: 2.5, height: 2.5)
                 }
             }
 
             if isToday {
                 Text(dayNum.isEmpty ? "今" : dayNum)
-                    .font(.system(size: dense ? 9 : 9.5, weight: .bold, design: .rounded))
+                    .font(.system(size: dense ? 8.5 : 9, weight: .bold, design: .rounded))
                     .foregroundStyle(headerAppearance.badgeTextColor)
                     .frame(width: badgeSize, height: badgeSize)
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(headerAppearance.color)
                     )
             } else {
                 Text(dayNum)
-                    .font(.system(size: dense ? 9 : 9.5, weight: .regular, design: .rounded))
+                    .font(.system(size: dense ? 8.5 : 9, weight: .regular, design: .rounded))
                     .foregroundStyle(.secondary.opacity(0.82))
                     .frame(width: badgeSize, height: badgeSize)
             }

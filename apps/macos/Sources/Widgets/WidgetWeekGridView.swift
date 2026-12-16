@@ -14,6 +14,8 @@ struct WidgetWeekGridView: View {
     let todayDateString: String
     let referenceDate: Date
     let headerAppearance: (color: Color, badgeTextColor: Color)
+    /// Smart ExtraLarge already shows the week/weekday in its left agenda pane, so the right grid can omit its own header.
+    var showsHeaderBar: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -33,23 +35,25 @@ struct WidgetWeekGridView: View {
                 .map(\.id)
         )
 
-        VStack(alignment: .leading, spacing: 5) {
-            WidgetWakeUpHeaderBar(
-                currentWeek: payload.currentWeek,
-                semesterName: payload.semesterName,
-                days: days,
-                rightBadge: headerBadge,
-                compact: isDenseWidth,
-                referenceDate: referenceDate
-            )
+        VStack(alignment: .leading, spacing: 3) {
+            if showsHeaderBar {
+                WidgetWakeUpHeaderBar(
+                    currentWeek: payload.currentWeek,
+                    semesterName: payload.semesterName,
+                    days: days,
+                    rightBadge: headerBadge,
+                    compact: isDenseWidth,
+                    referenceDate: referenceDate
+                )
+            }
 
             HStack(alignment: .center, spacing: axisGap) {
-                VStack(spacing: -1) {
+                VStack(spacing: -2) {
                     Text(monthParts.0)
-                        .font(.system(size: isDenseWidth ? 10 : 11, weight: .bold))
+                        .font(.system(size: isDenseWidth ? 9 : 9.5, weight: .bold))
                         .foregroundStyle(.primary)
                     Text(monthParts.1)
-                        .font(.system(size: isDenseWidth ? 8 : 8.5, weight: .medium))
+                        .font(.system(size: isDenseWidth ? 7 : 7.5, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
                 .frame(width: axisWidth, alignment: .center)

@@ -324,3 +324,14 @@ boundaries. Local persistence remains JSON; this change does not imply a SQLite/
   - `CalendarAlertPlan.make` and `CourseNotificationPlan.unifiedBriefings` accept current-week `courseOccurrences` plus `sections`. A timed event that overlaps a course on the same date produces no event reminder and is omitted from the daily briefing count; all-day events, adjacent slots, cross-day events, and free periods remain.
   - Android `ReminderPlan.build` applies the same precedence per projected week; disabling course alerts removes the suppression source so event reminders resume.
 - **Verification**: macOS `180` tests, `ClassFlowCore` `87` tests, and Android app `91` + adapter `2` tests pass, including dedicated overlap, adjacent-boundary, all-day, section-fallback, and briefing-count regressions.
+
+### macOS Build 52 Widget Header Compression & Legibility (2026-12-16)
+
+- **Reclaim Vertical Space for the Grid**: `WidgetWakeUpHeaderBar` becomes a single compact row (week/weekday title, inline date-range + semester subtitle, trailing badge); `WidgetWakeUpDayHeaderCell` reduces weekday fonts to 8.5–9pt and today badge to 15–16pt with 1pt internal spacing; month axis uses 9–9.5pt/7–7.5pt and `WidgetWeekGridView` stack spacing drops from 5pt to 3pt.
+- **Consistent Real-Widget Insets**: all three `StaticConfiguration` widgets apply `.contentMarginsDisabled()`, so `ClassFlowWidgets.appex` no longer adds system content margins on top of the views' own 12pt padding. Real desktop widgets now match the `--export-showcase` previews and devote the freed height to the timetable grid.
+- **Legible Tall-Card Typography**: `WidgetWeekLayoutEngine.gridCardTypography` steps title fonts at 52pt and 70pt height (+1pt per tier; 8.5→9.5→10.5pt wide, 8.0→9.0→10.0pt dense) with footer fonts +0.5pt and line height derived as `fontSize × 1.2`, retaining title-priority/footer-yield/strict line-budget behavior. macOS `180` and `ClassFlowCore` `87` tests pass.
+
+### macOS Build 53 Smart Widget Dedup & CachyOS Parity Source (2026-12-16)
+
+- **Single Week Title in ExtraLarge Smart**: `WidgetWeekGridView` gains `showsHeaderBar` (default `true`); `smartExtraLargeView` passes `false` to both grid branches because the left agenda pane already owns the date/week title, letting the right grid start at the day-header row and gain vertical space. Smart Large/ExtraLarge spacing, left-column width (232pt), and list gaps are tightened; outer padding drops to 10pt.
+- **CachyOS Source Parity**: `NotificationPlanner::buildCalendarAlerts` accepts `courseOccurrences` and filters timed events overlapping current-week courses while preserving all-day/free slots; `buildFullSchedule` forwards occurrences. Plasma widget tightens margins/day headers and scales course card title/footer fonts by card height. CachyOS Qt6/KF6 compilation and `.pkg.tar.zst` packaging remain `[UNVERIFIED]` on this macOS-only environment; packaged build stays 47 until rebuilt on CachyOS.

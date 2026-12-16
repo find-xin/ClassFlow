@@ -562,8 +562,8 @@ struct WidgetExtensionTests {
         #expect(tall.showsTitle)
         #expect(tall.titleLineLimit >= 4)
         #expect(tall.showFooter)
-        #expect(tall.titleFontSize == 8.5)
-        #expect(tall.footerFontSize == 7.0)
+        #expect(tall.titleFontSize == 9.5)
+        #expect(tall.footerFontSize == 7.5)
         #expect(tall.minimumScaleFactor == 0.85)
 
         // 44pt used to be the 2-line threshold; it must still fit a footer and two title lines.
@@ -587,8 +587,17 @@ struct WidgetExtensionTests {
             isCourse: true, hasFooter: true, laneCount: 1
         )
         #expect(denseTall.titleLineLimit >= 4)
-        #expect(denseTall.titleFontSize == 8.0)
-        #expect(denseTall.footerFontSize == 6.5)
+        #expect(denseTall.titleFontSize == 9.0)
+        #expect(denseTall.footerFontSize == 7.0)
+
+        // 70pt+ cards step up the font again instead of only adding more tiny lines.
+        let veryTall = WidgetWeekLayoutEngine.gridCardTypography(
+            height: 80, width: 60, isDenseWidth: false,
+            isCourse: true, hasFooter: true, laneCount: 1
+        )
+        #expect(veryTall.titleLineLimit >= 5)
+        #expect(veryTall.titleFontSize == 10.5)
+        #expect(veryTall.footerFontSize == 7.5)
     }
 
     @Test

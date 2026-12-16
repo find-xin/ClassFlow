@@ -184,6 +184,7 @@ public struct NextClassWidget: Widget {
         .configurationDisplayName("下节课程")
         .description("显示即将开始的课程与倒计时")
         .supportedFamilies([.systemSmall])
+        .contentMarginsDisabled()
     }
 }
 
@@ -200,6 +201,7 @@ public struct TodayClassesWidget: Widget {
         .configurationDisplayName("今日课程")
         .description("显示今日所有课程安排与上课地点")
         .supportedFamilies([.systemMedium])
+        .contentMarginsDisabled()
     }
 }
 
@@ -216,6 +218,7 @@ public struct WeekOverviewWidget: Widget {
         .configurationDisplayName("周课程表")
         .description("概览本周所有课程与日程分布")
         .supportedFamilies([.systemLarge, .systemExtraLarge])
+        .contentMarginsDisabled()
     }
 }
 
