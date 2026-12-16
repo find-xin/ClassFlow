@@ -324,4 +324,5 @@
 - **Widget 对齐 Build 53**：Smart XL 右栏隐藏重复周次/日期头部（左栏显示日期 + 周次徽章），左栏 232、栏距 9、内边距 10、列表间距收紧；Large 智能列表同步收紧 Header/周条/列表行距与内边距。
 - **结构/性能/内存**：`WidgetCard` 拆为五个布局组件（Large / SmartXL / FocusedGrid / Medium / Small），并用 `Loader` 只实例化当前布局；`MenuBarTimelinePolicy` 增加 `MenuBarDayTemplate`/`snapshotFromTemplate`，Companion 分钟 tick 只重分区缓存条目；选中日议程模型按 revision/周/日缓存；托盘伴侣隐藏 5 分钟后卸载内容并触发 GC/堆回收。
 - **验证**：GUI CTest **60/60**、Headless **39/39**、`qmllint`、qml6 多尺寸离屏渲染、包内 `--widget-data`/MCP 传输通过；`1.2.0-125` 已安装、plasmashell 已重启；当前 Applet-103 几何 656×336；截图 49b/49d/49e/49f 已更新/新增。
+- **发布**：`main` 已推送 `origin/main`（合并 `1ca956f`、build 125 `7890361`、包入库 `8d46f86`）；手动触发 Release 工作流（run `49717301535`）成功更新 GitHub Release `v1.2.0`，附件含 `classflow-1.2.0-125-x86_64.pkg.tar.zst`（SHA-256 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775`）及 macOS Build 53 产物。
 - **限制**：Widget 卡面仍不透明；真实第三方 WebDAV 仍 `[UNVERIFIED]`；用户主程序 PID 77792 为安装 125 前启动的旧内存版本，未为不弹窗而重启。

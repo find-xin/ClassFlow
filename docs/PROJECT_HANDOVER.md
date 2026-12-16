@@ -175,10 +175,10 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
 2. docs/PROJECT_HANDOVER.md（重点看 build 88–125 记录与第 7 节）
 3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.13 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 125 提交；若有未提交改动先阅读再动
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 125 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
 
 当前状态（2026-12-16）：
-- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 125 源码/测试/包已完成并提交，且已安装 1.2.0-125（plasmashell 已重启；为避免弹窗未启动可见主程序）。
+- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 125 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-125（plasmashell 已重启；为避免弹窗未启动可见主程序）。
 - 当前已安装 classflow **1.2.0-125**；最新包 `dist/classflow-1.2.0-125-x86_64.pkg.tar.zst`，SHA-256 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775`。2026-12-16 12:03 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-124→125 升级，并重启 plasmashell；当前有用户主程序 PID 77792（00:07 启动，安装 125 前启动，仍为旧内存版本；未擅自重启以避免弹窗）；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 125。
 - GUI CTest 60/60、headless CTest 39/39 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×336 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×420），7 日全宽 focusedGrid；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 均未改动该几何；build 125 重启 plasmashell 后为 656×336。
@@ -192,7 +192,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 - 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 125）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
 - 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何（当前 656×336）。
-- 已授权：构建、本机安装、重启 plasmashell、验证；禁止发布任何产物。用户不想反复输密码，也不要询问密码。
+- 已授权：构建、本机安装、重启 plasmashell、验证；本轮另获授权推送 `origin/main` 并更新 GitHub Release `v1.2.0`（已完成）。后续新增发布仍需用户明确指令。用户不想反复输密码，也不要询问密码。
 - 不要让用户删除重加桌面 widget。
 - 改完后的默认流程：测试通过 → 打包 → 免密安装 → 重启 → 离屏/真机截图验证 → 同步文档（README、docs/PROJECT_HANDOVER.md、docs/CACHYOS_MACOS_PARITY.md、docs/showcase/cachyos-2026-12-13/README.md 与截图）。
 - 真机视觉验证技巧（不打扰用户实例）：复制 `~/.local/share/classflow/database.json` 到临时 `XDG_DATA_HOME/classflow/`，把 `XDG_RUNTIME_DIR` 指向含 `wayland-1` 软链的临时目录；用 `build/classflow --open-tab study|schedule|timetable`、`--open-item <occurrence-id>` 切换页面/弹出 popover。活动窗口截图 `spectacle -b -n -a -o out.png` 会受焦点/锁屏影响；更可靠的是 KWin 脚本列出该 PID 的 `internalId` 后用 `org.kde.KWin.ScreenShot2.CaptureWindow`（经 Gio `UnixFDList` 传管道）按窗口抓取，再用 `workspace.activeWindow = w` 激活窗口。为避免 tab 切换动画未完成，截图前建议把隔离数据库 `settings.selectedTab` 设为目标 tab 再启动，而不是运行时切换。托盘伴侣用 SNI `Activate`（`:1.xxxx /StatusNotifierItem`），设置窗口用该 SNI 的 `/MenuBar` DBusMenu id 3。
@@ -763,7 +763,8 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **内存**：托盘伴侣弹层隐藏 5 分钟后将 `contentLoaded` 置 false 并调用 `ProcessMemory.scheduleCleanup()`（延迟删除 + QML GC + `malloc_trim`）；保留快速重开时的即时加载路径。
 - **测试/验证**：新增 `WidgetTypographyQmlTest` 覆盖 30/52/70pt 宽/密字号分档与单行头部高度；GUI CTest **60/60**、Headless CTest **39/39**、`qmllint` 全部 QML、离屏启动无 QML 错误；qml6 离屏覆盖 focusedGrid 656×320/656×336/656×368/648×308、smart 656×432/648×648、Smart XL 去重与 Medium/Small 回退。Widget 截图已更新/新增（49b/49d/49e/49f）。
 - **交付与安装**：`dist/classflow-1.2.0-125-x86_64.pkg.tar.zst`（SHA-256 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775`）已通过包内 `--widget-data`/MCP 校验并本机安装为 **1.2.0-125**；重启 plasmashell 后 Applet-103 当前几何为 **656×336**（用户已调整；未擅自修改几何）。未启动可见测试窗口；Widget 截图由 qml6 离屏渲染。
-- **运行状态与后续**：当前用户主程序 PID 77792（2026-12-16 00:07 启动，安装 125 前启动，仍是旧内存版本；未擅自重启）。main 待推送以触发 GitHub CI 与 v1.2.0 Release 附件更新（macOS build 53 产物 + CachyOS build 125 包）。
+- **运行与发布状态**：`main` 已推送至 `origin/main`（合并 `1ca956f`、build 125 `7890361`、包产物 `8d46f86`）；`7890361` 的 ClassFlow CI run `49715899252` 成功，`8d46f86` 的 CI run `49717065022` 成功（Swift 4m42s + Foundation 14s）。首次 Release run `49715899139` 因 `dist/classflow-1.2.0-125-x86_64.pkg.tar.zst` 被 `.gitignore` 忽略未入 checkout 而失败；`8d46f86` 以 `git add -f` 补入包与 `.sha256` 后，手动 `gh workflow run release.yml --ref main -f tag=v1.2.0`（run `49717301535`）成功更新 `v1.2.0` Release：新增 build 125 包（5,174,944 字节）与 `.sha256`，并刷新 macOS build 53 DMG/ZIP/Showcase、Android build 27 预览、ChatGPT 插件及 `SHA256SUMS.txt`；下载发布 `.sha256` 校验与本地 `1406b45b5b52d994563202152107e76e07dc35d10767c4ed81039be0a3ee1775` 一致，发布正文含 build 125 段。同步将本地 `dist/SHA256SUMS.txt` 对齐为发布版（不再含旧 build 47/28 行）。
+- **后续**：当前用户主程序 PID 77792（2026-12-16 00:07 启动，安装 125 前启动，仍是旧内存版本；未擅自重启）。用户方便时重开应用加载 125；真实第三方 WebDAV 与 macOS 实机 WidgetKit 仍为 `[UNVERIFIED]`。
 
 #### 2026-12-16 build 124：功耗/内存、云同步空闲写放大修复与提醒/待办 UI 精修
 
