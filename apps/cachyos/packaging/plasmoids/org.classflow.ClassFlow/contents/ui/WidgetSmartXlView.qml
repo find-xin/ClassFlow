@@ -39,7 +39,7 @@ Item {
 
                     Rectangle {
                         width: weekBadgeXL.implicitWidth + 12
-                        height: 18
+                        height: 16
                         radius: 6
                         color: host.headerColor
 
@@ -124,6 +124,7 @@ Item {
                 cardOpacity: host.cardOpacity
                 cardCornerRadius: host.cardCornerRadius
                 showAtPrefix: host.showAtPrefix
+                scale: host.fullGridScale
                 denseMode: 1
                 emptyPrompt: "本周暂无课程"
                 onCourseActivated: function(itemId) { host.itemRequested(itemId) }

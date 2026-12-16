@@ -277,7 +277,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: Math.round(2 * chromeScale)
+        spacing: Math.max(2, Math.round(3 * scale))
 
         Row {
             Layout.fillWidth: true
@@ -488,6 +488,16 @@ Item {
                             }
                             readonly property bool roomFooter: roomText.length > 0 && logicalWidth >= 24
                             readonly property bool hasFooter: metaText.length > 0
+                            readonly property int titlePixelSize: Math.max(6, Math.round(
+                                root.gridCardTypography(height / root.blockScale, logicalWidth, root.dense,
+                                                        !eventItem, hasFooter, modelData.laneCount,
+                                                        blockItem.title || "", padLeading / root.blockScale,
+                                                        padTrailing / root.blockScale).titleFontSize * root.blockScale))
+                            readonly property int footerPixelSize: Math.max(6, Math.round(
+                                root.gridCardTypography(height / root.blockScale, logicalWidth, root.dense,
+                                                        !eventItem, hasFooter, modelData.laneCount,
+                                                        blockItem.title || "", padLeading / root.blockScale,
+                                                        padTrailing / root.blockScale).footerFontSize * root.blockScale))
                             readonly property var typography: root.gridCardTypography(
                                 height / root.blockScale,
                                 logicalWidth,
@@ -558,22 +568,28 @@ Item {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
+                                anchors.bottom: blockCard.typography.showFooter ? blockFooter.top : parent.bottom
                                 anchors.leftMargin: Math.round(blockCard.padLeading)
                                 anchors.rightMargin: Math.round(blockCard.padTrailing)
                                 anchors.topMargin: Math.round(blockCard.typography.paddingVertical * root.blockScale)
+                                anchors.bottomMargin: blockCard.typography.showFooter ? 0 : Math.round(blockCard.typography.paddingVertical * root.blockScale)
                                 visible: blockCard.typography.showsTitle
                                          && blockCard.laneWidth >= 16 * root.scale
                                 text: blockItem.title || ""
                                 font.family: "Inter"
-                                font.pixelSize: Math.max(6, Math.round(blockCard.typography.titleFontSize * root.blockScale))
+                                font.pixelSize: blockCard.titlePixelSize
+                                lineHeight: blockCard.titlePixelSize * 1.2
+                                lineHeightMode: Text.FixedHeight
                                 font.weight: blockItem.isEvent ? Font.DemiBold : Font.Bold
                                 color: blockCard.textColor
                                 wrapMode: Text.Wrap
                                 maximumLineCount: blockCard.typography.titleLineLimit
                                 elide: Text.ElideRight
+                                clip: true
                             }
 
                             PlasmaComponents.Label {
+                                id: blockFooter
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
@@ -583,7 +599,9 @@ Item {
                                 visible: blockCard.typography.showFooter
                                 text: blockCard.metaText
                                 font.family: blockCard.roomFooter ? "Inter" : "monospace"
-                                font.pixelSize: Math.max(6, Math.round(blockCard.typography.footerFontSize * root.blockScale))
+                                font.pixelSize: blockCard.footerPixelSize
+                                lineHeight: blockCard.footerPixelSize * 1.2
+                                lineHeightMode: Text.FixedHeight
                                 font.weight: blockCard.roomFooter ? Font.DemiBold : Font.Medium
                                 color: blockCard.metaColor
                                 elide: Text.ElideRight

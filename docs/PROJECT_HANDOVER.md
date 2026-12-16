@@ -173,15 +173,15 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 开工先读：
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
-2. docs/PROJECT_HANDOVER.md（重点看 build 88–127 记录与第 7 节）
-3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.14 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 127 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
+2. docs/PROJECT_HANDOVER.md（重点看 build 88–128 记录与第 7 节）
+3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.15 节
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 128 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
 
 当前状态（2026-12-16）：
-- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 127 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-127（plasmashell 已重启；为避免弹窗未启动可见主程序）。
-- 当前已安装 classflow **1.2.0-127**；最新包 `dist/classflow-1.2.0-127-x86_64.pkg.tar.zst`，SHA-256 `bdf82cdefc67e3d00c9ef1266504edd309699e3598bf41570f4d4e58796dccc4`。2026-12-16 16:43 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-126→127 升级（126 为过渡包，原包已清理）；当前有用户主程序 PID 200419（16:26 启动，安装 126/127 前启动，仍为旧进程；未擅自重启以避免弹窗）；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 127。
+- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 128 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-128（plasmashell 已重启；为避免弹窗未启动可见主程序）。
+- 当前已安装 classflow **1.2.0-128**；最新包 `dist/classflow-1.2.0-128-x86_64.pkg.tar.zst`，SHA-256 `a482a96904d87ff26ed4dccb74e4b8a7d821b29031862824455c0184b71ffecf`。2026-12-16 17:09 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-127→128 升级；当前有用户主程序进程（安装前启动，仍为旧进程；未擅自重启以避免弹窗）；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 128。
 - GUI CTest 60/60、headless CTest 39/39 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
-- 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
+- 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；build 128 精修 Smart XL 排版与网格卡片行高；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，本地分钟 Timer 更新倒计时；数据拉取为 5 分钟一次。
 - build 124 额外完成：提醒 HUD 倒计时/副标题修复、日程待办时长胶囊、Widget 本地分钟时钟 + 5 分钟拉取、ProcessMemory 延迟 GC、云同步空闲写放大修复、开放重复日程窗口跳过、DBus 异步读取与 WebDAV/S3 边界修复。
 - build 126–127 为桌面小部件新增右键 `contextualActions`（智能双视图/仅课程/聚焦周表/时间轴）与 `--set-widget-display-mode`/`--set-widget-time-range` CLI、独立 `classflow-widget-settings.sock` IPC（旧主程序回退直写 DB）及命令完成后即时 `--widget-data` 刷新；WidgetDialog 说明修正为 5 分钟轮询。
@@ -190,7 +190,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 环境约定（重要）：
 - 构建：cd apps/cachyos && cmake -S . -B build && cmake --build build -j$(nproc)；系统 Kirigami 已升到 6.33，旧 build 目录链接失败时先重新 cmake 配置；headless 用 build-headless。
-- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 127）；结束后 dist/ 只保留 build 64 和最新版。
+- 打包：仓库根目录 bash scripts/package_cachyos.sh；构建号在 dist/.cachyos_build_number（当前 128）；结束后 dist/ 只保留 build 64 和最新版。
 - 更新免密：sudo -n /usr/local/bin/classflow-update（先校验相邻 .sha256 再 pacman -U --noconfirm）。
 - 重启桌面：kquitapp6 plasmashell; sleep 2; nohup plasmashell >/tmp/opencode/plasmashell.log 2>&1 &，再 grep "Applet-103" ~/.config/plasma-org.kde.plasma.desktop-appletsrc 确认几何（当前 656×368）。
 - 已授权：构建、本机安装、重启 plasmashell、验证；本轮另获授权推送 `origin/main` 并更新 GitHub Release `v1.2.0`（已完成）。后续新增发布仍需用户明确指令。用户不想反复输密码，也不要询问密码。
@@ -201,7 +201,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 视觉目标与用户偏好：
 - Plasma widget 要尽量贴近 macOS 小组件的 Small / Medium / Large / XL 四个 family；用户参考截图在 ~/.config/QQ/nt_qq_eba975cde56ffc381169d193ba762a60/nt_data/Pic/2026-12/Thumb/。
 - widget 最新对照：docs/showcase/cachyos-2026-12-13/49c_reference_vs_plasma.png（648×308 macOS 参考 vs 离屏）；49b 为 build 125 656×320 离屏渲染，49d 为 656×368，49e 为 Smart XL 656×432，49f 为 build 125 656×336 离屏渲染；当前 Applet 几何 656×368。
-- 主窗口最新对照（build 91–125）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover；08/12 在 build 110 再次更新；01 在 build 111 刷新）；`50_recent_focus_records.png` 已更新到 build 114 的当前卡片；10 在 build 123 以焦点会话重拍（含完整进度条、右对齐按钮、进行中专注胶囊、全天条目与进行中/下一项卡片），04/06 在 build 107 更新为隐藏滚动条，设置 20/22/23/24/25/26 均已更新到当前窗口（24 在 build 113 刷新，25 在 build 116 以 WebDAV 配置态刷新），22/23/25 的页面功能集仍与 mac 不同；build 124 新增 04b 日程待办时长胶囊与 16b 提醒 HUD 副标题离屏截图；build 125 更新 Widget 49b/49d 并新增 49e/49f；build 126–127 无新截图（仅交互/菜单与 CLI）。
+- 主窗口最新对照（build 91–125）：`01_timetable_week_light.png`、`04_agenda_today_light.png`、`06_study_focus_light.png`、`08_study_statistics_light.png`、`12_course_detail_popover.png`、`20_settings_general.png`（01/04/06/08/12 已刷新：毛玻璃标签栏、新 QML 统计图表、磨砂 popover；08/12 在 build 110 再次更新；01 在 build 111 刷新）；`50_recent_focus_records.png` 已更新到 build 114 的当前卡片；10 在 build 123 以焦点会话重拍（含完整进度条、右对齐按钮、进行中专注胶囊、全天条目与进行中/下一项卡片），04/06 在 build 107 更新为隐藏滚动条，设置 20/22/23/24/25/26 均已更新到当前窗口（24 在 build 113 刷新，25 在 build 116 以 WebDAV 配置态刷新），22/23/25 的页面功能集仍与 mac 不同；build 124 新增 04b 日程待办时长胶囊与 16b 提醒 HUD 副标题离屏截图；build 125 更新 Widget 49b/49d 并新增 49e/49f；build 126–127 无新截图（仅交互/菜单与 CLI）；build 128 新增 49g Smart XL 656×368 离屏截图。
 - 用户反复反馈目前偏“基础显示”，并自 2026-12-15 起要求整窗逐屏对照 macOS 截图（已点名课程页 popover 箭头、托盘伴侣页脚、学习页最近专注记录）；继续只调排版/间距/颜色/字体渲染，不要推翻 7 日 focusedGrid 布局方向，也不要恢复 5 日/议程替代（仅 <520×250 才回退 compactAgenda）。
 - 改 QML 后跑 qmllint -I /usr/lib/qt6/qml，并用离屏 QML 在 648×308 等尺寸截图自查；widget 翻转逻辑可跑 ctest -R WidgetRolloverQmlTest。
 
@@ -218,7 +218,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 1. 继续按 macOS 48 屏参考逐页复查主窗口（build 89 已修课程 popover、伴侣、最近专注记录、日程/设置/课表排版；build 90 按颜色专项对齐系统蓝/热力图/环形图/卡片对比度）；等待用户对剩余页面的具体反馈。
 2. 对 widget 做不同字体/缩放下的截图回归。
 3. 真实第三方 WebDAV 服务器兼容性验证。
-4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.14 的映射增量移植。
+4. 若继续对齐上游，先 fetch 最新 origin/main，再按 13.5–13.15 的映射增量移植。
 
 请先读上述文档并核对仓库当前状态，简要复述你的理解和计划，不要立即改代码。
 ```
@@ -751,6 +751,17 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **安装与重启验证（2026-12-15 18:19，安装后）**：`sudo -n /usr/local/bin/classflow-update` 成功将 classflow 从 1.2.0-93 升级到 **1.2.0-123**；用户服务已重启并处于 active，MainPID 1606677。对已安装的 `/usr/bin/classflow-mcp` 与 `/usr/bin/classflow --mcp` 运行 MCP 传输校验均通过（initialize/notification/30 tool schemas/annotations/ping/JSON-RPC error/clean EOF），安装后 journal 仅见正常启停。锁文件当时已消失。
 - **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），已安装为 1.2.0-123（用户服务 PID 1606677 运行中）。
 - **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节。
+
+#### 2026-12-16 build 128：智能双视图（Smart XL）排版精修与网格行高修复
+
+- **用户反馈**：切换为「智能双视图」后桌面小部件显示效果不佳。
+- **对照 macOS XL Smart 参考（46/47/53）**：
+  - 左侧今日列表此前忽略 compact 字号（标题 12、时间 10/9、状态胶囊 9px/18 高、行高上限 44），比 macOS compact 规格偏大；现按 macOS 收至标题 11、时间 10/8（compact）、meta 9、状态胶囊 8px/15 高、内边距 4/5、行高上限 38（Medium 共用 compact 同步受益）；左侧「第 N 周」徽章 18→16、今日计数 10px、行距 4。
+  - 中文标题使用系统 CJK 回退字体行高约 1.375×，此前网格卡片标题两行高度超出预算，位置信息 footer 与第二行标题重叠；为卡片标题/左侧行标题与 meta 设置 `Text.FixedHeight` 行高（1.2×/13/11），并给网格卡片标题加底部约束（锚定 footer 顶部 + clip + elide），标题与 footer 不再重叠。
+  - 网格根间距 2→3、Smart XL 右侧网格透传 `host.fullGridScale`，与 macOS XL 间距规则一致；右侧网格其余字号/留白按 macOS dense 规格保持。
+- **截图**：新增 `docs/showcase/cachyos-2026-12-13/49g_plasma_widget_smart_656x368_offscreen.png`（当前 Applet 656×368、当前用户数据库副本、qml6 离屏渲染，无可见窗口）。
+- **验证**：GUI CTest **60/60**、Headless **39/39**、qmllint 全部 plasmoid QML 通过；安装 **1.2.0-128**，重启 plasmashell 后 Applet-103 几何保持 656×368。
+- **交付与限制**：`dist/classflow-1.2.0-128-x86_64.pkg.tar.zst`（SHA-256 `a482a96904d87ff26ed4dccb74e4b8a7d821b29031862824455c0184b71ffecf`）已本机安装并推送/更新 GitHub Release `v1.2.0`；右侧网格在 1x 离屏下沿用 macOS dense 8pt 规格，真实高 DPI 缩放效果以桌面合成器为准。
 
 #### 2026-12-16 build 126–127：桌面小部件右键切换显示模式与即时刷新
 

@@ -331,3 +331,9 @@
 - **交互入口**：Plasma 小部件右键菜单新增 `Plasmoid.contextualActions`：智能双视图、仅课程、聚焦周表（分隔）时间轴智能适配/全天 08:00-23:00；打开菜单时按当前 payload 同步勾选；点击后立即重新拉取 `--widget-data`，无需等待 5 分钟轮询或重启 plasmashell。
 - **CLI/IPC**：新增 `classflow --set-widget-display-mode` 与 `--set-widget-time-range`；build 126+ 主程序通过独立 `classflow-widget-settings.sock` 写入设置并落盘后回执，旧版主程序或无主程序时回退直接更新 `database.json`，不会触发旧 `classflow-gui.sock` 的主窗口弹出。
 - **文案/验证**：WidgetDialog 说明更新为 5 分钟轮询与右键切换提示；GUI CTest **60/60**、Headless **39/39**、`qmllint`、隔离 DB/IPC 回归通过；安装 `1.2.0-127`，Applet-103 几何保持 656×368。
+
+### 13.15 CachyOS build 128：Smart XL 双视图排版精修与中文行高修复
+
+- **排版**：Smart XL 左侧今日列表对齐 macOS compact 字号（标题 11、时间 10/8、meta 9、状态胶囊 8px/15 高、内边距 4/5、行高上限 38），周次徽章 18→16、今日计数 10px、行距 4；网格根间距 2→3 并传入 `fullGridScale`。
+- **中文行高**：为卡片标题/footer 与今日行标题/meta 设置 `Text.FixedHeight` 行高，网格卡片标题底部锚定 footer 并裁剪省略，修复 CJK 回退字体行高偏大导致的两行标题与位置 footer 重叠。
+- **验证**：GUI CTest **60/60**、Headless **39/39**、qmllint 全部通过；新增 49g 656×368 Smart XL 离屏截图；安装 `1.2.0-128`，Applet-103 几何保持 656×368。

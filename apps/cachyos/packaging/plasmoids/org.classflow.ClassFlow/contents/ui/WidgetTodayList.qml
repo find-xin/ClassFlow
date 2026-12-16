@@ -23,12 +23,12 @@ Item {
 
     signal itemActivated(var item)
 
-    readonly property int rowSpacing: compact ? 3 : 4
+    readonly property int rowSpacing: compact ? 4 : 4
     readonly property int rowHeight: {
-        var count = Math.min(items.length, compact ? 4 : 6)
-        if (count <= 0) return 40
+        var count = Math.min(items.length, 6)
+        if (count <= 0) return compact ? 36 : 40
         var available = height - 18 - (count - 1) * rowSpacing
-        return Math.max(36, Math.min(compact ? 44 : 46, Math.floor(available / count)))
+        return Math.max(compact ? 34 : 38, Math.min(compact ? 38 : 46, Math.floor(available / count)))
     }
     readonly property int shownCount: {
         var h = Math.max(0, height)
@@ -129,8 +129,8 @@ Item {
                     anchors.fill: parent
                     anchors.leftMargin: root.compact ? 6 : 8
                     anchors.rightMargin: root.compact ? 6 : 8
-                    anchors.topMargin: root.compact ? 3 : 4
-                    anchors.bottomMargin: root.compact ? 3 : 4
+                    anchors.topMargin: root.compact ? 4 : 5
+                    anchors.bottomMargin: root.compact ? 4 : 5
                     spacing: root.compact ? 6 : 8
 
                     Column {
@@ -151,7 +151,7 @@ Item {
                             horizontalAlignment: Text.AlignRight
                             text: modelData.endTime || "--:--"
                             font.family: "monospace"
-                            font.pixelSize: 9
+                            font.pixelSize: root.compact ? 8 : 9
                             color: root.secondaryColor
                         }
                     }
@@ -173,7 +173,9 @@ Item {
                             Layout.fillWidth: true
                             text: modelData.title || ""
                             font.family: "Inter"
-                            font.pixelSize: 12
+                            font.pixelSize: 11
+                            lineHeight: 13
+                            lineHeightMode: Text.FixedHeight
                             font.weight: Font.DemiBold
                             color: root.primaryColor
                             elide: Text.ElideRight
@@ -185,6 +187,8 @@ Item {
                             text: root.metaText(modelData)
                             font.family: "Inter"
                             font.pixelSize: 9
+                            lineHeight: 11
+                            lineHeightMode: Text.FixedHeight
                             font.weight: Font.Medium
                             color: root.secondaryColor
                             elide: Text.ElideRight
@@ -196,8 +200,8 @@ Item {
                         visible: root.statusText(modelData).length > 0
                         Layout.alignment: Qt.AlignVCenter
                         width: statusRow.implicitWidth + 10
-                        height: 18
-                        radius: 9
+                        height: 15
+                        radius: 7.5
                         color: root.statusBackground(modelData)
 
                         Row {
@@ -217,7 +221,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.statusText(modelData)
                                 font.family: "Inter"
-                                font.pixelSize: 9
+                                font.pixelSize: 8
                                 font.weight: Font.Bold
                                 color: root.statusColor(modelData)
                             }
@@ -243,7 +247,7 @@ Item {
                   ? ("+ 后续还有 " + root.hiddenCount + " 节课")
                   : ("+ 后续还有 " + root.hiddenCount + " 项日程")
             font.family: "Inter"
-            font.pixelSize: 9
+            font.pixelSize: 10
             font.weight: Font.Medium
             color: root.secondaryColor
         }
