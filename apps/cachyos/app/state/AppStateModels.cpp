@@ -529,16 +529,26 @@ bool AppState::recomputeLiveClockCaches(bool force) {
         cachedAgendaUpcomingHero_.push_back(m);
     }
 
-    std::vector<TimelineItem> selectedDay;
-    for (const auto& item : cachedWeekOccurrences_) {
-        if (item.dayOfWeek == selectedDayOfWeek_) selectedDay.push_back(item);
-    }
-    selectedDay = AgendaTimelinePolicy::sorted(std::move(selectedDay));
-    cachedAgendaDayItemsModel_.clear();
-    for (const auto& item : selectedDay) {
-        QVariantMap m = timelineItemToVariant(item);
-        m["showsSections"] = AgendaTimelinePolicy::showsSections(item, payload_.calendarEvents);
-        cachedAgendaDayItemsModel_.push_back(m);
+    // The selected-day row list does not depend on the wall-clock minute;
+    // rebuild it only when the projected week, selection, date or revision changes.
+    const QString agendaDayKey = QStringLiteral("%1:%2:%3:%4")
+                                     .arg(revision_)
+                                     .arg(selectedWeek_)
+                                     .arg(selectedDayOfWeek_)
+                                     .arg(cachedTodayDate_);
+    if (cachedAgendaDayModelKey_ != agendaDayKey) {
+        std::vector<TimelineItem> selectedDay;
+        for (const auto& item : cachedWeekOccurrences_) {
+            if (item.dayOfWeek == selectedDayOfWeek_) selectedDay.push_back(item);
+        }
+        selectedDay = AgendaTimelinePolicy::sorted(std::move(selectedDay));
+        cachedAgendaDayItemsModel_.clear();
+        for (const auto& item : selectedDay) {
+            QVariantMap m = timelineItemToVariant(item);
+            m["showsSections"] = AgendaTimelinePolicy::showsSections(item, payload_.calendarEvents);
+            cachedAgendaDayItemsModel_.push_back(m);
+        }
+        cachedAgendaDayModelKey_ = agendaDayKey;
     }
 
     const QString companionKey = QStringLiteral("%1:%2:%3")
@@ -550,9 +560,20 @@ bool AppState::recomputeLiveClockCaches(bool force) {
     }
     lastCompanionKey_ = companionKey;
 
-    auto snap = MenuBarTimelinePolicy::build(
-        cachedSemester_, payload_.courses, payload_.calendarEvents,
-        payload_.exceptions, payload_.semesters, now);
+    // Minute ticks only re-partition today's cached entries; timeline and event
+    // projection is rebuilt once per revision/current-week/day.
+    const QString dayKey = QStringLiteral("%1:%2:%3")
+                               .arg(QString::fromStdString(today))
+                               .arg(cachedCurrentWeekOfSemester_)
+                               .arg(revision_);
+    if (!cachedCompanionDayTemplate_ || cachedCompanionDayKey_ != dayKey) {
+        cachedCompanionDayTemplate_ = MenuBarTimelinePolicy::buildDayTemplate(
+            cachedSemester_, payload_.courses, payload_.calendarEvents,
+            payload_.exceptions, payload_.semesters, now);
+        cachedCompanionDayKey_ = dayKey;
+    }
+    auto snap = MenuBarTimelinePolicy::snapshotFromTemplate(
+        *cachedCompanionDayTemplate_, nowMinutes);
 
     auto entryToVariant = [&](const MenuBarScheduleSnapshot::Entry& e) {
         QVariantMap m = timelineItemToVariant(e.item);

@@ -240,3 +240,13 @@ bash scripts/package_cachyos.sh
 - `docs/PROJECT_HANDOVER.md` 的最新包名与 SHA-256
 - `docs/CACHYOS_MACOS_PARITY.md` 的界面/交互变更
 - 如果改动小部件，更新 `docs/PLASMA_WIDGET.md`
+
+## 10. Widget QML 结构（build 125+）
+
+`contents/ui/` 保持以下分层，新增尺寸/布局时优先拆组件而不是继续扩大 `WidgetCard.qml`：
+
+- `main.qml`：Plasma Applet 数据源、60s→5 分钟拉取与分钟本地时钟。
+- `WidgetCard.qml`：数据归并/午夜翻转、颜色与几何状态、卡片背景；用 `Loader` 按 `layoutMode` 只实例化一个布局组件。
+- `WidgetLargeView.qml` / `WidgetSmartXlView.qml` / `WidgetFocusedGridView.qml` / `WidgetMediumView.qml` / `WidgetSmallView.qml`：五个尺寸族视图，均以 `property Item host` 读取 `WidgetCard` 的状态与回调。
+- `WidgetHeaderBar.qml`、`WidgetWeekGrid.qml`、`WidgetTodayList.qml`：单行紧凑头部、7 日时间网格（52/70pt 字号分档）与今日列表。
+- 回归：`tests/ui/widget_rollover_test.qml`（跨日/跨周/本地分钟）、`tests/ui/widget_typography_test.qml`（字号分档与紧凑头部）。

@@ -316,3 +316,12 @@
 - **其它 bug**：`SystemNotificationState` 的 `Inhibited` 改为异步 DBus `Properties.Get`；S3/WebDAV 增加 `CURLOPT_NOSIGNAL`；WebDAV collection 变体与尾部 `/`、S3 空前缀 `back()`、WallpaperCache 亮度缓存、午夜统计缓存均有修复。
 - **验证**：GUI CTest **58/58**、headless **37/37**、`qmllint`、离屏启动无 QML 错误、包内 `--widget-data`/MCP 传输通过；`1.2.0-124` 已安装，plasmashell 重启后 Applet-103 仍为 656×368。为遵守“不弹测试窗口”的要求，本轮截图使用 offscreen `grabWindow`/qml6，未启动可见主程序。
 - **限制**：Widget 卡面仍不透明；FrostedMaterial 仍为打开时快照；真实第三方 WebDAV 仍为 `[UNVERIFIED]`；Qt/QML 缓存使卸载后的私有内存仍高于启动。
+
+### 13.13 CachyOS build 125：同步 macOS Build 52–53、Widget 对齐与性能/结构精修
+
+- **上游基线**：合并 `origin/main` 的 `63ca175`（macOS Build 52）与 `ce0bca5`（macOS Build 53），macOS 小组件 Swift 源码、测试、48 屏截图与 dist 产物同步到 build 53；上游旧 CachyOS 路径补丁由本地 `platform/notifications/` 当前架构替代，课程优先通知过滤保持通过。
+- **Widget 对齐 Build 52**：`WidgetHeaderBar` 单行紧凑化（标题 + 内联日期范围/学期 + 8/8.5pt 状态胶囊）；`WidgetWeekGrid` 表头 30→26、月轴 9/9.5 与 7/7.5pt、星期 8.5/9pt、日期徽章 15/16、圆角 5；`gridCardTypography` 在 52/70pt 分档提升标题 +1pt、footer +0.5pt、行高 `字号 × 1.2`。
+- **Widget 对齐 Build 53**：Smart XL 右栏隐藏重复周次/日期头部（左栏显示日期 + 周次徽章），左栏 232、栏距 9、内边距 10、列表间距收紧；Large 智能列表同步收紧 Header/周条/列表行距与内边距。
+- **结构/性能/内存**：`WidgetCard` 拆为五个布局组件（Large / SmartXL / FocusedGrid / Medium / Small），并用 `Loader` 只实例化当前布局；`MenuBarTimelinePolicy` 增加 `MenuBarDayTemplate`/`snapshotFromTemplate`，Companion 分钟 tick 只重分区缓存条目；选中日议程模型按 revision/周/日缓存；托盘伴侣隐藏 5 分钟后卸载内容并触发 GC/堆回收。
+- **验证**：GUI CTest **60/60**、Headless **39/39**、`qmllint`、qml6 多尺寸离屏渲染、包内 `--widget-data`/MCP 传输通过；`1.2.0-125` 已安装、plasmashell 已重启；当前 Applet-103 几何 656×336；截图 49b/49d/49e/49f 已更新/新增。
+- **限制**：Widget 卡面仍不透明；真实第三方 WebDAV 仍 `[UNVERIFIED]`；用户主程序 PID 77792 为安装 125 前启动的旧内存版本，未为不弹窗而重启。

@@ -23,12 +23,12 @@ Item {
 
     signal itemActivated(var item)
 
-    readonly property int rowSpacing: 5
+    readonly property int rowSpacing: compact ? 3 : 4
     readonly property int rowHeight: {
         var count = Math.min(items.length, compact ? 4 : 6)
         if (count <= 0) return 40
         var available = height - 18 - (count - 1) * rowSpacing
-        return Math.max(38, Math.min(46, Math.floor(available / count)))
+        return Math.max(36, Math.min(compact ? 44 : 46, Math.floor(available / count)))
     }
     readonly property int shownCount: {
         var h = Math.max(0, height)
@@ -129,8 +129,8 @@ Item {
                     anchors.fill: parent
                     anchors.leftMargin: root.compact ? 6 : 8
                     anchors.rightMargin: root.compact ? 6 : 8
-                    anchors.topMargin: root.compact ? 4 : 5
-                    anchors.bottomMargin: root.compact ? 4 : 5
+                    anchors.topMargin: root.compact ? 3 : 4
+                    anchors.bottomMargin: root.compact ? 3 : 4
                     spacing: root.compact ? 6 : 8
 
                     Column {

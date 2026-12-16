@@ -326,6 +326,12 @@ if(CLASSFLOW_BUILD_TESTS)
         set_tests_properties(WidgetRolloverQmlTest PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_ASSUME_STDERR_HAS_CONSOLE=1"
         )
+        add_test(NAME WidgetTypographyQmlTest
+            COMMAND ${CLASSFLOW_QML6_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/widget_typography_test.qml
+        )
+        set_tests_properties(WidgetTypographyQmlTest PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_ASSUME_STDERR_HAS_CONSOLE=1"
+        )
     endif()
 
     add_executable(classflow_tests

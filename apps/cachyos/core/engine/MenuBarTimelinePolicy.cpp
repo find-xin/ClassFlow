@@ -75,23 +75,21 @@ bool MenuBarTimelinePolicy::intervalsOverlap(
     return aLow <= bHigh && bLow <= aHigh;
 }
 
-MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
+MenuBarDayTemplate MenuBarTimelinePolicy::buildDayTemplate(
     const std::optional<Semester>& semester,
     const std::vector<Course>& courses,
     const std::vector<CalendarEvent>& events,
     const std::vector<ScheduleException>& exceptions,
     const std::vector<Semester>& allSemesters,
     std::chrono::system_clock::time_point now) {
-    std::string tz = semester ? semester->timeZone : "Asia/Shanghai";
-    auto [today, nowMinutes] = localDateAndMinutes(now, tz);
-
-    MenuBarScheduleSnapshot snapshot;
-    snapshot.todayDateString = today;
-    snapshot.nowMinutes = nowMinutes;
-
+    MenuBarDayTemplate day;
+    const std::string tz = semester ? semester->timeZone : "Asia/Shanghai";
+    const auto [today, nowMinutes] = localDateAndMinutes(now, tz);
+    (void)nowMinutes;
+    day.todayDateString = today;
     if (!semester) {
-        snapshot.currentWeek = 1;
-        return snapshot;
+        day.currentWeek = 1;
+        return day;
     }
 
     WeekCalculator calculator(tz);
@@ -100,8 +98,8 @@ MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
     if (todayDays) {
         rawWeek = calculator.weekIndex(*todayDays, semester->startDate);
     }
-    int week = std::max(1, std::min(semester->totalWeeks, rawWeek));
-    snapshot.currentWeek = week;
+    const int week = std::max(1, std::min(semester->totalWeeks, rawWeek));
+    day.currentWeek = week;
 
     const auto& sections = semester->sections.empty() ? Semester::standardDefaultSections() : semester->sections;
 
@@ -142,9 +140,9 @@ MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
     }
 
     for (const auto& occ : todayActive) {
-        if (occ.isAllDay) snapshot.allDayItems.push_back(occ);
+        if (occ.isAllDay) day.allDayItems.push_back(occ);
     }
-    std::sort(snapshot.allDayItems.begin(), snapshot.allDayItems.end(),
+    std::sort(day.allDayItems.begin(), day.allDayItems.end(),
               [](const TimelineItem& a, const TimelineItem& b) { return a.id < b.id; });
 
     std::vector<TimelineItem> timedRaw;
@@ -173,7 +171,6 @@ MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
         visibleTimed.push_back(item);
     }
 
-    std::vector<MenuBarScheduleSnapshot::Entry> entries;
     for (const auto& item : visibleTimed) {
         auto range = minutesRange(item, sections);
         if (!range) continue;
@@ -209,20 +206,31 @@ MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
         entry.endMinutes = range->second;
         entry.timeRangeText = std::move(timeRangeText);
         entry.subtitleText = std::move(subtitle);
-        entries.push_back(std::move(entry));
+        day.entries.push_back(std::move(entry));
     }
 
-    std::sort(entries.begin(), entries.end(),
+    std::sort(day.entries.begin(), day.entries.end(),
               [](const MenuBarScheduleSnapshot::Entry& a, const MenuBarScheduleSnapshot::Entry& b) {
                   if (a.startMinutes != b.startMinutes) return a.startMinutes < b.startMinutes;
                   if (a.endMinutes != b.endMinutes) return a.endMinutes < b.endMinutes;
                   return a.id() < b.id();
               });
+    return day;
+}
+
+MenuBarScheduleSnapshot MenuBarTimelinePolicy::snapshotFromTemplate(
+    const MenuBarDayTemplate& dayTemplate,
+    int nowMinutes) {
+    MenuBarScheduleSnapshot snapshot;
+    snapshot.todayDateString = dayTemplate.todayDateString;
+    snapshot.currentWeek = dayTemplate.currentWeek;
+    snapshot.nowMinutes = nowMinutes;
+    snapshot.allDayItems = dayTemplate.allDayItems;
 
     std::vector<MenuBarScheduleSnapshot::Entry> ongoingAll;
     std::vector<MenuBarScheduleSnapshot::Entry> upcomingAll;
-
-    for (const auto& entry : entries) {
+    snapshot.completed.reserve(dayTemplate.entries.size());
+    for (const auto& entry : dayTemplate.entries) {
         if (entry.endMinutes <= nowMinutes) {
             snapshot.completed.push_back(entry);
         } else if (entry.startMinutes <= nowMinutes) {
@@ -244,8 +252,20 @@ MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
             snapshot.later.assign(upcomingAll.begin() + 1, upcomingAll.end());
         }
     }
-
     return snapshot;
+}
+
+MenuBarScheduleSnapshot MenuBarTimelinePolicy::build(
+    const std::optional<Semester>& semester,
+    const std::vector<Course>& courses,
+    const std::vector<CalendarEvent>& events,
+    const std::vector<ScheduleException>& exceptions,
+    const std::vector<Semester>& allSemesters,
+    std::chrono::system_clock::time_point now) {
+    const std::string tz = semester ? semester->timeZone : "Asia/Shanghai";
+    auto dayTemplate = buildDayTemplate(semester, courses, events, exceptions, allSemesters, now);
+    const int nowMinutes = localDateAndMinutes(now, tz).second;
+    return snapshotFromTemplate(dayTemplate, nowMinutes);
 }
 
 } // namespace classflow

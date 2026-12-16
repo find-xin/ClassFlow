@@ -229,6 +229,49 @@ TEST(M1LayoutPolicyTest, CourseSuppressesOverlappingEventAndRestoresWhenCancelle
     EXPECT_FALSE(mbSnap.next.has_value());
 }
 
+TEST(M1LayoutPolicyTest, CompanionDayTemplateMatchesFullBuildAcrossMinuteTicks) {
+    auto sem = makeSemester("2026-10-19", 16);
+
+    classflow::Course course;
+    course.semesterId = sem.id;
+    course.name = "高等数学";
+    classflow::CourseSchedule sched;
+    sched.courseId = course.id;
+    sched.dayOfWeek = 1;
+    sched.startSection = 1;
+    sched.endSection = 2;
+    sched.weekPattern = classflow::WeekPattern::all();
+    course.schedules = {sched};
+
+    classflow::CalendarEvent freeEvent;
+    freeEvent.semesterId = sem.id;
+    freeEvent.title = "午间讨论";
+    freeEvent.startTime = "2026-10-19T11:00:00";
+    freeEvent.endTime = "2026-10-19T12:00:00";
+    freeEvent.startDate = "2026-10-19";
+    freeEvent.frequency = "none";
+
+    classflow::CalendarEvent overlappingEvent = freeEvent;
+    overlappingEvent.id = classflow::generateUuid();
+    overlappingEvent.title = "冲突日程";
+    overlappingEvent.startTime = "2026-10-19T08:30:00";
+    overlappingEvent.endTime = "2026-10-19T09:00:00";
+
+    const auto templateTime = classflow::localDateTimeToTimePoint("2026-10-19", 8 * 60, "Asia/Shanghai");
+    auto dayTemplate = classflow::MenuBarTimelinePolicy::buildDayTemplate(
+        sem, {course}, {freeEvent, overlappingEvent}, {}, {sem}, templateTime);
+    EXPECT_EQ(dayTemplate.currentWeek, 1);
+    ASSERT_EQ(dayTemplate.entries.size(), 2u);
+
+    for (int minutes : {8 * 60 + 15, 8 * 60 + 45, 9 * 60 + 35, 11 * 60 + 30}) {
+        const auto now = classflow::localDateTimeToTimePoint("2026-10-19", minutes, "Asia/Shanghai");
+        const auto full = classflow::MenuBarTimelinePolicy::build(
+            sem, {course}, {freeEvent, overlappingEvent}, {}, {sem}, now);
+        const auto cached = classflow::MenuBarTimelinePolicy::snapshotFromTemplate(dayTemplate, minutes);
+        EXPECT_EQ(cached, full) << "minutes=" << minutes;
+    }
+}
+
 TEST(M1LayoutPolicyTest, ExpandsSectionsAndKeepsTouchingItemsFullWidth) {
     auto sem = makeSemester("2026-10-19", 16);
 

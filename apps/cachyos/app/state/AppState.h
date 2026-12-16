@@ -346,6 +346,7 @@ private:
     QString cachedTodayDate_;
     QString cachedFormattedDateTitle_;
     QString lastLiveClockKey_;
+    QString cachedAgendaDayModelKey_;
     QString lastCompanionKey_;
     QString notificationDateKey_;
 
@@ -363,6 +364,8 @@ private:
     QVariantList cachedAgendaDayItemsModel_;
     QVariantList cachedAllDayItemsModel_;
     QVariantMap cachedCompanionSnapshot_;
+    std::optional<MenuBarDayTemplate> cachedCompanionDayTemplate_;
+    QString cachedCompanionDayKey_;
     QVariantMap cachedSettingsMap_;
     QVariantMap cachedFocusAnalytics_;
     QVariantList activeReminders_;

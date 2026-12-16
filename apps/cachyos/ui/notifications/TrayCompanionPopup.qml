@@ -34,10 +34,26 @@ Window {
         if (visible) {
             openedAtMs = Date.now()
             contentLoaded = true
+            companionContentUnloadTimer.stop()
             WindowEffects.setBlurBehind(popupWin, true)
         } else {
             showCompleted = false
             showLater = false
+            if (contentLoaded) companionContentUnloadTimer.restart()
+        }
+    }
+
+    // Keep the companion instant on quick reopen, but release its full tree
+    // (lists, cards and effects) after it has stayed closed for a while.
+    Timer {
+        id: companionContentUnloadTimer
+        interval: 300000
+        repeat: false
+        onTriggered: {
+            if (!popupWin.visible && popupWin.contentLoaded) {
+                popupWin.contentLoaded = false
+                ProcessMemory.scheduleCleanup()
+            }
         }
     }
 

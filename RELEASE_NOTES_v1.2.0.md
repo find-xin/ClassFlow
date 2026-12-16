@@ -1,17 +1,14 @@
-## 2026-12-16 修订（macOS build 53，巨幕智能双视图去重头部与 CachyOS 双端源码同步）
+## 2026-12-16 修订（macOS build 53 + CachyOS build 125，双端对齐与 CachyOS 性能/结构/UI 精修）
 
-- [macOS build 53 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（Android build 28 预览 APK 继续保留，校验见 `SHA256SUMS.txt`）
-- **巨幕智能双视图去重与收紧（build 53）**：
-  - `WidgetWeekGridView` 新增 `showsHeaderBar`；巨幕智能双视图（ExtraLarge Smart）右栏关闭自己的「第 N 周 · 周 X / 日期范围 / 本周节数」头部，只保留左侧今日面板的日期 + 周次标题，右侧直接进入星期/日期行并多显示约一行课表高度。
-  - 左右分栏间距 11→9pt、左栏宽 244→232pt、左栏列表间距 4.5→3.5pt、智能双视图内边距 12→10pt；Large 智能列表同步收紧头部间距、星期条内边距、列表行距与内边距，让今日列表显示更多内容。
-- **CachyOS 双端源码同步**：
-  - `NotificationService` 的 `buildCalendarAlerts` 新增 `courseOccurrences` 参数并按同一时间重叠规则过滤冲突日程（全天保留），`buildFullSchedule` 已传入课程发生项；补充 `CourseConflictSuppressesEventReminderButKeepsCourseAndFreeEvent` C++ 测试。
-  - Plasma 小组件周视图收紧外边距/间距与日表头尺寸（徽章 17→15px），课程卡标题按卡片高度自适应 8/8.5/9.5pt 与 2–3 行，地点字号同步放大，对应 macOS Build 50–53 的排版方向。
-  - 由于当前 macOS 构建环境没有 Qt6/KF6、`makepkg` 或 CachyOS 虚拟机，CachyOS 源码改动无法在本机编译/打包，CachyOS 安装包仍为 **build 47**；上述改动标记 `[UNVERIFIED]`，需在 CachyOS 上重新执行 `scripts/package_cachyos.sh` 并跑 CTest。
-- **验证与打包**：macOS **180 项**、`ClassFlowCore` **87 项**、Android app **91 项 + adapter 2 项**测试通过；Build 53 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
-
-`[VERIFIED]` macOS **180 项**、核心 **87 项**、Android **91+2 项**测试通过；Build 53 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` CachyOS 源码同步改动（Qt6/KF6 编译、CTest 与 `.pkg.tar.zst` 打包）及 macOS 桌面小组件实机注册观感。
-
+- **macOS build 53**：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)
+  - Build 52：`WidgetWakeUpHeaderBar` 压缩为单行（周次/星期 + 内联日期范围/学期 + 状态胶囊）；日表头/月轴字号与日期徽章收紧；三个 Widget 配置启用 `.contentMarginsDisabled()`；高卡片在 52/70pt 按档放大标题与 footer 字号，行高按 `字号 × 1.2`。
+  - Build 53：巨幕智能双视图（ExtraLarge Smart）右栏关闭重复周次/日期头部，复用左侧今日面板标题；左右分栏间距 11→9pt、左栏 244→232pt、列表间距与内边距收紧。
+- **CachyOS build 125**：[`classflow-1.2.0-125-x86_64.pkg.tar.zst`](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-125-x86_64.pkg.tar.zst)
+  - 双端对齐：`WidgetHeaderBar` 改为 Build 52 风格的紧凑单行；`WidgetWeekGrid` 收紧月轴/日表头/日期徽章与表头高度（30→26），实现 52/70pt 字号分档与 footer +0.5pt；Smart XL 右栏移除重复头部，Large/XL 智能列表按 Build 53 收紧边距与行距；通知课程优先规则已在 CachyOS 本地实现并保持回归通过。
+  - 结构/内存/电池：`WidgetCard`（1189 行）拆出 `WidgetLargeView` / `WidgetSmartXlView` / `WidgetFocusedGridView` / `WidgetMediumView` / `WidgetSmallView`，主文件降至约 500 行；五个布局用 `Loader` 仅实例化当前尺寸，避免 plasmashell 同时保留全部布局树；托盘伴侣隐藏 5 分钟后卸载内容并触发 GC/堆回收。
+  - 性能/CPU：`MenuBarTimelinePolicy` 新增 `MenuBarDayTemplate` + `snapshotFromTemplate`，Companion 分钟快照按 revision/当前周/日期缓存投影结果，分钟 tick 只重分区条目，不再每分钟重跑 TimelineEngine/CalendarEventProjector；`AppState` 的选中日议程列表也按 revision/周/日缓存，分钟更新不再重建 QVariant 列表。
+  - 验证：CachyOS GUI CTest **60/60**、Headless CTest **39/39**、`qmllint`、offscreen 启动、包内 `--widget-data`、MCP 30 工具传输与安装校验通过；安装为 `1.2.0-125`，plasmashell 重启后 Applet-103 当前几何 **656×336**。本轮未启动可见测试窗口，Widget 截图由 qml6 离屏渲染。
+  - `[UNVERIFIED]` 真实第三方 WebDAV、物理机通知送达与桌面小组件在真实多显示器/缩放组合下的长期观感仍需后续真机复核。
 ---
 
 ## 2026-12-16 修订（macOS build 52，小组件紧凑头部与课表空间回收）

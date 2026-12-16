@@ -66,8 +66,33 @@ struct MenuBarScheduleSnapshot {
     bool operator==(const MenuBarScheduleSnapshot&) const = default;
 };
 
+/// Static per-day projection shared by the minute companion clock cache.
+/// Building it performs timeline projection, event recurrence and course
+/// conflict suppression once per day/revision; minute ticks only re-partition
+/// its sorted entries with snapshotFromTemplate().
+struct MenuBarDayTemplate {
+    std::string todayDateString;
+    int currentWeek = 1;
+    std::vector<TimelineItem> allDayItems;
+    std::vector<MenuBarScheduleSnapshot::Entry> entries;
+
+    bool operator==(const MenuBarDayTemplate&) const = default;
+};
+
 class MenuBarTimelinePolicy {
 public:
+    static MenuBarDayTemplate buildDayTemplate(
+        const std::optional<Semester>& semester,
+        const std::vector<Course>& courses,
+        const std::vector<CalendarEvent>& events,
+        const std::vector<ScheduleException>& exceptions,
+        const std::vector<Semester>& allSemesters,
+        std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
+
+    static MenuBarScheduleSnapshot snapshotFromTemplate(
+        const MenuBarDayTemplate& dayTemplate,
+        int nowMinutes);
+
     static MenuBarScheduleSnapshot build(
         const std::optional<Semester>& semester,
         const std::vector<Course>& courses,

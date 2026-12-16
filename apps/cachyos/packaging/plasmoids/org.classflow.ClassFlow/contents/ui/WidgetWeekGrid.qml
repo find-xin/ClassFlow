@@ -39,7 +39,7 @@ Item {
     // the hour rules start after that gutter instead of under the labels.
     readonly property real axisGap: Math.round(4 * scale)
     readonly property real columnSpacing: Math.round((dense ? 3 : 4) * scale)
-    readonly property real headerHeight: Math.round(30 * scale)
+    readonly property real headerHeight: Math.round(26 * scale)
     readonly property real topMinutes: startMinutes
     readonly property real bottomMinutes: endMinutes
     readonly property real minuteSpan: Math.max(60, bottomMinutes - topMinutes)
@@ -145,14 +145,17 @@ Item {
     function gridCardTypography(height, width, isDenseWidth, isCourse, hasFooter,
                                 laneCount, title, leadingPadding, trailingPadding) {
         var padV = 2.5
-        var fontSize = isDenseWidth ? 8.0 : 8.5
-        var estLineH = isDenseWidth ? 9.6 : 10.2
-        var footerFont = isDenseWidth ? 6.5 : 7.0
-        var minScale = 0.85
+        // macOS Build 52: taller cards step the title font up at 52pt/70pt
+        // (+1pt per tier) instead of only stacking more tiny 8pt lines; footer
+        // size steps +0.5pt and line height follows fontSize * 1.2.
+        var sizeTier = height >= 70 ? 2 : (height >= 52 ? 1 : 0)
+        var fontSize = (isDenseWidth ? 8.0 : 8.5) + sizeTier * 1.0
+        var footerFont = (isDenseWidth ? 6.5 : 7.0) + (sizeTier >= 1 ? 0.5 : 0.0)
+        var estLineH = fontSize * 1.2
 
         function build(withFooter) {
             if (height >= 30) {
-                var reserve = withFooter ? 10.5 : 0.0
+                var reserve = withFooter ? (footerFont + 3.5) : 0.0
                 var avail = Math.max(0, height - padV * 2 - reserve)
                 var lines = Math.max(1, Math.min(9, Math.floor((avail + 0.5) / estLineH)))
                 return {
@@ -293,7 +296,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: root.monthNumber
                         font.family: "Inter"
-                        font.pixelSize: Math.round((root.dense ? 10 : 11) * root.chromeScale)
+                        font.pixelSize: Math.round((root.dense ? 9 : 9.5) * root.chromeScale)
                         font.weight: Font.Bold
                         color: root.primaryColor
                     }
@@ -301,7 +304,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "月"
                         font.family: "Inter"
-                        font.pixelSize: Math.round((root.dense ? 8 : 8.5) * root.chromeScale)
+                        font.pixelSize: Math.round((root.dense ? 7 : 7.5) * root.chromeScale)
                         font.weight: Font.Medium
                         color: root.secondaryColor
                     }
@@ -321,12 +324,12 @@ Item {
 
                         Row {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            spacing: 2
+                            spacing: 1.5
                             PlasmaComponents.Label {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.shortDay(modelData.dayName)
                                 font.family: "Inter"
-                                font.pixelSize: Math.round((root.dense ? 9.5 : 10) * root.scale)
+                                font.pixelSize: Math.round((root.dense ? 8.5 : 9) * root.scale)
                                 font.weight: modelData.date === root.todayDate ? Font.Bold : Font.Medium
                                 color: modelData.date === root.todayDate
                                        ? root.primaryColor
@@ -336,24 +339,24 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !root.includeEvents
                                          && (modelData.courses || []).some(function(item) { return item.isEvent })
-                                width: 3
-                                height: 3
-                                radius: 1.5
+                                width: 2.5
+                                height: 2.5
+                                radius: 1.25
                                 color: Qt.rgba(root.secondaryColor.r, root.secondaryColor.g, root.secondaryColor.b, 0.55)
                             }
                         }
 
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: root.dense ? 17 : 19
-                            height: root.dense ? 17 : 19
-                            radius: 6
+                            width: root.dense ? 15 : 16
+                            height: root.dense ? 15 : 16
+                            radius: 5
                             color: modelData.date === root.todayDate ? root.headerColor : "transparent"
                             PlasmaComponents.Label {
                                 anchors.centerIn: parent
                                 text: root.dayNumber(modelData.date)
                                 font.family: "Inter"
-                                font.pixelSize: Math.round((root.dense ? 9 : 9.5) * root.scale)
+                                font.pixelSize: Math.round((root.dense ? 8.5 : 9) * root.scale)
                                 font.weight: modelData.date === root.todayDate ? Font.Bold : Font.Normal
                                 color: modelData.date === root.todayDate ? root.headerTextColor : root.secondaryColor
                             }

@@ -3,7 +3,9 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.kirigami as Kirigami
 
-/// Shared one-line widget header: week title + date/semester subtitle + right badge.
+/// Shared one-line widget header, mirroring macOS Build 52
+/// `WidgetWakeUpHeaderBar`: week/weekday title + inline date range/semester +
+/// compact trailing status badge.
 Item {
     id: root
 
@@ -16,21 +18,23 @@ Item {
     property color primaryColor: Kirigami.Theme.textColor
     property color secondaryColor: Qt.rgba(primaryColor.r, primaryColor.g, primaryColor.b, 0.62)
 
-    implicitHeight: Math.round((compact ? 25 : 31) * scale)
+    implicitHeight: Math.round((compact ? 19 : 22) * scale)
 
     RowLayout {
         anchors.fill: parent
-        spacing: Math.round(6 * root.scale)
+        spacing: Math.round(5 * root.scale)
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 0
+            Layout.alignment: Qt.AlignVCenter
+            spacing: Math.round(5 * root.scale)
 
             PlasmaComponents.Label {
-                Layout.fillWidth: true
+                Layout.fillWidth: subtitleLabel.visible ? false : true
+                Layout.alignment: Qt.AlignVCenter
                 text: root.title
                 font.family: "Inter"
-                font.pixelSize: Math.round((root.compact ? 12.5 : 14) * root.scale)
+                font.pixelSize: Math.round((root.compact ? 11.5 : 12.5) * root.scale)
                 font.weight: Font.Bold
                 color: root.primaryColor
                 elide: Text.ElideRight
@@ -38,11 +42,13 @@ Item {
             }
 
             PlasmaComponents.Label {
+                id: subtitleLabel
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
                 visible: root.subtitle.length > 0
                 text: root.subtitle
                 font.family: "Inter"
-                font.pixelSize: Math.round((root.compact ? 8.5 : 9.5) * root.scale)
+                font.pixelSize: Math.round((root.compact ? 7.5 : 8.5) * root.scale)
                 font.weight: Font.Medium
                 color: Qt.rgba(root.secondaryColor.r, root.secondaryColor.g, root.secondaryColor.b, 0.85)
                 elide: Text.ElideRight
@@ -53,12 +59,11 @@ Item {
         Rectangle {
             visible: root.badge.length > 0
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: badgeLabel.implicitWidth + Math.round(14 * root.scale)
-            Layout.minimumWidth: badgeLabel.implicitWidth + Math.round(10 * root.scale)
-            Layout.maximumWidth: badgeLabel.implicitWidth + Math.round(20 * root.scale)
-            implicitWidth: badgeLabel.implicitWidth + Math.round(14 * root.scale)
-            height: Math.round(18 * root.scale)
-            radius: Math.round(10 * root.scale)
+            Layout.preferredWidth: badgeLabel.implicitWidth + Math.round(11 * root.scale)
+            Layout.maximumWidth: badgeLabel.implicitWidth + Math.round(18 * root.scale)
+            implicitWidth: badgeLabel.implicitWidth + Math.round(11 * root.scale)
+            height: Math.round((root.compact ? 14 : 15) * root.scale)
+            radius: height / 2
             color: root.darkTheme ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0, 0, 0, 0.05)
 
             PlasmaComponents.Label {
@@ -66,7 +71,7 @@ Item {
                 anchors.centerIn: parent
                 text: root.badge
                 font.family: "Inter"
-                font.pixelSize: Math.round((root.compact ? 8.5 : 9.5) * root.scale)
+                font.pixelSize: Math.round((root.compact ? 8 : 8.5) * root.scale)
                 font.weight: Font.DemiBold
                 color: root.secondaryColor
             }
