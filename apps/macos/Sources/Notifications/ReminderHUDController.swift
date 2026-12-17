@@ -251,9 +251,12 @@ private struct FloatingReminderCardView: View {
     let onOpen: () -> Void
     let onSnooze: (Int) -> Void
     let onDismiss: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let accent = Color(hex: reminder.colorHex)
+        let appearance = Color.resolvedAppearance(hex: reminder.colorHex)
+        let accent = appearance.color
+        let accentInk: Color = colorScheme == .dark ? accent : appearance.deepShade
 
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: 2)
@@ -271,10 +274,10 @@ private struct FloatingReminderCardView: View {
                         Text(reminder.category.badgeText)
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundColor(accent)
+                    .foregroundColor(accentInk)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(accent.opacity(0.14))
+                    .background(accent.opacity(0.16))
                     .clipShape(Capsule())
 
                     ReminderCountdownBadgeView(reminder: reminder)
@@ -324,9 +327,13 @@ private struct FloatingReminderCardView: View {
                     }
                     Spacer(minLength: 4)
                     Button("查看") { onOpen() }
-                        .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: accent))
+                        .buttonStyle(ReminderPillButtonStyle(prominent: false, tint: accentInk))
                     Button("知道了") { onDismiss() }
-                        .buttonStyle(ReminderPillButtonStyle(prominent: true, tint: accent))
+                        .buttonStyle(ReminderPillButtonStyle(
+                            prominent: true,
+                            tint: accent,
+                            prominentForeground: Color.preferredForeground(onHex: reminder.colorHex)
+                        ))
                 }
                 .padding(.top, 2)
             }
@@ -344,6 +351,7 @@ private struct FloatingReminderCardView: View {
 
 private struct ReminderCountdownBadgeView: View {
     let reminder: ScheduledReminder
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if reminder.category == .dailyBriefing || reminder.category == .focusComplete || reminder.eventStartDate == nil {
@@ -358,12 +366,19 @@ private struct ReminderCountdownBadgeView: View {
     @ViewBuilder
     private func badgeLabel(for text: String?) -> some View {
         if let text, !text.isEmpty {
+            let baseColor: Color = reminder.isStartAlert
+                ? (colorScheme == .dark
+                    ? Color(red: 1.0, green: 0.50, blue: 0.46)
+                    : Color(red: 0.72, green: 0.12, blue: 0.10))
+                : (colorScheme == .dark
+                    ? Color(red: 1.0, green: 0.74, blue: 0.32)
+                    : Color(red: 0.68, green: 0.34, blue: 0.0))
             Text(text)
                 .font(.system(size: 11, weight: .bold))
-                .foregroundColor(reminder.isStartAlert ? .red : .orange)
+                .foregroundColor(baseColor)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background((reminder.isStartAlert ? Color.red : Color.orange).opacity(0.13))
+                .background(baseColor.opacity(colorScheme == .dark ? 0.20 : 0.12))
                 .clipShape(Capsule())
         }
     }
@@ -391,11 +406,12 @@ private struct ReminderCountdownBadgeView: View {
 private struct ReminderPillButtonStyle: ButtonStyle {
     let prominent: Bool
     let tint: Color
+    var prominentForeground: Color = .white
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11.5, weight: .semibold))
-            .foregroundColor(prominent ? .white : tint)
+            .foregroundColor(prominent ? prominentForeground : tint)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(

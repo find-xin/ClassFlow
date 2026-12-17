@@ -213,7 +213,7 @@ extension AppState {
                 let currentEvents = calendarEvents.filter {
                     $0.semesterId == semester.id || ($0.semesterId == nil && semester.id == defaultSemId)
                 }
-                for w in 1...semester.totalWeeks {
+                for w in 1...max(1, semester.totalWeeks) {
                     var occs = timelineEngine.generateOccurrences(
                         semester: semester,
                         courses: currentCourses,

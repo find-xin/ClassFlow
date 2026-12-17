@@ -1,3 +1,26 @@
+## 2026-12-17 修订（macOS build 55，Core/macOS 深度 Bug 修复、性能与对比度精修）
+
+- [macOS build 55 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **Core 引擎潜藏 Bug 与数据安全**：
+  - `ZipArchive` 解压新增 CRC-32 校验、严格 deflate 结束/长度校验、Store 大小校验、单条目 128MB 与累计 256MB 上限及 4096 条目上限；`createArchive` 按文件名排序输出确定性归档。
+  - `Semester` / `CourseSchedule` / `WeekPattern` 解码时钳制 `totalWeeks`（1–60）、`dayOfWeek`（1–7）与节次区间，避免导入/同步异常数据触发闭区间崩溃。
+  - `ICSExporter` 跳过非活跃周幽灵课表（`showNonCurrentWeekCourses: false`），VTIMEZONE 偏移/时区缩写按学期时区生成；`CalendarSyncPlanner` 按学期时区解析日程时间。
+  - 重复规则兼容 `workday`、`until_date`/`until` 别名；`TaskRecurrence` 统一归一化频次与结束类型，`不重复` 不再生成同日后继，且防御 `nextDay <= originDay`。
+  - `SyncEngine` 课时合并优先按 UUID 匹配，同 UUID 日程移动到新星期/节次会正确覆盖本地旧值，不再被重叠启发式吞掉。
+- **macOS 客户端修复与 UI/性能**：
+  - 专注完成兜底通知改为串行任务链：取消/暂停/结束一定会排在在途 upsert 之后，杜绝已取消专注仍弹出“专注完成”幽灵通知。
+  - Agenda「回到今日」通过 `AppState.selectToday()` 同步 `selectedDayOfWeek`，修复新建日程/切换到课表日视图仍落在旧星期的问题。
+  - 新增 `SectionTimeValidator`：两处作息编辑弹窗拒绝非 `HH:mm`、结束不晚于开始及节次重叠，非法时禁用保存并显示红色提示。
+  - 云同步设置保存 WebDAV 与 S3 两套字段，延迟 Keychain 读取不再覆盖用户已输入密钥，Keychain 写入串行化保证最后一次编辑生效。
+  - 新增 WCAG 相对亮度前景色 helper：修正浅色课程/提醒胶囊白字、倒计时徽章与 Agenda Hero「查看详情」深色对比度。
+  - MCP `validateDate` 改用 `SharedFormatters` 缓存解析器，消除 2000 行批量导入时约 4000 次 `DateFormatter` 分配。
+  - 小组件 `prioritizeTodayItems` 不再夹带已结束条目；WidgetKit 时间线额外包含次日开始/结束 transition，跨午夜后即使刷新延迟也能正确更新。
+- **验证与打包**：`ClassFlowCore` **93 项**、macOS **188 项**、Android app **91 项 + adapter 2 项**测试通过；Build 55 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过；CachyOS build 129 安装包保持不变。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **188 项**、Android **91+2 项**测试通过；Build 55 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` macOS 实机小组件注册后的跨时段自动切换、真实 Keychain 提示场景及 CachyOS build 129 实机验收。
+
+---
+
 ## 2026-12-16 修订（macOS build 54，修复小组件停留在 15:30 旧状态的时间线截断）
 
 - [macOS build 54 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包见下方，校验见 `SHA256SUMS.txt`）

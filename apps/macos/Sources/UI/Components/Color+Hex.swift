@@ -111,6 +111,17 @@ extension Color {
         return (base, p.isLight, deep)
     }
 
+    /// Picks black-ish or white foreground using WCAG relative luminance so pastel preset colors remain readable.
+    static func preferredForeground(onHex hex: String, defaultHex: String = "#5B7FB5") -> Color {
+        let parsed = HexColorCache.shared.rgba(for: hex) ?? HexColorCache.shared.rgba(for: defaultHex)
+        guard let p = parsed else { return .white }
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(p.r) + 0.7152 * linear(p.g) + 0.0722 * linear(p.b)
+        return luminance > 0.179 ? Color.black.opacity(0.88) : .white
+    }
+
     public func toHex() -> String? {
         guard let components = NSColor(self).usingColorSpace(.sRGB) else { return nil }
         let r = Float(components.redComponent)

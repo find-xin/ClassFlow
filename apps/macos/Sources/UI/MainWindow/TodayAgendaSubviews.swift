@@ -81,7 +81,7 @@ struct AgendaHeroCard: View, @preconcurrency Equatable {
                         Text("查看详情")
                             .font(.system(size: 13, weight: .bold))
                     }
-                    .foregroundColor(appearance.isLight ? appearance.deepShade : .primary)
+                    .foregroundColor(.primary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background(

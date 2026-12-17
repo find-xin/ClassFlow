@@ -27,14 +27,21 @@ public struct ICSExporter: Sendable {
         // CalendarEvent is fully Encodable; no optional field is dropped during native round trips.
         lines += try CalendarEventICSMetadata.lines(events: calendarEvents)
 
-        // RFC 5545 VTIMEZONE component for Google Calendar, Apple Calendar, and Outlook
+        // RFC 5545 VTIMEZONE component derived from the semester timezone.
+        let timeZone = TimeZone(identifier: semester.timeZone) ?? TimeZone(secondsFromGMT: 8 * 3600) ?? .current
+        let referenceDate = Date(timeIntervalSince1970: 0)
+        let offsetSeconds = timeZone.secondsFromGMT(for: referenceDate)
+        let offsetSign = offsetSeconds >= 0 ? "+" : "-"
+        let absoluteOffset = abs(offsetSeconds)
+        let offsetText = String(format: "%@%02d%02d", offsetSign, absoluteOffset / 3600, (absoluteOffset % 3600) / 60)
+        let zoneName = timeZone.abbreviation(for: referenceDate) ?? "LOCAL"
         lines.append("BEGIN:VTIMEZONE")
         lines.append("TZID:\(semester.timeZone)")
         lines.append("X-LIC-LOCATION:\(semester.timeZone)")
         lines.append("BEGIN:STANDARD")
-        lines.append("TZOFFSETFROM:+0800")
-        lines.append("TZOFFSETTO:+0800")
-        lines.append("TZNAME:CST")
+        lines.append("TZOFFSETFROM:\(offsetText)")
+        lines.append("TZOFFSETTO:\(offsetText)")
+        lines.append("TZNAME:\(zoneName)")
         lines.append("DTSTART:19700101T000000")
         lines.append("END:STANDARD")
         lines.append("END:VTIMEZONE")
@@ -42,14 +49,15 @@ public struct ICSExporter: Sendable {
         let dtstamp = formatICSDate(Date())
 
         let eventByID = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let projector = CalendarEventProjector(timeZone: TimeZone(identifier: semester.timeZone) ?? .current)
-        // Iterate through all teaching weeks
-        for weekNum in 1...semester.totalWeeks {
+        let projector = CalendarEventProjector(timeZone: timeZone)
+        // Iterate through all teaching weeks; skip ghost occurrences outside a schedule's active weeks.
+        for weekNum in 1...max(1, semester.totalWeeks) {
             var occurrences = timelineEngine.generateOccurrences(
                 semester: semester,
                 courses: courses,
                 exceptions: exceptions,
-                forWeek: weekNum
+                forWeek: weekNum,
+                showNonCurrentWeekCourses: false
             )
 
             occurrences += projector.project(events: calendarEvents, semester: semester, week: weekNum, exceptions: exceptions)

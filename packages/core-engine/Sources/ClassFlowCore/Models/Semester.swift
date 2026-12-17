@@ -46,7 +46,7 @@ public struct Semester: Codable, Sendable, Identifiable, Equatable, Hashable {
         self.name = name
         self.startDate = startDate
         self.endDate = endDate
-        self.totalWeeks = totalWeeks
+        self.totalWeeks = max(1, min(60, totalWeeks))
         self.isCurrent = isCurrent
         self.timeZone = timeZone
         self.sections = sections.isEmpty ? Self.standardDefaultSections : sections
@@ -95,7 +95,8 @@ public struct Semester: Codable, Sendable, Identifiable, Equatable, Hashable {
         self.name = (try? container.decode(String.self, forKey: .name)) ?? "未命名学期"
         self.startDate = (try? container.decodeIfPresent(String.self, forKey: .startDate)) ?? "2026-09-01"
         self.endDate = (try? container.decodeIfPresent(String.self, forKey: .endDate)) ?? "2027-01-20"
-        self.totalWeeks = (try? container.decodeIfPresent(Int.self, forKey: .totalWeeks)) ?? 20
+        let decodedTotalWeeks = (try? container.decodeIfPresent(Int.self, forKey: .totalWeeks)) ?? 20
+        self.totalWeeks = max(1, min(60, decodedTotalWeeks))
         self.isCurrent = (try? container.decodeIfPresent(Bool.self, forKey: .isCurrent)) ?? false
         self.timeZone = (try? container.decodeIfPresent(String.self, forKey: .timeZone)) ?? "Asia/Shanghai"
         let decodedSections = (try? container.decodeIfPresent([SectionTime].self, forKey: .sections)) ?? []

@@ -4,14 +4,23 @@ import Foundation
 // at the series origin, including occurrences outside the displayed week.
 extension CalendarEventProjector {
     private static let frequencyAliases: [String: String] = [
-        "不重复": "none", "每天": "daily", "工作日": "workdays", "周末": "weekends", "每周": "weekly", "每两周": "biweekly",
-        "每月": "monthly", "自定义": "customDays", "自定义星期": "customDays", "自定义每周某几天": "customDays",
-        "自定义周次": "customWeeks",
+        "不重复": "none", "每天": "daily", "工作日": "workdays", "workday": "workdays", "周末": "weekends",
+        "每周": "weekly", "每两周": "biweekly", "每月": "monthly", "自定义": "customDays",
+        "自定义星期": "customDays", "自定义每周某几天": "customDays", "自定义周次": "customWeeks",
     ]
 
     public static func normalizedFrequency(_ value: String?) -> String {
-        let raw = value ?? "none"
-        return Self.frequencyAliases[raw] ?? raw
+        let raw = (value ?? "none").trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.frequencyAliases[raw] ?? Self.frequencyAliases[raw.lowercased()] ?? raw
+    }
+
+    public static func normalizedEndRepeatType(_ value: String?) -> String {
+        let raw = (value ?? "never").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch raw {
+        case "until_date", "until", "untildate": return "untilDate"
+        case "count": return "count"
+        default: return raw
+        }
     }
 
     public func occurrenceDates(_ event: CalendarEvent, semester: Semester, through: String, includingExcluded: Bool = false) -> [String] {
@@ -63,7 +72,8 @@ extension CalendarEventProjector {
         let interval = frequency == "biweekly" ? 2 : max(1, event.intervalWeeks ?? 1)
         let monthlyDay = FastISODate.civilFromDays(first).day
         let endCapDay = event.endDate.flatMap(FastISODate.parseDayNumber)
-        let untilCapDay = event.endRepeatType == "untilDate"
+        let endType = Self.normalizedEndRepeatType(event.endRepeatType)
+        let untilCapDay = endType == "untilDate"
             ? event.endRepeatUntil.flatMap(FastISODate.parseDayNumber)
             : nil
 
@@ -72,7 +82,7 @@ extension CalendarEventProjector {
         if let untilCapDay, untilCapDay < effectiveLast { effectiveLast = untilCapDay }
         guard first <= effectiveLast else { return [] }
 
-        let isCountLimited = event.endRepeatType == "count"
+        let isCountLimited = endType == "count"
         let maxCount = event.endRepeatCount ?? 0
         let customDaysSet = event.customDaysOfWeek.flatMap { $0.isEmpty ? nil : Set($0) }
         let customWeeksSet = event.customWeeks.flatMap { $0.isEmpty ? nil : Set($0) }

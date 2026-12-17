@@ -393,6 +393,15 @@ extension AppState {
         selectedWeek = calculatedCurrentWeek
     }
 
+    /// Jumps both the selected week and weekday back to today so Agenda and new-item sheets stay in sync.
+    public func selectToday(now: Date = Date()) {
+        selectedWeek = calculatedCurrentWeek(at: now)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.current
+        let weekday = calendar.component(.weekday, from: now)
+        selectedDayOfWeek = (weekday == 1) ? 7 : (weekday - 1)
+    }
+
     private var visibleDayNumbers: [Int] {
         var days = [1, 2, 3, 4, 5]
         if settings.showSaturday { days.append(6) }

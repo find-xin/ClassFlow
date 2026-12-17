@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 54 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 55 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -47,6 +47,7 @@ apps/macos/
 │   ├── Utilities/
 │   │   ├── SharedFormatters.swift                # 线程安全 DateFormatter (`yyyy-MM-dd`/`HH:mm`/ISO) 静态缓存与时钟解析
 │   │   ├── TimelineItemOverlap.swift             # 非隔离时间/节次重叠规则（画布与通知共用）
+│   │   ├── SectionTimeValidator.swift            # 节次时间 HH:mm / 顺序校验
 │   │   └── ScheduleImportHelper.swift            # 统一 NSOpenPanel 文件选择与 .classflow / ICS 导入触发器
 │   └── Widgets/                                  # 主 App 预览与 ClassFlowWidgets.appex 共用的唯一真源
 │       ├── WidgetModels.swift                    # Payload / 课程 / 天 / 时间窗模型与 WidgetGridCardTypography
@@ -57,7 +58,7 @@ apps/macos/
 │       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
 │       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图（含 `%`-编码 `classflow://occurrence/...` 深链）
 │       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图入口与今日侧栏
-└── Tests/                                        # Swift Testing 套件（181 项自动化测试）
+└── Tests/                                        # Swift Testing 套件（188 项自动化测试）
 ```
 
 > 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
@@ -69,12 +70,12 @@ apps/macos/
 当前环境使用 Xcode Command Line Tools，单元测试全部基于 **Swift Testing**（`import Testing`，不使用 `XCTest`）。
 
 ```bash
-# 核心业务包测试（87 项）
+# 核心业务包测试（93 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine
 
-# macOS 客户端与扩展测试（181 项）
+# macOS 客户端与扩展测试（188 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path apps/macos
@@ -154,6 +155,10 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - `Utilities/TimelineItemOverlap.swift` 提供非隔离的时间/节次重叠规则，`TimetableGridView.itemsOverlap` 与 `Notifications/CourseEventConflictResolver.swift` 共用同一实现。
    - `CalendarAlertPlan.make` 与 `CourseNotificationPlan.unifiedBriefings` 均接收 `courseOccurrences` + `sections`：同一天与当前周课程重叠的定时日程不生成提醒、也不计入每日概览；全天日程、相邻不重叠、跨天与空闲时段日程保留。
    - Android `ReminderPlan.build` 使用相同的“课程优先、冲突日程不提醒”规则；关闭课程提醒时无冲突来源，日程提醒照常生成。
+7. **Build 55 可靠性与数据完整性护栏**：
+   - `ZipArchive` 解压校验 CRC-32、deflate 完整结束与精确长度，限制单条目 128MB / 累计 256MB / 4096 条目，创建归档按文件名排序保证确定性；`Semester`/`CourseSchedule`/`WeekPattern` 解码钳制周数与节次范围。
+   - ICS 导出过滤非活跃周幽灵课表并按学期时区生成 VTIMEZONE；`CalendarSyncPlanner` 按学期时区解析；重复规则兼容 `workday`/`until_date`；`SyncEngine` 同 UUID 课时优先按身份合并。
+   - 专注兜底通知通过 `focusNotificationTask` 串行链处理；Agenda 回到今日调用 `AppState.selectToday()`；`SectionTimeValidator` 拦截非法/重叠节次；云同步设置保存双驱动字段并串行 Keychain 写入；MCP 日期校验复用 `SharedFormatters`；提醒/Agenda 使用 WCAG 相对亮度选择前景色。
 
 ---
 

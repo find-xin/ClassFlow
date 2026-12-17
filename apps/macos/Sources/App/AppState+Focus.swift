@@ -81,30 +81,43 @@ extension AppState {
         )
     }
 
+    /// Serializes focus fallback-notification upserts/cancels so a delayed upsert (e.g. waiting for
+    /// notification authorization) can never land after a later cancel/pause/finish for the same session.
+    private func enqueueFocusNotificationTask(
+        _ operation: @escaping @MainActor (any NotificationServiceProtocol) async -> Void
+    ) {
+        let previous = focusNotificationTask
+        focusNotificationTask = Task { @MainActor [weak self] in
+            _ = await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await operation(self.notificationService)
+        }
+    }
+
     /// Targets only the focus completion fallback notification instead of flushing/re-scheduling all 63 OS notifications.
     func syncFocusCompletionNotification(previousSessionId: UUID? = nil) {
         let soundName = settings.notificationSoundName
         let timeSensitive = settings.enableTimeSensitiveAlerts
         let currentSession = focusSession
-        if let prevId = previousSessionId, prevId != currentSession?.id {
-            let obsoleteId = Self.focusCompletionNotificationId(for: prevId)
-            Task { [weak self] in
-                await self?.notificationService.cancelNotifications(withIdentifiers: [obsoleteId])
-            }
+        let obsoleteId = previousSessionId.flatMap {
+            $0 == currentSession?.id ? nil : Self.focusCompletionNotificationId(for: $0)
         }
-        guard let session = currentSession else { return }
-        if let reminder = Self.makeFocusFallbackReminder(for: session) {
-            Task { [weak self] in
-                await self?.notificationService.upsertFocusCompletionNotification(
-                    reminder,
+        let currentReminder = currentSession.flatMap { Self.makeFocusFallbackReminder(for: $0) }
+        let currentId = currentSession.map { Self.focusCompletionNotificationId(for: $0.id) }
+        guard obsoleteId != nil || currentReminder != nil || currentId != nil else { return }
+
+        enqueueFocusNotificationTask { service in
+            if let obsoleteId {
+                await service.cancelNotifications(withIdentifiers: [obsoleteId])
+            }
+            if let currentReminder {
+                await service.upsertFocusCompletionNotification(
+                    currentReminder,
                     soundName: soundName,
                     timeSensitive: timeSensitive
                 )
-            }
-        } else {
-            let notifId = Self.focusCompletionNotificationId(for: session.id)
-            Task { [weak self] in
-                await self?.notificationService.cancelNotifications(withIdentifiers: [notifId])
+            } else if let currentId {
+                await service.cancelNotifications(withIdentifiers: [currentId])
             }
         }
     }
@@ -141,8 +154,8 @@ extension AppState {
         isFloatingPillHiddenForSession = false
         if let activeId {
             let notifId = Self.focusCompletionNotificationId(for: activeId)
-            Task { [weak self] in
-                await self?.notificationService.cancelNotifications(withIdentifiers: [notifId])
+            enqueueFocusNotificationTask { service in
+                await service.cancelNotifications(withIdentifiers: [notifId])
             }
         }
         save()
@@ -162,8 +175,8 @@ extension AppState {
         isFloatingPillHiddenForSession = false
 
         let notifId = Self.focusCompletionNotificationId(for: finishedSessionId)
-        Task { [weak self] in
-            await self?.notificationService.cancelNotifications(withIdentifiers: [notifId])
+        enqueueFocusNotificationTask { service in
+            await service.cancelNotifications(withIdentifiers: [notifId])
         }
 
         if recordedMinutes >= 1 {

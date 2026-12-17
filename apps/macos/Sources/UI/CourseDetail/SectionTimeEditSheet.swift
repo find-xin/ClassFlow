@@ -22,11 +22,14 @@ public struct SectionTimeEditSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        let validationMessage = SectionTimeValidator.errorMessage(
+            sections: sections.map { (start: $0.startTime, end: $0.endTime) }
+        )
+        return VStack(spacing: 0) {
             ClassFlowFormHeader(
                 title: "上课时间设置",
                 confirmTitle: "保存并应用",
-                confirmEnabled: !sections.isEmpty,
+                confirmEnabled: !sections.isEmpty && validationMessage == nil,
                 onCancel: { dismiss() },
                 onConfirm: saveSections
             )
@@ -112,9 +115,15 @@ public struct SectionTimeEditSheet: View {
 
             // 4. Footer Info
             HStack {
-                Text("当前课表：\(targetSemester.name) (共 \(sections.count) 节) · 24小时制 HH:mm，保存后即刻更新课表坐标轴")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if let validationMessage {
+                    Text(validationMessage)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                } else {
+                    Text("当前课表：\(targetSemester.name) (共 \(sections.count) 节) · 24小时制 HH:mm，保存后即刻更新课表坐标轴")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -183,6 +192,7 @@ public struct SectionTimeEditSheet: View {
                 endTime: cleanEnd.isEmpty ? "08:45" : cleanEnd
             )
         }
+        guard SectionTimeValidator.errorMessage(sections: validSections) == nil else { return }
 
         appState.updateSectionTimes(semesterId: targetSemester.id, sections: validSections)
         dismiss()

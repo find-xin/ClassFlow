@@ -744,4 +744,73 @@ struct WidgetExtensionTests {
         let midnightRefresh = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0, second: 5)))
         #expect(WidgetWeekLayoutEngine.nextTimelineRefreshDate(from: lateNight, calendar: cal) == midnightRefresh)
     }
+
+    @Test
+    func timelineCoversTomorrowMorningAfterMidnight() throws {
+        let cal = Calendar.current
+        let lateNight = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23, minute: 50)))
+        let morningCourse = WidgetCourseItem(
+            id: "tomorrow_morning",
+            title: "早八课程",
+            location: "A101",
+            teacher: nil,
+            startTime: "08:30",
+            endTime: "10:05",
+            startSection: 1,
+            endSection: 2,
+            colorHex: "#5B7FB5",
+            isCourse: true
+        )
+        let payload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-16",
+            todayClasses: [],
+            weekSchedule: [
+                WidgetDaySchedule(id: 3, dayName: "周三", dateString: "2026-12-16", courses: []),
+                WidgetDaySchedule(id: 4, dayName: "周四", dateString: "2026-12-17", courses: [morningCourse])
+            ]
+        )
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: payload, from: lateNight, maxCount: 48)
+        let tomorrowStart = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 8, minute: 30)))
+        let tomorrowEnd = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 5)))
+        #expect(dates.contains(tomorrowStart))
+        #expect(dates.contains(tomorrowEnd))
+        let live = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: tomorrowStart)
+        #expect(live.todayDateString == "2026-12-17")
+        #expect(live.todayClasses.first?.isOngoing == true)
+    }
+
+    @Test
+    func prioritizeTodayItemsNeverPadsWithFinishedItemsAtEndOfDay() {
+        let finished = (0..<4).map { index in
+            WidgetCourseItem(
+                id: "finished_\(index)",
+                title: "已结束\(index)",
+                location: nil,
+                teacher: nil,
+                startTime: String(format: "%02d:00", 8 + index),
+                endTime: String(format: "%02d:45", 8 + index),
+                startSection: 1,
+                endSection: 1,
+                colorHex: "#8E8E93",
+                isCourse: false
+            )
+        }
+        let upcoming1 = WidgetCourseItem(
+            id: "upcoming_1", title: "晚间学习", location: nil, teacher: nil,
+            startTime: "18:00", endTime: "19:00", startSection: 9, endSection: 10,
+            colorHex: "#5B7FB5", isOngoing: false, minutesUntilStart: 300, isCourse: false
+        )
+        let upcoming2 = WidgetCourseItem(
+            id: "upcoming_2", title: "复盘", location: nil, teacher: nil,
+            startTime: "20:00", endTime: "20:30", startSection: 11, endSection: 11,
+            colorHex: "#A5998C", isOngoing: false, minutesUntilStart: 420, isCourse: false
+        )
+
+        let result = WidgetWeekLayoutEngine.prioritizeTodayItems(finished + [upcoming1, upcoming2], limit: 3)
+        #expect(result.visible.map(\.id) == ["upcoming_1", "upcoming_2"])
+        #expect(result.remainingCount == 0)
+        #expect(result.visible.allSatisfy { !$0.id.hasPrefix("finished_") })
+    }
 }

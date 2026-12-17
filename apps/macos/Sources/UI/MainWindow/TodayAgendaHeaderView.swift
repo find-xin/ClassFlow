@@ -66,7 +66,7 @@ struct TodayAgendaHeaderView: View {
 
             if selectedDayOfWeek != todayWeekday || !appState.isViewingCurrentWeek {
                 Button(action: {
-                    appState.jumpToCurrentWeek()
+                    appState.selectToday()
                     selectedDayOfWeek = todayWeekday
                 }) {
                     Text("回到今日")

@@ -92,6 +92,28 @@ struct ZipArchiveTests {
             _ = try zip.extractArchive(data: forgedName)
         }
     }
+
+    @Test("Corrupted stored payload fails CRC-32 validation")
+    func testCorruptedPayloadRejected() throws {
+        var archive = zip.createArchive(files: ["a.txt": Data("hello".utf8)])
+        // Local header is 30 bytes + 5-byte filename; payload starts at offset 35.
+        archive[35] ^= 0xFF
+        do {
+            _ = try zip.extractArchive(data: archive)
+            Issue.record("Expected CRC mismatch for tampered payload")
+        } catch let error as ZipArchive.ZipError {
+            if case .crcMismatch = error {} else {
+                Issue.record("Expected crcMismatch, got \(error)")
+            }
+        }
+    }
+
+    @Test("Archive creation is deterministic regardless of dictionary insertion order")
+    func testDeterministicArchiveOrdering() {
+        let first: [String: Data] = ["b.txt": Data("B".utf8), "a.txt": Data("A".utf8)]
+        let second: [String: Data] = ["a.txt": Data("A".utf8), "b.txt": Data("B".utf8)]
+        #expect(zip.createArchive(files: first) == zip.createArchive(files: second))
+    }
 }
 
 // MARK: - Byte Patching Helpers

@@ -70,9 +70,10 @@ public struct CourseSchedule: Codable, Sendable, Identifiable, Equatable, Hashab
             self.courseId = UUID()
         }
 
-        self.dayOfWeek = try container.decode(Int.self, forKey: .dayOfWeek)
-        self.startSection = try container.decode(Int.self, forKey: .startSection)
-        self.endSection = try container.decode(Int.self, forKey: .endSection)
+        self.dayOfWeek = min(7, max(1, try container.decode(Int.self, forKey: .dayOfWeek)))
+        let decodedStartSection = max(1, try container.decode(Int.self, forKey: .startSection))
+        self.startSection = decodedStartSection
+        self.endSection = max(decodedStartSection, try container.decode(Int.self, forKey: .endSection))
         self.classroom = try container.decodeIfPresent(String.self, forKey: .classroom)
         self.teacher = try container.decodeIfPresent(String.self, forKey: .teacher)
         var pattern = (try? container.decode(WeekPattern.self, forKey: .weekPattern)) ?? .all

@@ -244,6 +244,19 @@ extension SyncEngine {
         var existingIds = Set(course.schedules.map(\.id))
         for s in peerSchedules {
             guard !tombstoneIds.contains(s.id.uuidString) else { continue }
+            // Same schedule UUID means the same logical session even if its day/sections were edited
+            // elsewhere; update it in place instead of letting the overlap heuristic drop the change.
+            if let idIdx = course.schedules.firstIndex(where: { $0.id == s.id }) {
+                var updated = s
+                let local = course.schedules[idIdx]
+                if (updated.classroom ?? "").isEmpty { updated.classroom = local.classroom }
+                if (updated.teacher ?? "").isEmpty { updated.teacher = local.teacher }
+                if updated.weekPattern.type == .custom && updated.weekPattern.customWeeks == nil {
+                    updated.weekPattern = local.weekPattern
+                }
+                course.schedules[idIdx] = updated
+                continue
+            }
             if let existingSchedIdx = course.schedules.firstIndex(where: {
                 $0.dayOfWeek == s.dayOfWeek && max($0.startSection, s.startSection) <= min($0.endSection, s.endSection)
             }) {

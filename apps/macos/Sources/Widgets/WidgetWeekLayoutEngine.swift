@@ -447,10 +447,10 @@ public enum WidgetWeekLayoutEngine {
         }
 
         if let nextIndex = sorted.firstIndex(where: { $0.isOngoing || ($0.minutesUntilStart ?? -1) >= 0 }) {
-            let maxStart = max(0, sorted.count - limit)
-            let start = min(nextIndex, maxStart)
-            let slice = Array(sorted[start..<min(sorted.count, start + limit)])
-            let upcomingOrRemaining = max(0, sorted.count - start - slice.count)
+            // Never pad the widget list with already-finished items: start exactly at the next
+            // ongoing/upcoming item and fill forward up to the limit.
+            let slice = Array(sorted[nextIndex..<min(sorted.count, nextIndex + limit)])
+            let upcomingOrRemaining = max(0, sorted.count - nextIndex - slice.count)
             return (slice, upcomingOrRemaining)
         }
 
@@ -543,6 +543,21 @@ public enum WidgetWeekLayoutEngine {
         // Always include the next midnight boundary so Day / Sunday->Monday rollovers fire at 00:00 sharp.
         if let nextDayStart {
             appendCandidate(nextDayStart)
+            // Include tomorrow's transitions too, so a timeline built before midnight keeps
+            // updating through the first day even if WidgetKit delays the post-midnight reload.
+            let comps = cal.dateComponents([.year, .month, .day], from: nextDayStart)
+            let tomorrowString = String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+            let tomorrowItems = (payload.weekSchedule + (payload.nextWeekSchedule ?? []))
+                .filter { $0.dateString == tomorrowString }
+                .flatMap(\.courses)
+            for item in tomorrowItems {
+                for timeStr in [item.startTime, item.endTime] {
+                    guard let mins = parseMinutes(timeStr), mins < 1440 else { continue }
+                    if let candidate = cal.date(byAdding: .minute, value: mins, to: nextDayStart) {
+                        appendCandidate(candidate)
+                    }
+                }
+            }
         }
 
         let sorted = candidates.sorted()

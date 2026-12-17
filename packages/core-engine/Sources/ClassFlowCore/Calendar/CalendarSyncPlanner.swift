@@ -136,9 +136,10 @@ public struct CalendarSyncPlanner: Sendable {
             let endTimeStr = item.endTime ?? "08:45"
             let startStr = "\(item.date) \(startTimeStr)"
             let endStr = "\(item.date) \(endTimeStr)"
+            let calendarTimeZone = TimeZone(identifier: semester.timeZone) ?? .current
 
-            guard let startDate = FastISODate.parseDate(startStr, format: "yyyy-MM-dd HH:mm"),
-                  let endDate = FastISODate.parseDate(endStr, format: "yyyy-MM-dd HH:mm") else {
+            guard let startDate = FastISODate.parseDate(startStr, format: "yyyy-MM-dd HH:mm", timeZone: calendarTimeZone),
+                  let endDate = FastISODate.parseDate(endStr, format: "yyyy-MM-dd HH:mm", timeZone: calendarTimeZone) else {
                 continue
             }
 

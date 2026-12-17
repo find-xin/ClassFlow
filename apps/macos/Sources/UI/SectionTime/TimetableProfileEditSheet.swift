@@ -41,10 +41,13 @@ public struct TimetableProfileEditSheet: View {
 
     public var body: some View {
         let isNameValid = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let validationMessage = SectionTimeValidator.errorMessage(
+            sections: sections.map { (start: $0.startTime, end: $0.endTime) }
+        )
         return VStack(spacing: 0) {
             ClassFlowFormHeader(
                 title: "编辑时间表",
-                confirmEnabled: isNameValid,
+                confirmEnabled: isNameValid && validationMessage == nil,
                 onCancel: onDismiss,
                 onConfirm: saveProfile
             )
@@ -119,9 +122,9 @@ public struct TimetableProfileEditSheet: View {
 
                     // 3. Sections Header
                     HStack {
-                        Text("请注意是 24 小时制！")
+                        Text(validationMessage ?? "请注意是 24 小时制（HH:mm）！")
                             .font(.system(size: 12))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(validationMessage == nil ? .secondary : .red)
 
                         Spacer()
 
@@ -247,6 +250,7 @@ public struct TimetableProfileEditSheet: View {
         let cleanSections = sections.map {
             SectionTime(section: $0.section, startTime: $0.startTime.trimmingCharacters(in: .whitespaces), endTime: $0.endTime.trimmingCharacters(in: .whitespaces))
         }
+        guard SectionTimeValidator.errorMessage(sections: cleanSections) == nil else { return }
         let updated = TimetableProfile(
             id: profile.id,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),

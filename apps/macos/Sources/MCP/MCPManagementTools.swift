@@ -23,11 +23,11 @@ extension MCPToolHandlers {
     }
 
     func validateDate(_ value: String) throws {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
-        guard let date = formatter.date(from: value), formatter.string(from: date) == value else {
+        guard value.count == 10,
+              value[value.index(value.startIndex, offsetBy: 4)] == "-",
+              value[value.index(value.startIndex, offsetBy: 7)] == "-",
+              let date = SharedFormatters.parseYYYYMMDD(value),
+              SharedFormatters.formatYYYYMMDD(date) == value else {
             throw automationError("日期必须是有效的 YYYY-MM-DD。")
         }
     }

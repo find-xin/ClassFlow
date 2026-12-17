@@ -29,6 +29,7 @@ public struct SyncSettingsTab: View {
     @State private var showForcePullConfirm: Bool = false
     @State private var syncStatusMessage: String? = nil
     @State private var hasLoadedCredentials: Bool = false
+    @State private var credentialSaveTask: Task<Void, Never>? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -215,13 +216,14 @@ public struct SyncSettingsTab: View {
             )
         }.value
 
-        if let savedPwd = secrets.webdavPwd, !savedPwd.isEmpty {
+        // Never clobber a secret the user typed while the off-main Keychain read was in flight.
+        if let savedPwd = secrets.webdavPwd, !savedPwd.isEmpty, webdavPassword.isEmpty {
             webdavPassword = savedPwd
         }
-        if let savedAK = secrets.s3AK, !savedAK.isEmpty {
+        if let savedAK = secrets.s3AK, !savedAK.isEmpty, accessKey.isEmpty {
             accessKey = savedAK
         }
-        if let savedSK = secrets.s3SK, !savedSK.isEmpty {
+        if let savedSK = secrets.s3SK, !savedSK.isEmpty, secretKey.isEmpty {
             secretKey = savedSK
         }
         hasLoadedCredentials = true
@@ -240,24 +242,23 @@ public struct SyncSettingsTab: View {
         let bkt = bucket.trimmingCharacters(in: .whitespacesAndNewlines)
         let pref = pathPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // Persist both provider forms so edits made before switching the driver are not lost on close.
         CloudSettings.defaults.set(pType, forKey: "sync_provider_type")
-        if pType == "webdav" {
-            CloudSettings.defaults.set(wUser, forKey: "webdav_user")
-            CloudSettings.defaults.set(wUrl, forKey: "webdav_url")
-            CloudSettings.defaults.set(wPrefix, forKey: "webdav_path_prefix")
-        } else {
-            CloudSettings.defaults.set(ep, forKey: "s3_endpoint")
-            CloudSettings.defaults.set(reg, forKey: "s3_region")
-            CloudSettings.defaults.set(bkt, forKey: "s3_bucket")
-            CloudSettings.defaults.set(pref, forKey: "s3_path_prefix")
-        }
-        Task.detached(priority: .utility) {
-            if pType == "webdav" {
-                if !wPwd.isEmpty { try? CloudSettings.saveSecret(wPwd, key: "webdav_pwd") }
-            } else {
-                if !ak.isEmpty { try? CloudSettings.saveSecret(ak, key: "s3_access_key") }
-                if !sk.isEmpty { try? CloudSettings.saveSecret(sk, key: "s3_secret_key") }
-            }
+        CloudSettings.defaults.set(wUser, forKey: "webdav_user")
+        CloudSettings.defaults.set(wUrl, forKey: "webdav_url")
+        CloudSettings.defaults.set(wPrefix, forKey: "webdav_path_prefix")
+        CloudSettings.defaults.set(ep, forKey: "s3_endpoint")
+        CloudSettings.defaults.set(reg, forKey: "s3_region")
+        CloudSettings.defaults.set(bkt, forKey: "s3_bucket")
+        CloudSettings.defaults.set(pref, forKey: "s3_path_prefix")
+
+        // Chain Keychain writes so rapid close/edit cycles apply in order and the last edit wins.
+        let previousTask = credentialSaveTask
+        credentialSaveTask = Task.detached(priority: .utility) {
+            _ = await previousTask?.value
+            if !wPwd.isEmpty { try? CloudSettings.saveSecret(wPwd, key: "webdav_pwd") }
+            if !ak.isEmpty { try? CloudSettings.saveSecret(ak, key: "s3_access_key") }
+            if !sk.isEmpty { try? CloudSettings.saveSecret(sk, key: "s3_secret_key") }
         }
     }
 

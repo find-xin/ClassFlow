@@ -10,7 +10,7 @@ extension AppState {
         let semesterCourses = courses.filter { $0.semesterId == semester.id }
         var allItems: [TimelineItem] = []
         let currentWeek = calculatedCurrentWeek
-        for week in 1...semester.totalWeeks {
+        for week in 1...max(1, semester.totalWeeks) {
             let weekItems = timelineEngine.generateOccurrences(
                 semester: semester,
                 courses: semesterCourses,

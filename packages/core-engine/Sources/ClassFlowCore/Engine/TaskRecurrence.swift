@@ -4,7 +4,10 @@ import CryptoKit
 /// Generate one successor on completion; stable IDs make completing/restoring/recompleting replay safe.
 public enum TaskRecurrence {
     public static func next(after task: PomodoroTask, semester: Semester, timeZone: TimeZone = .current) -> PomodoroTask? {
-        guard (task.frequency ?? "none") != "none", task.endRepeatType != "count" || (task.endRepeatCount ?? 0) > 1 else { return nil }
+        let normalizedFrequency = CalendarEventProjector.normalizedFrequency(task.frequency)
+        let normalizedEndType = CalendarEventProjector.normalizedEndRepeatType(task.endRepeatType)
+        guard normalizedFrequency != "none",
+              normalizedEndType != "count" || (task.endRepeatCount ?? 0) > 1 else { return nil }
         let anchor = task.startDate ?? task.dueDate.map { String($0.prefix(10)) } ?? FastISODate.formatDate(task.createdAt, timeZone: timeZone)
         guard let originDay = FastISODate.parseDayNumber(anchor),
               let semesterStartDay = FastISODate.parseDayNumber(semester.startDate) else { return nil }
@@ -12,8 +15,8 @@ public enum TaskRecurrence {
         let firstMondayDay = semesterStartDay - (FastISODate.weekdayISO(dayNumber: semesterStartDay) - 1)
 
         let event = CalendarEvent(semesterId: semester.id, title: task.title, startTime: anchor + "T09:00:00", endTime: anchor + "T10:00:00",
-            frequency: task.frequency, customWeeks: task.customWeeks, customDaysOfWeek: task.customDaysOfWeek, startDate: anchor,
-            endRepeatType: task.endRepeatType == "count" ? "never" : task.endRepeatType, endRepeatUntil: task.endRepeatUntil)
+            frequency: normalizedFrequency, customWeeks: task.customWeeks, customDaysOfWeek: task.customDaysOfWeek, startDate: anchor,
+            endRepeatType: normalizedEndType == "count" ? "never" : normalizedEndType, endRepeatUntil: task.endRepeatUntil)
 
         guard let nextDay = CalendarEventProjector(timeZone: timeZone).occurrenceDayNumbers(
             event,
@@ -21,7 +24,7 @@ public enum TaskRecurrence {
             throughDay: horizonDay,
             fromDay: originDay + 1,
             maxResults: 1
-        ).first else { return nil }
+        ).first, nextDay > originDay else { return nil }
 
         let next = FastISODate.formatDayNumber(nextDay)
         let hash = SHA256.hash(data: Data((task.id.uuidString.lowercased() + ":" + next).utf8)).map { String(format: "%02x", $0) }.joined()

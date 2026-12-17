@@ -178,7 +178,7 @@ public struct ScheduleItemCreateSheet: View {
         self.editingEvent = editingEvent
         self.editingTask = editingTask
         self.onDismiss = onDismiss
-        let maxWeeks = appState.currentSemester?.totalWeeks ?? 20
+        let maxWeeks = max(1, appState.currentSemester?.totalWeeks ?? 20)
 
         if let ev = editingEvent {
             self._mode = State(initialValue: .event)

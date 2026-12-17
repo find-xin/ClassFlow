@@ -178,6 +178,7 @@ public final class AppState {
     var cloudSyncInProgress = false
     var cancellationPreview: (token: String, deadline: ContinuousClock.Instant, plan: CalendarCancellationCleanup.Plan)?
     var notificationUpdateTask: Task<Void, Never>?
+    @ObservationIgnored var focusNotificationTask: Task<Void, Never>?
 
     @ObservationIgnored nonisolated(unsafe) var autoSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var debouncedNotificationTask: Task<Void, Never>? = nil
