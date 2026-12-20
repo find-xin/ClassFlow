@@ -47,9 +47,9 @@ inline void from_json(const nlohmann::json& j, CourseSchedule& s) {
     s.id = (idStr && isValidUuid(*idStr)) ? *idStr : generateUuid();
     auto cIdStr = json_util::optString(j, "courseId");
     s.courseId = (cIdStr && isValidUuid(*cIdStr)) ? *cIdStr : generateUuid();
-    s.dayOfWeek = json_util::getInt(j, "dayOfWeek", 1);
-    s.startSection = json_util::getInt(j, "startSection", 1);
-    s.endSection = json_util::getInt(j, "endSection", s.startSection);
+    s.dayOfWeek = std::clamp(json_util::getInt(j, "dayOfWeek", 1), 1, 7);
+    s.startSection = std::max(1, json_util::getInt(j, "startSection", 1));
+    s.endSection = std::max(s.startSection, json_util::getInt(j, "endSection", s.startSection));
     s.classroom = json_util::optString(j, "classroom");
     s.teacher = json_util::optString(j, "teacher");
     if (auto it = j.find("weekPattern"); it != j.end() && !it->is_null()) {

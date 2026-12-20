@@ -718,6 +718,27 @@ void SyncEngine::applyPeerSnapshot(
 
         for (const auto& s : peerSchedules) {
             if (containsIdCI(tombstoneIds, s.id)) continue;
+            // Same schedule UUID means the same logical session even if its day/sections
+            // were edited elsewhere; update in place instead of letting overlap merge drop it.
+            auto sameIdIt = std::find_if(targetSchedules.begin(), targetSchedules.end(),
+                                         [&](const CourseSchedule& existing) {
+                                             return equalsIgnoreCase(existing.id, s.id);
+                                         });
+            if (sameIdIt != targetSchedules.end()) {
+                CourseSchedule updated = s;
+                if (!updated.classroom || trimAscii(*updated.classroom).empty()) {
+                    updated.classroom = sameIdIt->classroom;
+                }
+                if (!updated.teacher || trimAscii(*updated.teacher).empty()) {
+                    updated.teacher = sameIdIt->teacher;
+                }
+                if (updated.weekPattern.type == WeekPattern::Type::Custom &&
+                    !updated.weekPattern.customWeeks.has_value()) {
+                    updated.weekPattern = sameIdIt->weekPattern;
+                }
+                *sameIdIt = std::move(updated);
+                continue;
+            }
             auto overlapIt = std::find_if(targetSchedules.begin(), targetSchedules.end(), [&](const CourseSchedule& existing) {
                 return schedulesCanMerge(existing, s);
             });

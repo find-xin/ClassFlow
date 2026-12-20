@@ -15,6 +15,7 @@ public:
     explicit CalendarEventProjector(std::string timeZoneId = "Asia/Shanghai");
 
     static std::string normalizedFrequency(const std::optional<std::string>& value);
+    static std::string normalizedEndRepeatType(const std::optional<std::string>& value);
 
     std::vector<std::string> occurrenceDates(
         const CalendarEvent& event,

@@ -269,3 +269,71 @@ TEST(M1OpenFormatImporterTest, ParsesWakeUpAndAISchedule) {
     EXPECT_EQ(res.courses[0].schedules[0].endSection, 4);
     EXPECT_EQ(res.courses[0].schedules[0].classroom, "东九 C201");
 }
+
+TEST(M1BackupAndICSTest, ZipIntegrityDeterminismAndEntryLimit) {
+    // Archive creation order is deterministic for maps built in different insertion orders.
+    std::map<std::string, std::string> first;
+    first["b.txt"] = "B";
+    first["a.txt"] = "A";
+    std::map<std::string, std::string> second;
+    second["a.txt"] = "A";
+    second["b.txt"] = "B";
+    EXPECT_EQ(classflow::ZipArchive::createArchive(first), classflow::ZipArchive::createArchive(second));
+
+    // Corrupting a stored payload must fail extraction.
+    auto archive = classflow::ZipArchive::createArchive({{"a.txt", "hello webdav payload"}});
+    ASSERT_GT(archive.size(), 40u);
+    // Local file header is 30 bytes + 5-byte filename.
+    archive[35] ^= 0xFF;
+    EXPECT_THROW((void)classflow::ZipArchive::extractArchive(archive), std::runtime_error);
+
+    // More than 4096 entries is rejected before extraction.
+    std::map<std::string, std::string> many;
+    for (int i = 0; i < 4097; ++i) many["f" + std::to_string(i) + ".txt"] = "x";
+    auto tooMany = classflow::ZipArchive::createArchive(many);
+    EXPECT_THROW((void)classflow::ZipArchive::extractArchive(tooMany), std::runtime_error);
+}
+
+TEST(M1BackupAndICSTest, DecodedModelsClampInvalidRanges) {
+    auto semJson = nlohmann::json::parse(R"({"id":"11111111-1111-4111-8111-111111111111","name":"Bad","startDate":"2026-09-01","endDate":"2027-01-01","totalWeeks":0,"isCurrent":true})");
+    auto sem = semJson.get<classflow::Semester>();
+    EXPECT_EQ(sem.totalWeeks, 1);
+
+    auto scheduleJson = nlohmann::json::parse(R"({"id":"22222222-2222-4222-8222-222222222222","courseId":"33333333-3333-4333-8333-333333333333","dayOfWeek":0,"startSection":0,"endSection":0,"weekPattern":{"type":"all","startWeek":0,"endWeek":0}})");
+    auto schedule = scheduleJson.get<classflow::CourseSchedule>();
+    EXPECT_EQ(schedule.dayOfWeek, 1);
+    EXPECT_EQ(schedule.startSection, 1);
+    EXPECT_EQ(schedule.endSection, 1);
+    EXPECT_EQ(schedule.weekPattern.startWeek, 1);
+    EXPECT_EQ(schedule.weekPattern.endWeek, 1);
+}
+
+TEST(M1BackupAndICSTest, IcsExportUsesSemesterTimezoneAndSkipsInactiveWeeks) {
+    classflow::Semester sem;
+    sem.name = "Fall";
+    sem.startDate = "2026-09-07";
+    sem.endDate = "2027-01-03";
+    sem.totalWeeks = 16;
+    sem.isCurrent = true;
+    sem.timeZone = "America/New_York";
+
+    classflow::Course course;
+    course.semesterId = sem.id;
+    course.name = "前半学期课程";
+    classflow::CourseSchedule schedule;
+    schedule.courseId = course.id;
+    schedule.dayOfWeek = 1;
+    schedule.startSection = 1;
+    schedule.endSection = 2;
+    schedule.weekPattern = classflow::WeekPattern::range(1, 8);
+    course.schedules = {schedule};
+
+    classflow::ICSExporter exporter("America/New_York");
+    auto ics = exporter.exportToICS(sem, {course}, {}, {});
+    size_t events = 0;
+    for (size_t pos = 0; (pos = ics.find("BEGIN:VEVENT", pos)) != std::string::npos; ++events, pos += 12) {}
+    EXPECT_EQ(events, 8u);
+    EXPECT_EQ(ics.find("20261102T080000"), std::string::npos); // week 9 Monday must not appear
+    EXPECT_NE(ics.find("TZOFFSETTO:-0500"), std::string::npos);
+    EXPECT_EQ(ics.find("TZOFFSETTO:+0800"), std::string::npos);
+}

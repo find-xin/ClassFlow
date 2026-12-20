@@ -13,10 +13,10 @@ std::optional<PomodoroTask> TaskRecurrence::next(
     const PomodoroTask& task,
     const Semester& semester,
     const std::string& timeZoneId) {
-    std::string freq = task.frequency.value_or("none");
+    const std::string freq = CalendarEventProjector::normalizedFrequency(task.frequency);
+    const std::string endType = CalendarEventProjector::normalizedEndRepeatType(task.endRepeatType);
     if (freq == "none") return std::nullopt;
-    if (task.endRepeatType.value_or("never") == "count" &&
-        task.endRepeatCount.value_or(0) <= 1) {
+    if (endType == "count" && task.endRepeatCount.value_or(0) <= 1) {
         return std::nullopt;
     }
 
@@ -38,11 +38,11 @@ std::optional<PomodoroTask> TaskRecurrence::next(
     ev.title = task.title;
     ev.startTime = anchor + "T09:00:00";
     ev.endTime = anchor + "T10:00:00";
-    ev.frequency = task.frequency;
+    ev.frequency = freq;
     ev.customWeeks = task.customWeeks;
     ev.customDaysOfWeek = task.customDaysOfWeek;
     ev.startDate = anchor;
-    ev.endRepeatType = (task.endRepeatType.value_or("never") == "count") ? std::optional<std::string>("never") : task.endRepeatType;
+    ev.endRepeatType = (endType == "count") ? std::optional<std::string>("never") : std::optional<std::string>(endType);
     ev.endRepeatUntil = task.endRepeatUntil;
 
     CalendarEventProjector projector(timeZoneId);

@@ -173,14 +173,14 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 
 开工先读：
 1. AGENTS.md（工程规范、CachyOS 目录映射、打包要求）
-2. docs/PROJECT_HANDOVER.md（重点看 build 88–129 记录与第 7 节）
-3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.16 节
-4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 129 的提交线（含发布收尾文档提交）；若有未提交改动先阅读再动
+2. docs/PROJECT_HANDOVER.md（重点看 build 88–130 记录与第 7 节）
+3. docs/CACHYOS_MACOS_PARITY.md 的 13.5–13.17 节
+4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 130 提交线（含上游 Build 54–55 Core 移植）；若有未提交改动先阅读再动
 
-当前状态（2026-12-16）：
-- 上游基线 ce0bca5（macOS Build 53 / Android 28，已合并 Build 52–53 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 129 源码/测试/包已完成并提交、已推送 `origin/main` 并更新 GitHub Release `v1.2.0`；已安装 1.2.0-129（plasmashell 已重启；为避免弹窗未启动可见主程序）。
-- 当前已安装 classflow **1.2.0-129**；最新包 `dist/classflow-1.2.0-129-x86_64.pkg.tar.zst`，SHA-256 `49fd6290f822bb695a204253214bffd0f801efe6e364db0af75a79d9e12bb907`。2026-12-16 17:20 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-128→129 升级；当前用户主程序进程未擅自重启；本轮未启动可见测试窗口，dist/ 仅保留 build 64 与 129。
-- GUI CTest 60/60、headless CTest 39/39 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
+当前状态（2026-12-20）：
+- 上游基线 05498c5（macOS Build 55 / Android 28，已合并 Build 52–55 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 129 已推送并更新 GitHub Release `v1.2.0`；本地进一步移植 Build 55 Core 修复为 build 130（GUI 65/65、Headless 44/44）并安装 1.2.0-130（plasmashell 已重启；本机提交未 push/发布）。
+- 当前已安装 classflow **1.2.0-130**；最新包 `dist/classflow-1.2.0-130-x86_64.pkg.tar.zst`，SHA-256 `33dc8dd04c0e700d4bedd5a14790952c5e6b41afdd77f11c834481d20cdf0131`。2026-12-20 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-129→130 升级并重启 plasmashell；dist/ 保留 build 64、129（已发布）与 130（本地未发布）。
+- GUI CTest 65/65、headless CTest 44/44 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；build 128–129 精修 Smart XL 排版、网格卡片行高与卡片圆角安全区（contentLayer）；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
 - Widget 数据已预载 14 天：WidgetDataFormatter 输出 nextWeekNumber / nextWeekSchedule；WidgetCard.effectiveData 在本地午夜按缓存的周表跨日/跨周翻转，main.qml 的午夜 Timer 只递增 clockTick，本地分钟 Timer 更新倒计时；数据拉取为 5 分钟一次。
 - build 124 额外完成：提醒 HUD 倒计时/副标题修复、日程待办时长胶囊、Widget 本地分钟时钟 + 5 分钟拉取、ProcessMemory 延迟 GC、云同步空闲写放大修复、开放重复日程窗口跳过、DBus 异步读取与 WebDAV/S3 边界修复。
@@ -751,6 +751,16 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **安装与重启验证（2026-12-15 18:19，安装后）**：`sudo -n /usr/local/bin/classflow-update` 成功将 classflow 从 1.2.0-93 升级到 **1.2.0-123**；用户服务已重启并处于 active，MainPID 1606677。对已安装的 `/usr/bin/classflow-mcp` 与 `/usr/bin/classflow --mcp` 运行 MCP 传输校验均通过（initialize/notification/30 tool schemas/annotations/ping/JSON-RPC error/clean EOF），安装后 journal 仅见正常启停。锁文件当时已消失。
 - **最新包**：`dist/classflow-1.2.0-123-x86_64.pkg.tar.zst`（SHA-256 `b2b4cfc7f5479d4866f84ad861aeda6889c66ca01e72bc496e3d7890a837cc50`），已安装为 1.2.0-123（用户服务 PID 1606677 运行中）。
 - **后续**：AI/日历/云同步设置页的功能集仍与 mac 不同（当前只对齐已有功能样式，未伪造缺失能力）；评估剩余 Qt/QML 缓存与长期私有内存；继续逐屏复核剩余 UI 细节。
+
+#### 2026-12-20 合入上游 Build 54–55 并移植 Core 修复（build 130）
+
+- **上游同步**：本地 fast-forward 至 `05498c5`（macOS Build 55 / Android 28），包含 Build 54 小组件时间线陈旧修复与 Build 55 Core/macOS 修复；保留本地 build 129 提交线，随后移植 Core 修复为 build 130。
+- **ZIP 完整性**：`ZipArchive.cpp` 解压增加 4096 条目、128MB 单条目与 256MB 累计上限，STORE 条目大小一致性、已读长度校验、显式 CRC-32 校验与 `zip_fclose` 错误检查；`std::map` 顺序保证归档确定性；新增损坏 payload、确定性归档与 4097 条目拒绝回归。
+- **重复与模型**：`CalendarEventProjector::normalizedFrequency` 增加 trim 与 `workday` 别名；新增 `normalizedEndRepeatType`（`until_date`/`until`/`untildate` → `untilDate`），`TaskRecurrence` 与 `normalizeEventRecurrence` 使用归一化规则；`Semester.totalWeeks` 解码限制 1–60，`CourseSchedule` 的 day 1–7、startSection ≥1、endSection ≥startSection；新增别名任务与越界解码回归。
+- **ICS / 同步**：`ICSExporter` 按学期时区（`std::chrono::locate_zone` 1970 参考时刻）输出 `TZOFFSETFROM/TZOFFSETTO/TZNAME`，周循环 `1..max(1,totalWeeks)` 且 `showNonCurrentWeekCourses=false` 跳过非活跃周幽灵课表；`SyncEngine` 同 UUID peer 课表原位更新（保留本地非空教室/教师与缺失 customWeeks 回退），不再被重叠启发式吞掉；新增 ICS 时区/幽灵与同 UUID 更新回归。
+- **范围说明**：Build 54 的 WidgetKit 时间线 6 小时视界/8 条截断修复不适用于 CachyOS（已有 5 分钟轮询 + 墙钟分钟/午夜本地重算）；macOS 专属提醒/凭据/节次校验改动未移植，CachyOS 保留既有本地实现。
+- **验证**：GUI CTest **65/65**、Headless CTest **44/44** 通过；`build 130` 包内 MCP 30 工具传输校验通过；`1.2.0-130` 已安装并重启 plasmashell，Applet-103 几何保持 656×368。
+- **交付包**：`dist/classflow-1.2.0-130-x86_64.pkg.tar.zst`（SHA-256 `33dc8dd04c0e700d4bedd5a14790952c5e6b41afdd77f11c834481d20cdf0131`），已本机安装；本地 commit，未 push/未发布。
 
 #### 2026-12-16 build 129：修复小部件卡片圆角安全区、Smart XL 响应式左栏与布局/性能精修
 

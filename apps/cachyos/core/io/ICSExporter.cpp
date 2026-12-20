@@ -3,6 +3,7 @@
 #include "core/io/CalendarEventICSMetadata.h"
 #include "core/utils/Uuid.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -74,13 +75,28 @@ std::string ICSExporter::exportToICS(
     auto metaLines = CalendarEventICSMetadata::lines(calendarEvents);
     lines.insert(lines.end(), metaLines.begin(), metaLines.end());
 
+    int tzOffsetSeconds = 8 * 3600;
+    std::string tzName = "CST";
+    try {
+        const auto* zone = std::chrono::locate_zone(semester.timeZone);
+        const auto info = zone->get_info(std::chrono::sys_seconds{std::chrono::seconds{0}});
+        tzOffsetSeconds = static_cast<int>(info.offset.count());
+        if (!info.abbrev.empty()) tzName = info.abbrev;
+    } catch (const std::exception&) {
+    }
+    const char offsetSign = tzOffsetSeconds >= 0 ? '+' : '-';
+    const int absoluteOffset = std::abs(tzOffsetSeconds);
+    char offsetBuf[16];
+    std::snprintf(offsetBuf, sizeof(offsetBuf), "%c%02d%02d",
+                  offsetSign, absoluteOffset / 3600, (absoluteOffset % 3600) / 60);
+    const std::string offsetText(offsetBuf);
     lines.push_back("BEGIN:VTIMEZONE");
     lines.push_back("TZID:" + semester.timeZone);
     lines.push_back("X-LIC-LOCATION:" + semester.timeZone);
     lines.push_back("BEGIN:STANDARD");
-    lines.push_back("TZOFFSETFROM:+0800");
-    lines.push_back("TZOFFSETTO:+0800");
-    lines.push_back("TZNAME:CST");
+    lines.push_back("TZOFFSETFROM:" + offsetText);
+    lines.push_back("TZOFFSETTO:" + offsetText);
+    lines.push_back("TZNAME:" + tzName);
     lines.push_back("DTSTART:19700101T000000");
     lines.push_back("END:STANDARD");
     lines.push_back("END:VTIMEZONE");
@@ -95,8 +111,9 @@ std::string ICSExporter::exportToICS(
     }
 
     CalendarEventProjector projector(semester.timeZone);
-    for (int weekNum = 1; weekNum <= semester.totalWeeks; ++weekNum) {
-        auto occurrences = timelineEngine_.generateOccurrences(semester, courses, exceptions, weekNum);
+    for (int weekNum = 1; weekNum <= std::max(1, semester.totalWeeks); ++weekNum) {
+        auto occurrences = timelineEngine_.generateOccurrences(
+            semester, courses, exceptions, weekNum, std::nullopt, false);
         auto eventOccs = projector.project(calendarEvents, semester, weekNum, exceptions);
         occurrences.insert(occurrences.end(),
                            std::make_move_iterator(eventOccs.begin()),

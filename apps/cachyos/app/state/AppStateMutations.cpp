@@ -85,7 +85,7 @@ void normalizeEventRecurrence(CalendarEvent& ev) {
         return;
     }
     ev.endDate.reset();
-    const std::string repeat = ev.endRepeatType.value_or("never");
+    const std::string repeat = CalendarEventProjector::normalizedEndRepeatType(ev.endRepeatType);
     if (repeat != "untilDate") ev.endRepeatUntil.reset();
     if (repeat != "count") ev.endRepeatCount.reset();
     if (ev.endRepeatCount.has_value()) ev.endRepeatCount = std::max(1, *ev.endRepeatCount);

@@ -755,3 +755,48 @@ TEST(M2WebDAVTest, LiveHttpServerRecursiveMkcolAndPathPrefixRoundtrip) {
     EXPECT_FALSE(badHealth.bucketAccessible);
     EXPECT_NE(badHealth.message.find("401"), std::string::npos);
 }
+
+TEST(M2SyncEngineTest, SameUuidPeerScheduleUpdatesInPlace) {
+    classflow::MockStorageProvider storage;
+    const std::string courseId = "44444444-4444-4444-8444-444444444444";
+    const std::string scheduleId = "55555555-5555-4555-8555-555555555555";
+    const std::string semesterId = "66666666-6666-4666-8666-666666666666";
+
+    classflow::SyncEngine engineB("dev_mac_b", "Mac B");
+    classflow::CourseSchedule moved;
+    moved.id = scheduleId;
+    moved.courseId = courseId;
+    moved.dayOfWeek = 2;
+    moved.startSection = 3;
+    moved.endSection = 4;
+    classflow::Course peerCourse;
+    peerCourse.id = courseId;
+    peerCourse.semesterId = semesterId;
+    peerCourse.name = "数据结构";
+    peerCourse.schedules = {moved};
+    std::vector<classflow::Course> coursesB{peerCourse};
+    std::vector<classflow::ScheduleException> exceptionsB;
+    engineB.recordOperation("INSERT", "course", courseId, nlohmann::json(peerCourse).dump());
+    engineB.executeSync(storage, coursesB, exceptionsB);
+
+    classflow::CourseSchedule oldSchedule;
+    oldSchedule.id = scheduleId;
+    oldSchedule.courseId = courseId;
+    oldSchedule.dayOfWeek = 1;
+    oldSchedule.startSection = 1;
+    oldSchedule.endSection = 2;
+    classflow::Course localCourse = peerCourse;
+    localCourse.schedules = {oldSchedule};
+    std::vector<classflow::Course> coursesA{localCourse};
+    std::vector<classflow::ScheduleException> exceptionsA;
+    classflow::SyncEngine engineA("dev_mac_a", "Mac A");
+    engineA.recordOperation("INSERT", "course", courseId, nlohmann::json(localCourse).dump());
+    engineA.executeSync(storage, coursesA, exceptionsA);
+
+    ASSERT_EQ(coursesA.size(), 1u);
+    ASSERT_EQ(coursesA[0].schedules.size(), 1u);
+    EXPECT_EQ(coursesA[0].schedules[0].id, scheduleId);
+    EXPECT_EQ(coursesA[0].schedules[0].dayOfWeek, 2);
+    EXPECT_EQ(coursesA[0].schedules[0].startSection, 3);
+    EXPECT_EQ(coursesA[0].schedules[0].endSection, 4);
+}

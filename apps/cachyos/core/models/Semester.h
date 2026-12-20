@@ -3,6 +3,7 @@
 #include "core/models/JsonHelpers.h"
 #include "core/models/SectionTime.h"
 #include "core/utils/Uuid.h"
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -66,7 +67,7 @@ inline void from_json(const nlohmann::json& j, Semester& s) {
     s.name = json_util::getString(j, "name", "未命名学期");
     s.startDate = json_util::getString(j, "startDate", "2026-09-01");
     s.endDate = json_util::getString(j, "endDate", "2027-01-20");
-    s.totalWeeks = json_util::getInt(j, "totalWeeks", 20);
+    s.totalWeeks = std::clamp(json_util::getInt(j, "totalWeeks", 20), 1, 60);
     s.isCurrent = json_util::getBool(j, "isCurrent", false);
     s.timeZone = json_util::getString(j, "timeZone", "Asia/Shanghai");
     s.sections.clear();

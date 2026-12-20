@@ -348,3 +348,13 @@
 - **macOS 对齐**：Smart XL 左栏宽度按宽度 0.34×响应式（190–232，656 宽约 223）为右侧 7 日网格释放列宽；网格间距与 `fullGridScale` 对齐。
 - **性能/结构**：`WidgetTodayList` 用整数模型 + `items[index]` 保留行 delegate，分钟刷新不再整批重建；SmartXL/Large/Medium 缓存 `visibleToday`/`hiddenToday`；`WidgetWeekGrid.totalBlocks` 轻量计数，block `typography` 单次计算。
 - **验证**：GUI CTest **60/60**、Headless **39/39**、qmllint 全部通过；49g（656×368）与 49e（656×432）Smart XL 离屏截图刷新；安装 `1.2.0-129`，Applet-103 几何保持 656×368。
+
+### 13.17 上游 Build 54–55 Core 修复移植（CachyOS build 130）
+
+- **同步基线**：本地 fast-forward 至 `05498c5`（macOS Build 55 / Android 28）；Build 54 为 macOS 小组件时间线修复，Build 55 包含 Core 与 macOS 客户端修复。CachyOS 保留 build 129 提交线并移植 Core 部分为 build 130（本地提交，未 push/发布）。
+- **ZIP 完整性**：`ZipArchive` 解压增加 4096 条目、128MB 单条目、256MB 累计上限、STORE 大小一致性、读取长度校验、CRC-32 校验与关闭错误检查；归档键顺序确定性；新增损坏/确定性/4097 条目回归。
+- **重复/模型**：`normalizedFrequency` 支持 trim 与 `workday`；新增 `normalizedEndRepeatType`（`until_date`/`until`/`untildate` → `untilDate`）；`TaskRecurrence`、`normalizeEventRecurrence` 使用归一化；`Semester.totalWeeks` 1–60、`CourseSchedule` day 1–7 与节次区间解码钳制。
+- **ICS/同步**：`ICSExporter` 按学期时区生成 VTIMEZONE，跳过非活跃周；`SyncEngine` 同 UUID 课时原位更新而不是落入重叠合并。
+- **不适用项**：Build 54 小组件时间线视界修复不适用于 CachyOS（5 分钟轮询 + 本地墙钟分钟/午夜重算）；macOS 专属提醒/凭据/节次校验 UI 未移植。
+- **验证**：GUI CTest **65/65**、Headless **44/44**；`build 130` 包内 MCP 校验通过；安装 `1.2.0-130` 并重启 plasmashell；Applet-103 保持 656×368。
+- **交付包**：`dist/classflow-1.2.0-130-x86_64.pkg.tar.zst`（SHA-256 `33dc8dd04c0e700d4bedd5a14790952c5e6b41afdd77f11c834481d20cdf0131`），本地已安装，未 push/未发布。

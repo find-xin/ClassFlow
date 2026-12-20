@@ -1,9 +1,38 @@
 #include "core/io/ZipArchive.h"
 
+#include <array>
+#include <cstdint>
 #include <stdexcept>
 #include <zip.h>
 
 namespace classflow {
+
+namespace {
+
+constexpr zip_uint64_t kMaxEntryBytes = 128ull * 1024ull * 1024ull;
+constexpr zip_uint64_t kMaxTotalBytes = 256ull * 1024ull * 1024ull;
+constexpr zip_int64_t kMaxEntries = 4096;
+
+uint32_t crc32Of(const std::string& data) {
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) {
+                c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            }
+            t[i] = c;
+        }
+        return t;
+    }();
+    uint32_t crc = 0xFFFFFFFFu;
+    for (unsigned char ch : data) {
+        crc = table[(crc ^ ch) & 0xFFu] ^ (crc >> 8);
+    }
+    return ~crc;
+}
+
+} // namespace
 
 std::vector<uint8_t> ZipArchive::createArchive(const std::map<std::string, std::string>& files) {
     zip_error_t err;
@@ -76,7 +105,6 @@ std::vector<uint8_t> ZipArchive::createArchive(const std::map<std::string, std::
 }
 
 std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<uint8_t>& data) {
-    static constexpr zip_uint64_t kMaxEntryBytes = 128ull * 1024ull * 1024ull;
     if (data.empty()) {
         throw std::runtime_error("Empty ZIP archive");
     }
@@ -100,6 +128,12 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
 
     std::map<std::string, std::string> out;
     zip_int64_t numEntries = zip_get_num_entries(za, 0);
+    if (numEntries < 0 || numEntries > kMaxEntries) {
+        zip_close(za);
+        zip_error_fini(&err);
+        throw std::runtime_error("ZIP archive has too many entries");
+    }
+    zip_uint64_t totalBytes = 0;
     for (zip_int64_t i = 0; i < numEntries; ++i) {
         zip_stat_t st;
         if (zip_stat_index(za, static_cast<zip_uint64_t>(i), 0, &st) != 0) continue;
@@ -109,6 +143,16 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
             zip_close(za);
             zip_error_fini(&err);
             throw std::runtime_error("ZIP entry exceeds 128 MB limit: " + name);
+        }
+        if (totalBytes > kMaxTotalBytes || st.size > kMaxTotalBytes - totalBytes) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP archive exceeds 256 MB total uncompressed limit");
+        }
+        if (st.comp_method == ZIP_CM_STORE && st.comp_size != st.size) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP stored entry has inconsistent sizes: " + name);
         }
 
         zip_file_t* zf = zip_fopen_index(za, static_cast<zip_uint64_t>(i), 0);
@@ -131,7 +175,23 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
             total += static_cast<size_t>(n);
         }
         content.resize(total);
-        zip_fclose(zf);
+        const int closeResult = zip_fclose(zf);
+        if (total != st.size) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP entry size mismatch: " + name);
+        }
+        if (closeResult != 0) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP entry failed integrity verification: " + name);
+        }
+        if ((st.valid & ZIP_STAT_CRC) && crc32Of(content) != st.crc) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP entry failed CRC-32 integrity verification: " + name);
+        }
+        totalBytes += total;
         out[name] = std::move(content);
     }
 

@@ -14,16 +14,23 @@ CalendarEventProjector::CalendarEventProjector(std::string timeZoneId)
     : timeZoneId_(std::move(timeZoneId)) {}
 
 std::string CalendarEventProjector::normalizedFrequency(const std::optional<std::string>& value) {
-    std::string raw = value.value_or("none");
+    std::string raw = trimAscii(value.value_or("none"));
     if (raw == "不重复") return "none";
     if (raw == "每天") return "daily";
-    if (raw == "工作日") return "workdays";
+    if (raw == "工作日" || raw == "workday" || toLowerAscii(raw) == "workday") return "workdays";
     if (raw == "周末") return "weekends";
     if (raw == "每周") return "weekly";
     if (raw == "每两周") return "biweekly";
     if (raw == "每月") return "monthly";
     if (raw == "自定义" || raw == "自定义星期" || raw == "自定义每周某几天") return "customDays";
     if (raw == "自定义周次") return "customWeeks";
+    return raw;
+}
+
+std::string CalendarEventProjector::normalizedEndRepeatType(const std::optional<std::string>& value) {
+    std::string raw = toLowerAscii(trimAscii(value.value_or("never")));
+    if (raw == "until_date" || raw == "until" || raw == "untildate") return "untilDate";
+    if (raw == "count") return "count";
     return raw;
 }
 
@@ -77,7 +84,8 @@ std::vector<std::string> CalendarEventProjector::occurrenceDates(
             effectiveLast = *cap;
         }
     }
-    if (event.endRepeatType.value_or("never") == "untilDate" && event.endRepeatUntil.has_value()) {
+    const std::string endType = normalizedEndRepeatType(event.endRepeatType);
+    if (endType == "untilDate" && event.endRepeatUntil.has_value()) {
         if (auto untilCap = parseIsoDate(*event.endRepeatUntil); untilCap && *untilCap < effectiveLast) {
             effectiveLast = *untilCap;
         }
@@ -86,7 +94,7 @@ std::vector<std::string> CalendarEventProjector::occurrenceDates(
         return {};
     }
 
-    bool isCountLimited = (event.endRepeatType.value_or("never") == "count");
+    bool isCountLimited = (endType == "count");
     int maxCount = event.endRepeatCount.value_or(0);
 
     bool hasCustomDays = event.customDaysOfWeek.has_value() && !event.customDaysOfWeek->empty();

@@ -400,3 +400,34 @@ TEST(M1TimetableLayoutTest, SelectedCalendarEventSurvivesCourseOverlapSuppressio
     }
     EXPECT_TRUE(foundEvent);
 }
+
+TEST(M1MutationAndTaskTest, TaskRecurrenceNormalizesAliasesAndStopsAtUntilDate) {
+    auto sem = makeSemester("2026-10-19", 16);
+
+    classflow::PomodoroTask nonRepeating;
+    nonRepeating.title = "一次性任务";
+    nonRepeating.dueDate = "2026-10-19 18:00";
+    nonRepeating.frequency = "不重复";
+    EXPECT_FALSE(classflow::TaskRecurrence::next(nonRepeating, sem, "Asia/Shanghai").has_value());
+
+    classflow::PomodoroTask workday;
+    workday.title = "工作日任务";
+    workday.startDate = "2026-10-23"; // Friday
+    workday.dueDate = "2026-10-23 18:00";
+    workday.frequency = "workday";
+    workday.endRepeatType = "until_date";
+    workday.endRepeatUntil = "2026-10-27";
+    auto next = classflow::TaskRecurrence::next(workday, sem, "Asia/Shanghai");
+    ASSERT_TRUE(next.has_value());
+    EXPECT_EQ(next->startDate, "2026-10-26"); // Monday
+    EXPECT_TRUE(next->dueDate.has_value() && next->dueDate->rfind("2026-10-26", 0) == 0);
+
+    classflow::PomodoroTask afterMonday = workday;
+    afterMonday.startDate = "2026-10-26";
+    auto tuesday = classflow::TaskRecurrence::next(afterMonday, sem, "Asia/Shanghai");
+    ASSERT_TRUE(tuesday.has_value());
+    EXPECT_EQ(tuesday->startDate, "2026-10-27");
+    classflow::PomodoroTask afterTuesday = workday;
+    afterTuesday.startDate = "2026-10-27";
+    EXPECT_FALSE(classflow::TaskRecurrence::next(afterTuesday, sem, "Asia/Shanghai").has_value());
+}
