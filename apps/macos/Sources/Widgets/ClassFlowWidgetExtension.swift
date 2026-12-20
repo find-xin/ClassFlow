@@ -49,7 +49,14 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
         }
 
         let livePayload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: now)
-        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(for: livePayload, from: now, maxCount: 48)
+        let refreshDate = WidgetWeekLayoutEngine.nextTimelineRefreshDate(from: now)
+        let lookahead = max(1, Int(ceil(refreshDate.timeIntervalSince(now) / 60)) + 5)
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(
+            for: livePayload,
+            from: now,
+            maxCount: 4,
+            lookaheadMinutes: lookahead
+        )
         let entries = dates.map { entryDate in
             ClassFlowWidgetEntry(
                 date: entryDate,

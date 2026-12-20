@@ -91,6 +91,9 @@ struct WidgetWeekGridView: View {
                     )
                 }
                 let renderedBlockCount = blocksByDay.reduce(0) { $0 + $1.blocks.count }
+                // Keep deep links for every card on normal schedules; on very dense grids (many
+                // routine events) only courses stay tappable so WidgetKit archiving stays fast.
+                let linkAllBlocks = renderedBlockCount <= 36
 
                 ZStack {
                     HStack(alignment: .top, spacing: axisGap) {
@@ -150,18 +153,27 @@ struct WidgetWeekGridView: View {
                                             let laneCountCG = CGFloat(max(1, block.laneCount))
                                             let laneWidth = max(4, (colWidth - (laneCountCG - 1) * laneGap) / laneCountCG)
                                             let xOffset = CGFloat(block.laneIndex) * (laneWidth + laneGap)
-                                            let safeId = block.item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? block.item.id
-
-                                            Link(destination: URL(string: "classflow://occurrence/\(safeId)") ?? URL(string: "classflow://timetable")!) {
+                                            if linkAllBlocks || block.item.isCourse {
+                                                let safeId = block.item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? block.item.id
+                                                Link(destination: URL(string: "classflow://occurrence/\(safeId)") ?? URL(string: "classflow://timetable")!) {
+                                                    weekBlockCard(
+                                                        block: block,
+                                                        width: laneWidth,
+                                                        height: blockHeight,
+                                                        isDenseWidth: isDenseWidth
+                                                    )
+                                                }
+                                                .buttonStyle(.plain)
+                                                .offset(x: xOffset, y: clampedTop)
+                                            } else {
                                                 weekBlockCard(
                                                     block: block,
                                                     width: laneWidth,
                                                     height: blockHeight,
                                                     isDenseWidth: isDenseWidth
                                                 )
+                                                .offset(x: xOffset, y: clampedTop)
                                             }
-                                            .buttonStyle(.plain)
-                                            .offset(x: xOffset, y: clampedTop)
                                         }
 
                                         if isToday && nowMin >= range.startMinute && nowMin <= range.endMinute {

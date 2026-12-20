@@ -511,18 +511,21 @@ public enum WidgetWeekLayoutEngine {
     public static func upcomingTransitionDates(
         for payload: WidgetTimelinePayload,
         from now: Date,
-        maxCount: Int = 48
+        maxCount: Int = 48,
+        lookaheadMinutes: Int? = nil
     ) -> [Date] {
         guard maxCount > 0 else { return [] }
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: now)
         let nextDayStart = cal.date(byAdding: .day, value: 1, to: dayStart)
+        let horizon: Date? = lookaheadMinutes.map { now.addingTimeInterval(TimeInterval(max(0, $0) * 60)) }
 
         var candidates: [Date] = [now]
         var seenSeconds: Set<Int> = [Int(now.timeIntervalSince1970)]
 
         func appendCandidate(_ candidate: Date) {
             guard candidate > now else { return }
+            if let horizon, candidate > horizon { return }
             let secKey = Int(candidate.timeIntervalSince1970)
             if seenSeconds.insert(secKey).inserted {
                 candidates.append(candidate)
@@ -542,7 +545,10 @@ public enum WidgetWeekLayoutEngine {
 
         // Always include the next midnight boundary so Day / Sunday->Monday rollovers fire at 00:00 sharp.
         if let nextDayStart {
-            appendCandidate(nextDayStart)
+            let midnightSec = Int(nextDayStart.timeIntervalSince1970)
+            if seenSeconds.insert(midnightSec).inserted {
+                candidates.append(nextDayStart)
+            }
             // Include tomorrow's transitions too, so a timeline built before midnight keeps
             // updating through the first day even if WidgetKit delays the post-midnight reload.
             let comps = cal.dateComponents([.year, .month, .day], from: nextDayStart)
@@ -554,7 +560,12 @@ public enum WidgetWeekLayoutEngine {
                 for timeStr in [item.startTime, item.endTime] {
                     guard let mins = parseMinutes(timeStr), mins < 1440 else { continue }
                     if let candidate = cal.date(byAdding: .minute, value: mins, to: nextDayStart) {
-                        appendCandidate(candidate)
+                        guard nextDayStart > now else { continue }
+                        if let horizon, candidate > horizon { continue }
+                        let secKey = Int(candidate.timeIntervalSince1970)
+                        if seenSeconds.insert(secKey).inserted {
+                            candidates.append(candidate)
+                        }
                     }
                 }
             }

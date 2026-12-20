@@ -779,6 +779,29 @@ struct WidgetExtensionTests {
         let live = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: tomorrowStart)
         #expect(live.todayDateString == "2026-12-17")
         #expect(live.todayClasses.first?.isOngoing == true)
+
+        // Production provider uses a short lookahead so only near transitions are archived; the
+        // 15-minute fallback reload rebuilds the window and midnight stays as a rollover anchor.
+        let morningCourse2 = WidgetCourseItem(
+            id: "late_morning", title: "后一节", location: "A102", teacher: nil,
+            startTime: "10:15", endTime: "11:50", startSection: 3, endSection: 4,
+            colorHex: "#56A3A6", isCourse: true
+        )
+        let nearPayload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-16",
+            todayClasses: [morningCourse, morningCourse2]
+        )
+        let nearNow = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 15)))
+        let nearDates = WidgetWeekLayoutEngine.upcomingTransitionDates(
+            for: nearPayload, from: nearNow, maxCount: 4, lookaheadMinutes: 20
+        )
+        #expect(nearDates.count <= 4)
+        #expect(nearDates.contains(tomorrowStart) == false)
+        let nextStart = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 30)))
+        #expect(nearDates.contains(nextStart))
+        #expect(nearDates.last == cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0)))
     }
 
     @Test

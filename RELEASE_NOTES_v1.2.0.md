@@ -1,3 +1,18 @@
+## 2026-12-21 修订（macOS build 56，修复聚焦周表 WidgetKit 占位骨架卡死与归档 CPU/能耗）
+
+- [macOS build 56 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **聚焦周表（focusedGrid）卡在系统占位骨架修复（build 56，本轮核心）**：
+  - 根因：Build 54 为修复时间线陈旧把 WidgetKit timeline 扩展到最多 48 条 entry，而 WidgetKit 在每次 reload 时会归档全部 entry；聚焦周表同时渲染当天全部课程 + 日程（含每日作息日程可达 90+ 张卡），每张卡又包裹 `Link`，48 份重型视图归档触发 `ClassFlowWidgets` 100% CPU / 超过 WidgetKit CPU 限额，扩展被超时降级，系统持续显示系统占位骨架（diag 报告 90s CPU，栈在 `_ArchivedViewHost.archiveStates`）。
+  - 修复：`upcomingTransitionDates` 新增 `lookaheadMinutes`；provider 改为短视界时间线——最多 **4 条** entry（覆盖当前刷新间隔 +5 分钟内的起止切换）并始终保留零点锚点，依靠 15 分钟回退刷新持续重建，不再一次归档全天/次日几十份视图。
+  - 高密度网格自适应降载：`WidgetWeekGridView` 卡片数 ≤36 时所有卡片保留深链；>36 张时仅课程卡片保留 `Link`，日程以静态卡片绘制，避免 90+ Link 的归档开销（用户当前 2 门课程 + 93 个日程的聚焦周表仅保留 2 个 Link）。
+  - 实测（真实 focusedGrid widget_data，95+ 卡片）：修复前扩展 100% CPU 持续至超限并显示骨架；修复后 XL 时间线 2 条 entry 归档 ~1.0s、Large ~0.9s，`chronod` 记录 `reload: succeeded` 且 `NotificationCenter` 进入 `LIVE` 视图，下一次刷新按 15 分钟排程。
+  - 保留 Build 52–55 的紧凑头部、高卡片字号、XL Smart 去重与课程优先通知/数据完整性修复；正常卡片数（≤36）的周表仍全部可点击深链。
+- **验证与打包**：`ClassFlowCore` **93 项**、macOS **188 项**测试通过；Build 56 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **188 项**测试通过；Build 56 App/Widget 签名、DMG、MCP、48 屏导出以及真实 focusedGrid 数据的 WidgetKit LIVE 视图/归档耗时验证通过。`[UNVERIFIED]` 其他桌面尺寸/长期 WidgetKit 调度与真实 Keychain 场景。
+
+---
+
 ## 2026-12-17 修订（macOS build 55，Core/macOS 深度 Bug 修复、性能与对比度精修）
 
 - [macOS build 55 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）

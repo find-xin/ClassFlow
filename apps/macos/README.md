@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 55
+**Current Release Build**: v1.2.0 Build 56
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
