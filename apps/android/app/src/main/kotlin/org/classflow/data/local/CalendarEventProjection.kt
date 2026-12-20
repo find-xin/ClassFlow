@@ -76,15 +76,10 @@ object CalendarEventProjection {
         out: MutableList<TimelineItem>
     ) {
         val start = parseDate(event.startDate) ?: parseDate(event.startTime) ?: baseMonday
-        val frequency = when (event.frequency) {
-            "不重复" -> "none"; "每天" -> "daily"; "工作日" -> "workdays"; "周末" -> "weekends"
-            "每周" -> "weekly"; "每两周" -> "biweekly"; "每月" -> "monthly"
-            "自定义每周某几天", "自定义", "自定义星期", "custom" -> "customDays"
-            "自定义周次" -> "customWeeks"
-            else -> event.frequency
-        }
+        val frequency = TimelineProjection.normalizeFrequency(event.frequency)
+        val endRepeatType = TaskRecurrence.normalizeEndRepeatType(event.endRepeatType)
         val cap = parseDate(event.endDate)
-        val until = if (event.endRepeatType == "untilDate") parseDate(event.endRepeatUntil) else null
+        val until = if (endRepeatType == "untilDate") parseDate(event.endRepeatUntil) else null
         var effectiveLast = weekEnd
         if (cap != null && cap < effectiveLast) effectiveLast = cap
         if (until != null && until < effectiveLast) effectiveLast = until
@@ -97,7 +92,7 @@ object CalendarEventProjection {
                 origins.add(start)
             }
         } else if (start <= effectiveLast) {
-            val isCountLimited = event.endRepeatType == "count"
+            val isCountLimited = endRepeatType == "count"
             val maxCount = event.endRepeatCount ?: 0
             val customDaysSet = if (event.customDaysOfWeek.isNotEmpty()) event.customDaysOfWeek.toHashSet() else null
             val customWeeksSet = if (event.customWeeks.isNotEmpty()) event.customWeeks.toHashSet() else null

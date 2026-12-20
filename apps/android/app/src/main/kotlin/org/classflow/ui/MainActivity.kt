@@ -1,12 +1,17 @@
 package org.classflow.ui
 
+import android.app.Activity
 import android.content.Intent
+import androidx.activity.enableEdgeToEdge
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,16 +30,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.SideEffect
 import org.classflow.ui.components.AdaptiveLayoutProvider
-import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.navigation.AdaptiveAppShell
+import org.classflow.ui.state.ClassFlowViewModel
+import org.classflow.ui.theme.ClassFlowTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,15 +71,19 @@ class MainActivity : ComponentActivity() {
     private val targetTabState = mutableStateOf<NavigationTab?>(null)
     private val widgetTargetState = mutableStateOf<Pair<String, Int>?>(null)
 
+    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         if (savedInstanceState == null) {
             handleIntent(intent)
             // A user launch also repairs alarms that Android cleared during force-stop.
             org.classflow.notifications.ReminderScheduler.requestRebuild(this, rearm = true)
         }
         setContent {
+            val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
             MainApp(
+                widthSizeClass = windowSizeClass.widthSizeClass,
                 targetTab = targetTabState.value,
                 widgetTarget = widgetTargetState.value,
                 onWidgetTargetConsumed = { widgetTargetState.value = null },
@@ -100,139 +115,51 @@ enum class NavigationTab {
 
 @Composable
 fun MainApp(
+    widthSizeClass: WindowWidthSizeClass? = null,
     targetTab: NavigationTab? = null,
     widgetTarget: Pair<String, Int>? = null,
     onWidgetTargetConsumed: () -> Unit = {},
     onTargetTabConsumed: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    var appSettings by remember {
-        mutableStateOf(org.classflow.data.local.SettingsManager.loadSettings(context))
-    }
-
+    val vm: ClassFlowViewModel = viewModel()
+    val appSettings = vm.appSettings
     val isDark = when (appSettings.themeMode) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-
     val isWallpaperDark = isWallpaperDark(
         preset = appSettings.wallpaperPreset,
         isSystemDark = isDark,
         usePureColor = appSettings.usePureColorBackground,
         customWallpaperUri = appSettings.customWallpaperUri
     )
+    val view = LocalView.current
+    SideEffect {
+        (view.context as? Activity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !isDark
+                isAppearanceLightNavigationBars = !isDark
+            }
+        }
+    }
 
-    // High contrast, refined dark theme matching macOS
-    val darkColors = darkColorScheme(
-        primary = Color(0xFF6B8AFD),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFF283593),
-        onPrimaryContainer = Color(0xFFE8EAF6),
-        surface = Color(0xFF14151B),
-        onSurface = Color(0xFFF5F5F7),
-        surfaceVariant = Color(0xFF1F212A),
-        onSurfaceVariant = Color(0xFFA1A3AC),
-        background = Color(0xFF0F1015),
-        onBackground = Color(0xFFF5F5F7),
-        outlineVariant = Color(0xFF2E313D)
-    )
-
-    // Clean, crisp light theme matching macOS
-    val lightColors = lightColorScheme(
-        primary = Color(0xFF4F46E5),
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFFEEF2FF),
-        onPrimaryContainer = Color(0xFF312E81),
-        surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF1F2937),
-        surfaceVariant = Color(0xFFF3F4F8),
-        onSurfaceVariant = Color(0xFF6B7280),
-        background = Color(0xFFF7F8FA),
-        onBackground = Color(0xFF1F2937),
-        outlineVariant = Color(0xFFE2E4EC)
-    )
-
-    MaterialTheme(
-        colorScheme = if (isDark) darkColors else lightColors
-    ) {
+    ClassFlowTheme(darkTheme = isDark) {
         WallpaperBackground(
             isDark = isDark,
             wallpaperPreset = appSettings.wallpaperPreset,
             customWallpaperUri = appSettings.customWallpaperUri,
             usePureColorBackground = appSettings.usePureColorBackground
         ) {
-            AdaptiveLayoutProvider {
+            AdaptiveLayoutProvider(widthSizeClass = widthSizeClass) {
                 MainScreenHost(
-                    appSettings = appSettings,
+                    vm = vm,
                     isDark = isDark,
                     isWallpaperDark = isWallpaperDark,
                     targetTab = targetTab,
                     widgetTarget = widgetTarget,
                     onWidgetTargetConsumed = onWidgetTargetConsumed,
-                    onTargetTabConsumed = onTargetTabConsumed,
-                    onUpdateSettings = { updated ->
-                        appSettings = updated
-                        org.classflow.data.local.SettingsManager.saveSettings(context, updated)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun MacStyleTabBar(
-    selectedTab: NavigationTab,
-    showStudyTab: Boolean,
-    isDark: Boolean,
-    isWallpaperDark: Boolean,
-    onTabSelected: (NavigationTab) -> Unit,
-    atTop: Boolean = false
-) {
-    val textActive = if (isDark || isWallpaperDark) Color.White else Color(0xFF1F2937)
-    val textInactive = if (isDark || isWallpaperDark) Color.White.copy(alpha = 0.70f) else Color(0xFF6B7280)
-    val indicatorColor = if (isDark || isWallpaperDark) Color.White else Color(0xFF1F2937)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (atTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
-            .padding(vertical = 6.dp),
-        horizontalArrangement = if (atTop) Arrangement.Center else Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val tabs = buildList {
-            add(NavigationTab.AGENDA to "日程")
-            add(NavigationTab.TIMETABLE to "课程")
-            if (showStudyTab) {
-                add(NavigationTab.STUDY to "学习")
-            }
-        }
-
-        tabs.forEach { (tab, label) ->
-            val isSelected = (selectedTab == tab)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onTabSelected(tab) }
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 24.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) textActive else textInactive
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(1.25.dp))
-                        .background(if (isSelected) indicatorColor else Color.Transparent)
+                    onTargetTabConsumed = onTargetTabConsumed
                 )
             }
         }
@@ -241,63 +168,43 @@ fun MacStyleTabBar(
 
 @Composable
 fun MainScreenHost(
-    appSettings: AppSettings,
+    vm: ClassFlowViewModel,
     isDark: Boolean,
     isWallpaperDark: Boolean,
     targetTab: NavigationTab? = null,
     widgetTarget: Pair<String, Int>? = null,
     onWidgetTargetConsumed: () -> Unit = {},
-    onTargetTabConsumed: () -> Unit = {},
-    onUpdateSettings: (AppSettings) -> Unit
+    onTargetTabConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val appSettings = vm.appSettings
+    val onUpdateSettings: (AppSettings) -> Unit = { vm.updateSettings(it) }
 
-    var selectedTab by rememberSaveable { mutableStateOf(NavigationTab.TIMETABLE) }
-
+    val selectedTab = vm.selectedTab
     LaunchedEffect(targetTab) {
         if (targetTab != null) {
-            selectedTab = targetTab
+            vm.selectedTab = targetTab
             onTargetTabConsumed()
         }
     }
 
-    val semesters = remember {
-        mutableStateListOf<Semester>().apply {
-            addAll(CourseDataManager.loadSemesters(context))
-        }
-    }
-    var activeSemesterId by rememberSaveable {
-        mutableStateOf(semesters.find { it.isCurrent }?.id ?: semesters.firstOrNull()?.id ?: "sem_1")
-    }
-    val currentSemester = semesters.find { it.id == activeSemesterId }
-        ?: semesters.find { it.isCurrent }
-        ?: semesters.firstOrNull()
-        ?: Semester(
-            id = "sem_1",
-            name = "2026-2027 秋季学期",
-            startDate = "2026-09-01",
-            endDate = "2027-01-20",
-            totalWeeks = 16,
-            isCurrent = true
-        )
+    val semesters = vm.semesters
+    val activeSemesterId = vm.activeSemesterId
+    val currentSemester = vm.currentSemester
     val defaultSemId = semesters.firstOrNull()?.id ?: "sem_1"
     val totalWeeks = currentSemester.totalWeeks
-    var semesterName by remember { mutableStateOf(currentSemester.name) }
+    var semesterName by remember(currentSemester.id) { mutableStateOf(currentSemester.name) }
     val currentWeek = remember(currentSemester.startDate, totalWeeks) {
         TimelineProjection.calculateCurrentWeek(currentSemester.startDate, totalWeeks)
     }
-    var selectedWeek by rememberSaveable(currentSemester.id, currentSemester.startDate, totalWeeks) { mutableIntStateOf(currentWeek) }
+    val selectedWeek = vm.selectedWeek
 
     LaunchedEffect(activeSemesterId, currentSemester.name) {
         semesterName = currentSemester.name
     }
 
-    val topCourseSelections = remember {
-        mutableStateMapOf<String, String>().apply {
-            putAll(CourseDataManager.loadTopCourseSelections(context))
-        }
-    }
+    val topCourseSelections = vm.topCourseSelections
 
     var focusTargetTitle by remember { mutableStateOf<String?>(null) }
     var focusTargetCourse by remember { mutableStateOf<String?>(null) }
@@ -317,33 +224,10 @@ fun MainScreenHost(
     var scheduleToEdit by remember { mutableStateOf<CalendarEvent?>(null) }
     var taskToEdit by remember { mutableStateOf<org.classflow.data.model.StudyTask?>(null) }
 
-    // Section Times loaded from CourseDataManager single source of truth
-    val sectionTimes = remember {
-        mutableStateListOf<SectionTime>().apply {
-            addAll(CourseDataManager.loadSectionTimes(context))
-        }
-    }
-
-    // Courses List loaded from persistent storage
-    val sampleCourses = remember {
-        mutableStateListOf<Course>().apply {
-            addAll(CourseDataManager.loadCourses(context))
-        }
-    }
-
-    // Schedules List (Calendar Events)
-    val sampleSchedules = remember {
-        mutableStateListOf<CalendarEvent>().apply {
-            addAll(CourseDataManager.loadSchedules(context))
-        }
-    }
-
-    // Schedule Exceptions loaded from persistent storage
-    val sampleExceptions = remember {
-        mutableStateListOf<ScheduleException>().apply {
-            addAll(CourseDataManager.loadExceptions(context))
-        }
-    }
+    val sectionTimes = vm.sectionTimes
+    val sampleCourses = vm.courses
+    val sampleSchedules = vm.schedules
+    val sampleExceptions = vm.exceptions
 
     // Import / Export Dialogs & SAF Launchers
     var showPasteImportDialog by remember { mutableStateOf(false) }
@@ -494,12 +378,7 @@ fun MainScreenHost(
         }
     }
 
-    // Hoisted Study Tasks, Focus Sessions Log & Daily Map for study module & settings management
-    val sampleStudyTasks = remember {
-        mutableStateListOf<org.classflow.data.model.StudyTask>().apply {
-            addAll(org.classflow.data.local.CourseDataManager.loadStudyTasks(context))
-        }
-    }
+    val sampleStudyTasks = vm.studyTasks
 
     val activeStudyTasks = remember(sampleStudyTasks.toList(), activeSemesterId, defaultSemId) {
         sampleStudyTasks.filter {
@@ -535,8 +414,8 @@ fun MainScreenHost(
     LaunchedEffect(widgetTarget, selectedWeek, currentOccurrences) {
         val target = widgetTarget ?: return@LaunchedEffect
         val week = target.second.takeIf { it in 1..totalWeeks } ?: currentWeek
-        if (selectedWeek != week) {
-            selectedWeek = week
+        if (vm.selectedWeek != week) {
+            vm.selectedWeek = week
         } else {
             selectedOccurrence = currentOccurrences.firstOrNull { it.id == target.first }
             onWidgetTargetConsumed()
@@ -566,17 +445,8 @@ fun MainScreenHost(
         )
     }
 
-    val focusRecords = remember {
-        mutableStateListOf<FocusRecord>().apply {
-            addAll(org.classflow.data.local.CourseDataManager.loadFocusRecords(context))
-        }
-    }
-
-    val dailyMinutesMap = remember {
-        mutableStateMapOf<String, Int>().apply {
-            putAll(org.classflow.data.local.CourseDataManager.loadDailyMinutes(context))
-        }
-    }
+    val focusRecords = vm.focusRecords
+    val dailyMinutesMap = vm.dailyMinutesMap
 
     // Auto-save sampleStudyTasks whenever modified (offloaded to Dispatchers.IO)
     LaunchedEffect(sampleStudyTasks.toList()) {
@@ -599,29 +469,7 @@ fun MainScreenHost(
         }
     }
 
-    val reloadAllData = {
-        sampleCourses.clear()
-        sampleCourses.addAll(org.classflow.data.local.CourseDataManager.loadCourses(context))
-        sampleSchedules.clear()
-        sampleSchedules.addAll(org.classflow.data.local.CourseDataManager.loadSchedules(context))
-        sampleExceptions.clear()
-        sampleExceptions.addAll(org.classflow.data.local.CourseDataManager.loadExceptions(context))
-        sampleStudyTasks.clear()
-        sampleStudyTasks.addAll(org.classflow.data.local.CourseDataManager.loadStudyTasks(context))
-        focusRecords.clear()
-        focusRecords.addAll(org.classflow.data.local.CourseDataManager.loadFocusRecords(context))
-        dailyMinutesMap.clear()
-        dailyMinutesMap.putAll(org.classflow.data.local.CourseDataManager.loadDailyMinutes(context))
-        semesters.clear()
-        semesters.addAll(org.classflow.data.local.CourseDataManager.loadSemesters(context))
-        val active = semesters.find { it.id == activeSemesterId } ?: semesters.find { it.isCurrent } ?: semesters.firstOrNull()
-        if (active != null) {
-            activeSemesterId = active.id
-            semesterName = active.name
-        }
-        sectionTimes.clear()
-        sectionTimes.addAll(org.classflow.data.local.CourseDataManager.loadSectionTimes(context))
-    }
+    val reloadAllData = { vm.reloadAll() }
 
     DisposableEffect(context) {
         val prefs = context.getSharedPreferences("classflow_courses_prefs", android.content.Context.MODE_PRIVATE)
@@ -673,7 +521,7 @@ fun MainScreenHost(
     // Fallback if study tab is selected but module gets disabled
     LaunchedEffect(appSettings.enableStudyModule) {
         if (!appSettings.enableStudyModule && selectedTab == NavigationTab.STUDY) {
-            selectedTab = NavigationTab.TIMETABLE
+            vm.selectedTab = NavigationTab.TIMETABLE
         }
     }
 
@@ -707,32 +555,18 @@ fun MainScreenHost(
         }
     }
 
-    val hasWallpaper = !appSettings.customWallpaperUri.isNullOrBlank() || (!appSettings.usePureColorBackground && appSettings.wallpaperPreset != "default")
-
-    val desktopToolbar = LocalAdaptiveLayout.current.desktopToolbar
-    Scaffold(
-        topBar = {
-            if (desktopToolbar) MacStyleTabBar(
-                selectedTab, appSettings.enableStudyModule, isDark, isWallpaperDark,
-                onTabSelected = { selectedTab = it }, atTop = true
-            )
-        },
-        containerColor = Color.Transparent,
-        bottomBar = {
-            if (!desktopToolbar) MacStyleTabBar(
-                selectedTab = selectedTab,
-                showStudyTab = appSettings.enableStudyModule,
-                isDark = isDark,
-                isWallpaperDark = isWallpaperDark,
-                onTabSelected = { selectedTab = it }
-            )
-        }
-    ) { innerPadding ->
+    BackHandler(enabled = selectedTab != NavigationTab.TIMETABLE) {
+        vm.selectedTab = NavigationTab.TIMETABLE
+    }
+    AdaptiveAppShell(
+        selectedTab = selectedTab,
+        showStudyTab = appSettings.enableStudyModule,
+        onTabSelected = { vm.selectedTab = it },
+        onOpenSettings = { showMacSettingsDialog = true }
+    ) {
         Surface(
             color = Color.Transparent,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
             when (selectedTab) {
                 NavigationTab.AGENDA -> AgendaScreen(
@@ -743,28 +577,17 @@ fun MainScreenHost(
                     exceptions = sampleExceptions,
                     semesterStartDate = currentSemester.startDate,
                     currentWeek = currentWeek,
+                    totalWeeks = totalWeeks,
+                    week = vm.agendaSelectedWeek,
+                    dayOfWeek = vm.agendaSelectedDayOfWeek,
+                    onWeekChange = { vm.agendaSelectedWeek = it },
+                    onDayChange = { vm.agendaSelectedDayOfWeek = it },
                     isDark = isDark,
                     tasks = activeStudyTasks,
-                    onToggleTask = { task ->
-                        val idx = sampleStudyTasks.indexOfFirst { it.id == task.id }
-                        if (idx >= 0) {
-                            sampleStudyTasks[idx] = task.copy(isCompleted = !task.isCompleted)
-                            CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                        }
-                    },
-                    onDeleteTask = { task ->
-                        sampleStudyTasks.removeAll { it.id == task.id }
-                        CourseDataManager.addTombstone(context, task.id, "studyTask")
-                        CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                    },
-                    onAddTask = { task ->
-                        sampleStudyTasks.add(task.copy(semesterId = activeSemesterId))
-                        CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                    },
-                    onAddSchedule = { event ->
-                        sampleSchedules.add(event.copy(semesterId = activeSemesterId))
-                        CourseDataManager.saveSchedules(context, sampleSchedules)
-                    },
+                    onToggleTask = { task -> vm.toggleOrUpdateTask(task) },
+                    onDeleteTask = { task -> vm.deleteStudyTask(task) },
+                    onAddTask = { task -> vm.addStudyTask(task) },
+                    onAddSchedule = { event -> vm.upsertScheduleFromEditor(event) },
                     onCourseClick = { selectedOccurrence = it },
                     onScheduleClick = { evt ->
                         val todayWeekday = java.util.Calendar.getInstance().let {
@@ -813,12 +636,12 @@ fun MainScreenHost(
                             isRecurring = (normFreq != "none") || evt.customWeeks.isNotEmpty() || evt.customDaysOfWeek.size > 1
                         )
                     },
-                    onNavigateToTimetable = { selectedTab = NavigationTab.TIMETABLE },
+                    onNavigateToTimetable = { vm.selectedTab = NavigationTab.TIMETABLE },
                     onStartFocus = { title, course ->
                         focusTargetTitle = title
                         focusTargetCourse = course
                         autoStartFocus = true
-                        selectedTab = NavigationTab.STUDY
+                        vm.selectedTab = NavigationTab.STUDY
                     }
                 )
 
@@ -836,64 +659,16 @@ fun MainScreenHost(
                     isDark = isDark,
                     isWallpaperDark = isWallpaperDark,
                     appSettings = appSettings,
+                    displayMode = vm.timetableDisplayMode,
+                    onDisplayModeChange = { vm.timetableDisplayMode = it },
                     topCourseSelections = topCourseSelections.toMap(),
-                    onSelectTopCourse = { slotKey, courseId ->
-                        topCourseSelections[slotKey] = courseId
-                        CourseDataManager.saveTopCourseSelections(context, topCourseSelections.toMap())
-                    },
-                    onWeekChange = { selectedWeek = it },
+                    onSelectTopCourse = { slotKey, courseId -> vm.selectTopCourse(slotKey, courseId) },
+                    onWeekChange = { vm.selectedWeek = it },
                     onSemesterChange = { semesterName = it },
-                    onSelectSemester = { sem ->
-                        activeSemesterId = sem.id
-                        semesterName = sem.name
-                        for (i in semesters.indices) {
-                            semesters[i] = semesters[i].copy(isCurrent = (semesters[i].id == sem.id))
-                        }
-                        CourseDataManager.saveSemesters(context, semesters.toList())
-                    },
-                    onCreateSemester = { newSem ->
-                        for (i in semesters.indices) {
-                            semesters[i] = semesters[i].copy(isCurrent = false)
-                        }
-                        semesters.add(newSem)
-                        CourseDataManager.saveSemesters(context, semesters.toList())
-                        activeSemesterId = newSem.id
-                        semesterName = newSem.name
-                    },
-                    onUpdateSemester = { updated ->
-                        val idx = semesters.indexOfFirst { it.id == updated.id }
-                        if (idx >= 0) {
-                            semesters[idx] = updated
-                            CourseDataManager.saveSemesters(context, semesters.toList())
-                            if (updated.id == activeSemesterId) {
-                                semesterName = updated.name
-                            }
-                        }
-                    },
-                    onDeleteSemester = { targetSem ->
-                        if (semesters.size > 1) {
-                            semesters.removeAll { it.id == targetSem.id }
-                            sampleCourses.removeAll { it.semesterId == targetSem.id || (it.semesterId.isBlank() && targetSem.id == defaultSemId) }
-                            sampleSchedules.removeAll { it.semesterId == targetSem.id || (it.semesterId.isNullOrBlank() && targetSem.id == defaultSemId) }
-                            sampleStudyTasks.removeAll { it.semesterId == targetSem.id || (it.semesterId.isNullOrBlank() && targetSem.id == defaultSemId) }
-
-                            CourseDataManager.addTombstone(context, targetSem.id, "semester")
-                            CourseDataManager.saveSemesters(context, semesters.toList())
-                            CourseDataManager.saveCourses(context, sampleCourses.toList())
-                            CourseDataManager.saveSchedules(context, sampleSchedules.toList())
-                            CourseDataManager.saveStudyTasks(context, sampleStudyTasks.toList())
-
-                            if (targetSem.id == activeSemesterId) {
-                                val nextSem = semesters.first()
-                                activeSemesterId = nextSem.id
-                                semesterName = nextSem.name
-                                for (i in semesters.indices) {
-                                    semesters[i] = semesters[i].copy(isCurrent = (semesters[i].id == nextSem.id))
-                                }
-                                CourseDataManager.saveSemesters(context, semesters.toList())
-                            }
-                        }
-                    },
+                    onSelectSemester = { sem -> vm.selectSemester(sem) },
+                    onCreateSemester = { newSem -> vm.createSemester(newSem) },
+                    onUpdateSemester = { updated -> vm.updateSemester(updated) },
+                    onDeleteSemester = { targetSem -> vm.deleteSemester(targetSem) },
                     onCourseClick = { selectedOccurrence = it },
                     onScheduleClick = { evt ->
                         val todayWeekday = java.util.Calendar.getInstance().let {
@@ -985,9 +760,12 @@ fun MainScreenHost(
                                 exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
                             }
                             ExportType.ICS -> {
-                                val icsText = ClassFlowBackupManager.generateICSCalendar(
-                                    occurrences = currentOccurrences,
-                                    schedules = sampleSchedules.toList()
+                                val icsText = ClassFlowBackupManager.generateSemesterICSCalendar(
+                                    semester = currentSemester,
+                                    courses = activeCourses,
+                                    schedules = activeSchedules,
+                                    sectionTimes = sectionTimes.toList(),
+                                    exceptions = sampleExceptions.toList()
                                 )
                                 pendingExportIcs = icsText
                                 exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
@@ -1001,36 +779,23 @@ fun MainScreenHost(
                     initialTaskTitle = focusTargetTitle,
                     initialCourseName = focusTargetCourse,
                     autoStart = autoStartFocus,
+                    selectedSubTab = vm.studySubTab,
+                    onSelectSubTab = { vm.studySubTab = it },
                     onFocusConsumed = { autoStartFocus = false },
                     tasks = activeStudyTasks,
-                    onAddTask = { task ->
-                        sampleStudyTasks.add(task.copy(semesterId = activeSemesterId))
-                        CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                    },
-                    onToggleTask = { task ->
-                        val idx = sampleStudyTasks.indexOfFirst { it.id == task.id }
-                        if (idx >= 0) {
-                            sampleStudyTasks[idx] = sampleStudyTasks[idx].copy(isCompleted = !sampleStudyTasks[idx].isCompleted)
-                            CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                        }
-                    },
-                    onDeleteTask = { task ->
-                        sampleStudyTasks.removeAll { it.id == task.id }
-                        CourseDataManager.addTombstone(context, task.id, "studyTask")
-                        CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                    },
+                    onAddTask = { task -> vm.addStudyTask(task) },
+                    onToggleTask = { task -> vm.toggleOrUpdateTask(task) },
+                    onDeleteTask = { task -> vm.deleteStudyTask(task) },
                     focusRecords = focusRecords,
                     dailyMinutesMap = dailyMinutesMap,
                     onClearFocusHistory = {
-                        focusRecords.clear()
-                        dailyMinutesMap.clear()
-                        org.classflow.data.local.CourseDataManager.saveFocusRecords(context, emptyList())
-                        org.classflow.data.local.CourseDataManager.saveDailyMinutes(context, emptyMap())
+                        vm.clearFocusHistory()
                         Toast.makeText(context, "已成功清空所有历史专注数据与热力图记录", Toast.LENGTH_SHORT).show()
                     }
                 )
             }
         }
+    }
 
         // 3-Dots Quick Actions Menu
         if (showThreeDotsMenu) {
@@ -1063,19 +828,7 @@ fun MainScreenHost(
             QuickActionSheetType.SECTION_TIMES -> {
                 SectionTimesDialog(
                     sections = sectionTimes,
-                    onUpdateSections = { updated ->
-                        sectionTimes.clear()
-                        sectionTimes.addAll(updated)
-                        org.classflow.data.local.CourseDataManager.saveSectionTimes(context, sectionTimes)
-                        val curIdx = semesters.indexOfFirst { it.isCurrent }
-                        if (curIdx >= 0) {
-                            semesters[curIdx] = semesters[curIdx].copy(sections = updated)
-                            org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters.toList())
-                        } else if (semesters.isNotEmpty()) {
-                            semesters[0] = semesters[0].copy(sections = updated)
-                            org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters.toList())
-                        }
-                    },
+                    onUpdateSections = { updated -> vm.updateSectionTimes(updated) },
                     onDismiss = { activeQuickActionSheet = QuickActionSheetType.NONE }
                 )
             }
@@ -1095,26 +848,15 @@ fun MainScreenHost(
                     schedules = activeSchedules,
                     tasks = activeStudyTasks,
                     onDeleteCourse = { course ->
-                        sampleCourses.removeAll { it.id == course.id }
-                        org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
-                        org.classflow.data.local.CourseDataManager.addTombstone(context, course.id, "course")
-                        course.schedules.forEach { s ->
-                            org.classflow.data.local.CourseDataManager.addTombstone(context, s.id, "schedule")
-                        }
+                        vm.deleteCourse(course)
                         Toast.makeText(context, "已删除课程「${course.name}」", Toast.LENGTH_SHORT).show()
                     },
                     onDeleteSchedule = { schedule ->
-                        sampleSchedules.removeAll { it.id == schedule.id }
-                        sampleExceptions.removeAll { it.scheduleId == schedule.id }
-                        org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
-                        org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                        org.classflow.data.local.CourseDataManager.addTombstone(context, schedule.id, "calendarEvent")
+                        vm.deleteSchedule(schedule)
                         Toast.makeText(context, "已删除日程「${schedule.title}」", Toast.LENGTH_SHORT).show()
                     },
                     onDeleteTask = { task ->
-                        sampleStudyTasks.removeAll { it.id == task.id }
-                        org.classflow.data.local.CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
-                        org.classflow.data.local.CourseDataManager.addTombstone(context, task.id, "pomodoroTask")
+                        vm.deleteStudyTask(task)
                         Toast.makeText(context, "已删除待办「${task.title}」", Toast.LENGTH_SHORT).show()
                     },
                     onEditCourse = { course ->
@@ -1162,27 +904,8 @@ fun MainScreenHost(
                 onSyncSuccess = {
                     reloadAllData()
                 },
-                onUpdateSections = { updated ->
-                    sectionTimes.clear()
-                    sectionTimes.addAll(updated)
-                    org.classflow.data.local.CourseDataManager.saveSectionTimes(context, sectionTimes)
-                    val curIdx = semesters.indexOfFirst { it.isCurrent }
-                    if (curIdx >= 0) {
-                        semesters[curIdx] = semesters[curIdx].copy(sections = updated)
-                        org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters.toList())
-                    } else if (semesters.isNotEmpty()) {
-                        semesters[0] = semesters[0].copy(sections = updated)
-                        org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters.toList())
-                    }
-                },
-                onDeleteCourse = { course ->
-                    sampleCourses.removeAll { it.id == course.id }
-                    org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
-                    org.classflow.data.local.CourseDataManager.addTombstone(context, course.id, "course")
-                    course.schedules.forEach { s ->
-                        org.classflow.data.local.CourseDataManager.addTombstone(context, s.id, "schedule")
-                    }
-                },
+                onUpdateSections = { updated -> vm.updateSectionTimes(updated) },
+                onDeleteCourse = { course -> vm.deleteCourse(course) },
                 onImportRequest = { type ->
                     showMacSettingsDialog = false
                     when (type) {
@@ -1207,21 +930,23 @@ fun MainScreenHost(
                         pendingExportBytes = zipBytes
                         exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
                     } else {
-                        val icsText = ClassFlowBackupManager.generateICSCalendar(
-                            occurrences = currentOccurrences,
-                            schedules = sampleSchedules.toList()
+                        val icsText = ClassFlowBackupManager.generateSemesterICSCalendar(
+                            semester = currentSemester,
+                            courses = activeCourses,
+                            schedules = activeSchedules,
+                            sectionTimes = sectionTimes.toList(),
+                            exceptions = sampleExceptions.toList()
                         )
                         pendingExportIcs = icsText
                         exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
                     }
                 },
                 onClearFocusHistory = {
-                    focusRecords.clear()
-                    dailyMinutesMap.clear()
-                    org.classflow.data.local.CourseDataManager.saveFocusRecords(context, emptyList())
-                    org.classflow.data.local.CourseDataManager.saveDailyMinutes(context, emptyMap())
+                    vm.clearFocusHistory()
                     Toast.makeText(context, "已成功清空所有历史专注数据与热力图记录", Toast.LENGTH_SHORT).show()
                 },
+                initialCategory = vm.selectedSettingsCategory,
+                onCategoryChange = { vm.selectedSettingsCategory = it },
                 onDismiss = { showMacSettingsDialog = false }
             )
         }
@@ -1245,9 +970,7 @@ fun MainScreenHost(
                 isDark = isDark,
                 onDismiss = { showAddCourseDialog = false },
                 onSaveCourse = { newCourse ->
-                    val courseWithSem = newCourse.copy(semesterId = activeSemesterId)
-                    sampleCourses.add(courseWithSem)
-                    org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
+                    vm.addCourse(newCourse)
                     showAddCourseDialog = false
                     Toast.makeText(context, "已成功添加课程「${newCourse.name}」", Toast.LENGTH_SHORT).show()
                 }
@@ -1272,34 +995,13 @@ fun MainScreenHost(
                     taskToEdit = null
                 },
                 onSaveSchedule = { savedSchedule ->
-                    val scheduleWithSem = savedSchedule.copy(semesterId = activeSemesterId)
-                    val idx = sampleSchedules.indexOfFirst { it.id == scheduleWithSem.id }
-                    if (idx >= 0) {
-                        val oldSchedule = sampleSchedules[idx]
-                        val removedExclusions = oldSchedule.excludedDates.filterNot { it in scheduleWithSem.excludedDates }
-                        if (removedExclusions.isNotEmpty()) {
-                            org.classflow.data.local.CourseDataManager.addTombstone(context, oldSchedule.id, "calendarEvent")
-                            sampleSchedules[idx] = scheduleWithSem.copy(id = UUID.randomUUID().toString())
-                        } else {
-                            sampleSchedules[idx] = scheduleWithSem
-                        }
-                    } else {
-                        sampleSchedules.add(0, scheduleWithSem)
-                    }
-                    org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
+                    vm.upsertScheduleFromEditor(savedSchedule)
                     showAddScheduleDialog = false
                     scheduleToEdit = null
                     Toast.makeText(context, "已保存日程「${savedSchedule.title}」", Toast.LENGTH_SHORT).show()
                 },
                 onSaveTask = { savedTask ->
-                    val taskWithSem = savedTask.copy(semesterId = activeSemesterId)
-                    val idx = sampleStudyTasks.indexOfFirst { it.id == taskWithSem.id }
-                    if (idx >= 0) {
-                        sampleStudyTasks[idx] = taskWithSem
-                    } else {
-                        sampleStudyTasks.add(0, taskWithSem)
-                    }
-                    org.classflow.data.local.CourseDataManager.saveStudyTasks(context, sampleStudyTasks)
+                    vm.upsertTask(savedTask.copy(semesterId = activeSemesterId))
                     showAddScheduleDialog = false
                     taskToEdit = null
                     Toast.makeText(context, "已保存待办「${savedTask.title}」", Toast.LENGTH_SHORT).show()
@@ -1352,7 +1054,7 @@ fun MainScreenHost(
                     focusTargetTitle = title
                     focusTargetCourse = title
                     autoStartFocus = true
-                    selectedTab = NavigationTab.STUDY
+                    vm.selectedTab = NavigationTab.STUDY
                 },
                 onDeleteCourse = { scope ->
                     val isEvent = occurrence.calendarEventId != null || occurrence.courseId == null
@@ -1582,26 +1284,7 @@ fun MainScreenHost(
                     courseToEdit = null
                 },
                 onSaveCourse = { updatedCourse ->
-                    val idx = sampleCourses.indexOfFirst { it.id == updatedCourse.id }
-                    if (idx >= 0) {
-                        val oldCourse = sampleCourses[idx]
-                        val retainedIds = updatedCourse.schedules.map { it.id.lowercase() }.toSet()
-                        val removedScheds = oldCourse.schedules.filter { it.id.lowercase() !in retainedIds }
-                        removedScheds.forEach { removed ->
-                            org.classflow.data.local.CourseDataManager.addTombstone(context, removed.id, "schedule")
-                            sampleExceptions.filter { it.scheduleId.equals(removed.id, true) }.forEach { ex ->
-                                org.classflow.data.local.CourseDataManager.addTombstone(context, ex.id, "exception")
-                            }
-                            sampleExceptions.removeAll { it.scheduleId.equals(removed.id, true) }
-                        }
-                        if (removedScheds.isNotEmpty()) {
-                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                        }
-                        sampleCourses[idx] = updatedCourse
-                    } else {
-                        sampleCourses.add(updatedCourse)
-                    }
-                    org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
+                    vm.updateCourse(updatedCourse)
                     showCourseEditDialog = false
                     courseToEdit = null
                     Toast.makeText(context, "课程「${updatedCourse.name}」已更新！", Toast.LENGTH_SHORT).show()
@@ -1616,7 +1299,7 @@ fun MainScreenHost(
                 onDismiss = { showPasteImportDialog = false },
                 onImportSuccess = { importedCourses, _ ->
                     sampleCourses.addAll(importedCourses)
-                    org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
+                    vm.saveCourses()
                     showPasteImportDialog = false
                     Toast.makeText(context, "成功导入 ${importedCourses.size} 门课程！", Toast.LENGTH_SHORT).show()
                 }
@@ -1650,8 +1333,7 @@ fun MainScreenHost(
                             )
                         )
                     )
-                    sampleCourses.add(demoCourse)
-                    CourseDataManager.saveCourses(context, sampleCourses)
+                    vm.addCourse(demoCourse)
                     showFileImportDialog = false
                     Toast.makeText(context, "已从备份恢复示例课程！", Toast.LENGTH_SHORT).show()
                 }
@@ -1680,7 +1362,6 @@ fun MainScreenHost(
                 }
             )
         }
-    }
 }
 
 /**

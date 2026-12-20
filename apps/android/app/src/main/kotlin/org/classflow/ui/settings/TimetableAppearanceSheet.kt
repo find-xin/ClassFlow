@@ -117,7 +117,9 @@ fun TimetableAppearanceDialog(
                 .widthIn(max = 720.dp)
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(20.dp))
+                .imePadding()
+                .navigationBarsPadding(),
             color = dialogBg,
             tonalElevation = 6.dp
         ) {

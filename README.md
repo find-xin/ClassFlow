@@ -64,7 +64,7 @@
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
 | **ChatGPT 安全隧道** | Swift Native Subprocess | 进程与钥匙串测试通过 | `[VERIFIED]` | 管理 `tunnel-client` 进程，同时检查本地健康与云端控制平面，密钥存入 Keychain |
-| **Android Client** | Jetpack Compose + Room | app 91 + adapter 2 项测试及 APK 构建 | `[VERIFIED]`（真机同步待验收） | 支持 Material 3/WakeUp 风格网格、周次悬浮抽屉、跨模块同步、课程优先通知过滤与多尺寸小组件 |
+| **Android Client** | Jetpack Compose + Material 3（JSON 本地存储；Room 脚手架保留） | app 101 + adapter 2 项测试及 APK 构建 | `[VERIFIED]`（真机同步与平板布局待验收） | material3-window-size-class 自适应壳（底部导航/导航轨）、日程/学习/设置双栏、ViewModel + SavedStateHandle、Android 系统蓝配色、Build 55 ZIP/重复规则/ICS/同步/小组件语义回填；本地 build 29 预览包见 `dist/ClassFlow-Android-1.2.0-build29-preview.apk`（未 push/发布） |
 | **Xiaomi Band 快应用** | Vela QuickApp (`.rpk`) | 规范校验通过 | `[VERIFIED]` | 目标为小米手环 9/10，硬件安装、查看与震动仍待真机验收 |
 | **Xiaomi Super Island** | HyperOS Adaptation | 架构设计完成 | `[BLOCKED]` | 需小米开放平台官方 App ID 审批与白名单资质，已优雅降级为常驻通知卡片 |
 
@@ -101,10 +101,11 @@ ClassFlow Repository
 - **系统日历自动同步**：基于 EventKit 安全双向增量同步，在系统日历中清晰规划学期课程。
 
 ### 🤖 原生 Android 客户端
-- **WakeUp 唯美顶栏与侧拉抽屉**：左侧一键呼出悬浮周次滚轮与学期概览卡片，右侧集成添加、导入、导出、设置；
-- **多尺寸桌面微件**：深色磨砂玻璃（Frosted Dark Glass）微件，提供“下节课胶囊”、“今日课表色条”与“全周迷你网格”；
-- **跨平台教务快速导入**：支持一键粘贴教务解析脚本、WakeUp 课程表 JSON、AISchedule 格式及 `.classflow` 备份包；
-- **系统通知与课前提醒**：支持提前 10/15/30 分钟自定义通知，课间自动切换下一节状态。
+- **Android 自适应平板架构**：Material 3 WindowSizeClass 驱动紧凑底部导航、平板导航轨与宽屏双栏；日程为时间线 + 待办双栏，学习为专注 + 任务双栏，设置为手机分类进二级页 / 平板侧栏 + 内容；ViewModel 保留旋转与进程重建状态；
+- **macOS 视觉层级 + Android 交互**：系统蓝 `#007AFF` / `#0A84FF`、卡片与文字对比度、课程/日程/学习/统计视觉对齐；保留 edge-to-edge、系统 Insets、ripple、拖拽 sheet 与预测式返回；
+- **多尺寸桌面微件**：2×2 下节课、4×2 今日课表、4×4 全周时间轴网格，2×2 按真实时间推进并带 15 分钟回退刷新；
+- **跨平台教务快速导入**：支持粘贴教务解析脚本、WakeUp 课程表 JSON、AISchedule 格式及 `.classflow` 备份包（v2/v1，严格 ZIP 校验）；
+- **系统通知与课前提醒**：课程优先冲突过滤、提前提醒、全天/早间摘要、Android 独立 4 工具 ChatGPT 连接与系统日历同步。
 
 ### 🧠 ChatGPT / AI 全功能接管套件
 ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式，可通过自然语言管理课程、日程、待办和专注。系统授权、钥匙串及所有设置页面不属于业务编辑接口。
@@ -153,6 +154,8 @@ macOS 客户端已升级至 **v1.2.0 build 55**：Core 修复 ZIP CRC/严格解�
 | [小米手环 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.0.0-xiaomi-band.rpk) | 1.0.0，硬件功能待验收 |
 
 校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名，Android 预览包沿用已有开发签名。
+
+> 本地已将 Android 预览推进到 **build 29**（`dist/ClassFlow-Android-1.2.0-build29-preview.apk`，未 push / 未发布 GitHub Release；真机布局与通知送达仍需 `[UNVERIFIED]` 实机验收）；GitHub Release 当前仍为 build 28。
 
 `[VERIFIED]` 核心引擎 93 项、macOS 188 项（Build 55 Release + 嵌入式 `ClassFlowWidgets.appex` Mach-O 校验与深度签名通过）、Android app 91 项 + adapter 2 项、30 工具 MCP 协议校验与 48 屏视觉导出通过；CachyOS build 129 已推送并更新 Release，本地 build 130 已完成 GUI 65 + Headless 44 项 CTest、`.pkg.tar.zst` 打包验证并安装为 1.2.0-130（plasmashell 重启后 Applet-103 为 656×368；未 push/发布）。`[UNVERIFIED]` macOS 桌面小组件系统注册后的实机跨天交互、Android 真机通知送达及手环硬件验收仍需真机复核。
 

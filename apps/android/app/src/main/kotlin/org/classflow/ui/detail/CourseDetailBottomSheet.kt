@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.classflow.data.model.EditingScope
 import org.classflow.data.model.TimelineItem
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.parseHexColor
 
 /**
@@ -49,6 +50,8 @@ fun CourseDetailBottomSheet(
     var newRoomInput by remember { mutableStateOf(item.location ?: "") }
 
     val isEvent = item.calendarEventId != null
+    val adaptiveLayout = LocalAdaptiveLayout.current
+    val sheetMaxWidth = if (adaptiveLayout.supportsTwoPane) 560.dp else 720.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -58,7 +61,9 @@ fun CourseDetailBottomSheet(
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = sheetMaxWidth)
                 .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .navigationBarsPadding()
         ) {
@@ -283,7 +288,7 @@ fun CourseDetailBottomSheet(
                         onDismiss()
                     },
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFFF5A5F),
+                    color = MaterialTheme.colorScheme.primary,
                     shadowElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -348,7 +353,7 @@ fun CourseDetailBottomSheet(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = if (isEvent) "删除该日程" else "删除该课程",
-                            tint = Color(0xFFFF5A5F),
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -420,7 +425,7 @@ fun CourseDetailBottomSheet(
                         onDismiss()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFFF5A5F),
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp)
@@ -503,7 +508,7 @@ fun CourseDetailBottomSheet(
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(if (isEvent) "删除所有日程" else "彻底删除整个课程", color = Color.White)
@@ -529,7 +534,7 @@ fun CourseDetailBottomSheet(
                             onDeleteCourse(EditingScope.ALL)
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text("删除", color = Color.White)
@@ -557,7 +562,7 @@ fun CourseDetailBottomSheet(
                         onCancelCourse(EditingScope.THIS_ONLY)
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text("确定停课", color = Color.White)

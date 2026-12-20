@@ -501,9 +501,19 @@ object FullSyncManager {
         val result = localScheds.filter { it.id !in tombstoneIds && it.id.lowercase() !in tombstoneIds }.toMutableList()
         for (ps in peerScheds) {
             if (ps.id in tombstoneIds || ps.id.lowercase() in tombstoneIds) continue
-            val overlapIdx = result.indexOfFirst {
-                it.dayOfWeek == ps.dayOfWeek && maxOf(it.startSection, ps.startSection) <= minOf(it.endSection, ps.endSection)
+            val exactIdx = result.indexOfFirst { it.id.equals(ps.id, ignoreCase = true) }
+            if (exactIdx >= 0) {
+                val cur = result[exactIdx]
+                result[exactIdx] = ps.copy(
+                    classroom = if (ps.classroom.isNullOrBlank()) cur.classroom else ps.classroom,
+                    teacher = if (ps.teacher.isNullOrBlank()) cur.teacher else ps.teacher,
+                    customWeeks = if (ps.customWeeks.isEmpty()) cur.customWeeks else ps.customWeeks,
+                    customStartTime = ps.customStartTime ?: cur.customStartTime,
+                    customEndTime = ps.customEndTime ?: cur.customEndTime
+                )
+                continue
             }
+            val overlapIdx = result.indexOfFirst { it.id != ps.id && it.dayOfWeek == ps.dayOfWeek && maxOf(it.startSection, ps.startSection) <= minOf(it.endSection, ps.endSection) }
             if (overlapIdx >= 0) {
                 val cur = result[overlapIdx]
                 val mergedWeeks = (cur.customWeeks + ps.customWeeks).distinct().sorted()
@@ -513,7 +523,7 @@ object FullSyncManager {
                     classroom = if (cur.classroom.isNullOrBlank()) ps.classroom else cur.classroom,
                     customWeeks = if (mergedWeeks.isNotEmpty()) mergedWeeks else cur.customWeeks
                 )
-            } else if (result.none { it.id.equals(ps.id, ignoreCase = true) }) {
+            } else {
                 result.add(ps)
             }
         }

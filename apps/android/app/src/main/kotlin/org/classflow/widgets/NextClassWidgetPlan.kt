@@ -8,7 +8,12 @@ import java.time.ZonedDateTime
 /** The two visible slots and the next time the widget must re-evaluate them. */
 internal object NextClassWidgetPlan {
     data class Entry(val item: TimelineItem, val start: Instant, val end: Instant)
-    data class Plan(val entries: List<Entry>, val hasTodayItems: Boolean, val refreshAt: Instant)
+    data class Plan(
+        val entries: List<Entry>,
+        val hasTodayItems: Boolean,
+        val refreshAt: Instant,
+        val fallbackAt: Instant = refreshAt
+    )
 
     fun build(items: List<TimelineItem>, now: ZonedDateTime): Plan {
         val today = now.toLocalDate()
@@ -30,6 +35,8 @@ internal object NextClassWidgetPlan {
         val entries = if (active == null) upcoming.take(2) else listOf(active) + upcoming.take(1)
         val next = timed.asSequence().flatMap { sequenceOf(it.start, it.end) }
             .filter { it > instant }.minOrNull()
-        return Plan(entries, timed.isNotEmpty(), minOf(midnight, next ?: midnight))
+        val boundary = minOf(midnight, next ?: midnight)
+        val fallback = instant.plusSeconds(15 * 60)
+        return Plan(entries, timed.isNotEmpty(), boundary, minOf(boundary, fallback))
     }
 }

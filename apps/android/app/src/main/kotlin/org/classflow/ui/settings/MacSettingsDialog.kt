@@ -1,6 +1,7 @@
 package org.classflow.ui.settings
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -12,12 +13,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -33,6 +37,8 @@ import org.classflow.sync.FullSyncBundle
 import org.classflow.sync.FullSyncManager
 import org.classflow.sync.WebDAVStorageProvider
 import org.classflow.sync.S3StorageProvider
+import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.theme.ClassFlowTheme
 import org.classflow.ui.timetable.ImportType
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -50,6 +56,12 @@ import java.util.*
  * - 数据备份 (Import/Export .classflow, .ics, Paste JSON)
  * - 关于 (About & Data Management)
  */
+private data class SettingsCategory(
+    val id: String,
+    val label: String,
+    val icon: ImageVector
+)
+
 @Composable
 fun MacSettingsDialog(
     appSettings: AppSettings,
@@ -63,168 +75,331 @@ fun MacSettingsDialog(
     onExportRequest: (Boolean) -> Unit, // true for classflow, false for ics
     onClearFocusHistory: () -> Unit = {},
     onSyncSuccess: () -> Unit = {},
+    initialCategory: String = "general",
+    onCategoryChange: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    var selectedCategory by remember { mutableStateOf("general") }
-    var isShowingAppearance by remember { mutableStateOf(false) }
+    val layout = LocalAdaptiveLayout.current
+    val palette = ClassFlowTheme.colors
+    var selectedCategory by rememberSaveable { mutableStateOf(initialCategory) }
+    var compactDetail by rememberSaveable { mutableStateOf(false) }
+    var isShowingAppearance by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    val dialogBg = if (isDark) Color(0xFF161822) else Color(0xFFF9FAFC)
-    val cardBg = if (isDark) Color(0xFF202332) else Color.White
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1F2937)
-    val textSecondary = if (isDark) Color(0xFFA1A3AC) else Color(0xFF6B7280)
-    val borderColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E7EB)
+    val dialogBg = palette.windowBg
+    val cardBg = palette.card
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val borderColor = palette.separator
 
     val categories = listOf(
-        "general" to "通用",
-        "sync" to "云同步",
-        "chatgpt" to "AI / ChatGPT",
-        "notifications" to "通知",
-        "backup" to "备份导入",
-        "maintenance" to "日程维护",
-        "about" to "关于"
+        SettingsCategory("general", "通用", Icons.Default.Tune),
+        SettingsCategory("sync", "云同步", Icons.Default.CloudQueue),
+        SettingsCategory("chatgpt", "AI / ChatGPT", Icons.Default.AutoAwesome),
+        SettingsCategory("notifications", "通知", Icons.Default.Notifications),
+        SettingsCategory("backup", "备份导入", Icons.Default.Backup),
+        SettingsCategory("maintenance", "日程维护", Icons.Default.Build),
+        SettingsCategory("about", "关于", Icons.Default.Info)
     )
+    val selectedCategoryLabel = categories.firstOrNull { it.id == selectedCategory }?.label ?: "通用"
+    val selectCategory: (String) -> Unit = { id ->
+        selectedCategory = id
+        onCategoryChange(id)
+        if (layout.isCompact) compactDetail = true
+    }
+
+    BackHandler(enabled = layout.isCompact && compactDetail) { compactDetail = false }
+
+    val categoryContent: @Composable () -> Unit = {
+        when (selectedCategory) {
+            "chatgpt" -> ChatGPTSettingsView()
+            "general" -> GeneralSettingsView(
+                appSettings = appSettings,
+                isDark = isDark,
+                cardBg = cardBg,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                onUpdateSettings = onUpdateSettings,
+                onOpenAppearance = { isShowingAppearance = true },
+                onOpenBackup = { selectCategory("backup") }
+            )
+            "sync" -> SyncSettingsView(
+                appSettings = appSettings,
+                isDark = isDark,
+                cardBg = cardBg,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                onUpdateSettings = onUpdateSettings,
+                onSyncSuccess = onSyncSuccess
+            )
+            "notifications" -> NotificationsSettingsView(
+                isDark = isDark,
+                cardBg = cardBg,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary
+            )
+            "maintenance" -> CalendarCancellationMaintenanceView(onSaved = onSyncSuccess)
+            "backup" -> BackupSettingsView(
+                isDark = isDark,
+                cardBg = cardBg,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                onImportRequest = onImportRequest,
+                onExportRequest = onExportRequest
+            )
+            "about" -> AboutSettingsView(
+                isDark = isDark,
+                cardBg = cardBg,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                onClearFocusHistory = onClearFocusHistory
+            )
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
-            modifier = Modifier
-                .widthIn(max = 840.dp)
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.90f)
-                .clip(RoundedCornerShape(20.dp)),
-            color = dialogBg,
-            tonalElevation = 6.dp
+            modifier = Modifier.fillMaxSize(),
+            color = dialogBg
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 1. macOS Style Header with Coral Finish Button
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = Color(0xFFFF5A5F),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "偏好设置",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary
-                        )
-                    }
-
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Text("完成", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                }
-
-                HorizontalDivider(color = borderColor)
-
-                // 2. Segmented Category Bar (Horizontal Scrollable Pills)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isDark) Color(0xFF1B1D2A) else Color(0xFFF3F4F8))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    androidx.compose.foundation.lazy.LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(categories.size) { idx ->
-                            val (catId, catName) = categories[idx]
-                            val isSelected = (selectedCategory == catId)
-
-                            Box(
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(dialogBg)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                if (layout.isCompact) {
+                    if (!compactDetail) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(
-                                        if (isSelected) Color(0xFFFF5A5F) else Color.Transparent
-                                    )
-                                    .clickable { selectedCategory = catId }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = catName,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else textSecondary
+                                    text = "设置",
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary
                                 )
+                                Button(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                                ) {
+                                    Text("完成", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.onAccent)
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cardBg
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        categories.forEachIndexed { index, category ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 56.dp)
+                                                    .clickable { selectCategory(category.id) }
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = category.icon,
+                                                    contentDescription = null,
+                                                    tint = palette.accent,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                Text(
+                                                    text = category.label,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = textPrimary,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = textSecondary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            if (index < categories.lastIndex) {
+                                                HorizontalDivider(
+                                                    color = borderColor,
+                                                    modifier = Modifier.padding(start = 52.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { compactDetail = false }, modifier = Modifier.size(48.dp)) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "返回设置分类",
+                                        tint = textPrimary
+                                    )
+                                }
+                                Text(
+                                    text = selectedCategoryLabel,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text("完成", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.onAccent)
+                                }
+                            }
+                            HorizontalDivider(color = borderColor)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                categoryContent()
                             }
                         }
                     }
-                }
-
-                HorizontalDivider(color = borderColor)
-
-                // 3. Tab Content Area
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    when (selectedCategory) {
-                        "chatgpt" -> ChatGPTSettingsView()
-                        "general" -> GeneralSettingsView(
-                            appSettings = appSettings,
-                            isDark = isDark,
-                            cardBg = cardBg,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary,
-                            onUpdateSettings = onUpdateSettings,
-                            onOpenAppearance = { isShowingAppearance = true },
-                            onOpenBackup = { selectedCategory = "backup" }
-                        )
-                        "sync" -> SyncSettingsView(
-                            appSettings = appSettings,
-                            isDark = isDark,
-                            cardBg = cardBg,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary,
-                            onUpdateSettings = onUpdateSettings,
-                            onSyncSuccess = onSyncSuccess
-                        )
-                        "notifications" -> NotificationsSettingsView(
-                            isDark = isDark,
-                            cardBg = cardBg,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary
-                        )
-                        "maintenance" -> CalendarCancellationMaintenanceView(onSaved = onSyncSuccess)
-                        "backup" -> BackupSettingsView(
-                            isDark = isDark,
-                            cardBg = cardBg,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary,
-                            onImportRequest = onImportRequest,
-                            onExportRequest = onExportRequest
-                        )
-                        "about" -> AboutSettingsView(
-                            isDark = isDark,
-                            cardBg = cardBg,
-                            textPrimary = textPrimary,
-                            textSecondary = textSecondary,
-                            onClearFocusHistory = onClearFocusHistory
-                        )
+                } else {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .width(if (layout.isExpanded) 232.dp else 204.dp)
+                                .fillMaxHeight()
+                                .background(palette.card.copy(alpha = 0.72f))
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
+                                Text(
+                                    text = "偏好设置",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "ClassFlow",
+                                    fontSize = 12.sp,
+                                    color = textSecondary
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                categories.forEach { category ->
+                                    val selected = selectedCategory == category.id
+                                    Surface(
+                                        onClick = { selectCategory(category.id) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) palette.fillStrong else Color.Transparent,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = category.icon,
+                                                contentDescription = null,
+                                                tint = if (selected) palette.accent else textSecondary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = category.label,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) palette.accent else textPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalDivider(color = borderColor)
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = selectedCategoryLabel,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textPrimary
+                                )
+                                Button(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
+                                ) {
+                                    Text("完成", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.onAccent)
+                                }
+                            }
+                            HorizontalDivider(color = borderColor)
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(max = 800.dp)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    categoryContent()
+                                    Spacer(Modifier.height(12.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -272,7 +447,7 @@ private fun GeneralSettingsView(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSel) Color(0xFFFF5A5F) else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
+                            .background(if (isSel) MaterialTheme.colorScheme.primary else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
                             .clickable { onUpdateSettings(appSettings.copy(themeMode = mode)) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -310,7 +485,7 @@ private fun GeneralSettingsView(
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = Color(0xFFFF5A5F)
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }
@@ -332,7 +507,7 @@ private fun GeneralSettingsView(
                     onCheckedChange = { onUpdateSettings(appSettings.copy(enableStudyModule = it)) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = Color(0xFFFF5A5F)
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }
@@ -457,7 +632,7 @@ private fun SyncSettingsView(
                         text = syncStatusText,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF4F46E5)
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -574,7 +749,7 @@ private fun SyncSettingsView(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSel) Color(0xFF4F46E5) else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
+                                .background(if (isSel) MaterialTheme.colorScheme.primary else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
                                 .clickable { onUpdateSettings(appSettings.copy(syncInterval = code)) }
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
@@ -606,7 +781,7 @@ private fun SyncSettingsView(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.CloudQueue, contentDescription = null, tint = Color(0xFF4F46E5))
+            Icon(Icons.Default.CloudQueue, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("WebDAV 云同步配置", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = textPrimary)
@@ -629,7 +804,7 @@ private fun SyncSettingsView(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Storage, contentDescription = null, tint = Color(0xFF4F46E5))
+            Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("S3 兼容对象存储", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = textPrimary)
@@ -867,7 +1042,7 @@ private fun NotificationsSettingsView(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isSel) Color(0xFF4F46E5) else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
+                                .background(if (isSel) MaterialTheme.colorScheme.primary else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
                                 .clickable {
                                     leadTime = min
                                     reminderPrefs.edit().putInt("lead", min.toInt()).apply()
@@ -925,7 +1100,7 @@ private fun BackupSettingsView(
                 onClick = { onImportRequest(ImportType.PASTE_JSON) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))

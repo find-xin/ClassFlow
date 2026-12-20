@@ -2,31 +2,89 @@ package org.classflow.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 
-/** Window-based policy: a tablet in a narrow split-screen keeps the compact controls. */
-data class AdaptiveLayout(val desktopToolbar: Boolean = false) {
-    val axisWidth: Int get() = if (desktopToolbar) 64 else 44
-    val gridPadding: Int get() = if (desktopToolbar) 20 else 8
+/** Material 3 window classes, with large system text and short windows demoted safely. */
+enum class WindowClass { Compact, Medium, Expanded }
+
+data class AdaptiveLayout(val windowClass: WindowClass = WindowClass.Compact) {
+    val isCompact: Boolean get() = windowClass == WindowClass.Compact
+    val isMedium: Boolean get() = windowClass == WindowClass.Medium
+    val isExpanded: Boolean get() = windowClass == WindowClass.Expanded
+    val usesNavigationRail: Boolean get() = windowClass != WindowClass.Compact
+    val supportsTwoPane: Boolean get() = windowClass == WindowClass.Expanded
+    val maxContentWidthDp: Int get() = if (windowClass == WindowClass.Expanded) 1280 else 760
+
+    // Legacy names retained for existing grid screens while they migrate to WindowClass.
+    val desktopToolbar: Boolean get() = isExpanded
+    val axisWidth: Int get() = if (isExpanded) 64 else 44
+    val gridPadding: Int get() = when (windowClass) {
+        WindowClass.Expanded -> 20
+        WindowClass.Medium -> 14
+        WindowClass.Compact -> 8
+    }
 
     companion object {
-        fun forWindow(widthDp: Float, fontScale: Float = 1f): AdaptiveLayout =
-            AdaptiveLayout(widthDp >= 840f * fontScale.coerceAtLeast(1f))
+        fun forWindow(widthDp: Float, fontScale: Float = 1f, heightDp: Float = 800f): AdaptiveLayout {
+            val scale = fontScale.coerceAtLeast(1f)
+            val effectiveWidth = widthDp / scale
+            val windowClass = when {
+                effectiveWidth >= 840f && heightDp >= 480f -> WindowClass.Expanded
+                effectiveWidth >= 600f && heightDp >= 400f -> WindowClass.Medium
+                else -> WindowClass.Compact
+            }
+            return AdaptiveLayout(windowClass)
+        }
+
+        fun fromWindowSizeClass(
+            widthClass: WindowWidthSizeClass,
+            widthDp: Float,
+            heightDp: Float,
+            fontScale: Float = 1f
+        ): AdaptiveLayout {
+            val base = when (widthClass) {
+                WindowWidthSizeClass.Expanded -> WindowClass.Expanded
+                WindowWidthSizeClass.Medium -> WindowClass.Medium
+                else -> WindowClass.Compact
+            }
+            // Font scaling and very short landscape windows must not force cramped multi-pane layouts.
+            val guarded = when (base) {
+                WindowClass.Expanded -> when {
+                    heightDp < 480f || widthDp / fontScale.coerceAtLeast(1f) < 720f -> WindowClass.Medium
+                    else -> WindowClass.Expanded
+                }
+                WindowClass.Medium -> when {
+                    heightDp < 400f || widthDp / fontScale.coerceAtLeast(1f) < 520f -> WindowClass.Compact
+                    else -> WindowClass.Medium
+                }
+                WindowClass.Compact -> WindowClass.Compact
+            }
+            return AdaptiveLayout(guarded)
+        }
     }
 }
 
 val LocalAdaptiveLayout = staticCompositionLocalOf { AdaptiveLayout() }
 
 @Composable
-fun AdaptiveLayoutProvider(content: @Composable () -> Unit) {
+fun AdaptiveLayoutProvider(
+    widthSizeClass: WindowWidthSizeClass? = null,
+    content: @Composable () -> Unit
+) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(
-            LocalAdaptiveLayout provides AdaptiveLayout.forWindow(maxWidth.value, fontScale)
-        ) { content() }
+        val widthDp = maxWidth.value
+        val heightDp = maxHeight.value
+        val layout = if (widthSizeClass != null) {
+            AdaptiveLayout.fromWindowSizeClass(widthSizeClass, widthDp, heightDp, fontScale)
+        } else {
+            AdaptiveLayout.forWindow(widthDp, fontScale, heightDp)
+        }
+        CompositionLocalProvider(LocalAdaptiveLayout provides layout) { content() }
     }
 }

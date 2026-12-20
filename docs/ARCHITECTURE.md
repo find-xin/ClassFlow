@@ -215,21 +215,31 @@ filter, matching Android. Nonempty filters still constrain dates. MCP validation
 reject newly requested customDays/customWeeks modes without a nonempty corresponding selection;
 this read compatibility does not weaken write validation or rewrite existing records.
 
-### Android tablet layout (2026-10-23)
+### Android adaptive tablet layout (2026-12-20, build 29)
 
-`AdaptiveLayoutProvider` measures the available Compose window, rather than identifying
-tablet models or physical screen inches. At 840 dp (scaled up for larger system text),
-the native UI uses centered top navigation, explicit week navigation, a wider section
-axis and larger card titles. Narrow windows retain bottom navigation; the header can
-wrap when controls no longer fit. Header and grid share axis/padding metrics. Settings
-and editor dialogs have bounded widths. No permanent sidebar takes space from the week.
+`AdaptiveLayoutProvider` derives `WindowClass` (`Compact` / `Medium` / `Expanded`) from the Material 3
+`WindowWidthSizeClass` and the available Compose window, demoting for large system font scales and very
+short landscape windows. Compact windows keep a bottom `NavigationBar`; medium and expanded windows use
+a `NavigationRail` (with settings access) and expanded windows enable page-level two-pane layouts.
+`ClassFlowViewModel` holds business data lists plus `SavedStateHandle` navigation/selection state
+(selected tab, semester, week, timetable mode, agenda week/day, study subtab, settings category), while
+`rememberSaveable` preserves focus-timer and transient UI state. Main window is edge-to-edge with
+SystemBar insets, dark/light status-bar appearance, Android predictive-back manifest support and
+`BackHandler` tab/detail fallbacks. Agenda uses a two-pane timeline + tasks layout on expanded windows;
+Study splits focus clock and tasks/records on expanded windows; Settings is a full-screen adaptive
+page (category list -> detail on compact, sidebar + content on medium/expanded) instead of a fixed
+macOS-style dialog. The shared visual palette maps macOS system blue (#007AFF / #0A84FF) and
+surface/card tokens onto Material 3. Course/schedule/task editors remain bounded-width dialogs with
+IME/navigation-bar padding; course detail uses a width-constrained bottom sheet.
 
-Tab, selected semester/week and week/day mode use saved instance state. Activity
-recreation no longer consumes the original launch intent as a fresh widget navigation.
-Existing Android data, synchronization and action handlers remain the execution path.
-Android ChatGPT uses a separate Kotlin executor and outbound tunnel protocol client,
-with its own four-tool contract in android_mcp_tools.json. The user explicitly chooses
-independent execution; Mac credentials are never copied. See ANDROID_CHATGPT.md.
+Existing Android persistence and integrations remain the single execution path: CourseDataManager
+(SharedPreferences JSON, Room remains unused scaffolding), FullSyncManager (device-isolated
+snapshots/revisions, tombstones, S3/WebDAV/Qiniu), ClassFlowBackupManager (.classflow v2/v1, ICS),
+ReminderPlanner/Scheduler, Glance widgets, AndroidAutomation + ChatGPT Service, KeyStore secrets,
+CalendarContract sync, and the isolated HyperOS adapter. Build 55 Kotlin parity adds strict ZIP
+CRC/STORE/size/entry limits, recurrence aliases (`workday`, `untilDate` aliases) and task successor
+normalization, model decode clamps, semester-timezone ICS VTIMEZONE with active-week-only export,
+same-UUID schedule sync update before overlap heuristic, and a 15-minute NextClass widget fallback.
 
 ### macOS agenda presentation (2026-10-23)
 

@@ -123,6 +123,8 @@ fun CourseEditDialog(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 680.dp)
+                .imePadding()
+                .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // 1. Navigation Header Bar matching macOS: [ 取消 | 编辑课程 | 保存 ]

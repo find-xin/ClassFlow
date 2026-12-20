@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,6 +43,7 @@ import org.classflow.data.model.StudyTask
 import org.classflow.data.model.TimelineItem
 import org.classflow.data.local.TimelineProjection
 import org.classflow.ui.components.GoogleCalendarColorPicker
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.timetable.ScheduleAddDialog
 import java.text.SimpleDateFormat
 import java.util.*
@@ -61,6 +63,11 @@ fun AgendaScreen(
     exceptions: List<ScheduleException> = emptyList(),
     semesterStartDate: String = "2026-09-01",
     currentWeek: Int = 1,
+    totalWeeks: Int = 25,
+    week: Int = currentWeek,
+    dayOfWeek: Int = 0,
+    onWeekChange: (Int) -> Unit = {},
+    onDayChange: (Int) -> Unit = {},
     isDark: Boolean = false,
     tasks: List<StudyTask> = emptyList(),
     onToggleTask: (StudyTask) -> Unit = {},
@@ -72,16 +79,16 @@ fun AgendaScreen(
     onNavigateToTimetable: () -> Unit = {},
     onStartFocus: (title: String, courseName: String?) -> Unit = { _, _ -> }
 ) {
-    var selectedWeek by remember { mutableIntStateOf(currentWeek) }
     val todayWeekday = remember {
         val cal = Calendar.getInstance()
         val w = cal.get(Calendar.DAY_OF_WEEK)
         if (w == Calendar.SUNDAY) 7 else w - 1
     }
-    var selectedDayOfWeek by remember { mutableIntStateOf(todayWeekday) }
-    var taskFilter by remember { mutableStateOf(AgendaTaskFilter.IN_PROGRESS) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var showWeekPicker by remember { mutableStateOf(false) }
+    val selectedWeek = if (week in 1..totalWeeks) week else currentWeek.coerceIn(1, totalWeeks.coerceAtLeast(1))
+    val selectedDayOfWeek = if (dayOfWeek in 1..7) dayOfWeek else todayWeekday
+    var taskFilter by rememberSaveable { mutableStateOf(AgendaTaskFilter.IN_PROGRESS) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showWeekPicker by rememberSaveable { mutableStateOf(false) }
 
     val availableCourses = remember(courses) {
         if (courses.isNotEmpty()) courses else listOf(
@@ -139,7 +146,7 @@ fun AgendaScreen(
             selectedWeek = selectedWeek,
             currentWeek = currentWeek,
             sectionTimes = sectionTimes,
-            totalWeeks = 25,
+            totalWeeks = totalWeeks,
             showNonCurrentWeekCourses = true,
             semesterStartDate = semesterStartDate,
             exceptions = exceptions
@@ -204,8 +211,8 @@ fun AgendaScreen(
                 if (selectedDayOfWeek != todayWeekday || selectedWeek != currentWeek) {
                     Surface(
                         onClick = {
-                            selectedWeek = currentWeek
-                            selectedDayOfWeek = todayWeekday
+                            onWeekChange(currentWeek)
+                            onDayChange(todayWeekday)
                         },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -214,7 +221,7 @@ fun AgendaScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp)
+                            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(
                                 Icons.Default.Refresh,
@@ -249,8 +256,8 @@ fun AgendaScreen(
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     IconButton(
-                        onClick = { if (selectedWeek > 1) selectedWeek-- },
-                        modifier = Modifier.size(24.dp),
+                        onClick = { if (selectedWeek > 1) onWeekChange(selectedWeek - 1) },
+                        modifier = Modifier.size(48.dp),
                         enabled = selectedWeek > 1
                     ) {
                         Icon(
@@ -273,9 +280,9 @@ fun AgendaScreen(
                     )
 
                     IconButton(
-                        onClick = { if (selectedWeek < 25) selectedWeek++ },
-                        modifier = Modifier.size(24.dp),
-                        enabled = selectedWeek < 25
+                        onClick = { if (selectedWeek < totalWeeks) onWeekChange(selectedWeek + 1) },
+                        modifier = Modifier.size(48.dp),
+                        enabled = selectedWeek < totalWeeks
                     ) {
                         Icon(
                             Icons.Default.ChevronRight,
@@ -294,7 +301,7 @@ fun AgendaScreen(
                     shadowElevation = 2.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -347,7 +354,8 @@ fun AgendaScreen(
                         .weight(1f)
                         .then(bgModifier)
                         .clip(RoundedCornerShape(9.dp))
-                        .clickable { selectedDayOfWeek = day }
+                        .clickable { onDayChange(day) }
+                        .heightIn(min = 48.dp)
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -370,52 +378,75 @@ fun AgendaScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 3. Scrollable Content Area matching macOS TodayAgendaTimelineView 1:1
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 28.dp)
-        ) {
-            // Next Upcoming Class Hero Card
-            item {
-                if (nextUpcomingCourse != null && selectedWeek == currentWeek && selectedDayOfWeek == todayWeekday) {
-                    NextClassHeroCard(
-                        item = nextUpcomingCourse,
-                        onStartFocus = { onStartFocus(nextUpcomingCourse.title, nextUpcomingCourse.title) },
-                        onClick = { onCourseClick(nextUpcomingCourse) }
-                    )
-                } else {
-                    NoUpcomingHeroCard(
-                        dayName = dayNames[selectedDayOfWeek - 1],
-                        dateStr = if (selectedDayOfWeek - 1 in dayDates.indices) dayDates[selectedDayOfWeek - 1] else "",
-                        onAddNew = { showCreateDialog = true }
-                    )
+        // 3. Adaptive content: single column on compact, agenda + tasks panes on wide windows
+        val layout = LocalAdaptiveLayout.current
+        val heroSection: @Composable () -> Unit = {
+            if (nextUpcomingCourse != null && selectedWeek == currentWeek && selectedDayOfWeek == todayWeekday) {
+                NextClassHeroCard(
+                    item = nextUpcomingCourse,
+                    onStartFocus = { onStartFocus(nextUpcomingCourse.title, nextUpcomingCourse.title) },
+                    onClick = { onCourseClick(nextUpcomingCourse) }
+                )
+            } else {
+                NoUpcomingHeroCard(
+                    dayName = dayNames[selectedDayOfWeek - 1],
+                    dateStr = if (selectedDayOfWeek - 1 in dayDates.indices) dayDates[selectedDayOfWeek - 1] else "",
+                    onAddNew = { showCreateDialog = true }
+                )
+            }
+        }
+        val coursesSection: @Composable () -> Unit = {
+            DayCourseScheduleCard(
+                dayName = dayNames[selectedDayOfWeek - 1],
+                selectedDayCourses = selectedDayCourses,
+                onCourseClick = onCourseClick,
+                onNavigateToTimetable = onNavigateToTimetable
+            )
+        }
+        val tasksSection: @Composable () -> Unit = {
+            DayTasksCard(
+                tasks = tasks,
+                taskFilter = taskFilter,
+                onFilterChange = { taskFilter = it },
+                onToggle = onToggleTask,
+                onDelete = onDeleteTask,
+                onStartFocus = { task ->
+                    onStartFocus(task.title, task.courseName)
+                },
+                onNewTask = { showCreateDialog = true }
+            )
+        }
+
+        if (layout.supportsTwoPane) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
+                ) {
+                    item { heroSection() }
+                    item { coursesSection() }
+                }
+                LazyColumn(
+                    modifier = Modifier.width(380.dp).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
+                ) {
+                    item { tasksSection() }
                 }
             }
-
-            // Section 1: Course Schedule for Day Card (macOS dayCourseScheduleColumn)
-            item {
-                DayCourseScheduleCard(
-                    dayName = dayNames[selectedDayOfWeek - 1],
-                    selectedDayCourses = selectedDayCourses,
-                    onCourseClick = onCourseClick,
-                    onNavigateToTimetable = onNavigateToTimetable
-                )
-            }
-
-            // Section 2: Study Tasks Card for Day (macOS dayTasksColumn with segmented filter)
-            item {
-                DayTasksCard(
-                    tasks = tasks,
-                    taskFilter = taskFilter,
-                    onFilterChange = { taskFilter = it },
-                    onToggle = onToggleTask,
-                    onDelete = onDeleteTask,
-                    onStartFocus = { task ->
-                        onStartFocus(task.title, task.courseName)
-                    },
-                    onNewTask = { showCreateDialog = true }
-                )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(bottom = 28.dp)
+            ) {
+                item { heroSection() }
+                item { coursesSection() }
+                item { tasksSection() }
             }
         }
     }
@@ -424,8 +455,8 @@ fun AgendaScreen(
         WeekPickerDialog(
             currentWeek = currentWeek,
             selectedWeek = selectedWeek,
-            totalWeeks = 25,
-            onWeekSelected = { selectedWeek = it },
+            totalWeeks = totalWeeks,
+            onWeekSelected = { onWeekChange(it) },
             onDismiss = { showWeekPicker = false }
         )
     }

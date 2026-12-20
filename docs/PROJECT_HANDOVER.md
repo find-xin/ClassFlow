@@ -178,7 +178,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 4. `git log -1 --oneline`、`git status --short`：当前应停在 CachyOS build 130 提交线（含上游 Build 54–55 Core 移植）；若有未提交改动先阅读再动
 
 当前状态（2026-12-20）：
-- 上游基线 05498c5（macOS Build 55 / Android 28，已合并 Build 52–55 与 dist/showcase 更新）；CachyOS Qt 6 客户端在 apps/cachyos，build 129 已推送并更新 GitHub Release `v1.2.0`；本地进一步移植 Build 55 Core 修复为 build 130（GUI 65/65、Headless 44/44）并安装 1.2.0-130（plasmashell 已重启；本机提交未 push/发布）。
+- 上游基线 05498c5（macOS Build 55 / Android 28，已合并 Build 52–55 与 dist/showcase 更新）；本地 Android 平板自适应重构推进到 build 29 预览（未 push/发布，app 101 + adapter 2 项测试、Release APK 已校验，真机待验收）；CachyOS Qt 6 客户端在 apps/cachyos，build 129 已推送并更新 GitHub Release `v1.2.0`；本地进一步移植 Build 55 Core 修复为 build 130（GUI 65/65、Headless 44/44）并安装 1.2.0-130（plasmashell 已重启；本机提交未 push/发布）。
 - 当前已安装 classflow **1.2.0-130**；最新包 `dist/classflow-1.2.0-130-x86_64.pkg.tar.zst`，SHA-256 `33dc8dd04c0e700d4bedd5a14790952c5e6b41afdd77f11c834481d20cdf0131`。2026-12-20 `sudo -n /usr/local/bin/classflow-update` 完成 1.2.0-129→130 升级并重启 plasmashell；dist/ 保留 build 64、129（已发布）与 130（本地未发布）。
 - GUI CTest 65/65、headless CTest 44/44 通过；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；build 128–129 精修 Smart XL 排版、网格卡片行高与卡片圆角安全区（contentLayer）；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
@@ -1427,3 +1427,21 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 [UNVERIFIED]
 - Build 40 关窗后长时间后台提醒送达与唤醒重开、多设备真实云同步合并及实机续航尚待用户安装 Build 40 后桌面实机验收；未自动覆盖安装 `/Applications/ClassFlow.app`。
+
+### 2026-12-20 Android 平板自适应重构与 Build 55 Kotlin 语义回填（build 29 本地预览）
+
+- **范围与边界**：保留 Android 既有业务层与数据格式（CourseDataManager SharedPreferences JSON、FullSyncManager、ClassFlowBackupManager、Reminder*、Glance widgets、AndroidAutomation/ChatGPT 前台服务、KeyStore、CalendarContract 同步、hyperos-adapter），不迁移 Room，不修改线上同步/备份协议；仅重建 UI/导航/状态管理/自适应壳。
+- **新架构**：新增 `ui/theme/ClassFlowTheme.kt`（macOS 系统蓝浅 `#007AFF` / 深 `#0A84FF`、绿/琥珀、windowBg/card/separator 语义 token 映射 Material 3）；`ui/components/AdaptiveLayout.kt` 使用 `WindowWidthSizeClass` 与可用窗口尺寸/字体缩放/高度推导 `Compact/Medium/Expanded`；`ui/navigation/AdaptiveAppShell.kt` 在紧凑屏使用底部 NavigationBar，平板竖屏/横屏使用 NavigationRail（含设置入口）；`ui/state/ClassFlowViewModel.kt` 持有业务数据列表、设置与 `SavedStateHandle` 导航状态（tab/学期/周次/课表模式/日程周与日/学习子页/设置分类）；MainActivity 启用 edge-to-edge、Insets、深浅色状态栏图标、`enableOnBackInvokedCallback` 与 `BackHandler`，移除旧 MacStyleTabBar。
+- **页面自适应**：日程页在 Expanded 展开为时间线（Hero/课程）+ 待办双栏，日期/周切换状态改由 ViewModel 保存，周次上限使用开学信息而非硬编码 25，日期/周/新建按钮触控区至少 48dp；学习页在 Expanded 拆为专注时钟 + 待办/最近记录双栏，计时器/目标/子页使用 rememberSaveable/ViewModel，切 tab 不丢失；设置改为全屏自适应页（宽屏分类侧栏 + 内容双栏，紧凑屏分类列表进入二级页 + 返回），分类状态保存到 ViewModel，使用系统蓝与 `#ECECEC`/卡片 token；课程/日程详情底部 sheet 在大屏限制最大宽度 560dp，课程/日程/待办编辑器补充 IME 与导航栏 padding；课程表今日角标按浅/深色改用 macOS Build 47/90 的 `#1F1F1F`/`#E86C62`，中等及以上平板显示周步进按钮。
+- **Build 54–55 Kotlin 语义**：
+  - `ClassFlowBackupManager` 严格导入：4096 条目、128MB 单条、256MB 累计上限、STORE 大小一致性、读取长度校验、CRC-32、重复条目拒绝、确定性固定时间戳/固定条目顺序；manifest appVersion 修正为 1.2.0。
+  - 重复规则：`normalizeFrequency` 支持 `workday`/`每两周`/别名；`normalizeEndRepeatType` 归一化 `until_date`/`until`/`untildate` → `untilDate`、`不重复` → `never`；`CalendarEventProjection`、`ScheduleAddDialog`、`CourseDataManager` 接入；新增 `TaskRecurrence` 归一化任务频次/结束类型并在完成重复任务时生成严格晚于原点的后继。
+  - 模型解码：Semester.totalWeeks 1..60、CourseSchedule dayOfWeek 1..7/startSection≥1/endSection≥start、WeekPattern start/endWeek 1..60、日程 start/end 节次与 customDays/customWeeks 过滤排序。
+  - ICS：按学期时区生成 `VTIMEZONE`（含标准/夏令时偏移与缩写）并写入 `DTSTART;TZID=...`；新增 `generateSemesterICSCalendar` 遍历 1..max(1,totalWeeks) 有效周、`showNonCurrentWeekCourses=false` 跳过幽灵周；主界面导出改用整学期导出。
+  - 同步：`FullSyncManager.mergeCourseSchedules` 先按同 UUID 原位更新（保留本地非空教室/教师、缺失 customWeeks/自定义时间回退），再走重叠启发式，避免移动课时被吞并。
+  - 小组件：`NextClassWidgetPlan` 保留 `refreshAt` 下一开始/结束/午夜边界并新增 `fallbackAt`（不晚于 15 分钟），`NextClassWidgetRefresh` 按 `fallbackAt` 排程非唤醒闹钟；全天/跨午夜/DST 行为沿用现有测试。
+- **验证**：
+  - 工具链：本机无系统 java/adb；使用 JDK17 `/home/findxin/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2`；Gradle 8.10.2；AGP 自动补齐 Android SDK `/home/findxin/下载/android-sdk` 的 `platforms/android-35`、`build-tools/34.0.0`、`platform-tools`（adb 37.0.3），未提交 local.properties。
+  - `:app:testDebugUnitTest :hyperos-adapter:testDebugUnitTest`：app **101** 项 + adapter **2** 项全部通过（新增 `Build55ParityTest` 8 项与 `AdaptiveLayoutTest` 2 项）；`:app:assembleRelease` 成功；`apksigner verify` 通过，沿用项目 debug 签名；aapt badging 确认 `org.classflow` versionCode **29** / versionName **1.2.0** / minSdk 26 / targetSdk 35，包内含 `assets/android_mcp_tools.json`。
+  - 产物：`dist/ClassFlow-Android-1.2.0-build29-preview.apk`（14,188,719 字节，SHA-256 `812dbf121055d11a2c07ea913c119bd7d8cffcfb433f232991c90c1f892d749c`）及 `.sha256`；`dist/SHA256SUMS.txt` 已同步。未 push、未发布、未覆盖安装真机。
+- **限制 / [UNVERIFIED]**：当前 `adb devices` 无连接设备，联想 Y900 11 寸真实分辨率/DPI/Android/ZUI 版本、横竖屏、分屏/自由窗口、大字体、键盘弹出、真实点击手感与视觉截图均未实测；未新增 Compose UI/Robolectric 仪器测试；Room 仍为未使用脚手架；真实 BYOC/WebDAV、通知送达与 ChatGPT 云端调用保持既有未验收边界。

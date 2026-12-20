@@ -50,7 +50,7 @@ internal object NextClassWidgetRefresh {
             )
         }
         val plan = NextClassWidgetPlan.build(items, now)
-        arm(context, plan.refreshAt)
+        arm(context, plan.fallbackAt)
         return Snapshot(now, semester?.name.orEmpty(), SettingsManager.loadSettings(context).themeMode, plan)
     }
 

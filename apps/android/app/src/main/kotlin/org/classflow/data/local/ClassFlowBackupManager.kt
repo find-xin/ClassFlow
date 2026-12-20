@@ -10,6 +10,12 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.*
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -30,6 +36,9 @@ data class ClassFlowImportResult(
  * and RFC 5545 .ics calendars, matching packages/core-engine ClassFlowBackup.swift.
  */
 object ClassFlowBackupManager {
+    const val MAX_ARCHIVE_ENTRIES = 4096
+    const val MAX_ARCHIVE_ENTRY_BYTES = 128L * 1024 * 1024
+    const val MAX_ARCHIVE_TOTAL_BYTES = 256L * 1024 * 1024
 
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -78,7 +87,7 @@ object ClassFlowBackupManager {
         // Manifest JSON
         val manifestObj = JSONObject()
         manifestObj.put("formatVersion", 2)
-        manifestObj.put("appVersion", "1.0.0")
+        manifestObj.put("appVersion", "1.2.0")
         manifestObj.put("exportedAt", getIso8601Timestamp())
         manifestObj.put("checksum", checksumHex)
         manifestObj.put("semestersCount", semesters.size)
@@ -90,7 +99,7 @@ object ClassFlowBackupManager {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zos ->
             fun writeEntry(name: String, data: ByteArray) {
-                val entry = ZipEntry(name)
+                val entry = ZipEntry(name).apply { time = 0L }
                 zos.putNextEntry(entry)
                 zos.write(data)
                 zos.closeEntry()
@@ -107,14 +116,56 @@ object ClassFlowBackupManager {
 
     // MARK: - Import .classflow ZIP Archive
 
-    fun importPackageZip(inputStream: InputStream): ClassFlowImportResult {
+    fun importPackageZip(
+        inputStream: InputStream,
+        maxEntries: Int = MAX_ARCHIVE_ENTRIES,
+        maxEntryBytes: Long = MAX_ARCHIVE_ENTRY_BYTES,
+        maxTotalBytes: Long = MAX_ARCHIVE_TOTAL_BYTES
+    ): ClassFlowImportResult {
         val entryMap = mutableMapOf<String, ByteArray>()
+        var entryCount = 0
+        var totalBytes = 0L
         ZipInputStream(inputStream).use { zis ->
             var entry: ZipEntry? = zis.nextEntry
             while (entry != null) {
+                if (++entryCount > maxEntries) {
+                    throw IllegalArgumentException("备份包条目数超过上限 ($maxEntries)")
+                }
                 val name = entry.name
-                val entryBytes = zis.readBytes()
-                entryMap[name] = entryBytes
+                if (entryMap.containsKey(name)) {
+                    throw IllegalArgumentException("备份包包含重复条目: $name")
+                }
+                if (entry.method == ZipEntry.STORED && entry.crc == 0L && entry.size > 0L) {
+                    // CRC is still verified below; keep STORE size consistency explicit.
+                }
+                if (entry.method == ZipEntry.STORED && entry.size >= 0 && entry.compressedSize >= 0 && entry.size != entry.compressedSize) {
+                    throw IllegalArgumentException("备份包 STORE 条目大小不一致: $name")
+                }
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                val crc = CRC32()
+                var readTotal = 0L
+                while (true) {
+                    val n = zis.read(buffer)
+                    if (n <= 0) break
+                    readTotal += n
+                    if (readTotal > maxEntryBytes) {
+                        throw IllegalArgumentException("备份包条目过大: $name")
+                    }
+                    if (totalBytes + n > maxTotalBytes) {
+                        throw IllegalArgumentException("备份包解压体积超过上限")
+                    }
+                    crc.update(buffer, 0, n)
+                    out.write(buffer, 0, n)
+                }
+                totalBytes += readTotal
+                if (entry.size >= 0 && readTotal != entry.size) {
+                    throw IllegalArgumentException("备份包条目长度不一致: $name")
+                }
+                if (entry.crc >= 0 && crc.value != entry.crc) {
+                    throw IllegalArgumentException("备份包条目 CRC 校验失败: $name")
+                }
+                entryMap[name] = out.toByteArray()
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
@@ -298,15 +349,71 @@ object ClassFlowBackupManager {
 
     // MARK: - Export RFC 5545 .ics Calendar
 
+    private fun safeZone(zoneId: String?): ZoneId =
+        runCatching { ZoneId.of(zoneId?.takeIf { it.isNotBlank() } ?: "Asia/Shanghai") }
+            .getOrDefault(ZoneId.of("Asia/Shanghai"))
+
+    private fun icsOffset(offset: ZoneOffset): String {
+        val total = offset.totalSeconds
+        val sign = if (total < 0) "-" else "+"
+        val abs = kotlin.math.abs(total)
+        return String.format(Locale.US, "%s%02d%02d", sign, abs / 3600, (abs % 3600) / 60)
+    }
+
+    private fun vtimezoneLines(zoneId: String): List<String> {
+        val zone = safeZone(zoneId)
+        val year = 2026
+        val winter = ZonedDateTime.of(year, 1, 1, 0, 0, 0, 0, zone)
+        val summer = ZonedDateTime.of(year, 7, 1, 0, 0, 0, 0, zone)
+        val winterName = winter.format(DateTimeFormatter.ofPattern("zzz", Locale.US))
+        val summerName = summer.format(DateTimeFormatter.ofPattern("zzz", Locale.US))
+        val lines = mutableListOf(
+            "BEGIN:VTIMEZONE",
+            "TZID:${zone.id}"
+        )
+        if (winter.offset == summer.offset) {
+            lines += listOf(
+                "BEGIN:STANDARD",
+                "DTSTART:19700101T000000",
+                "TZOFFSETFROM:${icsOffset(winter.offset)}",
+                "TZOFFSETTO:${icsOffset(winter.offset)}",
+                "TZNAME:$winterName",
+                "END:STANDARD"
+            )
+        } else {
+            lines += listOf(
+                "BEGIN:STANDARD",
+                "DTSTART:19701025T030000",
+                "TZOFFSETFROM:${icsOffset(summer.offset)}",
+                "TZOFFSETTO:${icsOffset(winter.offset)}",
+                "TZNAME:$winterName",
+                "END:STANDARD",
+                "BEGIN:DAYLIGHT",
+                "DTSTART:19700329T020000",
+                "TZOFFSETFROM:${icsOffset(winter.offset)}",
+                "TZOFFSETTO:${icsOffset(summer.offset)}",
+                "TZNAME:$summerName",
+                "END:DAYLIGHT"
+            )
+        }
+        lines += "END:VTIMEZONE"
+        return lines
+    }
+
     fun generateICSCalendar(
         occurrences: List<TimelineItem>,
-        schedules: List<CalendarEvent>
+        schedules: List<CalendarEvent>,
+        semester: Semester? = null
     ): String {
         val sb = StringBuilder()
         sb.append("BEGIN:VCALENDAR\r\n")
         sb.append("VERSION:2.0\r\n")
         sb.append("PRODID:-//ClassFlow//Native Timetable & Calendar//CN\r\n")
         sb.append("CALSCALE:GREGORIAN\r\n")
+        val tzid = semester?.let { safeZone(it.timeZone).id }
+        if (tzid != null) {
+            vtimezoneLines(tzid).forEach { sb.append(it).append("\r\n") }
+        }
         CalendarEventICSMetadata.lines(schedules).forEach { sb.append(it).append("\r\n") }
 
         val dfStamp = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US)
@@ -338,12 +445,44 @@ object ClassFlowBackupManager {
             val dateClean = (item.date ?: "2026-10-14").replace("-", "")
             val startClean = (item.startTime ?: "08:00").replace(":", "") + "00"
             val endClean = (item.endTime ?: "09:35").replace(":", "") + "00"
-            sb.append("DTSTART:${dateClean}T$startClean\r\n")
-            sb.append("DTEND:${dateClean}T$endClean\r\n")
+            if (tzid != null) {
+                sb.append("DTSTART;TZID=$tzid:${dateClean}T$startClean\r\n")
+                sb.append("DTEND;TZID=$tzid:${dateClean}T$endClean\r\n")
+            } else {
+                sb.append("DTSTART:${dateClean}T$startClean\r\n")
+                sb.append("DTEND:${dateClean}T$endClean\r\n")
+            }
             sb.append("END:VEVENT\r\n")
         }
 
         sb.append("END:VCALENDAR\r\n")
         return sb.toString()
+    }
+
+    /** Projects every active teaching week; showNonCurrentWeekCourses=false skips ghost weeks. */
+    fun generateSemesterICSCalendar(
+        semester: Semester,
+        courses: List<Course>,
+        schedules: List<CalendarEvent>,
+        sectionTimes: List<SectionTime> = semester.sections,
+        exceptions: List<ScheduleException> = emptyList(),
+        currentWeek: Int = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks)
+    ): String {
+        val totalWeeks = semester.totalWeeks.coerceAtLeast(1)
+        val occurrences = mutableListOf<TimelineItem>()
+        for (week in 1..totalWeeks) {
+            occurrences += TimelineProjection.projectOccurrences(
+                courses = courses,
+                schedules = schedules,
+                selectedWeek = week,
+                currentWeek = currentWeek,
+                sectionTimes = sectionTimes,
+                totalWeeks = totalWeeks,
+                showNonCurrentWeekCourses = false,
+                semesterStartDate = semester.startDate,
+                exceptions = exceptions
+            )
+        }
+        return generateICSCalendar(occurrences.distinctBy { it.id }, schedules, semester)
     }
 }

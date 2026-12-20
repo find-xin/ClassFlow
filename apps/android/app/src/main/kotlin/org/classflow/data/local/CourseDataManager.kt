@@ -70,22 +70,28 @@ object CourseDataManager {
                         }
                         val customStart = sObj.optString("customStartTime").ifEmpty { null }
                         val customEnd = sObj.optString("customEndTime").ifEmpty { null }
+                        val safeStartWeek = startW.coerceIn(1, 60)
+                        val safeEndWeek = endW.coerceIn(safeStartWeek, 60)
+                        val safeCustomWeeks = customWeeks.filter { it in 1..60 }.distinct().sorted()
+                        val safeDay = sObj.optInt("dayOfWeek", 1).coerceIn(1, 7)
+                        val safeStartSection = sObj.optInt("startSection", 1).coerceAtLeast(1)
+                        val safeEndSection = sObj.optInt("endSection", safeStartSection + 1).coerceAtLeast(safeStartSection)
 
                         schedList.add(
                             CourseSchedule(
                                 id = sObj.optString("id").ifBlank { UUID.randomUUID().toString() },
                                 courseId = cObj.optString("id"),
-                                dayOfWeek = sObj.optInt("dayOfWeek", 1),
-                                startSection = sObj.optInt("startSection", 1),
-                                endSection = sObj.optInt("endSection", 2),
+                                dayOfWeek = safeDay,
+                                startSection = safeStartSection,
+                                endSection = safeEndSection,
                                 classroom = sObj.optString("classroom").ifEmpty { null },
                                 teacher = sObj.optString("teacher").ifEmpty { null },
                                 weekPattern = wp,
-                                customWeeks = if (customWeeks.isNotEmpty()) customWeeks else (1..16).toList(),
+                                customWeeks = if (safeCustomWeeks.isNotEmpty()) safeCustomWeeks else (1..16).toList(),
                                 customStartTime = customStart,
                                 customEndTime = customEnd,
-                                startWeek = startW,
-                                endWeek = endW
+                                startWeek = safeStartWeek,
+                                endWeek = safeEndWeek
                             )
                         )
                     }
@@ -216,6 +222,9 @@ object CourseDataManager {
                 if (weeksArr != null) {
                     for (w in 0 until weeksArr.length()) weeksList.add(weeksArr.getInt(w))
                 }
+                val rawStartSection = if (obj.has("startSection") && !obj.isNull("startSection")) obj.getInt("startSection").coerceAtLeast(1) else null
+                val rawEndSection = if (obj.has("endSection") && !obj.isNull("endSection")) obj.getInt("endSection").coerceAtLeast(1) else null
+                val safeEndSection = rawEndSection?.let { if (rawStartSection != null) maxOf(it, rawStartSection) else it }
 
                 list.add(
                     CalendarEvent(
@@ -241,12 +250,12 @@ object CourseDataManager {
                         reminderConfigured = if (obj.has("reminderConfigured")) obj.optBoolean("reminderConfigured") else if (obj.has("alertMinutesBefore")) true else null,
                         alertMinutes = if (obj.has("alertMinutesBefore") && !obj.isNull("alertMinutesBefore")) obj.getInt("alertMinutesBefore") else if (obj.has("alertMinutes") && !obj.isNull("alertMinutes")) obj.getInt("alertMinutes") else null,
                         intervalWeeks = obj.optInt("intervalWeeks", 1),
-                        startSection = if (obj.has("startSection") && !obj.isNull("startSection")) obj.getInt("startSection") else null,
-                        endSection = if (obj.has("endSection") && !obj.isNull("endSection")) obj.getInt("endSection") else null,
-                        customDaysOfWeek = daysList,
-                        customWeeks = weeksList,
+                        startSection = rawStartSection,
+                        endSection = safeEndSection,
+                        customDaysOfWeek = daysList.filter { it in 1..7 }.distinct().sorted(),
+                        customWeeks = weeksList.filter { it in 1..60 }.distinct().sorted(),
                         excludedDates = obj.optJSONArray("excludedDates")?.let { dates -> (0 until dates.length()).map { dates.getString(it) }.distinct().sorted() } ?: emptyList(),
-                        endRepeatType = obj.optString("endRepeatType", "never"),
+                        endRepeatType = TaskRecurrence.normalizeEndRepeatType(obj.optString("endRepeatType", "never")),
                         endRepeatUntil = obj.optString("endRepeatUntil").ifEmpty { null },
                         endRepeatCount = if (obj.has("endRepeatCount") && !obj.isNull("endRepeatCount")) obj.getInt("endRepeatCount") else null,
                         startDate = obj.optString("startDate").ifEmpty { null },
@@ -406,7 +415,7 @@ object CourseDataManager {
                         val secObj = secArr.getJSONObject(k)
                         secList.add(
                             SectionTime(
-                                section = secObj.optInt("section", k + 1),
+                                section = secObj.optInt("section", k + 1).coerceAtLeast(1),
                                 startTime = secObj.optString("startTime", "08:00"),
                                 endTime = secObj.optString("endTime", "08:45")
                             )
@@ -419,7 +428,7 @@ object CourseDataManager {
                         name = obj.optString("name", "新学期"),
                         startDate = obj.optString("startDate", "2026-09-01"),
                         endDate = obj.optString("endDate", "2027-01-20"),
-                        totalWeeks = obj.optInt("totalWeeks", 16),
+                        totalWeeks = obj.optInt("totalWeeks", 16).coerceIn(1, 60),
                         isCurrent = obj.optBoolean("isCurrent", false),
                         timeZone = obj.optString("timeZone", "Asia/Shanghai"),
                         sections = secList
@@ -571,8 +580,7 @@ object CourseDataManager {
                 if (weeksArr != null) {
                     for (j in 0 until weeksArr.length()) customWeeks.add(weeksArr.getInt(j))
                 }
-                tasks.add(
-                    StudyTask(
+                val parsedTask = StudyTask(
                         id = o.optString("id", UUID.randomUUID().toString()),
                         semesterId = o.optString("semesterId").ifEmpty { null },
                         title = o.optString("title", "自习任务"),
@@ -592,7 +600,7 @@ object CourseDataManager {
                         priority = o.optString("priority", "medium"),
                         notes = o.optString("notes").ifEmpty { null }
                     )
-                )
+                tasks.add(TaskRecurrence.normalizeTask(parsedTask.copy(targetMinutes = parsedTask.targetMinutes.coerceAtLeast(1))))
             }
             tasks
         } catch (_: Exception) {

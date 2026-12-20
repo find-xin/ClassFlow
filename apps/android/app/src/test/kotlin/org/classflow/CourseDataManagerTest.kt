@@ -272,7 +272,7 @@ class CourseDataManagerTest {
         val t = restored[0]
         assertEquals("task_recur_1", t.id)
         assertEquals("背英语单词", t.title)
-        assertEquals("每周", t.frequency)
+        assertEquals("weekly", t.frequency)
         assertEquals(listOf(1, 3, 5), t.customDaysOfWeek)
         assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), t.customWeeks)
         assertEquals("byDate", t.endRepeatType)

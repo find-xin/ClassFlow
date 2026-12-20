@@ -115,7 +115,7 @@ fun WakeUpHeaderView(
         SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
     }
 
-    val desktopToolbar = LocalAdaptiveLayout.current.desktopToolbar
+    val desktopToolbar = LocalAdaptiveLayout.current.usesNavigationRail
     Row(
         modifier = modifier
             .fillMaxWidth()

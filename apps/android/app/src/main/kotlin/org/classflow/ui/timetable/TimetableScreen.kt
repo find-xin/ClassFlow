@@ -73,6 +73,8 @@ fun TimetableScreen(
     isDark: Boolean = false,
     isWallpaperDark: Boolean = true,
     appSettings: AppSettings = AppSettings(),
+    displayMode: String = "week",
+    onDisplayModeChange: (String) -> Unit = {},
     onWeekChange: (Int) -> Unit,
     onSemesterChange: (String) -> Unit = {},
     onSelectSemester: (Semester) -> Unit = {},
@@ -91,7 +93,6 @@ fun TimetableScreen(
     onSelectTopCourse: (clusterKey: String, courseId: String) -> Unit = { _, _ -> },
     onOpenThreeDotsMenu: () -> Unit
 ) {
-    var displayMode by rememberSaveable { mutableStateOf("week") } // "week" or "day"
     var activeSlotForAction by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     // Calculate dates for the 7 days of the selected week
@@ -155,7 +156,7 @@ fun TimetableScreen(
             isDark = isDark,
             isWallpaperDark = isWallpaperDark,
             onWeekChange = onWeekChange,
-            onToggleDisplayMode = { displayMode = it },
+            onToggleDisplayMode = { onDisplayModeChange(it) },
             onSemesterChange = onSemesterChange,
             onSelectSemester = onSelectSemester,
             onCreateSemester = onCreateSemester,
@@ -310,7 +311,7 @@ fun WakeUpDayHeaderRow(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFFF5A5F)),
+                            .background(if (isWallpaperDark) Color(0xFFE86C62) else Color(0xFF1F1F1F)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

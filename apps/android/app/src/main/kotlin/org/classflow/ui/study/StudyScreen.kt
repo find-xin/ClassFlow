@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.classflow.data.model.FocusRecord
 import org.classflow.data.model.StudyTask
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.showDatePicker
 import org.classflow.ui.components.showDateTimePicker
 import java.text.SimpleDateFormat
@@ -70,6 +72,8 @@ fun StudyScreen(
     initialTaskTitle: String? = null,
     initialCourseName: String? = null,
     autoStart: Boolean = false,
+    selectedSubTab: Int = 0,
+    onSelectSubTab: (Int) -> Unit = {},
     onFocusConsumed: () -> Unit = {},
     tasks: List<StudyTask>? = null,
     onAddTask: ((StudyTask) -> Unit)? = null,
@@ -79,23 +83,21 @@ fun StudyScreen(
     dailyMinutesMap: MutableMap<String, Int>? = null,
     onClearFocusHistory: (() -> Unit)? = null
 ) {
-    var selectedSubTab by remember { mutableIntStateOf(0) } // 0: 专注时钟, 1: 统计与热力图
-
-    // Focus Engine State
-    var focusMode by remember { mutableStateOf(StudyFocusMode.POMODORO) }
-    var timerPhase by remember { mutableStateOf(TimerPhase.IDLE) }
-    var focusDurationMinutes by remember { mutableIntStateOf(25) }
-    var secondsRemaining by remember { mutableIntStateOf(25 * 60) }
-    var countUpSeconds by remember { mutableIntStateOf(0) }
-    var isRunning by remember { mutableStateOf(false) }
-    var completedPomodoroCount by remember { mutableIntStateOf(3) }
+    // Focus Engine State (saveable so rotation and process recreation keep the session state)
+    var focusMode by rememberSaveable { mutableStateOf(StudyFocusMode.POMODORO) }
+    var timerPhase by rememberSaveable { mutableStateOf(TimerPhase.IDLE) }
+    var focusDurationMinutes by rememberSaveable { mutableIntStateOf(25) }
+    var secondsRemaining by rememberSaveable { mutableIntStateOf(25 * 60) }
+    var countUpSeconds by rememberSaveable { mutableIntStateOf(0) }
+    var isRunning by rememberSaveable { mutableStateOf(false) }
+    var completedPomodoroCount by rememberSaveable { mutableIntStateOf(3) }
 
     // Active Task ID
-    var activeTaskId by remember { mutableStateOf<String?>(null) }
-    var taskFilter by remember { mutableStateOf(TaskFilter.IN_PROGRESS) }
-    var showCreateTaskDialog by remember { mutableStateOf(false) }
-    var showGoalDropdown by remember { mutableStateOf(false) }
-    var showCustomDurationDialog by remember { mutableStateOf(false) }
+    var activeTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.IN_PROGRESS) }
+    var showCreateTaskDialog by rememberSaveable { mutableStateOf(false) }
+    var showGoalDropdown by rememberSaveable { mutableStateOf(false) }
+    var showCustomDurationDialog by rememberSaveable { mutableStateOf(false) }
 
     // Tasks list (uses hoisted tasks if provided, otherwise fallback)
     val localTasks = remember {
@@ -305,7 +307,7 @@ fun StudyScreen(
                                 )
                             } else Modifier
                         )
-                        .clickable { selectedSubTab = 0 }
+                        .clickable { onSelectSubTab(0) }
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -333,7 +335,7 @@ fun StudyScreen(
                                 )
                             } else Modifier
                         )
-                        .clickable { selectedSubTab = 1 }
+                        .clickable { onSelectSubTab(1) }
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -347,7 +349,139 @@ fun StudyScreen(
             }
         }
 
-        // 2. Scrollable Content Area with buttery-smooth single-pass GPU rendering
+        // 2. Adaptive content: split focus/tasks on wide windows, single column elsewhere
+        val twoPaneStudy = LocalAdaptiveLayout.current.supportsTwoPane
+        val focusCard: @Composable () -> Unit = {
+            // Focus Arena Card (macOS 1:1 Parity)
+            FocusArenaCard(
+                focusMode = focusMode,
+                timerPhase = timerPhase,
+                isRunning = isRunning,
+                activeTask = activeTask,
+                focusDurationMinutes = focusDurationMinutes,
+                secondsRemaining = secondsRemaining,
+                countUpSeconds = countUpSeconds,
+                quote = quote,
+                onModeChange = { mode ->
+                    if (!isRunning) {
+                        focusMode = mode
+                        isRunning = false
+                        timerPhase = TimerPhase.IDLE
+                        if (mode == StudyFocusMode.POMODORO) {
+                            secondsRemaining = focusDurationMinutes * 60
+                        } else {
+                            countUpSeconds = 0
+                        }
+                    }
+                },
+                onOpenGoalSelector = { showGoalDropdown = true },
+                onDurationSelect = { mins ->
+                    if (!isRunning) {
+                        focusDurationMinutes = mins
+                        secondsRemaining = mins * 60
+                    }
+                },
+                onOpenCustomDuration = { showCustomDurationDialog = true },
+                onToggleRunning = {
+                    isRunning = !isRunning
+                    timerPhase = if (isRunning) TimerPhase.FOCUSING else TimerPhase.IDLE
+                },
+                onHarvest = {
+                    // Early settlement
+                    val earnedMinutes = if (focusMode == StudyFocusMode.POMODORO) {
+                        (focusDurationMinutes * 60 - secondsRemaining) / 60
+                    } else {
+                        countUpSeconds / 60
+                    }
+                    if (earnedMinutes > 0) {
+                        val now = Date()
+                        val todayKey = StudyDateUtils.formatDay(now)
+                        actualDailyMinutesMap[todayKey] = (actualDailyMinutesMap[todayKey] ?: 0) + earnedMinutes
+
+                        val timeStr = StudyDateUtils.formatTime(now)
+                        actualFocusRecords.add(
+                            0,
+                            FocusRecord(
+                                taskTitle = activeTask?.title ?: "自由专注",
+                                courseName = activeTask?.courseName,
+                                durationMinutes = earnedMinutes,
+                                completedAt = "今日 $timeStr"
+                            )
+                        )
+
+                        if (activeTask != null) {
+                            val idx = effectiveTasks.indexOf(activeTask)
+                            if (idx >= 0) {
+                                val newCompleted = activeTask.completedMinutes + earnedMinutes
+                                val updated = activeTask.copy(
+                                    completedMinutes = newCompleted,
+                                    isCompleted = newCompleted >= activeTask.targetMinutes
+                                )
+                                onToggleTask?.invoke(updated) ?: run { localTasks.indexOfFirst { it.id == updated.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated } }
+                            }
+                        }
+                    }
+                    isRunning = false
+                    timerPhase = TimerPhase.IDLE
+                    if (focusMode == StudyFocusMode.POMODORO) {
+                        secondsRemaining = focusDurationMinutes * 60
+                    } else {
+                        countUpSeconds = 0
+                    }
+                },
+                onReset = {
+                    isRunning = false
+                    timerPhase = TimerPhase.IDLE
+                    if (focusMode == StudyFocusMode.POMODORO) {
+                        secondsRemaining = focusDurationMinutes * 60
+                    } else {
+                        countUpSeconds = 0
+                    }
+                }
+            )
+        }
+        val taskCard: @Composable () -> Unit = {
+            // Study ToDo Task Management Card
+            FocusTaskListCard(
+                tasks = effectiveTasks,
+                taskFilter = taskFilter,
+                activeTaskId = activeTaskId,
+                onFilterChange = { taskFilter = it },
+                onNewTaskClick = { showCreateTaskDialog = true },
+                onToggleTask = { task ->
+                    val updated = task.copy(isCompleted = !task.isCompleted)
+                    onToggleTask?.invoke(updated) ?: run {
+                        localTasks.indexOfFirst { it.id == task.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
+                    }
+                },
+                onStartTask = { task ->
+                    activeTaskId = task.id
+                    focusMode = StudyFocusMode.POMODORO
+                    focusDurationMinutes = 25
+                    secondsRemaining = 25 * 60
+                    isRunning = true
+                    timerPhase = TimerPhase.FOCUSING
+                },
+                onDeleteTask = { task ->
+                    onDeleteTask?.invoke(task) ?: localTasks.removeAll { it.id == task.id }
+                    if (activeTaskId == task.id) activeTaskId = null
+                }
+            )
+        }
+        val recordsCard: @Composable () -> Unit = {
+            // Recent Focus Records Card
+            if (actualFocusRecords.isNotEmpty()) {
+                RecentFocusRecordsCard(
+                    records = actualFocusRecords,
+                    onClearRecords = {
+                        onClearFocusHistory?.invoke() ?: run {
+                            actualFocusRecords.clear()
+                            actualDailyMinutesMap.clear()
+                        }
+                    }
+                )
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -356,132 +490,24 @@ fun StudyScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (selectedSubTab == 0) {
-                // Focus Arena Card (macOS 1:1 Parity)
-                FocusArenaCard(
-                    focusMode = focusMode,
-                    timerPhase = timerPhase,
-                    isRunning = isRunning,
-                    activeTask = activeTask,
-                    focusDurationMinutes = focusDurationMinutes,
-                    secondsRemaining = secondsRemaining,
-                    countUpSeconds = countUpSeconds,
-                    quote = quote,
-                    onModeChange = { mode ->
-                        if (!isRunning) {
-                            focusMode = mode
-                            isRunning = false
-                            timerPhase = TimerPhase.IDLE
-                            if (mode == StudyFocusMode.POMODORO) {
-                                secondsRemaining = focusDurationMinutes * 60
-                            } else {
-                                countUpSeconds = 0
-                            }
+                if (twoPaneStudy) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            focusCard()
                         }
-                    },
-                    onOpenGoalSelector = { showGoalDropdown = true },
-                    onDurationSelect = { mins ->
-                        if (!isRunning) {
-                            focusDurationMinutes = mins
-                            secondsRemaining = mins * 60
-                        }
-                    },
-                    onOpenCustomDuration = { showCustomDurationDialog = true },
-                    onToggleRunning = {
-                        isRunning = !isRunning
-                        timerPhase = if (isRunning) TimerPhase.FOCUSING else TimerPhase.IDLE
-                    },
-                    onHarvest = {
-                        // Early settlement
-                        val earnedMinutes = if (focusMode == StudyFocusMode.POMODORO) {
-                            (focusDurationMinutes * 60 - secondsRemaining) / 60
-                        } else {
-                            countUpSeconds / 60
-                        }
-                        if (earnedMinutes > 0) {
-                            val now = Date()
-                            val todayKey = StudyDateUtils.formatDay(now)
-                            actualDailyMinutesMap[todayKey] = (actualDailyMinutesMap[todayKey] ?: 0) + earnedMinutes
-
-                            val timeStr = StudyDateUtils.formatTime(now)
-                            actualFocusRecords.add(
-                                0,
-                                FocusRecord(
-                                    taskTitle = activeTask?.title ?: "自由专注",
-                                    courseName = activeTask?.courseName,
-                                    durationMinutes = earnedMinutes,
-                                    completedAt = "今日 $timeStr"
-                                )
-                            )
-
-                            if (activeTask != null) {
-                                val idx = effectiveTasks.indexOf(activeTask)
-                                if (idx >= 0) {
-                                    val newCompleted = activeTask.completedMinutes + earnedMinutes
-                                    val updated = activeTask.copy(
-                                        completedMinutes = newCompleted,
-                                        isCompleted = newCompleted >= activeTask.targetMinutes
-                                    )
-                                    onToggleTask?.invoke(updated) ?: run { localTasks.indexOfFirst { it.id == updated.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated } }
-                                }
-                            }
-                        }
-                        isRunning = false
-                        timerPhase = TimerPhase.IDLE
-                        if (focusMode == StudyFocusMode.POMODORO) {
-                            secondsRemaining = focusDurationMinutes * 60
-                        } else {
-                            countUpSeconds = 0
-                        }
-                    },
-                    onReset = {
-                        isRunning = false
-                        timerPhase = TimerPhase.IDLE
-                        if (focusMode == StudyFocusMode.POMODORO) {
-                            secondsRemaining = focusDurationMinutes * 60
-                        } else {
-                            countUpSeconds = 0
+                        Column(modifier = Modifier.weight(0.95f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            taskCard()
+                            recordsCard()
                         }
                     }
-                )
-
-                // Study ToDo Task Management Card
-                FocusTaskListCard(
-                    tasks = effectiveTasks,
-                    taskFilter = taskFilter,
-                    activeTaskId = activeTaskId,
-                    onFilterChange = { taskFilter = it },
-                    onNewTaskClick = { showCreateTaskDialog = true },
-                    onToggleTask = { task ->
-                        val updated = task.copy(isCompleted = !task.isCompleted)
-                        onToggleTask?.invoke(updated) ?: run {
-                            localTasks.indexOfFirst { it.id == task.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
-                        }
-                    },
-                    onStartTask = { task ->
-                        activeTaskId = task.id
-                        focusMode = StudyFocusMode.POMODORO
-                        focusDurationMinutes = 25
-                        secondsRemaining = 25 * 60
-                        isRunning = true
-                        timerPhase = TimerPhase.FOCUSING
-                    },
-                    onDeleteTask = { task ->
-                        onDeleteTask?.invoke(task) ?: localTasks.removeAll { it.id == task.id }
-                        if (activeTaskId == task.id) activeTaskId = null
-                    }
-                )
-
-                // Recent Focus Records Card
-                if (actualFocusRecords.isNotEmpty()) {
-                    RecentFocusRecordsCard(
-                        records = actualFocusRecords,
-                        onClearRecords = {
-                            onClearFocusHistory?.invoke() ?: run {
-                                actualFocusRecords.clear()
-                                actualDailyMinutesMap.clear()
-                            }
-                        }
-                    )
+                } else {
+                    focusCard()
+                    taskCard()
+                    recordsCard()
                 }
             } else {
                 // Statistics & Heatmap Tab

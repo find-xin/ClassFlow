@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.classflow.data.local.TaskRecurrence
 import org.classflow.data.model.CalendarEvent
 import org.classflow.data.model.Course
 import org.classflow.data.model.SectionTime
@@ -131,7 +132,7 @@ fun ScheduleAddDialog(
             else (1..maxOf(1, maxWeeks)).toSet()
         )
     }
-    var endRepeatType by remember { mutableStateOf(initialEvent?.endRepeatType ?: "never") }
+    var endRepeatType by remember { mutableStateOf(TaskRecurrence.normalizeEndRepeatType(initialEvent?.endRepeatType ?: "never")) }
     var endRepeatUntil by remember { mutableStateOf(initialEvent?.endRepeatUntil ?: initialDate) }
     var endRepeatCount by remember { mutableIntStateOf(initialEvent?.endRepeatCount ?: 10) }
     var excludedDates by remember { mutableStateOf(initialEvent?.excludedDates ?: emptyList()) }
@@ -256,6 +257,8 @@ fun ScheduleAddDialog(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 680.dp)
+                .imePadding()
+                .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // 1. Navigation Header Bar matching macOS: [ 取消 | (日程/待办) | 添加 ]
@@ -431,7 +434,7 @@ fun ScheduleAddDialog(
                                         customDaysOfWeek = if (taskFrequency == "自定义每周某几天") customDaysOfWeek.toList() else emptyList(),
                                         customWeeks = if (taskFrequency == "按周次重复") customWeeks.toList() else emptyList(),
                                         endRepeatType = if (taskFrequency != "不重复") endRepeatType else "never",
-                                        endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "until_date") endRepeatUntil else null,
+                                        endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "untilDate") endRepeatUntil else null,
                                         endRepeatCount = if (taskFrequency != "不重复" && endRepeatType == "count") endRepeatCount else null,
                                         priority = taskPriority,
                                         notes = taskNotes.trim().ifEmpty { null }
@@ -446,7 +449,7 @@ fun ScheduleAddDialog(
                                         customDaysOfWeek = if (taskFrequency == "自定义每周某几天") customDaysOfWeek.toList() else emptyList(),
                                         customWeeks = if (taskFrequency == "按周次重复") customWeeks.toList() else emptyList(),
                                         endRepeatType = if (taskFrequency != "不重复") endRepeatType else "never",
-                                        endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "until_date") endRepeatUntil else null,
+                                        endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "untilDate") endRepeatUntil else null,
                                         endRepeatCount = if (taskFrequency != "不重复" && endRepeatType == "count") endRepeatCount else null,
                                         priority = taskPriority,
                                         notes = taskNotes.trim().ifEmpty { null }
@@ -474,7 +477,7 @@ fun ScheduleAddDialog(
                                             customDaysOfWeek = if (taskFrequency == "自定义每周某几天") customDaysOfWeek.toList() else emptyList(),
                                             customWeeks = if (taskFrequency == "按周次重复") customWeeks.toList() else emptyList(),
                                             endRepeatType = if (taskFrequency != "不重复") endRepeatType else "never",
-                                            endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "until_date") endRepeatUntil else null,
+                                            endRepeatUntil = if (taskFrequency != "不重复" && endRepeatType == "untilDate") endRepeatUntil else null,
                                             endRepeatCount = if (taskFrequency != "不重复" && endRepeatType == "count") endRepeatCount else null,
                                             targetMinutes = targetMinutes,
                                             description = taskNotes.trim().ifEmpty { null }
@@ -998,7 +1001,7 @@ fun ScheduleAddDialog(
                                                     modifier = Modifier.clickable { showEndRepeatMenu = true }
                                                 ) {
                                                     val label = when (endRepeatType) {
-                                                        "until_date" -> "按日期终止 (指定最后一天)"
+                                                        "untilDate" -> "按日期终止 (指定最后一天)"
                                                         "count" -> "按次数终止 (达到次数后)"
                                                         else -> "从不终止 (一直重复)"
                                                     }
@@ -1015,7 +1018,7 @@ fun ScheduleAddDialog(
                                                     DropdownMenuItem(
                                                         text = { Text("按日期终止 (指定最后一天)", fontSize = 12.5.sp) },
                                                         onClick = {
-                                                            endRepeatType = "until_date"
+                                                            endRepeatType = "untilDate"
                                                             showEndRepeatMenu = false
                                                         }
                                                     )
@@ -1030,7 +1033,7 @@ fun ScheduleAddDialog(
                                             }
                                         }
 
-                                        if (endRepeatType == "until_date") {
+                                        if (endRepeatType == "untilDate") {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1667,7 +1670,7 @@ fun ScheduleAddDialog(
                                                     modifier = Modifier.clickable { showEndRepeatMenu = true }
                                                 ) {
                                                     val label = when (endRepeatType) {
-                                                        "until_date" -> "按日期终止 (指定最后一天)"
+                                                        "untilDate" -> "按日期终止 (指定最后一天)"
                                                         "count" -> "按次数终止 (达到次数后)"
                                                         else -> "从不终止 (一直重复)"
                                                     }
@@ -1684,7 +1687,7 @@ fun ScheduleAddDialog(
                                                     DropdownMenuItem(
                                                         text = { Text("按日期终止 (指定最后一天)", fontSize = 12.5.sp) },
                                                         onClick = {
-                                                            endRepeatType = "until_date"
+                                                            endRepeatType = "untilDate"
                                                             showEndRepeatMenu = false
                                                         }
                                                     )
@@ -1699,7 +1702,7 @@ fun ScheduleAddDialog(
                                             }
                                         }
 
-                                        if (endRepeatType == "until_date") {
+                                        if (endRepeatType == "untilDate") {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
