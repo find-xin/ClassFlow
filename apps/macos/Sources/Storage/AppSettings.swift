@@ -71,9 +71,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var syncOnStartup: Bool
     public var autoSyncInterval: String // "off", "15m", "30m", "1h", "2h", "6h"
 
-    // Desktop Widget Display Settings
+    // Desktop Widget Display Settings (Large uses widgetWeek*; ExtraLarge uses widgetExtraLarge*)
     public var widgetWeekDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
     public var widgetWeekTimeRangeMode: String // "auto", "fullDay"
+    public var widgetExtraLargeDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
+    public var widgetExtraLargeTimeRangeMode: String // "auto", "fullDay"
 
     public init(
         showWeekends: Bool = true,
@@ -135,7 +137,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
         syncOnStartup: Bool = false,
         autoSyncInterval: String = "off",
         widgetWeekDisplayMode: String = "smart",
-        widgetWeekTimeRangeMode: String = "auto"
+        widgetWeekTimeRangeMode: String = "auto",
+        widgetExtraLargeDisplayMode: String? = nil,
+        widgetExtraLargeTimeRangeMode: String? = nil
     ) {
         self.showWeekends = showWeekends
         self.showNonCurrentWeekCourses = showNonCurrentWeekCourses
@@ -197,6 +201,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.autoSyncInterval = autoSyncInterval
         self.widgetWeekDisplayMode = widgetWeekDisplayMode
         self.widgetWeekTimeRangeMode = widgetWeekTimeRangeMode
+        self.widgetExtraLargeDisplayMode = widgetExtraLargeDisplayMode ?? widgetWeekDisplayMode
+        self.widgetExtraLargeTimeRangeMode = widgetExtraLargeTimeRangeMode ?? widgetWeekTimeRangeMode
     }
 
     enum CodingKeys: String, CodingKey {
@@ -219,6 +225,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case showMenuBarCountdown, enableFloatingFocusPill, preferredFocusMode, preferredFocusMinutes
         case syncOnStartup, autoSyncInterval
         case widgetWeekDisplayMode, widgetWeekTimeRangeMode
+        case widgetExtraLargeDisplayMode, widgetExtraLargeTimeRangeMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -300,6 +307,16 @@ public struct AppSettings: Codable, Sendable, Equatable {
         }
         let rawWidgetRange = try container.decodeIfPresent(String.self, forKey: .widgetWeekTimeRangeMode) ?? "auto"
         self.widgetWeekTimeRangeMode = (rawWidgetRange == "fullDay") ? "fullDay" : "auto"
+        // Older payloads only had one shared widget mode; inherit it for ExtraLarge.
+        let rawExtraDisplay = try container.decodeIfPresent(String.self, forKey: .widgetExtraLargeDisplayMode) ?? self.widgetWeekDisplayMode
+        switch rawExtraDisplay {
+        case "coursesOnly", "focusedGrid", "smart":
+            self.widgetExtraLargeDisplayMode = rawExtraDisplay
+        default:
+            self.widgetExtraLargeDisplayMode = "smart"
+        }
+        let rawExtraRange = try container.decodeIfPresent(String.self, forKey: .widgetExtraLargeTimeRangeMode) ?? self.widgetWeekTimeRangeMode
+        self.widgetExtraLargeTimeRangeMode = (rawExtraRange == "fullDay") ? "fullDay" : "auto"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -373,5 +390,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(autoSyncInterval, forKey: .autoSyncInterval)
         try container.encode(widgetWeekDisplayMode, forKey: .widgetWeekDisplayMode)
         try container.encode(widgetWeekTimeRangeMode, forKey: .widgetWeekTimeRangeMode)
+        try container.encode(widgetExtraLargeDisplayMode, forKey: .widgetExtraLargeDisplayMode)
+        try container.encode(widgetExtraLargeTimeRangeMode, forKey: .widgetExtraLargeTimeRangeMode)
     }
 }

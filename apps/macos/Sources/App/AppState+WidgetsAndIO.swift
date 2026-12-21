@@ -105,6 +105,8 @@ extension AppState {
             nextWeekSchedule: nextWeekScheds,
             weekDisplayMode: settings.widgetWeekDisplayMode,
             weekTimeRangeMode: settings.widgetWeekTimeRangeMode,
+            extraLargeDisplayMode: settings.widgetExtraLargeDisplayMode,
+            extraLargeTimeRangeMode: settings.widgetExtraLargeTimeRangeMode,
             headerColorHex: settings.headerColorHex,
             cardOpacity: settings.cardOpacity,
             cardCornerRadius: settings.cardCornerRadius,

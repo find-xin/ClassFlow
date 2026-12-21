@@ -1,3 +1,17 @@
+## 2026-12-21 修订（macOS build 57，周课表 L 与巨幕周表 XL 显示设置独立）
+
+- [macOS build 57 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **L / XL 显示设置拆分（build 57）**：
+  - `AppSettings` 新增 `widgetExtraLargeDisplayMode` / `widgetExtraLargeTimeRangeMode`；原 `widgetWeek*` 字段专用于周课表 (L)，XL 使用独立字段。旧版设置 JSON 未包含 XL 字段时自动继承原共享值（避免升级后外观突变），保存后写入独立字段。
+  - `WidgetTimelinePayload` 新增 `extraLargeDisplayMode` / `extraLargeTimeRangeMode` 与 `resolvedDisplayMode(forExtraLarge:)` / `resolvedTimeRangeMode(forExtraLarge:)`；`WeekOverviewWidgetView` 根据当前 WidgetFamily（L 或 XL）分别选择显示模式与时间轴范围，互相不再污染。旧 `widget_data.json` 同样继承旧共享值。
+  - 设置页「小组件」拆成「周课表 (L) 显示设置」与「巨幕周表 (XL) 显示设置」两张独立卡片，各自选择智能双视图 / 仅课程 / 聚焦周表与智能适配 / 全天 08:00-23:00；实时预览按所选尺寸显示对应配置；切换任一配置只更新对应尺寸。
+  - `AppState` 小组件内容指纹与 payload 构建同步纳入 XL 字段，配置变更会触发快照写盘与时间线刷新。
+- **验证与打包**：新增 `largeAndExtraLargeWidgetDisplayModesAreIndependent` 覆盖旧 payload/旧设置继承与 L/XL 独立序列化；`ClassFlowCore` **93 项**、macOS **188 项**测试通过；Build 57 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **188 项**测试通过；Build 57 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 实机小组件注册后的切换交互、CachyOS 端对应设置拆分（尚未同步）。
+
+---
+
 ## 2026-12-21 修订（macOS build 56，修复聚焦周表 WidgetKit 占位骨架卡死与归档 CPU/能耗）
 
 - [macOS build 56 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）

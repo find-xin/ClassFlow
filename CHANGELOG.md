@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.2.0] - 2026-12-14
 
+### Added
+- **Independent Large / ExtraLarge Widget Display Settings (macOS Build 57)**: Added `widgetExtraLargeDisplayMode` / `widgetExtraLargeTimeRangeMode` to `AppSettings` and `extraLargeDisplayMode` / `extraLargeTimeRangeMode` to `WidgetTimelinePayload`, with backward-compatible inheritance from the legacy shared `widgetWeek*` values. The Widget settings tab now renders separate L and XL cards (mode + time-range pickers), and `WeekOverviewWidgetView` resolves mode/time range per WidgetFamily so changing one size never alters the other.
+
 ### Fixed
 - **Focused-Grid Widget Placeholder Hang (macOS Build 56)**: WidgetKit reloads were archiving up to 48 timeline entries, each containing the full week grid; focusedGrid with 90+ course/event cards and per-card Links exceeded the widget CPU budget (100% CPU, placeholder skeleton). Timeline entries now use a short lookahead (≤4 entries covering the 15-minute refresh window plus midnight), and dense grids (>36 blocks) keep `Link` only on course cards while drawing routine events as static cards. Real-payload reloads now complete in ~1s per widget and render LIVE.
 - **Core Integrity & Sync Correctness (macOS Build 55)**: ZIP extraction verifies CRC-32 and strict deflate size/end-state, enforces per-entry (128MB) and cumulative (256MB) limits plus deterministic archive ordering; decoded `Semester`/`CourseSchedule`/`WeekPattern` values are clamped; ICS export skips ghost occurrences outside active weeks and derives VTIMEZONE from the semester timezone; `CalendarSyncPlanner` parses in the semester timezone; `workday`/`until_date` recurrence aliases and no-repeat tasks are normalized; `SyncEngine` matches schedules by UUID first so moved sessions are not dropped.

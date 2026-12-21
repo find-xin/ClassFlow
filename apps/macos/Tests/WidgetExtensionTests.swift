@@ -16,6 +16,8 @@ struct WidgetExtensionTests {
         var expected = ClassFlowTimelineProvider.makePreviewPayload()
         expected.weekDisplayMode = "focusedGrid"
         expected.weekTimeRangeMode = "fullDay"
+        expected.extraLargeDisplayMode = "coursesOnly"
+        expected.extraLargeTimeRangeMode = "auto"
         try store.save(expected)
 
         let loaded = store.load()
@@ -27,6 +29,54 @@ struct WidgetExtensionTests {
         #expect(loaded.weekSchedule == expected.weekSchedule)
         #expect(loaded.weekDisplayMode == "focusedGrid")
         #expect(loaded.weekTimeRangeMode == "fullDay")
+        #expect(loaded.extraLargeDisplayMode == "coursesOnly")
+        #expect(loaded.extraLargeTimeRangeMode == "auto")
+    }
+
+    @Test
+    func largeAndExtraLargeWidgetDisplayModesAreIndependent() throws {
+        // Legacy payloads without XL-specific keys inherit the old shared setting for both sizes.
+        let legacyJSON = #"{"semesterName":"2026秋","currentWeek":16,"todayDateString":"2026-12-21","weekDisplayMode":"focusedGrid","weekTimeRangeMode":"fullDay"}"#.data(using: .utf8)!
+        let legacy = try JSONDecoder().decode(WidgetTimelinePayload.self, from: legacyJSON)
+        #expect(legacy.resolvedDisplayMode(forExtraLarge: false) == "focusedGrid")
+        #expect(legacy.resolvedDisplayMode(forExtraLarge: true) == "focusedGrid")
+        #expect(legacy.resolvedTimeRangeMode(forExtraLarge: false) == "fullDay")
+        #expect(legacy.resolvedTimeRangeMode(forExtraLarge: true) == "fullDay")
+
+        // New payloads carry separate Large and ExtraLarge settings.
+        let custom = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-21",
+            weekDisplayMode: "smart",
+            weekTimeRangeMode: "auto",
+            extraLargeDisplayMode: "focusedGrid",
+            extraLargeTimeRangeMode: "fullDay"
+        )
+        #expect(custom.resolvedDisplayMode(forExtraLarge: false) == "smart")
+        #expect(custom.resolvedTimeRangeMode(forExtraLarge: false) == "auto")
+        #expect(custom.resolvedDisplayMode(forExtraLarge: true) == "focusedGrid")
+        #expect(custom.resolvedTimeRangeMode(forExtraLarge: true) == "fullDay")
+        let roundTripped = try JSONDecoder().decode(WidgetTimelinePayload.self, from: JSONEncoder().encode(custom))
+        #expect(roundTripped == custom)
+
+        // Legacy AppSettings inherit the old shared widget mode for XL; new settings keep both.
+        let legacySettingsJSON = #"{"widgetWeekDisplayMode":"focusedGrid","widgetWeekTimeRangeMode":"fullDay"}"#.data(using: .utf8)!
+        let legacySettings = try JSONDecoder().decode(AppSettings.self, from: legacySettingsJSON)
+        #expect(legacySettings.widgetWeekDisplayMode == "focusedGrid")
+        #expect(legacySettings.widgetExtraLargeDisplayMode == "focusedGrid")
+        #expect(legacySettings.widgetExtraLargeTimeRangeMode == "fullDay")
+
+        var independent = AppSettings()
+        independent.widgetWeekDisplayMode = "coursesOnly"
+        independent.widgetWeekTimeRangeMode = "auto"
+        independent.widgetExtraLargeDisplayMode = "focusedGrid"
+        independent.widgetExtraLargeTimeRangeMode = "fullDay"
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(independent))
+        #expect(decoded.widgetWeekDisplayMode == "coursesOnly")
+        #expect(decoded.widgetWeekTimeRangeMode == "auto")
+        #expect(decoded.widgetExtraLargeDisplayMode == "focusedGrid")
+        #expect(decoded.widgetExtraLargeTimeRangeMode == "fullDay")
     }
 
     @Test

@@ -48,8 +48,8 @@ public struct WeekOverviewWidgetView: View {
     }
 
     public var body: some View {
-        let mode = WidgetTimelinePayload.normalizedWeekDisplayMode(payload.weekDisplayMode)
         let isExtraLarge = (activeFamily == .systemExtraLarge)
+        let mode = WidgetTimelinePayload.normalizedWeekDisplayMode(payload.resolvedDisplayMode(forExtraLarge: isExtraLarge))
 
         Group {
             switch mode {
@@ -269,7 +269,7 @@ public struct WeekOverviewWidgetView: View {
 
             Group {
                 if courseCount > 0 {
-                    let courseRange = WidgetWeekLayoutEngine.computeTimeRange(days: courseDays, mode: payload.weekTimeRangeMode)
+                    let courseRange = WidgetWeekLayoutEngine.computeTimeRange(days: courseDays, mode: payload.resolvedTimeRangeMode(forExtraLarge: true))
                     WidgetWeekGridView(
                         payload: payload,
                         days: courseDays,
@@ -315,7 +315,7 @@ public struct WeekOverviewWidgetView: View {
         let days = WidgetWeekLayoutEngine.filteredDays(from: payload, coursesOnlyOverride: coursesOnly)
         let range = focusedWindow
             ? WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: currentMinutesFromMidnight)
-            : WidgetWeekLayoutEngine.computeTimeRange(days: days, mode: payload.weekTimeRangeMode)
+            : WidgetWeekLayoutEngine.computeTimeRange(days: days, mode: payload.resolvedTimeRangeMode(forExtraLarge: isExtraLarge))
         let totalCount = days.reduce(0) { $0 + $1.courses.count }
         let rawEventsCount = payload.weekSchedule.reduce(0) { $0 + $1.courses.filter { !$0.isCourse }.count }
         let badge = focusedWindow

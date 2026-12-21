@@ -166,7 +166,7 @@ public enum ShowcaseExporter {
         mode: String = "smart"
     ) -> some View {
         var modified = payload
-        modified.weekDisplayMode = mode
+        modified.extraLargeDisplayMode = WidgetTimelinePayload.normalizedWeekDisplayMode(mode)
         return WeekOverviewWidgetView(payload: modified, explicitFamily: .systemExtraLarge)
             .frame(width: 680, height: 332)
             .background(WidgetFrostedBackground())

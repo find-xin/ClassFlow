@@ -400,6 +400,8 @@ public final class AppState {
         hasher.combine(domainFP)
         hasher.combine(settings.widgetWeekDisplayMode)
         hasher.combine(settings.widgetWeekTimeRangeMode)
+        hasher.combine(settings.widgetExtraLargeDisplayMode)
+        hasher.combine(settings.widgetExtraLargeTimeRangeMode)
         hasher.combine(settings.headerColorHex)
         hasher.combine(settings.cardOpacity)
         hasher.combine(settings.cardCornerRadius)

@@ -353,3 +353,11 @@ boundaries. Local persistence remains JSON; this change does not imply a SQLite/
 
 - **Root Cause**: WidgetKit archives every timeline entry on reload. Build 54 expanded timelines to 48 entries while focusedGrid renders all events + courses (~90+ cards on routine-heavy schedules), each wrapped in a `Link`; archiving 48 heavy views drove `ClassFlowWidgets` to 100% CPU until WidgetKit timed out and displayed redacted placeholder skeletons.
 - **Fix**: `upcomingTransitionDates` accepts `lookaheadMinutes`; the provider requests at most 4 entries covering the next refresh window (+5min) plus the midnight anchor, relying on the 15-minute fallback reload to rebuild. `WidgetWeekGridView` keeps links on every card when the grid has ≤36 blocks; denser grids link only courses and render other cards statically. Verified against the real focusedGrid payload: XL/Large reloads archive 2 entries in ~1s each, chronod reports `reload: succeeded`, and NotificationCenter evaluates LIVE content.
+
+
+### macOS Build 57 Independent Large / ExtraLarge Widget Settings (2026-12-21)
+
+- `AppSettings` splits widget display configuration into Large (`widgetWeekDisplayMode` / `widgetWeekTimeRangeMode`) and ExtraLarge (`widgetExtraLargeDisplayMode` / `widgetExtraLargeTimeRangeMode`). Decoding older settings without XL keys inherits the legacy shared value; new saves persist both.
+- `WidgetTimelinePayload` carries `extraLargeDisplayMode` / `extraLargeTimeRangeMode` with `resolvedDisplayMode(forExtraLarge:)` / `resolvedTimeRangeMode(forExtraLarge:)`; legacy snapshots inherit the old shared mode. `WeekOverviewWidgetView` resolves the mode/time range from `activeFamily`, so L and XL render independently while the provider remains unchanged.
+- `WidgetSettingsTab` renders two independent settings cards (L and XL) bound to the new fields; `ShowcaseExporter` updates only XL when rendering XL mode comparisons; `AppState` content fingerprint includes both new fields.
+- Regression `largeAndExtraLargeWidgetDisplayModesAreIndependent` verifies legacy payload/settings inheritance and independent round-trip. macOS `188` + Core `93` tests pass. CachyOS `WidgetDialog` / `main.qml` still share one mode and remain a documented parity target.
