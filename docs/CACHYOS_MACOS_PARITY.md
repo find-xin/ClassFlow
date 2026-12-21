@@ -378,3 +378,10 @@
   - **已确认无同款问题**：当前时刻红线使用本地墙钟 `nowMinutes`（非午夜日期）；`--widget-data` 每次直接读取数据库，无 `/tmp` 世界可读快照；Smart XL 仅构建实际使用的课程网格分支。
 - **测试**：新增 `M1SettingsTest.WidgetDisplaySettingsSplitAcrossLargeAndExtraLarge`、`M3WaybarTest.WidgetPayloadCarriesIndependentLargeAndExtraLargeDisplaySettings`；`WidgetRolloverQmlTest` 覆盖 L/XL 独立解析、旧 payload 继承、全部结束清空活跃列表、过期快照清空周表与 XL 布局实际解析。GUI CTest **67/67**、Headless CTest **46/46**、`qmllint` 通过；隔离环境验证 CLI 直写数据库与 v2 IPC 双家族独立设置。
 - **交付**：`dist/classflow-1.2.0-131-x86_64.pkg.tar.zst`（SHA-256 `5c8e7e3586effc182a0609cc55bb01cd00ab4e25e575caaca74222cc207a04ee`）已本机安装为 `1.2.0-131`，重启 plasmashell 验证 Applet-103 几何保持 656×368、无 QML 错误；旧 schema 数据库自动继承 L 配置（当前 smart / auto）。未推送 GitHub / 未发布 Release（另有 Android 平板端并行改动）。
+
+### 13.19 CachyOS build 132：桌面小部件监听数据库即时刷新显示设置
+
+- **用户反馈**：L/XL 显示设置已拆分，但在主程序 WidgetDialog 中修改后桌面小部件没有任何变化。
+- **根因**：主程序 `AppState::updateSettings` 会防抖写回 `database.json`，而 plasmoid 只在 5 分钟 `dataRefreshTimer` 或右键命令后读取 `--widget-data`，没有监听设置落盘，导致最长 5 分钟内无反应。
+- **修复**：plasmoid `main.qml` 新增 `Qt.labs.folderlistmodel.FolderListModel` 监听 `StandardPaths.GenericDataLocation/classflow` 下的 `database.json`，通过 `FileModified:FileSize` 签名变化在 300ms 防抖后调用 `refresh(true)`；刷新期间再次变更以 `refreshPending` 排队并在完成后立即补刷新；保留 5 分钟轮询作为兜底，并为 `Qt.labs.platform` 的 `StandardPaths` 增加别名导入。任何设置/课程/同步写入数据库后都会触发刷新，运行中的旧主程序 131 的设置保存也会立即生效。
+- **验证**：确认 plasmashell 进程对 `~/.local/share/classflow` 建立 inotify watch；离屏渲染 656×368 验证 `extraLargeDisplayMode = coursesOnly/smart` 分别解析为 `focusedGrid`/`smart` 布局；GUI CTest **67/67**、Headless **46/46**、`qmllint` 通过；打包 `dist/classflow-1.2.0-132-x86_64.pkg.tar.zst`（SHA-256 `acb4266474befbad835eaff94d94c3103e48d0e35ee6550e583b49a05016a447`）并安装为 `1.2.0-132`，重启 plasmashell 后 Applet-103 几何保持 656×368；未推送/未发布。

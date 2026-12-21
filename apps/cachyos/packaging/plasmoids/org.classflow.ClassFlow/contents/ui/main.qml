@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
+import Qt.labs.folderlistmodel
+import Qt.labs.platform as Platform
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents
@@ -55,8 +57,18 @@ PlasmoidItem {
     property var widgetData: ({})
     property var liveSnapshot: ({})
     property bool loading: true
+    property bool refreshPending: false
     property string loadError: ""
     property string widgetLayoutMode: "large"
+
+    // Watch the local ClassFlow database so settings/schedule saves refresh
+    // the desktop widget immediately instead of waiting for the 5-minute poll.
+    readonly property url databaseFolder: {
+        var base = String(Platform.StandardPaths.writableLocation(Platform.StandardPaths.GenericDataLocation))
+        if (base.length > 0 && base.charAt(base.length - 1) === "/")
+            base = base.substring(0, base.length - 1)
+        return base + "/classflow"
+    }
 
     readonly property bool extraLargeLayout: widgetLayoutMode === "xl"
 
@@ -101,6 +113,10 @@ PlasmoidItem {
     }
 
     function refresh(force) {
+        if (loading && executable.connectedSources.length > 0) {
+            if (force) refreshPending = true
+            return
+        }
         if (!force && loading && Object.keys(widgetData).length > 0) return
         loading = true
         var source = "classflow --widget-data"
@@ -175,6 +191,10 @@ PlasmoidItem {
             }
             root.loading = false
             executable.disconnectSource(sourceName)
+            if (root.refreshPending) {
+                root.refreshPending = false
+                root.refresh(true)
+            }
         }
     }
 
@@ -196,6 +216,32 @@ PlasmoidItem {
             root.refresh(true)
             root.syncModeActions()
         }
+    }
+
+    FolderListModel {
+        id: databaseWatcher
+        folder: root.databaseFolder
+        nameFilters: ["database.json"]
+        showDirs: false
+        showFiles: true
+        showHidden: false
+    }
+
+    Repeater {
+        model: databaseWatcher
+        delegate: Item {
+            required property var modelData
+            readonly property string signature: String(modelData.fileModified || "")
+                                                + ":" + String(modelData.fileSize || "")
+            onSignatureChanged: databaseRefreshTimer.restart()
+        }
+    }
+
+    Timer {
+        id: databaseRefreshTimer
+        interval: 300
+        repeat: false
+        onTriggered: root.refresh(true)
     }
 
     onExpandedChanged: function(expanded) {
