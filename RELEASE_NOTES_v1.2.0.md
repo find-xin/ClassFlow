@@ -1,3 +1,62 @@
+## 2026-12-21 修订（Android build 91 + CachyOS build 133 + macOS build 61，三端统一发布）
+
+- **下载**：
+  - macOS build 61：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏展示包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)
+  - CachyOS / Arch Linux build 133：[安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-133-x86_64.pkg.tar.zst)（SHA-256 `a2487e395e7d5fd63859929903c715224096a93e10e64c062359a7214fd5cf7d`）
+  - Android build 91：[预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build91-preview.apk)（SHA-256 `cb169057d1154fd25d2822cc6a63d3fbfca9999338ca678ae6284735183eef99`，versionCode 91 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名）
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`；历史 preview / 安装包继续保留在 Release 中。
+- **Android build 30–91（本轮主体：平板 UI 与交互重建，按 macOS 48 屏逐项对齐）**：
+  - **自适应壳与导航**：使用 Material 3 WindowSizeClass 与可用窗口宽高/字体缩放分级；Compact 底部 NavigationBar、Medium/Expanded 竖屏 NavigationRail、Expanded 横屏全宽画布 + 悬浮底部毛玻璃胶囊（日程/课程/学习）+ 独立设置按钮；`ClassFlowViewModel` + `SavedStateHandle` 持久化 tab/学期/周次/视图/设置分类，`FocusTimerState` 让专注计时跨 tab、旋转与进程重建保持；保留 edge-to-edge、系统 Insets、ripple、Android 预测式返回 / `BackHandler`；弹层按宽度在锚定非模态 Popover 与模态 Dialog / BottomSheet 之间切换（Android 12+ 跨窗口模糊，不可用时安全降级）。
+  - **macOS 视觉与信息层级**：主题 token 对齐系统蓝 `#007AFF`/`#0A84FF`、中性表面/分隔/文字与错误红；课程/日程卡片、网格几何（10/44/4/4dp）、今日列、当前时间线及“已停/调课”状态；偏好设置固定 530×530 与七页分类；课程详情/编辑、日程与待办统一表单、作息方案、上课时间、学期管理、课表外观与皮肤、事项管理、导入预览、粘贴 JSON、颜色/周次/目标选择器、快捷六宫格等按 macOS 参考尺寸、文案、层级与锚定位置重做；修复课程/日程文字水平/垂直居中及标题行对齐；学习页“最近专注记录”、统计指标/趋势/热力图/学科环形与空态对齐；移除平板无意义的 macOS 桌面“悬浮计时”按钮。
+  - **桌面小组件**：四类 Glance 组件——2×2 下节 (S)、4×2 今日 (M)、4×4 周课表 (L)、6×4 巨幕周表 (XL)，支持智能双视图 / 仅课程 / 聚焦周表与智能适配 / 全天时间轴，L/XL 独立显示设置并兼容迁移旧配置；`WidgetPalette` 统一 macOS 中性配色，卡片半透明填充 + 顶部高光 + 描边，时间轴刻度分档、日期范围排版与课程/日程卡形态对齐；设置页实时预览恢复 macOS 精确规格；修复下节过滤与课程重叠的日程、主题/设置变更即时刷新、15 分钟回退刷新与午夜跨周，小组件深链等待目标卡片定位后按与主界面相同的位置打开详情。
+  - **通知**：补齐课程/日程/待办提醒、全天提醒、每日早间摘要、上课准点二次提醒、系统提示音/静音渠道、稍后 5/10 分钟与查看动作、分类队列统计、测试通知与预览；新增专注常驻进度通知（计时/暂停/继续/结算、完成兜底提醒）与应用内顶部专注条；状态栏静音倒计时纳入日程并按时间选择当前/下一项。
+  - **数据、同步与导入**：`.classflow` v2/v1 严格 ZIP 校验与导入预览（合并保留 / 覆盖生成墓碑）、ICS / WakeUp / AISchedule 导入；Kotlin 侧对齐 Build 54–61 Core 语义——ZIP CRC/单条 128MB·累计 256MB/4096 条目/STORE 大小/确定性顺序回归、重复规则 `workday` 别名与 `until_date`/`until`/`untildate` 归一化、`TaskRecurrence` 与后继日期严格大于原点、`Semester.totalWeeks` 1–60、`CourseSchedule` day 1–7 与节次钳制、`WeekPattern` 合法化、ICS `VTIMEZONE`/非活跃周跳过、同步同 UUID 课时原位更新与字段级合并、作息方案快照合并与墓碑；BYOC 云同步凭据迁移到 Android Keystore / EncryptedSharedPreferences 并删除旧明文；保留 Android 独立 4 工具 ChatGPT 隧道、系统日历同步、提醒与小组件刷新链路。
+  - **性能、功耗与代码结构**：1Hz 专注计时隔离到时钟叶子（`FocusClockLeaf` / `FocusTimerSummary`，切 tab 与二级页不重建任务/记录/统计）、周投影复用、冲突检测仅作用于课程实例并按日期分组（修复全部卡片显示“!”）、自定义壁纸按最大 2048px 采样解码、移除启动重复写盘、未启用通知时不创建每秒通知更新；拆分 `MainScreenHost`、`FocusTimerState`、`FocusNotificationController`、`NextScheduleItem`、`StudyStatistics`、`EntityManagerDialog`、`WidgetsAndAppearanceDialogs`、导入预览与设置分页，结构见 `docs/ANDROID_CODE_STRUCTURE.md`。
+  - **验证与产物**：`testDebugUnitTest` app **182** + hyperos-adapter **2**（184 项）全部通过；`:app:assembleRelease` 成功并直接安装至联想 Y900 11（TB711FU，Android 17 / SDK 37，ZUXOS 2.5.11.118），横屏主窗口、偏好设置七页、编辑弹层、学习/统计、通知布局、四类小组件设置预览与桌面现有四类小组件、导入预览浅/深色已真机截图核对；`dist/ClassFlow-Android-1.2.0-build91-preview.apk`（14,754,699 字节），历史真机截图归档 `docs/showcase/android-2026-12-20/`（README 记录 build 50–65 截图与验收边界）。
+  - `[UNVERIFIED]` 竖屏 NavigationRail 逐屏、分屏/自由窗口长时间使用、系统大字体、IME 键盘、手机端小组件重做、通知后台实际送达与贪睡、BYOC 实际连通（测试时校园网 captive portal 拦截）、ChatGPT 隧道云端调用、系统日历真实写入，以及当前桌面仍为 focusedGrid 的 XL Smart 实机截图。
+- **CachyOS build 130–133（对齐上游 macOS Build 54–61）**：
+  - build 130：移植 Build 54–55 Core 修复（ZIP CRC/累计上限/STORE、ICS 学期窗口与 DST `VTIMEZONE`、重复别名与模型越界钳制、同 UUID 课时原位更新）。
+  - build 131：拆分周课表 (L) 与巨幕周表 (XL) 显示模式/时间轴设置（`AppSettings`、v2 IPC、plasmoid、独立设置卡片与旧配置自动继承迁移）。
+  - build 132：plasmoid 使用 FolderListModel 监听 `database.json`（300ms 防抖 + 刷新排队）并保留 5 分钟轮询兜底，数据库/设置写入后桌面小组件立即刷新。
+  - build 133：移植 macOS Build 61 Core 修复——`PomodoroTask.updatedAt` 与字段级任务合并、单调保护专注统计/完成状态与课程绑定成对补全；`WeekPattern` 规范化与 `canMergeOverlappingSchedules` 双重约束、课程 UPDATE 字段合并、`pomodoroRecord` DELETE 墓碑；`ScheduleMutationCoordinator` 空 `futureWeeks`、`TaskRecurrence` 前缀日期、ICS 属性参数解析与单遍反转义；peer 修订读取失败保留游标重试、S3 分页保护。
+  - **验证与产物**：GUI CTest **78/78**、Headless CTest **57/57**、`qmllint` 与包内校验通过；本机已安装 `classflow 1.2.0-133`；`dist/classflow-1.2.0-133-x86_64.pkg.tar.zst`（5,212,818 字节）。
+- **macOS build 61**：上游最新构建原样保留，完整说明见下方既有 build 61 章节（ClassFlowCore 119/119、macOS 211/211、针对性复测 24/24）。
+
+---
+
+## 2026-12-21 修订（macOS build 61，P0/P1 全面收尾、潜藏 Bug 修复、性能与能耗优化、UI 精修及代码结构化重构）
+
+- **macOS build 61**：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)
+- **本轮整体收尾**：
+  - 完成全部 P0、P1 任务，覆盖潜藏 Bug 修复、性能与资源优化、UI 精修、代码结构化拆分及跨模块稳定性加固。
+  - 对核心逻辑、macOS 客户端与 Widget Extension 进行集中复查，清理已发现的问题并完善相关实现。
+  - P2 任务本轮未实施：备份包 v3 checksum 纳入 settings、CachyOS / Android 行为同步。
+- **稳定性与正确性**：
+  - 针对本轮发现的潜藏 Bug 进行修复，重点覆盖核心逻辑、客户端交互、状态更新与模块协作路径。
+  - 完成 P0/P1 范围内的针对性回归检查，避免修复引入新的行为回归。
+- **性能、功耗与内存优化**：
+  - 完成通知、小组件及相关数据处理路径的性能与资源使用优化。
+  - 减少不必要的重复计算、对象构建与状态更新，改善后台运行及界面刷新效率。
+  - 对高频执行路径和资源管理进行进一步整理，降低不必要的 CPU、内存及后台活动开销。
+- **UI 与代码结构**：
+  - 完成 macOS 界面细节与交互体验精修，统一相关视觉和行为表现。
+  - 推进代码结构化拆分，降低模块耦合，改善职责边界与后续维护性。
+  - 完成 Neon 终审及相关问题收尾。
+- **验证与打包**：
+  - ClassFlowCore 测试 **119/119** 通过。
+  - macOS 测试 **211/211** 通过。
+  - 针对性复测 **24/24** 通过。
+  - 合计 **330 项测试**通过；针对性复测为额外专项复核，不重复计入上述测试总数。
+  - macOS Build 61 打包成功，主程序与 Widget Extension 的 `CFBundleVersion` 均为 **61**。
+  - `codesign --verify --deep --strict` 验证通过。
+  - 成功生成 macOS arm64 DMG、ZIP 与 `.app` 安装产物。
+
+`[VERIFIED]` Core Engine **119/119**、macOS **211/211** 测试通过；专项复测 **24/24** 通过；Build 61 App / Widget 打包及 strict codesign 验证通过。
+
+`[UNVERIFIED]` 真实 EventKit 写入与清理场景、真实 tunnel-client 子进程运行与清理、长期息屏后台功耗曲线、小组件实机交互及长期运行表现仍需实际设备验证；CachyOS / Android 对应行为同步及 P2 项目尚未完成。
+
+---
+
 ## 2026-12-21 修订（macOS build 60，潜藏 Bug 修复、通知/小组件性能功耗优化、WCAG UI 精修与 Core 同步加固）
 
 - [macOS build 60 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
