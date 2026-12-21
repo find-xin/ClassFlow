@@ -5,9 +5,11 @@ import ClassFlowCore
 extension AppState {
     // MARK: - Desktop Widgets
 
-    public func updateWidgetData(force: Bool = false) {
-        guard let current = currentSemester else { return }
-        let now = Date()
+    /// Builds the widget timeline payload from the live in-memory schedule state. Both the
+    /// background snapshot writer and the in-app settings preview use this single source so
+    /// changing display preferences can never fall back to a stale/shared JSON snapshot.
+    public func makeWidgetTimelinePayload(now: Date = Date()) -> WidgetTimelinePayload? {
+        guard let current = currentSemester else { return nil }
         let todayStr = timelineEngine.weekCalculator.formatDate(now)
         let weekNum = calculatedCurrentWeek
         let semesterCourses = courses.filter { $0.semesterId == current.id }
@@ -94,7 +96,7 @@ extension AppState {
             nextWeekScheds = nil
         }
 
-        let payload = WidgetTimelinePayload(
+        return WidgetTimelinePayload(
             semesterName: current.name,
             currentWeek: weekNum,
             todayDateString: todayStr,
@@ -112,7 +114,10 @@ extension AppState {
             cardCornerRadius: settings.cardCornerRadius,
             showAtPrefixForRoom: settings.showAtPrefixForRoom
         )
+    }
 
+    public func updateWidgetData(force: Bool = false, now: Date = Date()) {
+        guard let payload = makeWidgetTimelinePayload(now: now) else { return }
         let normalized = canonicalWidgetContent(payload)
         if !force && normalized == lastWidgetContentPayload {
             return

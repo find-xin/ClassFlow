@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 57
+**Current Release Build**: v1.2.0 Build 59
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
@@ -56,7 +56,7 @@ apps/macos/
 │       ├── WidgetSharedComponents.swift
 │       ├── NextAndTodayWidgetViews.swift          # Small / Medium widgets (`classflow://occurrence/...` deep links)
 │       └── WeekOverviewWidgetView.swift
-└── Tests/                                         # Swift Testing suite (188 tests)
+└── Tests/                                         # Swift Testing suite (190 tests)
 ```
 
 ---
@@ -64,6 +64,7 @@ apps/macos/
 ## Build, Test & Packaging
 
 ```bash
+# Build 59 fixes widget-settings preview fallback to stale/sample snapshots by sourcing preview payloads from live AppState data.
 # Run unit tests (Swift Testing)
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine

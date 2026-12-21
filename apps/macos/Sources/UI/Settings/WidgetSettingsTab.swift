@@ -15,12 +15,20 @@ public struct WidgetSettingsTab: View {
         self.appState = appState
     }
 
-    private func buildResolvedPayload() -> WidgetTimelinePayload {
-        var payload = appState.widgetDataStore.load()
-        if payload.todayDateString.isEmpty {
-            payload = ClassFlowTimelineProvider.makePreviewPayload()
+    func buildResolvedPayload(now: Date = Date()) -> WidgetTimelinePayload {
+        var payload: WidgetTimelinePayload
+        if let livePayload = appState.makeWidgetTimelinePayload(now: now) {
+            // Always preview from the live in-memory schedule. Reading widget_data.json here
+            // raced with background writes and could surface a stale sample snapshot after
+            // toggling Large/ExtraLarge display settings.
+            payload = WidgetWeekLayoutEngine.recomputeLivePayload(livePayload, at: now)
         } else {
-            payload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: Date())
+            let stored = appState.widgetDataStore.load()
+            if stored.todayDateString.isEmpty {
+                payload = ClassFlowTimelineProvider.makePreviewPayload()
+            } else {
+                payload = WidgetWeekLayoutEngine.recomputeLivePayload(stored, at: now)
+            }
         }
         payload.weekDisplayMode = WidgetTimelinePayload.normalizedWeekDisplayMode(appState.settings.widgetWeekDisplayMode)
         payload.weekTimeRangeMode = appState.settings.widgetWeekTimeRangeMode
@@ -192,6 +200,7 @@ public struct WidgetSettingsTab: View {
 
     private func applyWidgetDisplayPreferences() {
         appState.save()
+        appState.updateWidgetData(force: true)
         cachedPayload = buildResolvedPayload()
         statusMessage = "已更新小组件显示配置并刷新时间线"
     }

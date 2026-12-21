@@ -1,3 +1,17 @@
+## 2026-12-21 修订（macOS build 59，修复切换 L/XL 显示设置时小组件预览回退旧/示例数据）
+
+- [macOS build 59 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **显示设置预览回退旧/示例数据修复（build 59，本轮核心）**：
+  - 根因：设置页 `WidgetSettingsTab.buildResolvedPayload()` 每次切换 L/XL 显示模式都会从磁盘读取 `widget_data.json`；配置保存触发 `updateWidgetData` 后台异步写盘，立即回读存在竞态，可能读到旧/示例课表快照，导致下节 (S)、今日 (M)、周课表 (L)、巨幕周表 (XL) 四个预览全部显示成与真实课表不符的数据。
+  - 修复：新增 `AppState.makeWidgetTimelinePayload(now:)` 统一从内存实时课表生成 payload，`updateWidgetData(force:)` 与设置页预览共用同一真源；`WidgetSettingsTab` 预览直接使用实时数据并叠加当前 L/XL 显示配置，配置变更后同步强制刷新快照写入与本地预览缓存，彻底消除对共享 JSON 写盘时序的依赖。
+  - 今日课程 (M) 恢复原有「左侧大号日期 + 单列优先列表」布局；撤回未发布的 Build 58 今日 M 双列紧凑实验设置，旧数据中的未知字段会被安全忽略，无需手动清理。
+  - 新增回归测试 `widgetSettingsPreviewPrefersLiveScheduleOverStaleStoredSnapshot`：在隔离测试库中创建真实学期/课程，并故意向 `widget_data.json` 写入示例预览快照，断言设置页预览仍展示真实学期、无示例课程且 L/XL 独立配置生效。
+- **验证与打包**：`ClassFlowCore` **93 项**、macOS **190 项**测试通过；Build 59 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **190 项**测试通过；Build 59 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 实机桌面小组件切换 L/XL 显示模式后的系统刷新时延（预览与写盘路径已通过回归测试）。
+
+---
+
 ## 2026-12-21 修订（macOS build 57，周课表 L 与巨幕周表 XL 显示设置独立）
 
 - [macOS build 57 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）

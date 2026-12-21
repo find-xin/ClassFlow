@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ClassFlowCore
 @testable import ClassFlow
 
 @Suite("WidgetExtensionTests")
@@ -77,6 +78,66 @@ struct WidgetExtensionTests {
         #expect(decoded.widgetWeekTimeRangeMode == "auto")
         #expect(decoded.widgetExtraLargeDisplayMode == "focusedGrid")
         #expect(decoded.widgetExtraLargeTimeRangeMode == "fullDay")
+    }
+
+    @Test("Widget settings preview uses live schedule instead of a stale stored snapshot")
+    @MainActor
+    func widgetSettingsPreviewPrefersLiveScheduleOverStaleStoredSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClassFlowWidgetPreviewTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let database = LocalDatabase(customURL: root.appendingPathComponent("database.json"))
+        let widgetStore = WidgetDataStore(customURL: root.appendingPathComponent("widget_data.json"))
+        let semester = Semester(
+            name: "真实学期",
+            startDate: "2026-09-01",
+            endDate: "2027-01-24",
+            totalWeeks: 25,
+            isCurrent: true
+        )
+        let courseId = UUID()
+        let course = Course(
+            id: courseId,
+            semesterId: semester.id,
+            name: "真实课程",
+            teacher: "王老师",
+            color: "#5B7FB5",
+            schedules: [
+                CourseSchedule(
+                    id: UUID(),
+                    courseId: courseId,
+                    dayOfWeek: 1,
+                    startSection: 1,
+                    endSection: 2,
+                    classroom: "A101",
+                    weekPattern: .all
+                )
+            ]
+        )
+        try database.save(LocalDatabase.DatabasePayload(semesters: [semester], courses: [course]))
+        let state = AppState(
+            database: database,
+            notificationService: MockNotificationService(),
+            widgetDataStore: widgetStore
+        )
+        state.settings.widgetWeekDisplayMode = "focusedGrid"
+        state.settings.widgetWeekTimeRangeMode = "fullDay"
+        state.settings.widgetExtraLargeDisplayMode = "coursesOnly"
+        state.settings.widgetExtraLargeTimeRangeMode = "auto"
+
+        // Simulate a stale sample/demo snapshot on disk while the app already holds real data.
+        try widgetStore.save(ClassFlowTimelineProvider.makePreviewPayload())
+
+        let preview = WidgetSettingsTab(appState: state).buildResolvedPayload()
+        #expect(preview.semesterName == "真实学期")
+        #expect(preview.semesterName != ClassFlowTimelineProvider.makePreviewPayload().semesterName)
+        #expect(!preview.weekSchedule.flatMap(\.courses).contains(where: { $0.title == "高等数学" }))
+        #expect(preview.weekDisplayMode == "focusedGrid")
+        #expect(preview.weekTimeRangeMode == "fullDay")
+        #expect(preview.extraLargeDisplayMode == "coursesOnly")
+        #expect(preview.extraLargeTimeRangeMode == "auto")
     }
 
     @Test

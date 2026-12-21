@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 57 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 59 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -58,7 +58,7 @@ apps/macos/
 │       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
 │       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图（含 `%`-编码 `classflow://occurrence/...` 深链）
 │       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图入口与今日侧栏
-└── Tests/                                        # Swift Testing 套件（188 项自动化测试）
+└── Tests/                                        # Swift Testing 套件（190 项自动化测试）
 ```
 
 > 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
@@ -75,7 +75,7 @@ CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine
 
-# macOS 客户端与扩展测试（188 项）
+# macOS 客户端与扩展测试（190 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path apps/macos
@@ -144,6 +144,7 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - `SyncEngine` 已按职责拆分为 `SyncEngine.swift`、`SyncEngine+Merge.swift` 与 `SyncEngine+Consolidation.swift`，共享静态 `URLSession`（S3/WebDAV），启用文件前缀序号跳过与 `lastPublishedStateFingerprint` 状态指纹防空闲乒乓上传，同时 `AppState+CloudSync` 捕获内存快照消除 `@MainActor` 同步前 `flushSync()` 阻塞。
    - `FastISODate` / `SharedFormatters` 提供锁保护静态格式器消除每行 `DateFormatter` 分配；`CalendarEventRecurrence` 对非计数重复日程启用 `fromDay` 跳过与 `maxResults` 提前终止；`TaskRecurrence.next` 改用纯整数日历算术。
 5. **跨天/跨周小组件与低电量门控**：
+   - 设置页小组件预览统一由 `AppState.makeWidgetTimelinePayload(now:)` 从内存实时课表构建，并叠加当前 L/XL 显示配置；`applyWidgetDisplayPreferences()` 在保存设置后强制刷新快照与本地预览，不再读取可能与异步写盘竞态的 `widget_data.json`，避免切换显示模式后预览回退为旧/示例课表。
    - `WidgetTimelinePayload` 携带预计算 `nextWeekNumber` / `nextWeekSchedule`，`WidgetWeekLayoutEngine.upcomingTransitionDates` 恒定包含次日 `00:00` 并经 `ClassFlowWidgetExtension` 钳位至零点 +5s；`recomputeLivePayload` 在周一零点即使 App 未唤醒也自动晋升下周课表；主 App 通过 `AppState.handlePotentialDayRollover(now:)` 同步刷新周次/星期与小组件。
    - WidgetKit 预渲染多条目时间线时统一把 `entry.date` 作为 `referenceDate` 传入视图，`WeekOverviewWidgetView` 不再于 body 内直接读取 `Date()`；跨午夜预渲染的日期、星期与当前分钟线均与条目时间一致。
    - Large / ExtraLarge 课卡不再使用 `height >= 44 ? 2 : 1` 的硬编码行数：`WidgetWeekLayoutEngine.gridCardTypography(...)` 依据卡片高度、列宽、课程/日程类型与 footer 预留动态计算 `titleLineLimit` 与 `minimumScaleFactor`，行数按实际可用高度严格向下取整以避免“预算 2 行、实际只画 1 行”的幽灵行；当 footer 挤占标题时，若去掉 footer 能增加标题行数则优先标题，footer 只在不牺牲标题排版时显示。40–96pt 卡片可展开多行标题；高度达到 52pt / 70pt 时标题字号分档 +1pt（宽布局 8.5→9.5→10.5pt，密集列 8.0→9.0→10.0pt），footer 同步 +0.5pt，行高按 `字号 × 1.2` 计算。
