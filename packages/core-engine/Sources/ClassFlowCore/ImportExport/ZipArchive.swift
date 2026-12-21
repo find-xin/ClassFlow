@@ -216,7 +216,7 @@ public struct ZipArchive: Sendable {
         defer { inflateEnd(&stream) }
 
         var output = Data()
-        output.reserveCapacity(uncompressedSize)
+        output.reserveCapacity(min(uncompressedSize, 1024 * 1024))
         let chunkSize = 64 * 1024
         var chunk = [UInt8](repeating: 0, count: chunkSize)
 

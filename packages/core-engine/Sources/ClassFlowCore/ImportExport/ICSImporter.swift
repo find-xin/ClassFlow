@@ -112,20 +112,25 @@ public struct ICSImporter: Sendable {
 
             if trimmed == "X-CLASSFLOW-SOURCE:CALENDAR_EVENT" {
                 nativeCalendarEvent = true
-            } else if trimmed.hasPrefix("UID:") {
-                currentUid = String(trimmed.dropFirst(4))
-            } else if trimmed.hasPrefix("SUMMARY:") {
-                currentSummary = unescapeICS(String(trimmed.dropFirst(8)))
-            } else if trimmed.hasPrefix("LOCATION:") {
-                currentLocation = unescapeICS(String(trimmed.dropFirst(9)))
-            } else if trimmed.hasPrefix("DESCRIPTION:") {
-                currentDescription = unescapeICS(String(trimmed.dropFirst(12)))
-            } else if trimmed.hasPrefix("DTSTART") {
-                currentDTStartLine = trimmed
-            } else if trimmed.hasPrefix("DTEND") {
-                currentDTEndLine = trimmed
-            } else if trimmed.hasPrefix("RRULE:") {
-                currentRRule = String(trimmed.dropFirst(6))
+            } else if let prop = splitICSProperty(trimmed) {
+                switch prop.name {
+                case "UID":
+                    currentUid = prop.value
+                case "SUMMARY":
+                    currentSummary = unescapeICS(prop.value)
+                case "LOCATION":
+                    currentLocation = unescapeICS(prop.value)
+                case "DESCRIPTION":
+                    currentDescription = unescapeICS(prop.value)
+                case "DTSTART":
+                    currentDTStartLine = trimmed
+                case "DTEND":
+                    currentDTEndLine = trimmed
+                case "RRULE":
+                    currentRRule = prop.value
+                default:
+                    break
+                }
             }
         }
 
@@ -156,6 +161,7 @@ public struct ICSImporter: Sendable {
             }.filter { $0 >= 1 && $0 <= semester.totalWeeks }
 
             let uniqueWeeks = Array(Set(activeWeeks)).sorted()
+            guard !uniqueWeeks.isEmpty else { continue }
             let pattern: WeekPattern
             if uniqueWeeks == Array(1...max(1, semester.totalWeeks)) {
                 pattern = .all
@@ -307,10 +313,34 @@ public struct ICSImporter: Sendable {
     }
 
     private func unescapeICS(_ string: String) -> String {
-        var str = string.replacingOccurrences(of: "\\n", with: "\n")
-        str = str.replacingOccurrences(of: "\\,", with: ",")
-        str = str.replacingOccurrences(of: "\\;", with: ";")
-        str = str.replacingOccurrences(of: "\\\\", with: "\\")
-        return str
+        var result = ""
+        result.reserveCapacity(string.count)
+        var escaped = false
+        for ch in string {
+            if escaped {
+                switch ch {
+                case "n", "N":
+                    result.append("\n")
+                case ",":
+                    result.append(",")
+                case ";":
+                    result.append(";")
+                case "\\":
+                    result.append("\\")
+                default:
+                    result.append("\\")
+                    result.append(ch)
+                }
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else {
+                result.append(ch)
+            }
+        }
+        if escaped {
+            result.append("\\")
+        }
+        return result
     }
 }

@@ -8,14 +8,24 @@ public enum TaskRecurrence {
         let normalizedEndType = CalendarEventProjector.normalizedEndRepeatType(task.endRepeatType)
         guard normalizedFrequency != "none",
               normalizedEndType != "count" || (task.endRepeatCount ?? 0) > 1 else { return nil }
-        let anchor = task.startDate ?? task.dueDate.map { String($0.prefix(10)) } ?? FastISODate.formatDate(task.createdAt, timeZone: timeZone)
-        guard let originDay = FastISODate.parseDayNumber(anchor),
+        let trimmedStart = task.startDate?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDue = task.dueDate?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let anchor: String
+        if let trimmedStart, !trimmedStart.isEmpty {
+            anchor = trimmedStart
+        } else if let trimmedDue, !trimmedDue.isEmpty {
+            anchor = trimmedDue
+        } else {
+            anchor = FastISODate.formatDate(task.createdAt, timeZone: timeZone)
+        }
+        guard let originDay = FastISODate.parsePrefixDayNumber(anchor),
               let semesterStartDay = FastISODate.parseDayNumber(semester.startDate) else { return nil }
+        let anchorDate = FastISODate.formatDayNumber(originDay)
         let horizonDay = originDay + 1827 // 5-year bound in integer days
         let firstMondayDay = semesterStartDay - (FastISODate.weekdayISO(dayNumber: semesterStartDay) - 1)
 
-        let event = CalendarEvent(semesterId: semester.id, title: task.title, startTime: anchor + "T09:00:00", endTime: anchor + "T10:00:00",
-            frequency: normalizedFrequency, customWeeks: task.customWeeks, customDaysOfWeek: task.customDaysOfWeek, startDate: anchor,
+        let event = CalendarEvent(semesterId: semester.id, title: task.title, startTime: anchorDate + "T09:00:00", endTime: anchorDate + "T10:00:00",
+            frequency: normalizedFrequency, customWeeks: task.customWeeks, customDaysOfWeek: task.customDaysOfWeek, startDate: anchorDate,
             endRepeatType: normalizedEndType == "count" ? "never" : normalizedEndType, endRepeatUntil: task.endRepeatUntil)
 
         guard let nextDay = CalendarEventProjector(timeZone: timeZone).occurrenceDayNumbers(
@@ -33,7 +43,7 @@ public enum TaskRecurrence {
         guard let id = UUID(uuidString: uuidString) else { return nil }
         let shift = nextDay - originDay
         var due: String?
-        if let old = task.dueDate, let dueDay = FastISODate.parsePrefixDayNumber(old) {
+        if let old = trimmedDue, !old.isEmpty, let dueDay = FastISODate.parsePrefixDayNumber(old) {
             due = FastISODate.formatDayNumber(dueDay + shift) + String(old.dropFirst(10))
         }
         return PomodoroTask(id: id, semesterId: task.semesterId, title: task.title, courseId: task.courseId, courseName: task.courseName,

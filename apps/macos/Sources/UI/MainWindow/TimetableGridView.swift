@@ -30,12 +30,12 @@ public struct TimetableGridView: View {
     public let onDismissSelection: (() -> Void)?
     public let popoverContent: ((TimelineItem) -> AnyView)?
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) var colorScheme
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var lastHandledScrollNonce: UUID? = nil
     @State private var scrollViewportHeight: CGFloat = 0
     let periodSpacing: CGFloat = 4
-    private let dayNames = ["一", "二", "三", "四", "五", "六", "日"]
+    let dayNames = ["一", "二", "三", "四", "五", "六", "日"]
 
     public init(
         semester: Semester,
@@ -102,36 +102,11 @@ public struct TimetableGridView: View {
         displayMode == .day ? 1 : visibleDays.count
     }
 
-    private var currentMonthComponents: (String, String) {
-        let sourceDate = (displayMode == .day && !selectedDayDateString.isEmpty)
-            ? selectedDayDateString
-            : (dateStrings.first ?? "")
-        guard let month = sourceDate.split(separator: "-").dropFirst().first, let mInt = Int(month) else {
-            return ("\(Calendar.current.component(.month, from: Date()))", "月")
-        }
-        return ("\(mInt)", "月")
-    }
-
-    private var selectedDayDateString: String {
-        let idx = selectedDayOfWeek - 1
-        if idx >= 0 && idx < dateStrings.count {
-            return dateStrings[idx]
-        }
-        return ""
-    }
-
     private var effectiveSections: [SectionTime] {
         Self.expandedSections(
             base: semester.sections.isEmpty ? AppState.standardSectionTimes() : semester.sections,
             occurrences: occurrences
         )
-    }
-
-    private func formatDayNumber(_ isoDate: String) -> String {
-        let parts = isoDate.split(separator: "-")
-        guard parts.count == 3 else { return isoDate }
-        if let dInt = Int(parts[2]) { return "\(dInt)" }
-        return String(parts[2])
     }
 
     public var body: some View {
@@ -327,119 +302,7 @@ public struct TimetableGridView: View {
         }
     }
 
-    // MARK: - Unified Timetable Header
-
-    private func timetableHeaderRow(axisWidth: CGFloat, columnWidth: CGFloat) -> some View {
-        let headerAppearance = Color.resolvedAppearance(hex: settings.headerColorHex)
-        let useDarkFallback = (colorScheme == .dark && !headerAppearance.isLight)
-        let headerColorHex = useDarkFallback ? "#E86C62" : settings.headerColorHex
-        let headerColor = Color(hex: headerColorHex, defaultColor: Color(hex: "#1F1F1F"))
-        let badgeTextColor = Color.preferredForeground(onHex: headerColorHex, defaultHex: "#1F1F1F")
-        let isDayMode = (displayMode == .day)
-
-        return HStack(alignment: .center, spacing: 4) {
-            VStack(spacing: 0) {
-                Text(currentMonthComponents.0)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.primary)
-                Text(currentMonthComponents.1)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
-            }
-            .frame(width: axisWidth)
-
-            ForEach(visibleDays, id: \.self) { dayOfWeek in
-                let index = dayOfWeek - 1
-                let dateStr = index < dateStrings.count ? dateStrings[index] : ""
-                let isToday = (dateStr == todayDateString)
-                let isSelected = isDayMode && (dayOfWeek == selectedDayOfWeek)
-
-                TimetableDayHeaderCellView(
-                    dayName: dayNames[index],
-                    dayNumber: formatDayNumber(dateStr),
-                    isToday: isToday,
-                    isHighlighted: isDayMode ? isSelected : isToday,
-                    isDayMode: isDayMode,
-                    columnWidth: columnWidth,
-                    headerColor: headerColor,
-                    badgeTextColor: badgeTextColor,
-                    onTap: { onSelectDayOfWeek?(dayOfWeek) }
-                )
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 4)
-    }
-
-    // MARK: - All-Day Banner Row
-
-    @ViewBuilder
-    private func allDayRow(axisWidth: CGFloat, columnWidth: CGFloat) -> some View {
-        let allDayList = occurrences.filter { $0.isAllDay }
-        if !allDayList.isEmpty {
-            let dayAllDayMap = Dictionary(grouping: allDayList, by: { $0.dayOfWeek })
-
-            HStack(alignment: .center, spacing: 4) {
-                Text("全天")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.secondary)
-                    .frame(width: axisWidth)
-
-                if displayMode == .day {
-                    let items = dayAllDayMap[selectedDayOfWeek] ?? []
-                    allDayItemsContainer(items: items, width: columnWidth)
-                } else {
-                    ForEach(visibleDays, id: \.self) { dow in
-                        let items = dayAllDayMap[dow] ?? []
-                        allDayItemsContainer(items: items, width: columnWidth)
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func allDayItemsContainer(items: [TimelineItem], width: CGFloat) -> some View {
-        VStack(spacing: 2) {
-            if items.isEmpty {
-                Color.clear.frame(height: 14)
-            } else {
-                ForEach(items) { it in
-                    let isSel = (selectedOccurrenceId == it.id)
-                    let pillAppearance = Color.resolvedAppearance(hex: it.color)
-                    let pillTextColor: Color = pillAppearance.foreground
-                    Button(action: { onSelectOccurrence(it) }) {
-                        Text(it.title)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(pillTextColor)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(pillAppearance.color)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                            .strokeBorder(Color.accentColor, lineWidth: isSel ? 1.8 : 0)
-                                    )
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: occurrencePopoverBinding(for: it), arrowEdge: .bottom) {
-                        if let builder = popoverContent {
-                            builder(it)
-                        }
-                    }
-                }
-            }
-        }
-        .frame(width: width)
-    }
-
-    private func occurrencePopoverBinding(for item: TimelineItem) -> Binding<Bool> {
+    func occurrencePopoverBinding(for item: TimelineItem) -> Binding<Bool> {
         Binding(
             get: { selectedOccurrenceId == item.id && popoverContent != nil },
             set: { isPresented in
@@ -529,63 +392,5 @@ public struct TimetableGridView: View {
             }
         }
         .frame(width: columnWidth, height: totalHeight)
-    }
-
-    @ViewBuilder
-    private func currentTimeIndicator(sections: [SectionTime], periodHeight: CGFloat, totalWidth: CGFloat) -> some View {
-        let sectionRanges = Self.sectionMinuteRanges(for: sections)
-        let firstStart = sectionRanges.first?.start ?? 480
-        let lastEnd = sectionRanges.last?.end ?? 1290
-
-        if isWindowVisible {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                currentTimeIndicatorLine(
-                    date: context.date,
-                    firstStart: firstStart,
-                    lastEnd: lastEnd,
-                    sectionRanges: sectionRanges,
-                    periodHeight: periodHeight,
-                    totalWidth: totalWidth
-                )
-            }
-        } else {
-            currentTimeIndicatorLine(
-                date: Date(),
-                firstStart: firstStart,
-                lastEnd: lastEnd,
-                sectionRanges: sectionRanges,
-                periodHeight: periodHeight,
-                totalWidth: totalWidth
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func currentTimeIndicatorLine(
-        date: Date,
-        firstStart: Int,
-        lastEnd: Int,
-        sectionRanges: [(start: Int, end: Int)],
-        periodHeight: CGFloat,
-        totalWidth: CGFloat
-    ) -> some View {
-        let cal = Calendar.current
-        let currentMinutes = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
-        if currentMinutes >= firstStart && currentMinutes <= lastEnd {
-            let yPos = Self.yOffset(forMinutes: currentMinutes, sectionRanges: sectionRanges, periodHeight: periodHeight, periodSpacing: periodSpacing)
-            HStack(spacing: 0) {
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 7, height: 7)
-                    .offset(x: -3.5)
-
-                Rectangle()
-                    .fill(Color.accentColor.opacity(0.85))
-                    .frame(height: 1.5)
-            }
-            .frame(width: totalWidth)
-            .offset(y: yPos - 3.5)
-            .allowsHitTesting(false)
-        }
     }
 }

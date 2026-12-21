@@ -4,8 +4,9 @@ import ClassFlowCore
 
 extension AppState {
     func executeAutomationTool(name: String, arguments: [String: Any]) async throws -> String {
-        await databaseWriter.flushAsync()
-        let before = try database.loadForAutomation()
+        await waitForInitialLoadIfNeeded()
+        let db = self.database
+        let before = try await databaseWriter.performSerialized { try db.loadForAutomation() }
         if name == "preview_calendar_cancellation_cleanup" || name == "apply_calendar_cancellation_cleanup" {
             let handlers = MCPToolHandlers(database: database, enablesAppIntegration: false)
             try MCPServer(handlers: handlers).validateEditingArguments(name: name, arguments: arguments)
@@ -67,7 +68,7 @@ extension AppState {
         after.syncSequence = syncEngine.latestSequence
         after.syncPeerSequences = syncEngine.peerSequenceSnapshot
         let prevFocusId = focusSession?.id
-        try database.save(after)
+        try await databaseWriter.writeAndWait(after, to: database)
         load(preloadedPayload: after)
         if name == "switch_semester_or_week", let week = arguments["week"] as? Int { selectedWeek = week }
         let focusTools: Set<String> = ["start_focus_timer", "pause_focus_timer", "resume_focus_timer", "stop_focus_timer", "reset_focus_timer"]
@@ -138,7 +139,7 @@ extension AppState {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.load()
+                await self?.reloadFromDisk()
             }
         }
 

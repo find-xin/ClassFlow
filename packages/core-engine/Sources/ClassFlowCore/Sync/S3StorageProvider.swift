@@ -220,45 +220,65 @@ public final class S3StorageProvider: StorageProvider, @unchecked Sendable {
         }
         let encodedPrefix = S3SignatureV4.uriEncode(fullPrefix)
         let endpointClean = config.endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(endpointClean)/\(config.bucket)?list-type=2&prefix=\(encodedPrefix)") else {
-            throw NSError(domain: "S3StorageProvider", code: 400, userInfo: [
-                NSLocalizedDescriptionKey: "无法构建 S3 查询 URL"
-            ])
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        if let host = url.host {
-            request.setValue(host, forHTTPHeaderField: "Host")
-        }
+        var allSummaries: [StorageObjectSummary] = []
+        var continuationToken: String? = nil
+        var seenTokens: Set<String> = []
 
-        let sig = signer.signRequest(
-            method: "GET",
-            url: url,
-            headers: ["host": url.host ?? ""],
-            payload: nil
-        )
-        request.setValue(sig.authorizationHeader, forHTTPHeaderField: "Authorization")
-        request.setValue(sig.dateHeader, forHTTPHeaderField: "x-amz-date")
-        request.setValue(sig.payloadHashHeader, forHTTPHeaderField: "x-amz-content-sha256")
-
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 500
-            let errorMsg: String
-            if status == 403 {
-                errorMsg = "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
-            } else if status == 404 {
-                errorMsg = "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
-            } else {
-                errorMsg = "连接云存储失败，HTTP 状态码: \(status)"
+        repeat {
+            var query = "list-type=2&prefix=\(encodedPrefix)"
+            if let token = continuationToken {
+                query += "&continuation-token=\(S3SignatureV4.uriEncode(token))"
             }
-            throw NSError(domain: "S3StorageProvider", code: status, userInfo: [
-                NSLocalizedDescriptionKey: errorMsg
-            ])
-        }
+            guard let url = URL(string: "\(endpointClean)/\(config.bucket)?\(query)") else {
+                throw NSError(domain: "S3StorageProvider", code: 400, userInfo: [
+                    NSLocalizedDescriptionKey: "无法构建 S3 查询 URL"
+                ])
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            if let host = url.host {
+                request.setValue(host, forHTTPHeaderField: "Host")
+            }
 
-        // Parse XML response
-        return S3ListBucketParser.parse(xmlData: data)
+            let sig = signer.signRequest(
+                method: "GET",
+                url: url,
+                headers: ["host": url.host ?? ""],
+                payload: nil
+            )
+            request.setValue(sig.authorizationHeader, forHTTPHeaderField: "Authorization")
+            request.setValue(sig.dateHeader, forHTTPHeaderField: "x-amz-date")
+            request.setValue(sig.payloadHashHeader, forHTTPHeaderField: "x-amz-content-sha256")
+
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 500
+                let errorMsg: String
+                if status == 403 {
+                    errorMsg = "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
+                } else if status == 404 {
+                    errorMsg = "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
+                } else {
+                    errorMsg = "连接云存储失败，HTTP 状态码: \(status)"
+                }
+                throw NSError(domain: "S3StorageProvider", code: status, userInfo: [
+                    NSLocalizedDescriptionKey: errorMsg
+                ])
+            }
+
+            let page = S3ListBucketParser.parsePage(xmlData: data)
+            allSummaries.append(contentsOf: page.summaries)
+            if page.isTruncated,
+               let nextToken = page.nextContinuationToken,
+               !nextToken.isEmpty,
+               seenTokens.insert(nextToken).inserted {
+                continuationToken = nextToken
+            } else {
+                continuationToken = nil
+            }
+        } while continuationToken != nil
+
+        return allSummaries
     }
 
     public func getObjectMetadata(path: String) async throws -> StorageObjectMetadata {
@@ -314,40 +334,75 @@ public final class S3StorageProvider: StorageProvider, @unchecked Sendable {
 
 // MARK: - S3 ListBucket XML Parser
 final class S3ListBucketParser: NSObject, XMLParserDelegate, @unchecked Sendable {
+    struct Page: Sendable, Equatable {
+        let summaries: [StorageObjectSummary]
+        let isTruncated: Bool
+        let nextContinuationToken: String?
+    }
+
     private var summaries: [StorageObjectSummary] = []
     private var currentElement: String = ""
+    private var currentText: String = ""
+    private var inContents: Bool = false
     private var currentKey: String = ""
     private var currentSize: Int64 = 0
+    private var isTruncated: Bool = false
+    private var nextContinuationToken: String? = nil
 
     static func parse(xmlData: Data) -> [StorageObjectSummary] {
+        parsePage(xmlData: xmlData).summaries
+    }
+
+    static func parsePage(xmlData: Data) -> Page {
         let parser = S3ListBucketParser()
         let xml = XMLParser(data: xmlData)
         xml.delegate = parser
         xml.parse()
-        return parser.summaries
+        return Page(
+            summaries: parser.summaries,
+            isTruncated: parser.isTruncated,
+            nextContinuationToken: parser.nextContinuationToken
+        )
     }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String : String] = [:]) {
         currentElement = elementName
+        currentText = ""
         if elementName == "Contents" {
+            inContents = true
             currentKey = ""
             currentSize = 0
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        let str = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        if currentElement == "Key" {
-            currentKey += str
-        } else if currentElement == "Size" {
-            currentSize = Int64(str) ?? currentSize
-        }
+        currentText += string
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName == "Contents" && !currentKey.isEmpty {
-            summaries.append(StorageObjectSummary(key: currentKey, size: currentSize))
+        let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch elementName {
+        case "Key" where inContents:
+            currentKey = trimmed
+        case "Size" where inContents:
+            currentSize = Int64(trimmed) ?? currentSize
+        case "IsTruncated":
+            isTruncated = (trimmed.lowercased() == "true")
+        case "NextContinuationToken":
+            if !trimmed.isEmpty {
+                nextContinuationToken = trimmed
+            }
+        case "Contents":
+            if !currentKey.isEmpty {
+                summaries.append(StorageObjectSummary(key: currentKey, size: currentSize))
+            }
+            inContents = false
+            currentKey = ""
+            currentSize = 0
+        default:
+            break
         }
+        currentText = ""
         currentElement = ""
     }
 }

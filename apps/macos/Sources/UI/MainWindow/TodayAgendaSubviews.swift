@@ -8,11 +8,13 @@ struct AgendaHeroCard: View, @preconcurrency Equatable {
     let showsSections: Bool
     @Binding var popoverAnchorSource: String
     let isPopoverPresented: Bool
+    var isTabActive: Bool = true
 
     static func == (lhs: AgendaHeroCard, rhs: AgendaHeroCard) -> Bool {
         lhs.item == rhs.item
             && lhs.showsSections == rhs.showsSections
             && lhs.isPopoverPresented == rhs.isPopoverPresented
+            && lhs.isTabActive == rhs.isTabActive
     }
 
     var body: some View {
@@ -98,7 +100,7 @@ struct AgendaHeroCard: View, @preconcurrency Equatable {
                 .buttonStyle(.plain)
                 .popover(
                     isPresented: Binding(
-                        get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "hero" },
+                        get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "hero" && isTabActive },
                         set: { if !$0 && appState.selectedOccurrence?.id == item.id { appState.selectedOccurrence = nil } }
                     ),
                     arrowEdge: .bottom
@@ -132,6 +134,7 @@ struct AgendaClassRowView: View {
     let item: TimelineItem
     let showsSections: Bool
     @Binding var popoverAnchorSource: String
+    var isTabActive: Bool = true
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
 
@@ -247,7 +250,7 @@ struct AgendaClassRowView: View {
         }
         .popover(
             isPresented: Binding(
-                get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "list" },
+                get: { appState.selectedOccurrence?.id == item.id && popoverAnchorSource == "list" && isTabActive },
                 set: { if !$0 && appState.selectedOccurrence?.id == item.id { appState.selectedOccurrence = nil } }
             ),
             arrowEdge: .trailing

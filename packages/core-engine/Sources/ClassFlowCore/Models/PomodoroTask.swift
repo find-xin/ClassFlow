@@ -55,6 +55,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
     public var endRepeatCount: Int?
     public var createdAt: Date
     public var completedAt: Date?
+    public var updatedAt: Date? = nil
 
     public var effectiveTargetMinutes: Int {
         if let targetMinutes, targetMinutes > 0 {
@@ -85,7 +86,8 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
         endRepeatUntil: String? = nil,
         endRepeatCount: Int? = nil,
         createdAt: Date = Date(),
-        completedAt: Date? = nil
+        completedAt: Date? = nil,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.semesterId = semesterId
@@ -113,6 +115,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
         self.endRepeatCount = endRepeatCount
         self.createdAt = createdAt
         self.completedAt = completedAt
+        self.updatedAt = updatedAt
     }
 
     enum CodingKeys: String, CodingKey {
@@ -139,6 +142,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
         case endRepeatCount
         case createdAt
         case completedAt
+        case updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -221,6 +225,14 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
         } else {
             self.completedAt = nil
         }
+
+        if let dt = try? container.decode(Date.self, forKey: .updatedAt) {
+            self.updatedAt = dt
+        } else if let strDt = try? container.decode(String.self, forKey: .updatedAt), let parsed = FastISODate.parseISO8601(strDt) {
+            self.updatedAt = parsed
+        } else {
+            self.updatedAt = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -248,6 +260,7 @@ public struct PomodoroTask: Identifiable, Codable, Sendable, Equatable {
         try container.encodeIfPresent(endRepeatCount, forKey: .endRepeatCount)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(completedAt, forKey: .completedAt)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
     }
 
     public static func defaultSampleTasks() -> [PomodoroTask] {

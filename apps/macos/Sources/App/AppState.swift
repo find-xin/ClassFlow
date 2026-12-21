@@ -159,7 +159,7 @@ public final class AppState {
 
     // Services & Internal State (shared across AppState+*.swift domain extensions)
     @ObservationIgnored nonisolated(unsafe) var automationReceiver: MCPDesktopCommandReceiver?
-    var calendarImportReceipts: [String: CalendarImportReceipt]?
+    @ObservationIgnored var calendarImportReceipts: [String: CalendarImportReceipt]?
     let database: LocalDatabase
     @ObservationIgnored public internal(set) var timelineEngine: TimelineEngine
     let mutationCoordinator: ScheduleMutationCoordinator
@@ -172,13 +172,27 @@ public final class AppState {
     public let notificationService: any NotificationServiceProtocol
     public let reminderCoordinator: ReminderCoordinator
     public let widgetDataStore: WidgetDataStore
-    public let syncEngine: SyncEngine
+    @ObservationIgnored public internal(set) var syncEngine: SyncEngine
     public internal(set) var dataVersion: Int = 0
+    public private(set) var isInitialLoadComplete: Bool = true
+    public internal(set) var currentCalendarDay: String = ""
 
-    var cloudSyncInProgress = false
-    var cancellationPreview: (token: String, deadline: ContinuousClock.Instant, plan: CalendarCancellationCleanup.Plan)?
-    var notificationUpdateTask: Task<Void, Never>?
-    @ObservationIgnored var focusNotificationTask: Task<Void, Never>?
+    @ObservationIgnored var cloudSyncInProgress = false
+    @ObservationIgnored var calendarSyncInProgress = false
+    @ObservationIgnored var cancellationPreview: (token: String, deadline: ContinuousClock.Instant, plan: CalendarCancellationCleanup.Plan)?
+    @ObservationIgnored nonisolated(unsafe) var notificationUpdateTask: Task<Void, Never>?
+    @ObservationIgnored var needsNotificationRebuild = false
+    @ObservationIgnored nonisolated(unsafe) var focusNotificationTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var initialLoadTask: Task<Void, Never>? = nil
+
+    struct PendingReminderInteraction: Sendable {
+        let targetTab: String
+        let sourceId: String?
+        let reminderId: String?
+        let eventDateString: String?
+    }
+    @ObservationIgnored var pendingDeepLinks: [URL] = []
+    @ObservationIgnored var pendingReminderInteractions: [PendingReminderInteraction] = []
 
     @ObservationIgnored nonisolated(unsafe) var autoSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var debouncedNotificationTask: Task<Void, Never>? = nil
@@ -233,6 +247,9 @@ public final class AppState {
         }
         autoSyncTask?.cancel()
         debouncedNotificationTask?.cancel()
+        notificationUpdateTask?.cancel()
+        focusNotificationTask?.cancel()
+        initialLoadTask?.cancel()
         wallpaperEvictionTask?.cancel()
         pendingOccurrenceSelectionTask?.cancel()
     }
@@ -242,7 +259,8 @@ public final class AppState {
         calendarService: EventKitCalendarService = EventKitCalendarService(),
         notificationService: any NotificationServiceProtocol = NotificationService(),
         widgetDataStore: WidgetDataStore = WidgetDataStore(),
-        reminderCoordinator: ReminderCoordinator = ReminderCoordinator()
+        reminderCoordinator: ReminderCoordinator = ReminderCoordinator(),
+        deferInitialLoad: Bool = false
     ) {
         self.database = database
         self.timelineEngine = TimelineEngine(timeZoneId: TimeZone.current.identifier)
@@ -256,21 +274,99 @@ public final class AppState {
         self.reminderCoordinator = reminderCoordinator
         self.widgetDataStore = widgetDataStore
 
-        let payload = database.load()
-        let devId = payload.syncDeviceId ?? ("dev_mac_" + UUID().uuidString.prefix(8).lowercased())
+        let fallbackDeviceId = "dev_mac_" + UUID().uuidString.prefix(8).lowercased()
+        self.syncEngine = SyncEngine(
+            deviceId: fallbackDeviceId,
+            deviceName: "Apple Silicon Mac",
+            initialSequence: 0,
+            initialPeerSequences: [:]
+        )
+
+        if deferInitialLoad {
+            self.isInitialLoadComplete = false
+            self.currentCalendarDay = timelineEngine.weekCalculator.formatDate(Date())
+            self.lastKnownCalendarDay = self.currentCalendarDay
+            configureReminderBridge()
+            let db = self.database
+            self.initialLoadTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                async let hostNameTask: String = Task.detached(priority: .utility) {
+                    Host.current().localizedName ?? "Apple Silicon Mac"
+                }.value
+                let payload = (try? await self.databaseWriter.performSerialized {
+                    db.load()
+                }) ?? db.makeBootstrapData()
+                let deviceName = await hostNameTask
+                guard !Task.isCancelled else { return }
+                self.completeInitialLoad(payload: payload, deviceName: deviceName)
+            }
+        } else {
+            let payload = database.load()
+            let devId = payload.syncDeviceId ?? fallbackDeviceId
+            let seq = payload.syncSequence ?? 0
+            self.syncEngine = SyncEngine(
+                deviceId: devId,
+                deviceName: Host.current().localizedName ?? "Apple Silicon Mac",
+                initialSequence: seq,
+                initialPeerSequences: payload.syncPeerSequences ?? [:]
+            )
+            self.isInitialLoadComplete = true
+            load(startup: true, preloadedPayload: payload)
+            configureReminderBridge()
+            setupDistributedObservers()
+            if database.fileURL == LocalDatabase().fileURL {
+                automationReceiver = MCPDesktopCommandReceiver(app: self)
+            }
+        }
+    }
+
+    public func waitForInitialLoadIfNeeded() async {
+        while !isInitialLoadComplete, let task = initialLoadTask {
+            await task.value
+        }
+    }
+
+    public func reloadFromDisk() async {
+        let db = self.database
+        let payload = (try? await databaseWriter.performSerialized {
+            db.load()
+        }) ?? db.makeBootstrapData()
+        load(preloadedPayload: payload)
+    }
+
+    private func completeInitialLoad(payload: LocalDatabase.DatabasePayload, deviceName: String) {
+        let devId = payload.syncDeviceId ?? syncEngine.deviceId
         let seq = payload.syncSequence ?? 0
         self.syncEngine = SyncEngine(
             deviceId: devId,
-            deviceName: Host.current().localizedName ?? "Apple Silicon Mac",
+            deviceName: deviceName,
             initialSequence: seq,
             initialPeerSequences: payload.syncPeerSequences ?? [:]
         )
-
+        self.isInitialLoadComplete = true
+        self.initialLoadTask = nil
         load(startup: true, preloadedPayload: payload)
-        configureReminderBridge()
         setupDistributedObservers()
         if database.fileURL == LocalDatabase().fileURL {
             automationReceiver = MCPDesktopCommandReceiver(app: self)
+        }
+        syncFloatingFocusPill()
+
+        let deepLinks = pendingDeepLinks
+        pendingDeepLinks.removeAll()
+        for url in deepLinks {
+            handleDeepLink(url)
+        }
+
+        let interactions = pendingReminderInteractions
+        pendingReminderInteractions.removeAll()
+        for interaction in interactions {
+            openFromReminder(
+                targetTab: interaction.targetTab,
+                sourceId: interaction.sourceId,
+                reminderId: interaction.reminderId,
+                eventDateString: interaction.eventDateString
+            )
         }
     }
 
@@ -312,7 +408,9 @@ public final class AppState {
         } else {
             self.lastKnownCurrentWeek = 1
         }
-        self.lastKnownCalendarDay = timelineEngine.weekCalculator.formatDate(Date())
+        let today = timelineEngine.weekCalculator.formatDate(Date())
+        self.lastKnownCalendarDay = today
+        self.currentCalendarDay = today
         let domainFP = computeScheduleDomainFingerprint()
         lastScheduleDomainFingerprint = domainFP
         lastWidgetScheduleFingerprint = domainFP
@@ -343,6 +441,7 @@ public final class AppState {
     }
 
     public func save() {
+        guard isInitialLoadComplete else { return }
         for idx in self.semesters.indices {
             if self.semesters[idx].sections.isEmpty {
                 self.semesters[idx].sections = timetableProfiles.first?.sections ?? Semester.standardDefaultSections
@@ -373,11 +472,17 @@ public final class AppState {
             focusSession: focusSession,
             calendarImportReceipts: calendarImportReceipts
         )
-        if Bundle.main.bundleIdentifier != nil && !database.isInMemoryWorkspace {
+        if database.isInMemoryWorkspace {
+            do {
+                try database.save(payload)
+            } catch {
+                print("[AppState] Error saving database: \(error)")
+            }
+        } else if Bundle.main.bundleIdentifier != nil {
             databaseWriter.enqueue(payload, to: database)
         } else {
             do {
-                try database.save(payload)
+                try databaseWriter.writeSync(payload, to: database)
             } catch {
                 print("[AppState] Error saving database: \(error)")
             }
@@ -458,62 +563,6 @@ public final class AppState {
             try? await Task.sleep(for: .milliseconds(200), tolerance: .milliseconds(50))
             guard !Task.isCancelled else { return }
             await self?.scheduleNotifications()
-        }
-    }
-}
-
-/// Coalesces rapid main-thread saves onto a serial utility queue so disk encoding and atomic fsync
-/// never stall UI interactions or animations, while `flushSync()` guarantees latest-state durability.
-internal final class CoalescingDatabaseWriter: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "org.classflow.database.writer", qos: .utility)
-    private let lock = NSLock()
-    private var pendingWork: (payload: LocalDatabase.DatabasePayload, database: LocalDatabase)?
-    private var isScheduled = false
-
-    func enqueue(_ payload: LocalDatabase.DatabasePayload, to database: LocalDatabase) {
-        let shouldSchedule: Bool = lock.withLock {
-            pendingWork = (payload, database)
-            if isScheduled { return false }
-            isScheduled = true
-            return true
-        }
-        guard shouldSchedule else { return }
-        queue.async { [weak self] in
-            self?.drainPending()
-        }
-    }
-
-    func flushSync() {
-        queue.sync {
-            drainPending()
-        }
-    }
-
-    func flushAsync() async {
-        await withCheckedContinuation { continuation in
-            queue.async { [weak self] in
-                self?.drainPending()
-                continuation.resume()
-            }
-        }
-    }
-
-    private func drainPending() {
-        while true {
-            let work: (payload: LocalDatabase.DatabasePayload, database: LocalDatabase)? = lock.withLock {
-                guard let next = pendingWork else {
-                    isScheduled = false
-                    return nil
-                }
-                pendingWork = nil
-                return next
-            }
-            guard let work else { break }
-            do {
-                try work.database.save(work.payload)
-            } catch {
-                print("[AppState] Error saving database: \(error)")
-            }
         }
     }
 }

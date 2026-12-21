@@ -47,6 +47,10 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
         pattern: "(?s)<(?:[a-zA-Z0-9_]+:)?response>(.*?)</(?:[a-zA-Z0-9_]+:)?response>",
         options: .caseInsensitive
     )
+    private static let collectionTagRegex = try! NSRegularExpression(
+        pattern: "<(?:[a-zA-Z0-9_]+:)?collection(?:\\s*/?>|\\s*></)",
+        options: .caseInsensitive
+    )
     private static let hrefTagRegex = makeTagRegex("href")
     private static let lengthTagRegex = makeTagRegex("getcontentlength")
     private static let modifiedTagRegex = makeTagRegex("getlastmodified")
@@ -388,7 +392,9 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
             let block = nsString.substring(with: match.range(at: 1))
 
             // Ignore collection / directory responses
-            if block.contains("collection/>") || block.contains("<iscollection>1") {
+            let blockRange = NSRange(location: 0, length: (block as NSString).length)
+            if Self.collectionTagRegex.firstMatch(in: block, options: [], range: blockRange) != nil
+                || block.range(of: "<iscollection>1", options: .caseInsensitive) != nil {
                 continue
             }
 

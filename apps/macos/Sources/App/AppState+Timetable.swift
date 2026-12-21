@@ -430,12 +430,6 @@ extension AppState {
         }
     }
 
-    public func selectToday() {
-        jumpToCurrentWeek()
-        let weekday = Calendar.current.component(.weekday, from: Date())
-        selectedDayOfWeek = weekday == 1 ? 7 : (weekday - 1)
-    }
-
     public func selectSemester(id: UUID) {
         guard let semester = semesters.first(where: { $0.id == id }) else { return }
         self.currentSemesterId = id

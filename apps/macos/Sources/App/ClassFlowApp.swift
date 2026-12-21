@@ -7,7 +7,7 @@ struct ClassFlowApp: App {
     @NSApplicationDelegateAdaptor(ClassFlowAppDelegate.self) private var appDelegate
 
     init() {
-        let state = AppState()
+        let state = AppState(deferInitialLoad: true)
         _appState = State(initialValue: state)
         ClassFlowAppDelegate.bind(appState: state)
     }
@@ -32,18 +32,21 @@ struct ClassFlowApp: App {
                     appState.startAddingCourse()
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("新建日程 / 待办...") {
                     appState.bringMainWindowToFront()
                     appState.startAddingCalendarEvent()
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("新建学期课表...") {
                     appState.bringMainWindowToFront()
                     appState.isShowingCreateSemester = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(!appState.isInitialLoadComplete)
             }
 
             CommandMenu("课表") {
@@ -52,12 +55,14 @@ struct ClassFlowApp: App {
                     appState.settings.selectedTab = "schedule"
                 }
                 .keyboardShortcut("1", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("学期课表") {
                     appState.bringMainWindowToFront()
                     appState.settings.selectedTab = "timetable"
                 }
                 .keyboardShortcut("2", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 if appState.settings.enableStudyModule {
                     Button("专注学习") {
@@ -65,6 +70,7 @@ struct ClassFlowApp: App {
                         appState.settings.selectedTab = "study"
                     }
                     .keyboardShortcut("3", modifiers: .command)
+                    .disabled(!appState.isInitialLoadComplete)
                 }
 
                 Divider()
@@ -74,12 +80,14 @@ struct ClassFlowApp: App {
                     appState.isShowingSectionProfiles = true
                 }
                 .keyboardShortcut("t", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("事项管理...") {
                     appState.bringMainWindowToFront()
                     appState.isShowingCourseList = true
                 }
                 .keyboardShortcut("l", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 Divider()
 
@@ -87,11 +95,13 @@ struct ClassFlowApp: App {
                     appState.bringMainWindowToFront()
                     appState.isShowingAppearance = true
                 }
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("桌面与通知中心小组件...") {
                     appState.bringMainWindowToFront()
                     appState.isShowingWidgets = true
                 }
+                .disabled(!appState.isInitialLoadComplete)
 
                 Divider()
 
@@ -99,16 +109,19 @@ struct ClassFlowApp: App {
                     appState.previousWeek()
                 }
                 .keyboardShortcut("[", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
                 Button("下一周") {
                     appState.nextWeek()
                 }
                 .keyboardShortcut("]", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
 
-                Button("回到本周") {
-                    appState.jumpToCurrentWeek()
+                Button("回到今天") {
+                    appState.selectToday()
                 }
                 .keyboardShortcut("0", modifiers: .command)
+                .disabled(!appState.isInitialLoadComplete)
             }
         }
 

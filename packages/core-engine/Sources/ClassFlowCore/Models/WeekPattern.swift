@@ -65,10 +65,48 @@ public struct WeekPattern: Codable, Sendable, Equatable, Hashable {
     }
 
     public static func custom(_ weeks: [Int]) -> WeekPattern {
-        let sorted = weeks.sorted()
+        let sorted = Array(Set(weeks.filter { $0 >= 1 })).sorted()
         let s = sorted.first ?? 1
         let e = sorted.last ?? 30
         return WeekPattern(type: .custom, startWeek: s, endWeek: e, customWeeks: sorted)
+    }
+
+    /// Expands this pattern into an explicit set of active 1-indexed week numbers up to `maxHorizon`.
+    public func expandedWeeks(maxHorizon: Int = 60) -> Set<Int> {
+        guard maxHorizon >= 1 else { return [] }
+        if type == .custom, let customWeeks {
+            return Set(customWeeks.filter { $0 >= 1 && $0 <= maxHorizon })
+        }
+        let upper = min(endWeek, maxHorizon)
+        guard startWeek <= upper else { return [] }
+        switch type {
+        case .all, .custom:
+            return Set(startWeek...upper)
+        case .odd:
+            return Set((startWeek...upper).filter { $0 % 2 == 1 })
+        case .even:
+            return Set((startWeek...upper).filter { $0 % 2 == 0 })
+        }
+    }
+
+    /// Returns the most compact canonical representation for an explicit set of teaching weeks.
+    public static func canonicalized(from weeks: Set<Int>) -> WeekPattern {
+        let sorted = weeks.filter { $0 >= 1 }.sorted()
+        guard let first = sorted.first, let last = sorted.last else {
+            return .custom([])
+        }
+        if sorted.count >= 2 {
+            if last - first == sorted.count - 1 {
+                return WeekPattern(type: .all, startWeek: first, endWeek: last)
+            }
+            if sorted.allSatisfy({ $0 % 2 == 1 }) && last - first == (sorted.count - 1) * 2 {
+                return WeekPattern(type: .odd, startWeek: first, endWeek: last)
+            }
+            if sorted.allSatisfy({ $0 % 2 == 0 }) && last - first == (sorted.count - 1) * 2 {
+                return WeekPattern(type: .even, startWeek: first, endWeek: last)
+            }
+        }
+        return .custom(sorted)
     }
 
     /// Evaluates if this pattern is active for a given 1-indexed teaching week.

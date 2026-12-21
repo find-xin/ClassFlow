@@ -163,7 +163,8 @@ public struct TodayAgendaTimelineView: View {
                 item: hero,
                 showsSections: showsSections,
                 popoverAnchorSource: $popoverAnchorSource,
-                isPopoverPresented: appState.selectedOccurrence?.id == hero.id && popoverAnchorSource == "hero"
+                isPopoverPresented: appState.selectedOccurrence?.id == hero.id && popoverAnchorSource == "hero" && isTabActive,
+                isTabActive: isTabActive
             )
             .equatable()
         } else {
@@ -259,7 +260,8 @@ public struct TodayAgendaTimelineView: View {
                             appState: appState,
                             item: item,
                             showsSections: item.startSection > 0 && (item.sourceType == .course || (item.calendarEventId.map { sectionModeEventIds.contains($0) } ?? false)),
-                            popoverAnchorSource: $popoverAnchorSource
+                            popoverAnchorSource: $popoverAnchorSource,
+                            isTabActive: isTabActive
                         )
                     }
                 }
@@ -294,7 +296,7 @@ public struct TodayAgendaTimelineView: View {
                     Image(systemName: "checklist")
                         .font(.system(size: 36))
                         .foregroundColor(.secondary.opacity(0.4))
-                    Text(taskFilter == .completed ? "暂无已完成的任务" : "今日暂无待办任务")
+                    Text(taskFilter == .completed ? "暂无已完成的任务" : "当前学期暂无待办任务")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.secondary)
 

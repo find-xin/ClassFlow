@@ -176,7 +176,8 @@ public struct CourseEditSheet: View {
                 .padding(20)
             }
         }
-        .frame(width: 500, height: 600)
+        .frame(width: 500)
+        .frame(minHeight: 480, idealHeight: 580, maxHeight: 660)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 

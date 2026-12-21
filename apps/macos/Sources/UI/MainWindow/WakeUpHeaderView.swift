@@ -174,9 +174,7 @@ public struct WakeUpHeaderView: View {
                     }
                     Divider()
                     Button("粘贴教务脚本 JSON 快速导入...") {
-                        if let pb = NSPasteboard.general.string(forType: .string), !pb.isEmpty {
-                            pastedJSONText = pb
-                        }
+                        pastedJSONText = NSPasteboard.general.string(forType: .string) ?? ""
                         isShowingPasteJSONSheet = true
                     }
                 } label: {

@@ -195,43 +195,6 @@ extension AppState {
         }
     }
 
-    public func createConfiguredStorageProvider() -> (any StorageProvider)? {
-        let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
-        if providerType == "webdav" {
-            guard let url = CloudSettings.defaults.string(forKey: "webdav_url"), !url.isEmpty,
-                  let user = CloudSettings.defaults.string(forKey: "webdav_user"), !user.isEmpty,
-                  let pwd = CloudSettings.secret("webdav_pwd"), !pwd.isEmpty else {
-                return nil
-            }
-            let prefix = CloudSettings.defaults.string(forKey: "webdav_path_prefix") ?? "ClassFlow/"
-            let config = WebDAVStorageProvider.Configuration(
-                serverURL: url,
-                username: user,
-                password: pwd,
-                pathPrefix: prefix.isEmpty ? "ClassFlow/" : prefix
-            )
-            return WebDAVStorageProvider(config: config)
-        } else {
-            guard let ak = CloudSettings.secret("s3_access_key"), !ak.isEmpty,
-                  let sk = CloudSettings.secret("s3_secret_key"), !sk.isEmpty,
-                  let endpoint = CloudSettings.defaults.string(forKey: "s3_endpoint"), !endpoint.isEmpty,
-                  let bucket = CloudSettings.defaults.string(forKey: "s3_bucket"), !bucket.isEmpty else {
-                return nil
-            }
-            let region = CloudSettings.defaults.string(forKey: "s3_region") ?? ""
-            let prefix = CloudSettings.defaults.string(forKey: "s3_path_prefix") ?? "classflow-sync/"
-            let config = S3StorageProvider.Configuration(
-                endpoint: endpoint,
-                region: region,
-                bucket: bucket,
-                accessKey: ak,
-                secretKey: sk,
-                pathPrefix: prefix.isEmpty ? "classflow-sync/" : prefix
-            )
-            return S3StorageProvider(config: config)
-        }
-    }
-
     public func restartAutoSyncTimer() {
         autoSyncTask?.cancel()
         autoSyncTask = nil

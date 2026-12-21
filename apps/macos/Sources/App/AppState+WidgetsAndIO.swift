@@ -213,6 +213,10 @@ extension AppState {
 
     public func handleDeepLink(_ url: URL) {
         guard url.scheme == "classflow" else { return }
+        guard isInitialLoadComplete else {
+            pendingDeepLinks.append(url)
+            return
+        }
         let host = url.host ?? ""
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         var queryParams: [String: String] = [:]
@@ -309,17 +313,21 @@ extension AppState {
             case "study":
                 settings.enableStudyModule = true
                 settings.selectedTab = "study"
+                save()
                 bringMainWindowToFront()
             case "schedule":
                 settings.selectedTab = "schedule"
+                save()
                 bringMainWindowToFront()
             case "timetable", "courses":
                 settings.selectedTab = "timetable"
+                save()
                 bringMainWindowToFront()
             case "settings":
                 openSettingsWindow()
             default:
                 settings.selectedTab = "timetable"
+                save()
                 bringMainWindowToFront()
             }
         } else if host == "week" {
@@ -357,7 +365,9 @@ extension AppState {
                 _ = try? await self.executeCloudSync(storage: provider)
             }
         } else if host == "reload" {
-            load()
+            Task { @MainActor [weak self] in
+                await self?.reloadFromDisk()
+            }
         }
 
         if let tab = queryParams["tab"], host != "tab" {
@@ -570,16 +580,22 @@ extension AppState {
     }
 
     public func applyCalendarCancellationCleanup(_ plan: CalendarCancellationCleanup.Plan) async throws {
-        await databaseWriter.flushAsync()
-        let before = try database.loadForAutomation()
-        try database.applyCalendarCancellationCleanup(plan)
-        // Use the same change journal as the desktop executor, then refresh all local consumers.
-        let after = try database.loadForAutomation()
-        recordAutomationChanges(before: before, after: after)
-        var persisted = after
+        let db = self.database
+        let before = try await databaseWriter.performSerialized {
+            try db.loadForAutomation()
+        }
+        let prepared = try db.prepareCalendarCancellationCleanup(plan: plan, currentPayload: before)
+        recordAutomationChanges(before: before, after: prepared.after)
+        var persisted = prepared.after
+        persisted.syncDeviceId = syncEngine.deviceId
         persisted.syncSequence = syncEngine.latestSequence
-        try database.save(persisted)
-        load(preloadedPayload: persisted)
+        persisted.syncPeerSequences = syncEngine.peerSequenceSnapshot
+        let snapshotToPersist = persisted
+        try await databaseWriter.performSerialized {
+            try db.writeMaintenanceBackup(before)
+            try db.save(snapshotToPersist)
+        }
+        load(preloadedPayload: snapshotToPersist)
         await scheduleNotifications()
     }
 }

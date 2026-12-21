@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Testing
 @testable import ClassFlow
 
@@ -51,6 +52,75 @@ private final class TunnelChildFactory {
         child.healthURL = healthURL
         children.append(child)
         return child
+    }
+}
+
+@MainActor
+private final class StopSpyTunnelChild: TunnelChildProcess {
+    var isRunning = false
+    var healthURL = "http://127.0.0.1:54321"
+    var exit: (@Sendable (Int32) -> Void)?
+    var terminateCount = 0
+    var forceKillCount = 0
+    var ignoreTerminate = false
+
+    func launch(_ command: TunnelCommand, onExit: @escaping @Sendable (Int32) -> Void,
+                onIssue: @escaping @Sendable (TunnelIssue) -> Void) throws {
+        exit = onExit
+        isRunning = true
+        if command.arguments.first == "init" {
+            isRunning = false
+            onExit(0)
+        }
+        if let i = command.arguments.firstIndex(of: "--health.url-file") {
+            try healthURL.write(toFile: command.arguments[i + 1], atomically: true, encoding: .utf8)
+        }
+    }
+
+    func terminate() {
+        terminateCount += 1
+        if !ignoreTerminate && isRunning {
+            isRunning = false
+            exit?(0)
+        }
+    }
+
+    func forceKill() {
+        forceKillCount += 1
+        if isRunning {
+            isRunning = false
+            exit?(0)
+        }
+    }
+
+    func finishDelayedExit() {
+        if isRunning {
+            isRunning = false
+            exit?(0)
+        }
+    }
+}
+
+private final class LockedExitRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _codes: [Int32] = []
+
+    func record(_ code: Int32) {
+        lock.lock()
+        _codes.append(code)
+        lock.unlock()
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _codes.count
+    }
+
+    var lastCode: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return _codes.last
     }
 }
 
@@ -146,7 +216,7 @@ struct TunnelManagerTests {
     }
 
     @Test("Missing credentials or executable reports an error instead of launching")
-    func missingRequirements() throws {
+    func missingRequirements() async throws {
         let (root, defaults, executable) = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }
         let factory = TunnelChildFactory()
@@ -160,7 +230,7 @@ struct TunnelManagerTests {
         secrets.value = "test-key"
         #expect(manager.save(tunnelID: "tunnel_00000000000000000000000000000000", clientPath: "/does/not/exist", newKey: ""))
         manager.start()
-        #expect(manager.state == .failed)
+        try await waitFor { manager.state == .failed }
         #expect(factory.children.isEmpty)
     }
 
@@ -308,6 +378,121 @@ struct TunnelManagerTests {
         #expect(child.isRunning)
         child.terminate()
         try await waitFor { !child.isRunning }
+    }
+
+    private func isProcessGone(_ pid: pid_t) -> Bool {
+        if Darwin.kill(pid, 0) != 0 {
+            return errno == ESRCH
+        }
+        return false
+    }
+
+    @Test("Process group termination and forceKill reap grandchildren")
+    func grandchildProcessGroupReaping() async throws {
+        for useForceKill in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("cf-pgid-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let pidFile = root.appendingPathComponent("grandchild.pid")
+            let child = FoundationTunnelChild()
+            var grandchildPid: pid_t?
+            defer {
+                child.forceKill()
+                if let grandchildPid, !isProcessGone(grandchildPid) {
+                    _ = Darwin.kill(grandchildPid, SIGKILL)
+                }
+            }
+            let exitRecorder = LockedExitRecorder()
+            try child.launch(
+                TunnelCommand(
+                    executable: URL(fileURLWithPath: "/bin/sh"),
+                    arguments: ["-c", "sleep 30 & echo $! > \"$1\"; wait", "sh", pidFile.path],
+                    environment: [:]
+                ),
+                onExit: { exitRecorder.record($0) },
+                onIssue: { _ in }
+            )
+            try await waitFor {
+                guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+                      let parsed = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      parsed > 0 else { return false }
+                grandchildPid = parsed
+                return true
+            }
+            let targetPid = try #require(grandchildPid)
+            #expect(Darwin.kill(targetPid, 0) == 0)
+
+            if useForceKill {
+                child.forceKill()
+            } else {
+                child.terminate()
+            }
+            try await waitFor { !child.isRunning && self.isProcessGone(targetPid) }
+            #expect(isProcessGone(targetPid))
+            try await waitFor { exitRecorder.count == 1 }
+            #expect(exitRecorder.count == 1)
+        }
+    }
+
+    @Test("Repeated terminate/forceKill calls and ultra-short-lived processes notify exit once")
+    func repeatedKillAndShortLivedProcess() async throws {
+        let child = FoundationTunnelChild()
+        let exitRecorder = LockedExitRecorder()
+        try child.launch(
+            TunnelCommand(executable: URL(fileURLWithPath: "/usr/bin/true"), arguments: [], environment: [:]),
+            onExit: { exitRecorder.record($0) },
+            onIssue: { _ in }
+        )
+        try await waitFor { !child.isRunning && exitRecorder.count == 1 }
+        #expect(exitRecorder.lastCode == 0)
+        child.terminate()
+        child.terminate()
+        child.forceKill()
+        child.forceKill()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!child.isRunning)
+        #expect(exitRecorder.count == 1)
+    }
+
+    @Test("Double stop while stopping is idempotent and does not re-enter termination")
+    func doubleStopIsIdempotent() async throws {
+        let (root, defaults, executable) = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var created: [StopSpyTunnelChild] = []
+        let manager = TunnelManager(
+            defaults: defaults,
+            secrets: MemoryTunnelSecrets(),
+            root: root,
+            mcpExecutable: executable,
+            existingProfile: nil,
+            makeProcess: {
+                let child = StopSpyTunnelChild()
+                child.ignoreTerminate = true
+                created.append(child)
+                return child
+            },
+            readiness: { _ in false },
+            pollInterval: .milliseconds(10)
+        )
+        defer { manager.shutdown() }
+        #expect(manager.save(tunnelID: "tunnel_00000000000000000000000000000000", clientPath: executable.path, newKey: ""))
+        manager.start()
+        try await waitFor { manager.state == .connecting }
+        let runtimeChild = try #require(created.last)
+
+        manager.stop()
+        #expect(manager.state == .stopping)
+        #expect(runtimeChild.terminateCount == 1)
+
+        // Second stop during .stopping must be ignored.
+        manager.stop()
+        #expect(manager.state == .stopping)
+        #expect(runtimeChild.terminateCount == 1)
+
+        runtimeChild.finishDelayedExit()
+        try await waitFor { manager.state == .stopped }
+        #expect(manager.state == .stopped)
+        #expect(runtimeChild.terminateCount == 1)
     }
     @Test("GUI tunnel inherits the macOS HTTPS proxy without exposing proxy secrets in arguments")
     func systemProxyInheritance() throws {
