@@ -196,6 +196,7 @@ public final class AppState {
     @ObservationIgnored var lastScheduleDomainFingerprint: Int? = nil
     @ObservationIgnored var lastWidgetScheduleFingerprint: Int? = nil
     @ObservationIgnored var lastScheduledNotificationFingerprint: Int? = nil
+    @ObservationIgnored var lastAppliedNotificationPlanSignature: Int? = nil
     @ObservationIgnored var notifiedFocusSessionIds: Set<UUID> = []
     @ObservationIgnored var lastKnownCalendarDay: String = ""
     @ObservationIgnored var lastKnownCurrentWeek: Int = 1

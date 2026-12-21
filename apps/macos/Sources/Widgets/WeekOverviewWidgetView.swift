@@ -35,16 +35,18 @@ public struct WeekOverviewWidgetView: View {
     }
 
     private var currentMinutesFromMidnight: Int {
-        let cal = Calendar.current
-        return cal.component(.hour, from: referenceDate) * 60 + cal.component(.minute, from: referenceDate)
+        WidgetWeekLayoutEngine.minutesFromMidnight(for: referenceDate)
     }
 
     private var headerAppearance: (color: Color, badgeTextColor: Color) {
         let resolved = Color.resolvedAppearance(hex: payload.headerColorHex, defaultHex: "#1F1F1F")
         if colorScheme == .dark && !resolved.isLight {
-            return (widgetColor("#E86C62"), .white)
+            return (widgetColor("#E86C62"), Color.preferredForeground(onHex: "#E86C62"))
         }
-        return (resolved.color, resolved.isLight ? Color.black.opacity(0.88) : .white)
+        return (
+            resolved.color,
+            Color.preferredForeground(onHex: payload.headerColorHex, defaultHex: "#1F1F1F")
+        )
     }
 
     public var body: some View {
@@ -281,6 +283,7 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
+                        nowReferenceDate: referenceDate,
                         headerAppearance: headerAppearance,
                         showsHeaderBar: false
                     )
@@ -297,6 +300,7 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
+                        nowReferenceDate: referenceDate,
                         headerAppearance: headerAppearance,
                         showsHeaderBar: false
                     )
@@ -339,6 +343,7 @@ public struct WeekOverviewWidgetView: View {
             isDenseWidth: !isExtraLarge,
             todayDateString: todayDateString,
             referenceDate: effectiveReferenceDate,
+            nowReferenceDate: referenceDate,
             headerAppearance: headerAppearance
         )
         .padding(12)

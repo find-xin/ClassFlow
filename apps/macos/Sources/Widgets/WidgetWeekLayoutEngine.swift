@@ -221,6 +221,10 @@ public enum WidgetWeekLayoutEngine {
         return (rawStart, safeEnd)
     }
 
+    public static func minutesFromMidnight(for date: Date, calendar: Calendar = .current) -> Int {
+        calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+    }
+
     public static func focusedWindowRange(forMinutes nowMinutes: Int) -> WidgetTimeRange {
         if nowMinutes < 13 * 60 {
             return WidgetTimeRange(
@@ -409,21 +413,39 @@ public enum WidgetWeekLayoutEngine {
         }
         flushCluster(cluster)
 
-        return preliminary.enumerated().map { idx, blk in
+        // Group blocks by horizontal column slot and keep start-sorted arrays. Each block only
+        // needs the earliest later start in columns whose x-range overlaps its own, avoiding the
+        // previous O(n²) nested scan on dense schedules.
+        let columnsBySlot: [String: [PreliminaryBlock]] = Dictionary(grouping: preliminary) { blk in
+            "\(blk.laneIndex)/\(blk.laneCount)"
+        }
+        let columns: [[PreliminaryBlock]] = columnsBySlot.keys.sorted().compactMap { key in
+            columnsBySlot[key]?.sorted { $0.startFraction < $1.startFraction }
+        }
+
+        return preliminary.map { blk in
             let x0 = Double(blk.laneIndex) / Double(blk.laneCount)
             let x1 = Double(blk.laneIndex + 1) / Double(blk.laneCount)
             var nextStart: Double? = nil
 
-            for (otherIdx, other) in preliminary.enumerated() where otherIdx != idx {
-                guard other.startFraction > blk.startFraction else { continue }
-                let ox0 = Double(other.laneIndex) / Double(other.laneCount)
-                let ox1 = Double(other.laneIndex + 1) / Double(other.laneCount)
-                if ox0 < x1 - 0.0001 && x0 < ox1 - 0.0001 {
-                    if let currentNext = nextStart {
-                        nextStart = min(currentNext, other.startFraction)
+            for column in columns {
+                guard let first = column.first else { continue }
+                let ox0 = Double(first.laneIndex) / Double(first.laneCount)
+                let ox1 = Double(first.laneIndex + 1) / Double(first.laneCount)
+                guard ox0 < x1 - 0.0001 && x0 < ox1 - 0.0001 else { continue }
+                var lo = 0
+                var hi = column.count
+                while lo < hi {
+                    let mid = (lo + hi) / 2
+                    if column[mid].startFraction > blk.startFraction {
+                        hi = mid
                     } else {
-                        nextStart = other.startFraction
+                        lo = mid + 1
                     }
+                }
+                if lo < column.count {
+                    let candidate = column[lo].startFraction
+                    nextStart = nextStart.map { min($0, candidate) } ?? candidate
                 }
             }
 
@@ -442,20 +464,33 @@ public enum WidgetWeekLayoutEngine {
         let nonOverlapping = suppressingEventsOverlappingCourses(items)
         guard limit > 0 else { return ([], nonOverlapping.count) }
         let sorted = sortItemsChronologically(nonOverlapping)
-        guard sorted.count > limit else {
-            return (sorted, 0)
-        }
+        let active = sorted.filter { $0.isOngoing || ($0.minutesUntilStart ?? -1) >= 0 }
+        guard !active.isEmpty else { return ([], 0) }
+        let visible = Array(active.prefix(limit))
+        return (visible, max(0, active.count - visible.count))
+    }
 
-        if let nextIndex = sorted.firstIndex(where: { $0.isOngoing || ($0.minutesUntilStart ?? -1) >= 0 }) {
-            // Never pad the widget list with already-finished items: start exactly at the next
-            // ongoing/upcoming item and fill forward up to the limit.
-            let slice = Array(sorted[nextIndex..<min(sorted.count, nextIndex + limit)])
-            let upcomingOrRemaining = max(0, sorted.count - nextIndex - slice.count)
-            return (slice, upcomingOrRemaining)
+    /// Returns the stable IDs of blocks that should be wrapped in `Link`. Normal grids link every
+    /// card; grids over `maxLinks` blocks keep at most `maxLinks` course links and render routine
+    /// events (and excess courses) as static cards so WidgetKit stays within its archiving budget.
+    public static func gridLinkableItemIDs(
+        blocksByDay: [[WidgetPositionedBlock]],
+        maxLinks: Int = 36
+    ) -> Set<String> {
+        let total = blocksByDay.reduce(0) { $0 + $1.count }
+        guard maxLinks > 0 else { return [] }
+        if total <= maxLinks {
+            return Set(blocksByDay.flatMap { $0.map(\.item.id) })
         }
-
-        let slice = Array(sorted.suffix(limit))
-        return (slice, 0)
+        var linked = Set<String>()
+        linked.reserveCapacity(maxLinks)
+        for blocks in blocksByDay {
+            for block in blocks where block.item.isCourse {
+                linked.insert(block.item.id)
+                if linked.count >= maxLinks { return linked }
+            }
+        }
+        return linked
     }
 
     public static func recomputeLivePayload(_ payload: WidgetTimelinePayload, at date: Date) -> WidgetTimelinePayload {
@@ -477,10 +512,14 @@ public enum WidgetWeekLayoutEngine {
                 working.todayDateString = dateString
                 working.todayClasses = matchedDay.courses
             } else {
-                // Offline snapshot has aged beyond the bundled 14-day window; clear stale day classes.
+                // Offline snapshot has aged beyond the bundled 14-day window; clear the stale day
+                // and week schedules so widgets never keep rendering an expired timetable.
                 working.todayDateString = dateString
                 working.todayClasses = []
                 working.nextClass = nil
+                working.weekSchedule = []
+                working.nextWeekNumber = nil
+                working.nextWeekSchedule = nil
                 return working
             }
         }
@@ -573,19 +612,10 @@ public enum WidgetWeekLayoutEngine {
 
         let sorted = candidates.sorted()
         guard sorted.count > maxCount else { return sorted }
-
-        var sliced = Array(sorted.prefix(maxCount - 1))
-        if let nextDayStart, nextDayStart > now {
-            let midnightSec = Int(nextDayStart.timeIntervalSince1970)
-            if !sliced.contains(where: { Int($0.timeIntervalSince1970) == midnightSec }) {
-                sliced.append(nextDayStart)
-            } else if sorted.count >= maxCount {
-                sliced.append(sorted[maxCount - 1])
-            }
-        } else if sorted.count >= maxCount {
-            sliced.append(sorted[maxCount - 1])
-        }
-        return sliced.sorted()
+        // Keep the nearest transitions (always including `now`) within the bounded entry budget;
+        // the midnight fallback refresh still fires at 00:00:05 if midnight is trimmed from a
+        // densely packed near-term window.
+        return Array(sorted.prefix(maxCount))
     }
 
     /// Returns the earlier of the periodic fallback refresh and the next midnight rollover (00:00:05).

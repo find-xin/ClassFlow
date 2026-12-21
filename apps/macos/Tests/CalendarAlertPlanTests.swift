@@ -19,4 +19,52 @@ struct CalendarAlertPlanTests {
         event.alertMinutesBefore = nil
         #expect(CalendarAlertPlan.make(events: [event], semesters: [semester], exceptions: [], now: now).isEmpty)
     }
+
+    @Test("Calendar event alerts still yield to precomputed overlapping current-week courses")
+    func alertsSuppressOverlappingCourseEvent() throws {
+        let semester = Semester(name: "Test", startDate: "2026-10-19", endDate: "2027-02-07", totalWeeks: 16, isCurrent: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
+        let now = try #require(f.date(from: "2026-10-19 07:00"))
+        let course = TimelineItem(
+            id: "course_occ_math",
+            sourceType: .course,
+            title: "高等数学",
+            date: "2026-10-19",
+            dayOfWeek: 1,
+            startSection: 1,
+            endSection: 2,
+            startTime: "08:00",
+            endTime: "09:35",
+            weekNumber: 1,
+            isCurrentWeek: true,
+            status: .normal
+        )
+        let conflicting = CalendarEvent(
+            semesterId: semester.id,
+            title: "冲突日程",
+            startTime: "2026-10-19T08:30:00",
+            endTime: "2026-10-19T09:00:00",
+            alertMinutesBefore: 15,
+            frequency: "none",
+            startDate: "2026-10-19"
+        )
+        let adjacent = CalendarEvent(
+            semesterId: semester.id,
+            title: "相邻日程",
+            startTime: "2026-10-19T09:35:00",
+            endTime: "2026-10-19T10:00:00",
+            alertMinutesBefore: 15,
+            frequency: "none",
+            startDate: "2026-10-19"
+        )
+        let plans = CalendarAlertPlan.make(
+            events: [conflicting, adjacent],
+            semesters: [semester],
+            exceptions: [],
+            courseOccurrences: [course],
+            sections: Semester.standardDefaultSections,
+            now: now
+        )
+        #expect(plans.map(\.title) == ["相邻日程"])
+    }
 }

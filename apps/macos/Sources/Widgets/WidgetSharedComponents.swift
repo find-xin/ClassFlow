@@ -318,7 +318,7 @@ struct WidgetTimelineRowCard: View {
     }
 
     @ViewBuilder
-    private func statusBadge(appearance: (color: Color, isLight: Bool, deepShade: Color)) -> some View {
+    private func statusBadge(appearance: (color: Color, isLight: Bool, deepShade: Color, foreground: Color)) -> some View {
         let baseColor = appearance.color
         let ongoingInk = widgetColor(colorScheme == .dark ? "#30D158" : "#248A3D", fallback: .green)
         let upcomingInk = widgetColor(colorScheme == .dark ? "#FFB340" : "#D97706", fallback: .orange)
@@ -343,8 +343,8 @@ struct WidgetTimelineRowCard: View {
                 .background(Capsule().fill(widgetColor("#FF9500", fallback: .orange).opacity(0.16)))
         } else if item.isCourse {
             let textCol = colorScheme == .dark
-                ? Color.white.opacity(0.92)
-                : (appearance.isLight ? appearance.deepShade : baseColor)
+                ? (appearance.isLight ? appearance.color : Color.white.opacity(0.92))
+                : appearance.deepShade
             Text("课程")
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(textCol)

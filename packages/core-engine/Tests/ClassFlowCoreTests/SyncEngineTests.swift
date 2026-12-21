@@ -854,10 +854,100 @@ struct SyncEngineTests {
         let manifestData = try await storage.readObject(path: "devices/dev_mac_hook/device_manifest.json")
         let manifest = try JSONDecoder().decode(DeviceSyncManifest.self, from: manifestData)
         #expect(manifest.latestRevisionFile.hasPrefix("revisions/000001_"))
+        #expect(manifest.latestSequence == 1)
+        let snapshotData = try await storage.readObject(path: "devices/dev_mac_hook/snapshots/snapshot.json")
+        let snapshot = try JSONDecoder().decode(DeviceSnapshot.self, from: snapshotData)
+        #expect(snapshot.sequence == 1)
 
         let revisionObjects = try await storage.listObjects(prefix: "devices/dev_mac_hook/revisions/")
         #expect(revisionObjects.count == 1)
         #expect(revisionObjects[0].key.contains("000001_"))
+
+        // Next sync advertises the queued op's real revision and clears the pending queue.
+        let secondSummary = try await engine.executeSync(
+            storage: storage,
+            courses: &courses,
+            exceptions: &exceptions
+        )
+        #expect(secondSummary.uploadedOperationsCount == 1)
+        #expect(engine.pendingCount == 0)
+        let manifestData2 = try await storage.readObject(path: "devices/dev_mac_hook/device_manifest.json")
+        let manifest2 = try JSONDecoder().decode(DeviceSyncManifest.self, from: manifestData2)
+        #expect(manifest2.latestSequence == 2)
+        #expect(manifest2.latestRevisionFile.hasPrefix("revisions/000002_"))
+        let revisionObjects2 = try await storage.listObjects(prefix: "devices/dev_mac_hook/revisions/")
+        #expect(revisionObjects2.count == 2)
+    }
+
+    @Test("Offline edits persisted across app restart publish a fresh snapshot on next sync")
+    func testRestartWithPersistedSequenceAheadPublishesLocalState() async throws {
+        let storage = MockStorageProvider()
+        let encoder = JSONEncoder()
+        let deviceId = "dev_restart_source"
+        let engineA = SyncEngine(deviceId: deviceId, deviceName: "Restart Mac")
+        let engineB = SyncEngine(deviceId: "dev_restart_peer", deviceName: "Peer Mac")
+        var course = Course(id: UUID(), semesterId: UUID(), name: "离线改名前", teacher: "旧教师", color: "#5B7FB5")
+        var coursesA = [course]
+        var exceptionsA: [ScheduleException] = []
+        _ = engineA.recordOperation(
+            action: "INSERT", entityType: "course", entityId: course.id, payload: try encoder.encode(course)
+        )
+        _ = try await engineA.executeSync(storage: storage, courses: &coursesA, exceptions: &exceptionsA)
+
+        // Offline edit increments the persisted sequence, but the process exits before syncing.
+        course.name = "离线改名后"
+        course.teacher = "新教师"
+        coursesA = [course]
+        _ = engineA.recordOperation(
+            action: "UPDATE", entityType: "course", entityId: course.id, payload: try encoder.encode(course)
+        )
+        let persistedSequence = engineA.latestSequence
+
+        // Fresh process: SyncEngine loses its in-memory pending queue, only sequence is restored.
+        let restarted = SyncEngine(deviceId: deviceId, deviceName: "Restart Mac", initialSequence: persistedSequence)
+        var restartedCourses = coursesA
+        var restartedExceptions: [ScheduleException] = []
+        let summary = try await restarted.executeSync(
+            storage: storage, courses: &restartedCourses, exceptions: &restartedExceptions
+        )
+        #expect(summary.snapshotPublished == true)
+        let manifestData = try await storage.readObject(path: "devices/\(deviceId)/device_manifest.json")
+        let manifest = try JSONDecoder().decode(DeviceSyncManifest.self, from: manifestData)
+        #expect(manifest.latestSequence == persistedSequence)
+
+        var coursesB: [Course] = []
+        var exceptionsB: [ScheduleException] = []
+        _ = try await engineB.executeSync(storage: storage, courses: &coursesB, exceptions: &exceptionsB)
+        #expect(coursesB.first?.name == "离线改名后")
+        #expect(coursesB.first?.teacher == "新教师")
+    }
+
+    @Test("Transient peer snapshot/list read failure does not advance peer cursor")
+    func testPeerSequenceRetriesAfterTransientReadFailure() async throws {
+        let base = MockStorageProvider()
+        let encoder = JSONEncoder()
+        let engineA = SyncEngine(deviceId: "dev_peer_source", deviceName: "Source Mac")
+        let engineB = SyncEngine(deviceId: "dev_peer_target", deviceName: "Target Mac")
+        let course = Course(id: UUID(), semesterId: UUID(), name: "重试同步课程", color: "#5B7FB5")
+        var coursesA = [course]
+        var exceptionsA: [ScheduleException] = []
+        _ = engineA.recordOperation(
+            action: "INSERT",
+            entityType: "course",
+            entityId: course.id,
+            payload: try encoder.encode(course)
+        )
+        _ = try await engineA.executeSync(storage: base, courses: &coursesA, exceptions: &exceptionsA)
+
+        let flaky = FlakyPeerStorage(base: base, peerId: "dev_peer_source")
+        var coursesB: [Course] = []
+        var exceptionsB: [ScheduleException] = []
+        _ = try await engineB.executeSync(storage: flaky, courses: &coursesB, exceptions: &exceptionsB)
+        #expect(coursesB.isEmpty)
+
+        // Second sync must retry the peer snapshot even though the peer manifest sequence did not change.
+        _ = try await engineB.executeSync(storage: flaky, courses: &coursesB, exceptions: &exceptionsB)
+        #expect(coursesB.map(\.name) == ["重试同步课程"])
     }
 }
 
@@ -911,3 +1001,60 @@ private final class RecordingDuringUploadStorage: StorageProvider, @unchecked Se
     }
 }
 
+
+
+// MARK: - Transient Peer Read Failure Test Double
+
+private final class FlakyPeerStorage: StorageProvider, @unchecked Sendable {
+    private let base: MockStorageProvider
+    private let peerId: String
+    private let lock = NSLock()
+    private var failedSnapshot = false
+    private var failedList = false
+
+    init(base: MockStorageProvider, peerId: String) {
+        self.base = base
+        self.peerId = peerId
+    }
+
+    nonisolated func validateConfiguration() -> ConfigurationValidationResult { .valid }
+    func testConnection() async throws -> ConnectionHealth { try await base.testConnection() }
+
+    func readObject(path: String) async throws -> Data {
+        if path.contains("devices/\(peerId)/snapshots/") {
+            let shouldFail = lock.withLock { () -> Bool in
+                guard !failedSnapshot else { return false }
+                failedSnapshot = true
+                return true
+            }
+            if shouldFail {
+                throw NSError(domain: "FlakyPeerStorage", code: 503, userInfo: [NSLocalizedDescriptionKey: "transient snapshot failure"])
+            }
+        }
+        return try await base.readObject(path: path)
+    }
+
+    func writeObject(path: String, data: Data, metadata: [String: String]?) async throws {
+        try await base.writeObject(path: path, data: data, metadata: metadata)
+    }
+
+    func deleteObject(path: String) async throws { try await base.deleteObject(path: path) }
+
+    func listObjects(prefix: String) async throws -> [StorageObjectSummary] {
+        if prefix.contains("devices/\(peerId)/revisions/") {
+            let shouldFail = lock.withLock { () -> Bool in
+                guard !failedList else { return false }
+                failedList = true
+                return true
+            }
+            if shouldFail {
+                throw NSError(domain: "FlakyPeerStorage", code: 503, userInfo: [NSLocalizedDescriptionKey: "transient list failure"])
+            }
+        }
+        return try await base.listObjects(prefix: prefix)
+    }
+
+    func getObjectMetadata(path: String) async throws -> StorageObjectMetadata {
+        try await base.getObjectMetadata(path: path)
+    }
+}

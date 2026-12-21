@@ -30,6 +30,9 @@ extension AppState {
                     "migrated_dates": plan.migratedDates, "removed_records": plan.removed.count, "duplicate_records": plan.duplicateRecords,
                     "skipped_records": plan.skippedRecords, "skip_policy": "保留课程、非重复或无归属、日期无效及存在冲突的取消记录。"])
             }
+            if let pending = cancellationPreview, clock.now >= pending.deadline {
+                cancellationPreview = nil
+            }
             guard arguments["confirmed"] as? Bool == true, let pending = cancellationPreview,
                   arguments["preview_token"] as? String == pending.token, clock.now < pending.deadline else {
                 throw handlers.automationError("需要用户确认及有效预览；请重新预览。")

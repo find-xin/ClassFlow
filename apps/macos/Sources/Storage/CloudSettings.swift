@@ -41,4 +41,13 @@ enum CloudSettings {
         defaults.removeObject(forKey: key)
         UserDefaults.standard.removeObject(forKey: key)
     }
+
+    static func deleteSecret(_ key: String) throws {
+        guard KeychainService().deleteSecret(account: key) else {
+            throw NSError(domain: "ClassFlowCredentials", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "无法从系统钥匙串移除云同步凭据。"])
+        }
+        defaults.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 }

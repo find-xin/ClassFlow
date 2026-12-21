@@ -537,6 +537,7 @@ public struct StudyFocusView: View {
                             appState: appState,
                             isRunning: isRunning,
                             onToggleTimer: { toggleTimer() },
+                            onStartFreshTimer: { startFocusFromTaskRow() },
                             onRequestDelete: { pendingDeleteTask = task }
                         )
                     }
@@ -591,6 +592,15 @@ public struct StudyFocusView: View {
         timerState = .focusing
         breakEndDate = nil
         breakPausedRemainingSeconds = nil
+    }
+
+    /// Starting a task from its row must always start a focus session, even while a break
+    /// countdown is paused/running after a completed pomodoro.
+    private func startFocusFromTaskRow() {
+        if isInBreakPhase {
+            skipBreakPhase()
+        }
+        toggleTimer()
     }
 
     private func toggleTimer() {
@@ -648,6 +658,7 @@ public struct StudyFocusView: View {
     private func handleTimerCompletion() {
         guard timerState == .focusing else { return }
         appState.completeActiveFocusSessionAndNotify()
+        quoteIndex = (quoteIndex + 1) % quotes.count
         enterBreakPhaseAfterPomodoro()
     }
 

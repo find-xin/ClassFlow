@@ -1,6 +1,6 @@
 # ClassFlow macOS 维护与架构开发手册
 
-本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 59 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
+本文档面向 ClassFlow macOS 客户端维护者与双端对齐贡献者，覆盖 Build 60 模块结构、测试、打包、`ClassFlowWidgets.appex` 单源构建、跨天/跨周桌面小组件翻转、高度感知卡片排版、课程优先通知过滤、性能/功耗护栏、视觉展示图库导出及常见故障排查。
 
 - 最低系统要求：**macOS 15.8 (Sequoia)**（Apple Silicon `arm64`）
 - 语言与 UI 栈：**Swift 6（Strict Concurrency）+ SwiftUI 6 + AppKit**
@@ -51,14 +51,14 @@ apps/macos/
 │   │   └── ScheduleImportHelper.swift            # 统一 NSOpenPanel 文件选择与 .classflow / ICS 导入触发器
 │   └── Widgets/                                  # 主 App 预览与 ClassFlowWidgets.appex 共用的唯一真源
 │       ├── WidgetModels.swift                    # Payload / 课程 / 天 / 时间窗模型与 WidgetGridCardTypography
-│       ├── WidgetDataStore.swift                 # 主 App / 扩展容器 / /tmp 兜底原子读写与合并写盘
+│       ├── WidgetDataStore.swift                 # 主 App / 扩展容器去重原子读写（0600、移除 /tmp 回退）与合并写盘
 │       ├── WidgetWeekLayoutEngine.swift          # 跨周翻转、时间线过渡、比例布局与高度感知字号/行数预算
 │       ├── WidgetWeekGridView.swift              # Large / ExtraLarge 共用周网格与自适应标题/页脚渲染
 │       ├── ClassFlowWidgetExtension.swift        # 零点钳位 TimelineProvider 与 WidgetBundle（`#if WIDGET_EXTENSION`）
 │       ├── WidgetSharedComponents.swift          # 统一卡片渲染（课程/日程区分、磨砂背景、节次标签）
 │       ├── NextAndTodayWidgetViews.swift         # Small / Medium 小组件视图（含 `%`-编码 `classflow://occurrence/...` 深链）
 │       └── WeekOverviewWidgetView.swift          # Large / ExtraLarge 智能双视图入口与今日侧栏
-└── Tests/                                        # Swift Testing 套件（190 项自动化测试）
+└── Tests/                                        # Swift Testing 套件（198 项自动化测试）
 ```
 
 > 注：历史遗留的重复目录 `apps/macos/WidgetExtension/` 与设计系统前旧卡片组件已在 Build 47 彻底移除，桌面微件、设置页实时预览与 `--export-showcase` 图库全部直接复用 `Sources/Widgets/` 单一真源。
@@ -70,12 +70,12 @@ apps/macos/
 当前环境使用 Xcode Command Line Tools，单元测试全部基于 **Swift Testing**（`import Testing`，不使用 `XCTest`）。
 
 ```bash
-# 核心业务包测试（93 项）
+# 核心业务包测试（98 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path packages/core-engine
 
-# macOS 客户端与扩展测试（190 项）
+# macOS 客户端与扩展测试（198 项）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache \
 SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \
 swift test --disable-sandbox --package-path apps/macos
@@ -144,6 +144,7 @@ python3 scripts/test_mcp_transport.py dist/ClassFlow.app/Contents/MacOS/ClassFlo
    - `SyncEngine` 已按职责拆分为 `SyncEngine.swift`、`SyncEngine+Merge.swift` 与 `SyncEngine+Consolidation.swift`，共享静态 `URLSession`（S3/WebDAV），启用文件前缀序号跳过与 `lastPublishedStateFingerprint` 状态指纹防空闲乒乓上传，同时 `AppState+CloudSync` 捕获内存快照消除 `@MainActor` 同步前 `flushSync()` 阻塞。
    - `FastISODate` / `SharedFormatters` 提供锁保护静态格式器消除每行 `DateFormatter` 分配；`CalendarEventRecurrence` 对非计数重复日程启用 `fromDay` 跳过与 `maxResults` 提前终止；`TaskRecurrence.next` 改用纯整数日历算术。
 5. **跨天/跨周小组件与低电量门控**：
+   - Build 60：通知重建增加实际提醒内容/触发时间签名，计划未变时跳过清空并重新添加系统通知；专注兜底 upsert 等待异步移除完成，即时完成通知使用独立请求标识；隧道健康文件在后台任务读取；WidgetDataStore 移除世界可读 `/tmp` 副本、文件权限 0600、多候选按修改时间选择最新有效快照；小组件区块布局移出 GeometryReader 并以按列二分查找替代 O(n²) 扫描，密集课程链接总数封顶 36。
    - 设置页小组件预览统一由 `AppState.makeWidgetTimelinePayload(now:)` 从内存实时课表构建，并叠加当前 L/XL 显示配置；`applyWidgetDisplayPreferences()` 在保存设置后强制刷新快照与本地预览，不再读取可能与异步写盘竞态的 `widget_data.json`，避免切换显示模式后预览回退为旧/示例课表。
    - `WidgetTimelinePayload` 携带预计算 `nextWeekNumber` / `nextWeekSchedule`，`WidgetWeekLayoutEngine.upcomingTransitionDates` 恒定包含次日 `00:00` 并经 `ClassFlowWidgetExtension` 钳位至零点 +5s；`recomputeLivePayload` 在周一零点即使 App 未唤醒也自动晋升下周课表；主 App 通过 `AppState.handlePotentialDayRollover(now:)` 同步刷新周次/星期与小组件。
    - WidgetKit 预渲染多条目时间线时统一把 `entry.date` 作为 `referenceDate` 传入视图，`WeekOverviewWidgetView` 不再于 body 内直接读取 `Date()`；跨午夜预渲染的日期、星期与当前分钟线均与条目时间一致。

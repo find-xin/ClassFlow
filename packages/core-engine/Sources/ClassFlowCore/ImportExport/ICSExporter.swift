@@ -27,24 +27,14 @@ public struct ICSExporter: Sendable {
         // CalendarEvent is fully Encodable; no optional field is dropped during native round trips.
         lines += try CalendarEventICSMetadata.lines(events: calendarEvents)
 
-        // RFC 5545 VTIMEZONE component derived from the semester timezone.
+        // RFC 5545 VTIMEZONE covering the semester window, including daylight-saving transitions.
         let timeZone = TimeZone(identifier: semester.timeZone) ?? TimeZone(secondsFromGMT: 8 * 3600) ?? .current
-        let referenceDate = Date(timeIntervalSince1970: 0)
-        let offsetSeconds = timeZone.secondsFromGMT(for: referenceDate)
-        let offsetSign = offsetSeconds >= 0 ? "+" : "-"
-        let absoluteOffset = abs(offsetSeconds)
-        let offsetText = String(format: "%@%02d%02d", offsetSign, absoluteOffset / 3600, (absoluteOffset % 3600) / 60)
-        let zoneName = timeZone.abbreviation(for: referenceDate) ?? "LOCAL"
-        lines.append("BEGIN:VTIMEZONE")
-        lines.append("TZID:\(semester.timeZone)")
-        lines.append("X-LIC-LOCATION:\(semester.timeZone)")
-        lines.append("BEGIN:STANDARD")
-        lines.append("TZOFFSETFROM:\(offsetText)")
-        lines.append("TZOFFSETTO:\(offsetText)")
-        lines.append("TZNAME:\(zoneName)")
-        lines.append("DTSTART:19700101T000000")
-        lines.append("END:STANDARD")
-        lines.append("END:VTIMEZONE")
+        lines += vtimezoneLines(
+            timeZone: timeZone,
+            tzid: semester.timeZone,
+            startDate: semester.startDate,
+            endDate: semester.endDate
+        )
 
         let dtstamp = formatICSDate(Date())
 
@@ -94,7 +84,7 @@ public struct ICSExporter: Sendable {
                 if let notes = occ.notes, !notes.isEmpty {
                     descriptionParts.append("备注: \(notes)")
                 }
-                lines.append("DESCRIPTION:\(escapeICS(descriptionParts.joined(separator: "\\n")))")
+                lines.append("DESCRIPTION:\(escapeICS(descriptionParts.joined(separator: "\n")))")
 
                 lines.append("STATUS:CONFIRMED")
                 let reminder = occ.calendarEventId.flatMap { eventByID[$0]?.alertMinutesBefore } ?? (occ.sourceType == .course ? 15 : nil)
@@ -111,6 +101,82 @@ public struct ICSExporter: Sendable {
 
         lines.append("END:VCALENDAR")
         return lines.joined(separator: "\r\n") + "\r\n"
+    }
+
+    private func vtimezoneLines(
+        timeZone: TimeZone,
+        tzid: String,
+        startDate: String,
+        endDate: String
+    ) -> [String] {
+        var lines = ["BEGIN:VTIMEZONE", "TZID:\(tzid)", "X-LIC-LOCATION:\(tzid)"]
+        let calculator = WeekCalculator(timeZoneId: timeZone.identifier)
+        let start = (calculator.parseDate(startDate) ?? Date(timeIntervalSince1970: 0))
+            .addingTimeInterval(12 * 3600)
+        let rawEnd = calculator.parseDate(endDate) ?? start
+        let end = rawEnd.addingTimeInterval(36 * 3600)
+
+        var transitions: [Date] = []
+        var cursor = start.addingTimeInterval(-86400)
+        for _ in 0..<8 {
+            guard let next = timeZone.nextDaylightSavingTimeTransition(after: cursor) else { break }
+            if next > start.addingTimeInterval(-86400) && next < end {
+                transitions.append(next)
+            }
+            cursor = next.addingTimeInterval(1)
+            if cursor > end { break }
+        }
+
+        func offsetText(_ seconds: Int) -> String {
+            let sign = seconds >= 0 ? "+" : "-"
+            let absValue = abs(seconds)
+            return String(format: "%@%02d%02d", sign, absValue / 3600, (absValue % 3600) / 60)
+        }
+        func appendComponent(kind: String, from: Int, to: Int, name: String, dtstart: String) {
+            lines.append("BEGIN:\(kind)")
+            lines.append("TZOFFSETFROM:\(offsetText(from))")
+            lines.append("TZOFFSETTO:\(offsetText(to))")
+            lines.append("TZNAME:\(name)")
+            lines.append("DTSTART:\(dtstart)")
+            lines.append("END:\(kind)")
+        }
+
+        let initialOffset = timeZone.secondsFromGMT(for: start)
+        let initialKind = timeZone.isDaylightSavingTime(for: start) ? "DAYLIGHT" : "STANDARD"
+        let initialName = timeZone.abbreviation(for: start) ?? initialKind
+        appendComponent(
+            kind: initialKind,
+            from: initialOffset,
+            to: initialOffset,
+            name: initialName,
+            dtstart: "19700101T000000"
+        )
+
+        var previousOffset = initialOffset
+        for transition in transitions {
+            let nextOffset = timeZone.secondsFromGMT(for: transition.addingTimeInterval(120))
+            guard nextOffset != previousOffset else { continue }
+            let after = transition.addingTimeInterval(120)
+            let kind = timeZone.isDaylightSavingTime(for: after) ? "DAYLIGHT" : "STANDARD"
+            let name = timeZone.abbreviation(for: after) ?? kind
+            // DTSTART uses the local wall time at the transition (computed from the old offset).
+            let localTransition = Date(timeIntervalSince1970: transition.timeIntervalSince1970 + Double(previousOffset))
+            let dtstart = FastISODate.formatDate(
+                localTransition,
+                format: "yyyyMMdd'T'HHmmss",
+                timeZone: TimeZone(secondsFromGMT: 0) ?? .current
+            )
+            appendComponent(
+                kind: kind,
+                from: previousOffset,
+                to: nextOffset,
+                name: name,
+                dtstart: dtstart
+            )
+            previousOffset = nextOffset
+        }
+        lines.append("END:VTIMEZONE")
+        return lines
     }
 
     private func formatDateTime(date: String, time: String) -> String {

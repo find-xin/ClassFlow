@@ -3,7 +3,7 @@
 **Minimum Deployment Target**: macOS 15.8 (Sequoia, Apple Silicon `arm64`)  
 **Primary Language**: Swift 6 (Strict Concurrency)  
 **UI Paradigm**: SwiftUI 6 + AppKit + Native WidgetKit Extension  
-**Current Release Build**: v1.2.0 Build 59
+**Current Release Build**: v1.2.0 Build 60
 
 > Full developer maintenance, WidgetKit single-source compilation, power/memory guardrails, and `--export-showcase` instructions live in [`docs/MACOS_MAINTENANCE.md`](../../docs/MACOS_MAINTENANCE.md).
 
@@ -49,14 +49,14 @@ apps/macos/
 │   │   └── ScheduleImportHelper.swift             # Unified `NSOpenPanel` `.classflow` / ICS importer
 │   └── Widgets/                                   # Single source of truth for in-app previews & `.appex` extension
 │       ├── WidgetModels.swift                     # Payload/course/day models + `WidgetGridCardTypography`
-│       ├── WidgetDataStore.swift                  # Container/tmp fallback atomic store & coalescing writer
+│       ├── WidgetDataStore.swift                  # App Support/container atomic store (0600) & coalescing writer
 │       ├── WidgetWeekLayoutEngine.swift           # Rollover, transition timeline, lane layout & height-aware budgets
 │       ├── WidgetWeekGridView.swift               # Shared Large/ExtraLarge grid with adaptive title/footer rendering
 │       ├── ClassFlowWidgetExtension.swift         # `#if WIDGET_EXTENSION` `@main` WidgetBundle (midnight-clamped reload)
 │       ├── WidgetSharedComponents.swift
 │       ├── NextAndTodayWidgetViews.swift          # Small / Medium widgets (`classflow://occurrence/...` deep links)
 │       └── WeekOverviewWidgetView.swift
-└── Tests/                                         # Swift Testing suite (190 tests)
+└── Tests/                                         # Swift Testing suite (198 tests)
 ```
 
 ---
@@ -64,6 +64,7 @@ apps/macos/
 ## Build, Test & Packaging
 
 ```bash
+# Build 60 hardens notification dedup/focus ordering, widget timelines/archiving/storage, WCAG contrast, study break starts, sync credential persistence, and Core ICS/sync/exception correctness.
 # Build 59 fixes widget-settings preview fallback to stale/sample snapshots by sourcing preview payloads from live AppState data.
 # Run unit tests (Swift Testing)
 CLANG_MODULE_CACHE_PATH=/tmp/clang-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/clang-cache \

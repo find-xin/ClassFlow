@@ -22,17 +22,23 @@ public struct WakeUpQuickGridPopover: View {
             HStack(spacing: 24) {
                 QuickGridItemButton(icon: "clock", label: "上课时间") {
                     isPresented = false
-                    appState.isShowingSectionProfiles = true
+                    ClassFlowPresentation.afterPopoverDismissal {
+                        appState.isShowingSectionProfiles = true
+                    }
                 }
 
                 QuickGridItemButton(icon: "slider.horizontal.3", label: "偏好设置") {
                     isPresented = false
-                    appState.openSettingsWindow()
+                    ClassFlowPresentation.afterPopoverDismissal {
+                        appState.openSettingsWindow()
+                    }
                 }
 
                 QuickGridItemButton(icon: "archivebox", label: "事项管理") {
                     isPresented = false
-                    appState.isShowingCourseList = true
+                    ClassFlowPresentation.afterPopoverDismissal {
+                        appState.isShowingCourseList = true
+                    }
                 }
             }
 
@@ -40,12 +46,16 @@ public struct WakeUpQuickGridPopover: View {
             HStack(spacing: 24) {
                 QuickGridItemButton(icon: "paintbrush", label: "课表外观") {
                     isPresented = false
-                    appState.isShowingAppearance = true
+                    ClassFlowPresentation.afterPopoverDismissal {
+                        appState.isShowingAppearance = true
+                    }
                 }
 
                 QuickGridItemButton(icon: "rectangle.3.group", label: "桌面小组件") {
                     isPresented = false
-                    appState.isShowingWidgets = true
+                    ClassFlowPresentation.afterPopoverDismissal {
+                        appState.isShowingWidgets = true
+                    }
                 }
 
                 QuickGridItemButton(

@@ -29,9 +29,13 @@ public struct CalendarEventProjector: Sendable {
 
         var exceptionIndex: [UUID: [Int: ScheduleException]] = [:]
         for exception in exceptions {
-            guard let origDay = FastISODate.parseDayNumber(exception.originalDate) else { continue }
-            // Preserve the original first-match behavior for duplicate legacy exceptions.
-            if exceptionIndex[exception.scheduleId]?[origDay] == nil {
+            guard exception.unrecognizedType == nil,
+                  let origDay = FastISODate.parseDayNumber(exception.originalDate) else { continue }
+            if let existing = exceptionIndex[exception.scheduleId]?[origDay] {
+                if Self.exceptionPriority(exception) > Self.exceptionPriority(existing) {
+                    exceptionIndex[exception.scheduleId, default: [:]][origDay] = exception
+                }
+            } else {
                 exceptionIndex[exception.scheduleId, default: [:]][origDay] = exception
             }
         }
@@ -43,6 +47,15 @@ public struct CalendarEventProjector: Sendable {
             exceptions: exceptionIndex
         )
         return events.flatMap { project($0, semester: semester, week: week, context: context) }
+    }
+
+    private static func exceptionPriority(_ exception: ScheduleException) -> Int {
+        switch exception.exceptionType {
+        case .cancel: return exception.reason == "单次删除" ? 5 : 4
+        case .reschedule: return 3
+        case .room_change: return 2
+        case .makeup: return 1
+        }
     }
 
     /// Transient resources for one synchronous batch; never retained or shared between threads.

@@ -60,7 +60,8 @@ public protocol NotificationServiceProtocol: Sendable {
     func schedulePreClassAlerts(occurrences: [TimelineItem], offsetMinutes: Int) async
     func scheduleDailyBriefing(todayOccurrences: [TimelineItem], hour: Int, minute: Int) async
     func scheduleCalendarAlerts(events: [CalendarEvent], semesters: [Semester], exceptions: [ScheduleException]) async
-    func scheduleReminders(_ reminders: [ScheduledReminder], options: NotificationScheduleOptions, plannedCalendarCount: Int, sourceCalendarEvents: [CalendarEvent]) async
+    @discardableResult
+    func scheduleReminders(_ reminders: [ScheduledReminder], options: NotificationScheduleOptions, plannedCalendarCount: Int, sourceCalendarEvents: [CalendarEvent]) async -> Bool
     func scheduleSnooze(_ reminder: ScheduledReminder, options: NotificationScheduleOptions) async
     func authorizationStatusRaw() async -> Int
     func cancelClassAlerts() async
@@ -76,7 +77,7 @@ public protocol NotificationServiceProtocol: Sendable {
 
 public extension NotificationServiceProtocol {
     func configureDelegate(onInteraction: @escaping @Sendable (ReminderInteraction) -> Void) {}
-    func scheduleReminders(_ reminders: [ScheduledReminder], options: NotificationScheduleOptions, plannedCalendarCount: Int, sourceCalendarEvents: [CalendarEvent]) async {}
+    func scheduleReminders(_ reminders: [ScheduledReminder], options: NotificationScheduleOptions, plannedCalendarCount: Int, sourceCalendarEvents: [CalendarEvent]) async -> Bool { false }
     func scheduleSnooze(_ reminder: ScheduledReminder, options: NotificationScheduleOptions) async {}
     func authorizationStatusRaw() async -> Int { UNAuthorizationStatus.notDetermined.rawValue }
     func cancelNotifications(withIdentifiers ids: [String]) async {}
@@ -174,21 +175,22 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
     }
 
     /// Schedules unified reminders (courses, calendar events, tasks, daily briefings) within macOS's 64-request budget.
+    @discardableResult
     public func scheduleReminders(
         _ reminders: [ScheduledReminder],
         options: NotificationScheduleOptions,
         plannedCalendarCount: Int,
         sourceCalendarEvents: [CalendarEvent]
-    ) async {
+    ) async -> Bool {
         stateLock.withLock {
             self.currentSoundName = options.soundName
             self.currentHUDEnabled = options.enableFloatingReminderHUD
         }
 
-        guard let center else { return }
+        guard let center else { return false }
         guard await checkAccess() else {
             stateLock.withLock { lastCalendarPlan = (plannedCalendarCount, 0) }
-            return
+            return false
         }
 
         // Preserve any active user-initiated snooze notifications while replacing scheduled snapshots.
@@ -233,6 +235,7 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
         stateLock.withLock {
             lastCalendarPlan = (plannedCalendarCount, acceptedCalendar)
         }
+        return true
     }
 
     /// Schedules a one-off snoozed reminder notification.
@@ -351,6 +354,7 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
     ) async {
         guard let center, await checkAccess() else { return }
         center.removePendingNotificationRequests(withIdentifiers: [reminder.id])
+        await waitForRemoval([reminder.id], center: center)
         let request = makeRequest(for: reminder, soundName: soundName, timeSensitive: timeSensitive)
         do {
             try await center.add(request)
@@ -369,12 +373,22 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
         }
     }
 
+    /// Unique request identifier so a later fallback-notification cancel cannot remove an
+    /// already-delivered immediate alert that shares the logical focus completion ID.
+    static func immediateDeliveryIdentifier(for baseId: String, now: Date = Date()) -> String {
+        "\(baseId)_immediate_\(Int(now.timeIntervalSince1970 * 1000))"
+    }
+
     /// Delivers a one-off reminder immediately via UNUserNotificationCenter (returns true when enqueued).
     public func deliverImmediateReminder(_ reminder: ScheduledReminder, soundName: String, timeSensitive: Bool) async -> Bool {
         guard let center, await checkAccess() else { return false }
         let content = makeContent(for: reminder, soundName: soundName, timeSensitive: timeSensitive)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.2, repeats: false)
-        let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
+        let request = UNNotificationRequest(
+            identifier: Self.immediateDeliveryIdentifier(for: reminder.id),
+            content: content,
+            trigger: trigger
+        )
         do {
             try await center.add(request)
             return true
@@ -640,18 +654,20 @@ public final class MockNotificationService: @unchecked Sendable, NotificationSer
         isAuthorized ? UNAuthorizationStatus.authorized.rawValue : UNAuthorizationStatus.denied.rawValue
     }
 
+    @discardableResult
     public func scheduleReminders(
         _ reminders: [ScheduledReminder],
         options: NotificationScheduleOptions,
         plannedCalendarCount: Int,
         sourceCalendarEvents: [CalendarEvent]
-    ) async {
+    ) async -> Bool {
         scheduleRemindersCallCount += 1
         scheduledReminders = reminders
         lastScheduleOptions = options
         calendarAlertInput = sourceCalendarEvents
         scheduledPreClassAlertsCount = reminders.filter { $0.category == .course }.count
         dailyBriefingScheduled = reminders.contains { $0.category == .dailyBriefing }
+        return isAuthorized
     }
 
     public func scheduleSnooze(_ reminder: ScheduledReminder, options: NotificationScheduleOptions) async {

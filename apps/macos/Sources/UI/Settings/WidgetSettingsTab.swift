@@ -196,11 +196,26 @@ public struct WidgetSettingsTab: View {
                 cachedPayload = buildResolvedPayload()
             }
         }
+        .onChange(of: appState.dataVersion) { _, _ in
+            // Keep the live preview in sync if cloud sync, MCP, calendar edits or a day rollover
+            // mutate the schedule while this sheet stays open.
+            cachedPayload = buildResolvedPayload()
+        }
+        .onChange(of: appState.settings.cardOpacity) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.cardCornerRadius) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.showAtPrefixForRoom) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.headerColorHex) { _, _ in refreshCachedPreview() }
+    }
+
+    private func refreshCachedPreview() {
+        guard cachedPayload != nil else { return }
+        cachedPayload = buildResolvedPayload()
     }
 
     private func applyWidgetDisplayPreferences() {
+        // `save()` already triggers a single widget snapshot write/timeline reload when the widget
+        // fingerprint changes; rebuilding the preview from live state avoids duplicate disk writes.
         appState.save()
-        appState.updateWidgetData(force: true)
         cachedPayload = buildResolvedPayload()
         statusMessage = "已更新小组件显示配置并刷新时间线"
     }
@@ -263,8 +278,11 @@ public struct WidgetSettingsTab: View {
 
     private func refreshWidgets() {
         isRefreshing = true
-        appState.updateWidgetData(force: true)
-        cachedPayload = buildResolvedPayload()
+        if let refreshed = appState.updateWidgetData(force: true) {
+            cachedPayload = refreshed
+        } else {
+            cachedPayload = buildResolvedPayload()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             isRefreshing = false
             statusMessage = "小组件数据已成功刷新并写入共享存储！"

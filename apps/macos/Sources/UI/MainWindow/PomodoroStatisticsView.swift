@@ -83,6 +83,7 @@ public struct PomodoroStatisticsView: View {
         public let totalTaskCount: Int
         public let completedPercentage: Int
         public let heatmapWeeks: [HeatmapWeekItem]
+        public let dataSignature: Int
     }
 
     @State private var cachedAnalytics: AnalyticsSnapshot
@@ -174,6 +175,23 @@ public struct PomodoroStatisticsView: View {
             weeks.append(HeatmapWeekItem(weekOffset: weekOffset, days: days))
         }
 
+        var signatureHasher = Hasher()
+        signatureHasher.combine(todayDayNumber)
+        for rec in records.sorted(by: { ($0.completedAt, $0.id.uuidString) < ($1.completedAt, $1.id.uuidString) }) {
+            signatureHasher.combine(rec.id)
+            signatureHasher.combine(rec.durationMinutes)
+            signatureHasher.combine(Int(rec.completedAt.timeIntervalSince1970))
+            signatureHasher.combine(rec.courseName)
+            signatureHasher.combine(rec.tag)
+            signatureHasher.combine(rec.taskTitle)
+        }
+        for task in tasks.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+            signatureHasher.combine(task.id)
+            signatureHasher.combine(task.title)
+            signatureHasher.combine(task.isCompleted)
+            signatureHasher.combine(task.dueDate)
+        }
+
         return AnalyticsSnapshot(
             dailyMinutes: minutesMap,
             dailyCounts: countsMap,
@@ -185,7 +203,8 @@ public struct PomodoroStatisticsView: View {
             completedTaskCount: completed,
             totalTaskCount: totTasks,
             completedPercentage: pct,
-            heatmapWeeks: weeks
+            heatmapWeeks: weeks,
+            dataSignature: signatureHasher.finalize()
         )
     }
 
@@ -235,13 +254,13 @@ public struct PomodoroStatisticsView: View {
                 FocusTrendChartSection(
                     dailyMinutes: stats.dailyMinutes,
                     dailyCounts: stats.dailyCounts,
-                    dataSignature: stats.totalPomodoros ^ (stats.totalMinutes << 16)
+                    dataSignature: stats.dataSignature
                 )
                 .frame(maxWidth: .infinity)
 
                 SubjectDonutChartSection(
                     records: appState.pomodoroRecords,
-                    dataSignature: stats.totalPomodoros ^ (stats.totalMinutes << 16)
+                    dataSignature: stats.dataSignature
                 )
                     .frame(maxWidth: .infinity)
             }

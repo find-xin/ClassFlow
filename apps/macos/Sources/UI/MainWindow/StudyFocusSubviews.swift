@@ -127,6 +127,7 @@ struct StudyTaskRowView: View {
     let appState: AppState
     let isRunning: Bool
     let onToggleTimer: () -> Void
+    let onStartFreshTimer: () -> Void
     let onRequestDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -229,7 +230,7 @@ struct StudyTaskRowView: View {
                 Button(action: {
                     if appState.focusSession == nil {
                         appState.startFocusForTask(task)
-                        onToggleTimer()
+                        onStartFreshTimer()
                     } else if isCurrentSessionTask {
                         onToggleTimer()
                     } else {

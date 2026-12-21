@@ -13,6 +13,7 @@ struct WidgetWeekGridView: View {
     let isDenseWidth: Bool
     let todayDateString: String
     let referenceDate: Date
+    let nowReferenceDate: Date
     let headerAppearance: (color: Color, badgeTextColor: Color)
     /// Smart ExtraLarge already shows the week/weekday in its left agenda pane, so the right grid can omit its own header.
     var showsHeaderBar: Bool = true
@@ -20,8 +21,7 @@ struct WidgetWeekGridView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var currentMinutesFromMidnight: Int {
-        let cal = Calendar.current
-        return cal.component(.hour, from: referenceDate) * 60 + cal.component(.minute, from: referenceDate)
+        WidgetWeekLayoutEngine.minutesFromMidnight(for: nowReferenceDate)
     }
 
     var body: some View {
@@ -33,6 +33,23 @@ struct WidgetWeekGridView: View {
             (rawDaysForEventDots ?? [])
                 .filter { day in day.courses.contains { !$0.isCourse } }
                 .map(\.id)
+        )
+        // Block geometry depends only on payload/range, not on GeometryReader's live height.
+        // Compute once per view evaluation so resize/layout passes never repeat the lane layout.
+        let blocksByDay: [(day: WidgetDaySchedule, blocks: [WidgetPositionedBlock])] = days.map { day in
+            (
+                day,
+                WidgetWeekLayoutEngine.layoutBlocks(
+                    for: day.courses,
+                    range: range,
+                    filterToRange: filterToRange,
+                    suppressOverlappingEventsInNarrowColumns: true
+                )
+            )
+        }
+        let renderedBlockCount = blocksByDay.reduce(0) { $0 + $1.blocks.count }
+        let linkedItemIDs = WidgetWeekLayoutEngine.gridLinkableItemIDs(
+            blocksByDay: blocksByDay.map(\.blocks)
         )
 
         VStack(alignment: .leading, spacing: 3) {
@@ -78,22 +95,6 @@ struct WidgetWeekGridView: View {
                 let colCount = max(1, CGFloat(days.count))
                 let colWidth = max(10, (columnsWidth - colSpacing * (colCount - 1)) / colCount)
                 let nowMin = currentMinutesFromMidnight
-                // Precompute day block layouts once per GeometryReader pass.
-                let blocksByDay: [(day: WidgetDaySchedule, blocks: [WidgetPositionedBlock])] = days.map { day in
-                    (
-                        day,
-                        WidgetWeekLayoutEngine.layoutBlocks(
-                            for: day.courses,
-                            range: range,
-                            filterToRange: filterToRange,
-                            suppressOverlappingEventsInNarrowColumns: true
-                        )
-                    )
-                }
-                let renderedBlockCount = blocksByDay.reduce(0) { $0 + $1.blocks.count }
-                // Keep deep links for every card on normal schedules; on very dense grids (many
-                // routine events) only courses stay tappable so WidgetKit archiving stays fast.
-                let linkAllBlocks = renderedBlockCount <= 36
 
                 ZStack {
                     HStack(alignment: .top, spacing: axisGap) {
@@ -153,7 +154,7 @@ struct WidgetWeekGridView: View {
                                             let laneCountCG = CGFloat(max(1, block.laneCount))
                                             let laneWidth = max(4, (colWidth - (laneCountCG - 1) * laneGap) / laneCountCG)
                                             let xOffset = CGFloat(block.laneIndex) * (laneWidth + laneGap)
-                                            if linkAllBlocks || block.item.isCourse {
+                                            if linkedItemIDs.contains(block.item.id) {
                                                 let safeId = block.item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? block.item.id
                                                 Link(destination: URL(string: "classflow://occurrence/\(safeId)") ?? URL(string: "classflow://timetable")!) {
                                                     weekBlockCard(
@@ -243,7 +244,7 @@ struct WidgetWeekGridView: View {
         let effectiveOpacity = colorScheme == .dark ? min(baseCourseOpacity, 0.82) : baseCourseOpacity
 
         let textColor: Color = item.isCourse
-            ? (appearance.isLight ? appearance.deepShade : Color.white.opacity(0.96))
+            ? appearance.foreground
             : (colorScheme == .dark ? Color.white.opacity(0.95) : Color.primary.opacity(0.90))
         let secondaryTextColor: Color = item.isCourse ? textColor.opacity(0.82) : Color.secondary
 

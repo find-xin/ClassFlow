@@ -11,7 +11,7 @@ extension AppState {
     public func makeWidgetTimelinePayload(now: Date = Date()) -> WidgetTimelinePayload? {
         guard let current = currentSemester else { return nil }
         let todayStr = timelineEngine.weekCalculator.formatDate(now)
-        let weekNum = calculatedCurrentWeek
+        let weekNum = calculatedCurrentWeek(at: now)
         let semesterCourses = courses.filter { $0.semesterId == current.id }
         let defaultSemId = semesters.first?.id
         let currentEvents = calendarEvents.filter {
@@ -116,11 +116,12 @@ extension AppState {
         )
     }
 
-    public func updateWidgetData(force: Bool = false, now: Date = Date()) {
-        guard let payload = makeWidgetTimelinePayload(now: now) else { return }
+    @discardableResult
+    public func updateWidgetData(force: Bool = false, now: Date = Date()) -> WidgetTimelinePayload? {
+        guard let payload = makeWidgetTimelinePayload(now: now) else { return nil }
         let normalized = canonicalWidgetContent(payload)
         if !force && normalized == lastWidgetContentPayload {
-            return
+            return payload
         }
         lastWidgetContentPayload = normalized
 
@@ -129,6 +130,7 @@ extension AppState {
         } else {
             try? widgetDataStore.save(payload)
         }
+        return payload
     }
 
     private func canonicalWidgetContent(_ payload: WidgetTimelinePayload) -> WidgetTimelinePayload {
@@ -195,6 +197,20 @@ extension AppState {
 
     // MARK: - Deep Link Routing
 
+    static func occurrenceDateSuffix(from id: String) -> String? {
+        guard id.count >= 10 else { return nil }
+        let suffix = String(id.suffix(10))
+        let chars = Array(suffix)
+        guard chars.count == 10, chars[4] == "-", chars[7] == "-",
+              chars.enumerated().allSatisfy({ index, char in
+                  (index == 4 || index == 7) || char.isNumber
+              }),
+              FastISODate.parseDayNumber(suffix) != nil else {
+            return nil
+        }
+        return suffix
+    }
+
     public func handleDeepLink(_ url: URL) {
         guard url.scheme == "classflow" else { return }
         let host = url.host ?? ""
@@ -220,13 +236,27 @@ extension AppState {
                 let currentEvents = calendarEvents.filter {
                     $0.semesterId == semester.id || ($0.semesterId == nil && semester.id == defaultSemId)
                 }
-                for w in 1...max(1, semester.totalWeeks) {
+                // Occurrence IDs embed the occurrence date; resolve only that teaching week first
+                // instead of regenerating every week's occurrences on the main actor.
+                let embeddedDate = Self.occurrenceDateSuffix(from: decodedId)
+                let targetWeek = embeddedDate.flatMap {
+                    timelineEngine.weekCalculator.weekIndex(for: $0, semesterStartDate: semester.startDate)
+                }
+                let weeksToTry: [Int]
+                if let targetWeek {
+                    weeksToTry = [targetWeek]
+                } else {
+                    let currentWeek = calculatedCurrentWeek
+                    weeksToTry = [currentWeek] + (1...max(1, semester.totalWeeks)).filter { $0 != currentWeek }
+                }
+                let activeWeek = calculatedCurrentWeek
+                for w in weeksToTry where w >= 1 && w <= semester.totalWeeks {
                     var occs = timelineEngine.generateOccurrences(
                         semester: semester,
                         courses: currentCourses,
                         exceptions: exceptions,
                         forWeek: w,
-                        activeWeek: calculatedCurrentWeek,
+                        activeWeek: activeWeek,
                         showNonCurrentWeekCourses: true
                     )
                     occs.append(contentsOf: CalendarEventProjector().project(

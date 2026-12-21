@@ -341,5 +341,54 @@ struct TimelineEngineTests {
         )
         #expect(week5Items.isEmpty)
     }
+
+    @Test("Multiple exceptions resolve deterministically and unknown types are ignored")
+    func testMultipleExceptionsAndUnknownType() {
+        let semester = makeTestSemester()
+        let courseId = UUID()
+        let scheduleId = UUID()
+        let course = Course(
+            id: courseId,
+            semesterId: semester.id,
+            name: "高等数学",
+            teacher: "张老师",
+            schedules: [
+                CourseSchedule(
+                    id: scheduleId,
+                    courseId: courseId,
+                    dayOfWeek: 1,
+                    startSection: 1,
+                    endSection: 2,
+                    classroom: "A101",
+                    weekPattern: .all
+                )
+            ]
+        )
+        let room = ScheduleException(scheduleId: scheduleId, originalDate: "2026-10-19", exceptionType: .room_change, targetClassroom: "B202")
+        let cancel = ScheduleException(scheduleId: scheduleId, originalDate: "2026-10-19", exceptionType: .cancel, reason: "教师学术交流停课")
+        let delete = ScheduleException(scheduleId: scheduleId, originalDate: "2026-10-19", exceptionType: .cancel, reason: "单次删除")
+
+        let cancelledForward = engine.generateOccurrences(
+            semester: semester, courses: [course], exceptions: [room, cancel], forWeek: 7
+        )
+        let cancelledReverse = engine.generateOccurrences(
+            semester: semester, courses: [course], exceptions: [cancel, room], forWeek: 7
+        )
+        #expect(cancelledForward.count == 1 && cancelledForward[0].status == .cancelled)
+        #expect(cancelledReverse.count == 1 && cancelledReverse[0].status == .cancelled)
+
+        for list in [[room, delete], [delete, room]] {
+            #expect(engine.generateOccurrences(semester: semester, courses: [course], exceptions: list, forWeek: 7).isEmpty)
+        }
+
+        var unknown = delete
+        unknown.unrecognizedType = "FUTURE_TYPE"
+        let ignored = engine.generateOccurrences(
+            semester: semester, courses: [course], exceptions: [unknown], forWeek: 7
+        )
+        #expect(ignored.count == 1)
+        #expect(ignored[0].status == .normal)
+        #expect(ignored[0].location == "A101")
+    }
 }
 

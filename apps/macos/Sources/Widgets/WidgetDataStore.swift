@@ -19,18 +19,32 @@ public struct WidgetDataStore: Sendable {
     }
 
     private var candidateURLs: [URL] {
+        Self.resolvedCandidateURLs(
+            fileURL: fileURL,
+            isCustomURL: isCustomURL,
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+        )
+    }
+
+    /// Shared App Support + WidgetKit container locations (deduplicated, no world-readable /tmp copy).
+    static func resolvedCandidateURLs(
+        fileURL: URL,
+        isCustomURL: Bool,
+        homeDirectory: URL
+    ) -> [URL] {
         if isCustomURL {
             return [fileURL]
         }
-        var urls = [fileURL]
-        let homeDir = FileManager.default.homeDirectoryForCurrentUser
-        let containerDir = homeDir.appendingPathComponent(
+        let containerDir = homeDirectory.appendingPathComponent(
             "Library/Containers/org.classflow.ClassFlow.ClassFlowWidgets/Data/Library/Application Support/ClassFlow",
             isDirectory: true
         )
-        urls.append(containerDir.appendingPathComponent("widget_data.json"))
-        urls.append(URL(fileURLWithPath: "/tmp/classflow_widget_data.json"))
-        return urls
+        let candidates = [
+            fileURL,
+            containerDir.appendingPathComponent("widget_data.json")
+        ]
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0.standardizedFileURL.path).inserted }
     }
 
     public func save(_ payload: WidgetTimelinePayload) throws {
@@ -38,11 +52,20 @@ public struct WidgetDataStore: Sendable {
         let encoder = JSONEncoder()
         let data = try encoder.encode(payload)
 
+        var savedAny = false
+        var lastError: Error?
         for url in candidateURLs {
-            let folder = url.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            do {
+                let folder = url.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                savedAny = true
+            } catch {
+                lastError = error
+            }
         }
+        if !savedAny, let lastError { throw lastError }
     }
 
     /// Enqueues widget payload encoding and atomic writes off the main actor via a shared coalescing writer.
@@ -51,14 +74,22 @@ public struct WidgetDataStore: Sendable {
     }
 
     public func load() -> WidgetTimelinePayload {
-        for url in candidateURLs {
-            if FileManager.default.fileExists(atPath: url.path),
-               let data = try? Data(contentsOf: url),
-               let payload = try? JSONDecoder().decode(WidgetTimelinePayload.self, from: data) {
-                return payload
+        let fileManager = FileManager.default
+        var candidates: [(payload: WidgetTimelinePayload, modified: Date, order: Int)] = []
+        for (order, url) in candidateURLs.enumerated() {
+            guard let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+                  let data = try? Data(contentsOf: url),
+                  let payload = try? JSONDecoder().decode(WidgetTimelinePayload.self, from: data) else {
+                continue
             }
+            let modified = (attrs[.modificationDate] as? Date) ?? .distantPast
+            candidates.append((payload, modified, order))
         }
-        return WidgetTimelinePayload()
+        candidates.sort { lhs, rhs in
+            if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
+            return lhs.order < rhs.order
+        }
+        return candidates.first?.payload ?? WidgetTimelinePayload()
     }
 }
 

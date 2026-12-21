@@ -9,17 +9,27 @@ import ClassFlowCore
 enum CourseEventConflictResolver {
     /// Returns events with conflicting timed occurrences removed. All-day events are preserved because
     /// they occupy the dedicated all-day row rather than a course slot on the canvas.
+    static func activeCourses(from courseOccurrences: [TimelineItem]) -> [TimelineItem] {
+        courseOccurrences.filter {
+            $0.sourceType == .course && $0.isCurrentWeek && $0.status != .cancelled
+        }
+    }
+
     static func suppressingEventOccurrences(
         _ events: [TimelineItem],
         courseOccurrences: [TimelineItem],
         sections: [SectionTime] = []
     ) -> [TimelineItem] {
         guard !events.isEmpty, !courseOccurrences.isEmpty else { return events }
-        let activeCourses = courseOccurrences.filter {
-            $0.sourceType == .course && $0.isCurrentWeek && $0.status != .cancelled
-        }
-        guard !activeCourses.isEmpty else { return events }
+        return suppressingEventOccurrences(events, activeCourses: activeCourses(from: courseOccurrences), sections: sections)
+    }
 
+    static func suppressingEventOccurrences(
+        _ events: [TimelineItem],
+        activeCourses: [TimelineItem],
+        sections: [SectionTime] = []
+    ) -> [TimelineItem] {
+        guard !events.isEmpty, !activeCourses.isEmpty else { return events }
         return events.filter { event in
             !isSuppressed(event: event, activeCourses: activeCourses, sections: sections)
         }
@@ -31,13 +41,10 @@ enum CourseEventConflictResolver {
         courseOccurrences: [TimelineItem],
         sections: [SectionTime] = []
     ) -> Bool {
-        let activeCourses = courseOccurrences.filter {
-            $0.sourceType == .course && $0.isCurrentWeek && $0.status != .cancelled
-        }
-        return isSuppressed(event: event, activeCourses: activeCourses, sections: sections)
+        isSuppressed(event: event, activeCourses: activeCourses(from: courseOccurrences), sections: sections)
     }
 
-    private static func isSuppressed(
+    static func isSuppressed(
         event: TimelineItem,
         activeCourses: [TimelineItem],
         sections: [SectionTime]

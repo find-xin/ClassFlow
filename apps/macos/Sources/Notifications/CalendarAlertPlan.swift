@@ -84,6 +84,7 @@ struct CalendarAlertPlan: Equatable {
             }
         }
 
+        let activeCourseOccurrences = CourseEventConflictResolver.activeCourses(from: courseOccurrences)
         var plans: [CalendarAlertPlan] = []
         for group in groupedBySemester.values {
             let byEventId = Dictionary(uniqueKeysWithValues: group.items.map { ($0.event.id, $0) })
@@ -101,7 +102,7 @@ struct CalendarAlertPlan: Equatable {
                     guard seenByEvent[eventId, default: []].insert(item.date).inserted else { continue }
                     guard !CourseEventConflictResolver.isSuppressed(
                         event: item,
-                        courseOccurrences: courseOccurrences,
+                        activeCourses: activeCourseOccurrences,
                         sections: sections
                     ) else { continue }
 

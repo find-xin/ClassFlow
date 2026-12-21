@@ -167,7 +167,9 @@ public struct TimetableGridView: View {
             let gridAvailableHeight = max(0, availableHeight - headerOverhead - totalSpacingY)
             let computedPeriodHeight = (availableHeight > 100) ? floor(gridAvailableHeight / CGFloat(totalSections)) : CGFloat(settings.gridHeight)
             let dynamicPeriodHeight = max(CGFloat(settings.gridHeight), computedPeriodHeight)
-            let isLightSolidBackground = (colorScheme == .light && settings.usePureColorBackground)
+            // Light appearance always uses dark guide/hover ink; default pastel wallpapers and light
+            // custom images previously received barely visible white guides.
+            let isLightSolidBackground = (colorScheme == .light)
 
             VStack(alignment: .leading, spacing: 4) {
                 timetableHeaderRow(axisWidth: axisWidth, columnWidth: columnWidth)
@@ -330,12 +332,9 @@ public struct TimetableGridView: View {
     private func timetableHeaderRow(axisWidth: CGFloat, columnWidth: CGFloat) -> some View {
         let headerAppearance = Color.resolvedAppearance(hex: settings.headerColorHex)
         let useDarkFallback = (colorScheme == .dark && !headerAppearance.isLight)
-        let headerColor = useDarkFallback
-            ? Color(hex: "#E86C62")
-            : Color(hex: settings.headerColorHex, defaultColor: Color(hex: "#1F1F1F"))
-        let badgeTextColor: Color = useDarkFallback
-            ? .white
-            : (headerAppearance.isLight ? Color.black.opacity(0.88) : .white)
+        let headerColorHex = useDarkFallback ? "#E86C62" : settings.headerColorHex
+        let headerColor = Color(hex: headerColorHex, defaultColor: Color(hex: "#1F1F1F"))
+        let badgeTextColor = Color.preferredForeground(onHex: headerColorHex, defaultHex: "#1F1F1F")
         let isDayMode = (displayMode == .day)
 
         return HStack(alignment: .center, spacing: 4) {
@@ -409,7 +408,7 @@ public struct TimetableGridView: View {
                 ForEach(items) { it in
                     let isSel = (selectedOccurrenceId == it.id)
                     let pillAppearance = Color.resolvedAppearance(hex: it.color)
-                    let pillTextColor: Color = pillAppearance.isLight ? pillAppearance.deepShade : .white
+                    let pillTextColor: Color = pillAppearance.foreground
                     Button(action: { onSelectOccurrence(it) }) {
                         Text(it.title)
                             .font(.system(size: 10.5, weight: .semibold))

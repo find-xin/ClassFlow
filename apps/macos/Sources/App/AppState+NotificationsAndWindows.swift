@@ -617,6 +617,7 @@ extension AppState {
     }
 
     public func cancelAllNotifications() async {
+        lastAppliedNotificationPlanSignature = nil
         reminderCoordinator.cancelAll()
         await notificationService.cancelAll()
     }
@@ -633,6 +634,7 @@ extension AppState {
 
     private struct NotificationPlanComputeOutput: Sendable {
         let fingerprint: Int
+        let planSignature: Int
         let options: NotificationScheduleOptions
         let hasCurrentSemester: Bool
         let allReminders: [ScheduledReminder]
@@ -640,6 +642,48 @@ extension AppState {
         let plannedCalendarCount: Int
         let calendarEvents: [CalendarEvent]
         let now: Date
+    }
+
+    /// Fingerprint of the actual scheduled result (reminder IDs/fire times/content + options) so
+    /// wake/periodic refreshes that produce an identical plan skip wiping and re-adding OS alerts.
+    nonisolated static func computeNotificationPlanSignature(
+        reminders: [ScheduledReminder],
+        options: NotificationScheduleOptions
+    ) -> Int {
+        var hasher = Hasher()
+        hasher.combine(options.enableClassAlerts)
+        hasher.combine(options.classAlertMinutes)
+        hasher.combine(options.enableClassStartAlert)
+        hasher.combine(options.enableCalendarAlerts)
+        hasher.combine(options.defaultCalendarAlertMinutes)
+        hasher.combine(options.allDayAlertHour)
+        hasher.combine(options.allDayAlertMinute)
+        hasher.combine(options.enableTaskDueAlerts)
+        hasher.combine(options.taskAlertMinutes)
+        hasher.combine(options.enableDailyBriefing)
+        hasher.combine(options.dailyBriefingHour)
+        hasher.combine(options.dailyBriefingMinute)
+        hasher.combine(options.soundName)
+        hasher.combine(options.enableTimeSensitiveAlerts)
+        hasher.combine(options.enableFloatingReminderHUD)
+        let sorted = reminders.sorted { ($0.fireDate, $0.id) < ($1.fireDate, $1.id) }
+        for reminder in sorted {
+            hasher.combine(reminder.id)
+            hasher.combine(Int(reminder.fireDate.timeIntervalSince1970))
+            hasher.combine(reminder.category.rawValue)
+            hasher.combine(reminder.title)
+            hasher.combine(reminder.subtitle)
+            hasher.combine(reminder.body)
+            hasher.combine(reminder.eventStartDate.map { Int($0.timeIntervalSince1970) })
+            hasher.combine(reminder.startTimeText)
+            hasher.combine(reminder.location)
+            hasher.combine(reminder.colorHex)
+            hasher.combine(reminder.targetTab)
+            hasher.combine(reminder.sourceId)
+            hasher.combine(reminder.isStartAlert)
+            hasher.combine(reminder.allowsSnooze)
+        }
+        return hasher.finalize()
     }
 
     private func rebuildNotifications() async {
@@ -665,6 +709,7 @@ extension AppState {
             guard var current = semesters.first(where: { $0.id == targetSemesterId }) ?? semesters.first else {
                 return NotificationPlanComputeOutput(
                     fingerprint: fp,
+                    planSignature: AppState.computeNotificationPlanSignature(reminders: [], options: options),
                     options: options,
                     hasCurrentSemester: false,
                     allReminders: [],
@@ -769,6 +814,7 @@ extension AppState {
             let hudReminders = allReminders.filter { $0.category != .focusComplete }
             return NotificationPlanComputeOutput(
                 fingerprint: fp,
+                planSignature: AppState.computeNotificationPlanSignature(reminders: allReminders, options: options),
                 options: options,
                 hasCurrentSemester: true,
                 allReminders: allReminders,
@@ -782,17 +828,24 @@ extension AppState {
         guard let computed else { return }
         lastScheduledNotificationFingerprint = computed.fingerprint
         guard computed.hasCurrentSemester else {
+            lastAppliedNotificationPlanSignature = nil
             await notificationService.cancelAll()
             reminderCoordinator.cancelAll()
             return
         }
 
-        await notificationService.scheduleReminders(
-            computed.allReminders,
-            options: computed.options,
-            plannedCalendarCount: computed.plannedCalendarCount,
-            sourceCalendarEvents: computed.calendarEvents
-        )
+        // Wake/periodic/day-change refreshes call this even when the generated plan is unchanged.
+        // Skip the remove-all + re-add OS notification churn unless the actual plan changed; still
+        // refresh the in-app HUD schedule below.
+        if lastAppliedNotificationPlanSignature != computed.planSignature {
+            let applied = await notificationService.scheduleReminders(
+                computed.allReminders,
+                options: computed.options,
+                plannedCalendarCount: computed.plannedCalendarCount,
+                sourceCalendarEvents: computed.calendarEvents
+            )
+            lastAppliedNotificationPlanSignature = applied ? computed.planSignature : nil
+        }
         // Exclude `.focusComplete` from the in-app HUD polling schedule because the focus engine
         // itself presents the single completion HUD card when the session finishes.
         reminderCoordinator.updateSchedule(

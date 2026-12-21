@@ -1,3 +1,34 @@
+## 2026-12-21 修订（macOS build 60，潜藏 Bug 修复、通知/小组件性能功耗优化、WCAG UI 精修与 Core 同步加固）
+
+- [macOS build 60 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **通知与专注（降功耗 + 可靠性）**：
+  - `AppState.rebuildNotifications` 依据实际提醒 ID/时间/内容/选项计算计划签名；唤醒、4 小时周期、跨日刷新在计划未变化时跳过“清空全部待发通知再重新添加”，仍刷新应用内 HUD 调度；`scheduleReminders` 返回是否实际完成调度，未授权时不误标已应用。
+  - `upsertFocusCompletionNotification` 等待异步移除完成后再添加；HUD 关闭时的即时完成通知使用独立请求标识，避免被并发 fallback cancel 误删；`CalendarAlertPlan.make` 预计算活跃课程一次，移除逐事件重复过滤分配。
+- **小组件正确性、归档性能、能耗与隐私**：
+  - 周课表当前时间线改用真实 entry 时间（不再被 `yyyy-MM-dd` 午夜日期固定为 00:00），L/XL 与设置预览恢复红色当前时刻线。
+  - `upcomingTransitionDates` 在 4 条上限内优先保留最近 transitions，不再被午夜锚点挤掉密集刷新窗口内切换；`prioritizeTodayItems` 对全部已结束 schedule 返回空态而非回显旧课；过期 >14 天快照同时清空旧 `weekSchedule`/`nextWeekSchedule`。
+  - 密集网格链接总数硬上限 36（课程优先，超限课程也降级静态卡），保留 Build 56 的归档稳定策略；区块车道布局移出 `GeometryReader`，next-start 改为按列二分查找替代 O(n²) 扫描；Smart XL 不再无条件构建未使用分支的布局数据。
+  - `WidgetDataStore` 移除世界可读的 `/tmp/classflow_widget_data.json` 回退，App Support/容器候选去重、文件权限 `0600`、写入全失败时上报错误、读取多候选时选择修改时间最新的有效快照。
+  - `WidgetSettingsTab` 在数据版本/外观变化时刷新缓存预览，显示设置变更不再重复生成/写盘两次；`makeWidgetTimelinePayload(now:)` 使用注入时间计算周次。
+- **macOS 交互、UI 对比度与结构**：
+  - 修复学习页休息阶段点击任务“开始”会误启动休息计时的问题；任务行“开始”现在跳过休息态直接进入专注，并在专注完成时轮换引语。
+  - 快捷网格/空白槽位弹窗转 sheet/设置窗口统一通过 `ClassFlowPresentation.afterPopoverDismissal` 延迟 180ms，避免首次点击被 popover 关闭吞掉。
+  - `Color.resolvedAppearance` 新增基于 WCAG 相对亮度（阈值 0.179）的 `foreground`，统一修复课程卡片、Agenda Hero、周表表头/全天胶囊、小组件课程卡、提醒 HUD 的粉彩预设低对比度；暗色表头珊瑚 fallback 徽章改用深色墨、状态徽章/菜单栏“进行中”与“即将开始”、浅色模式默认粉彩壁纸的网格指导线与槽位 hover 同步精修；新增完整预设色对比度回归。
+  - 统计缓存签名改为完整记录/任务内容指纹（同数量同分钟但分布变化时趋势/环形图也会刷新）。
+  - 同步设置凭据支持 500ms 防抖自动保存、新增显式“保存配置”按钮与状态提示，清空密码/AK/SK 后会从钥匙串删除（新增 `CloudSettings.deleteSecret`）。
+- **潜藏 Bug、深链与性能**：
+  - MCP `calculateCurrentWeek` 改用与 App 一致的周一 `WeekCalculator` 并采用当前时区，修复非周一开学日期周次相差一周；组件深链按 occurrence ID 末尾日期只生成目标教学周，不再主线程遍历整个学期。
+  - 隧道健康文件读取移至后台 utility 任务；自动化取消清理过期预览在下次确认时释放；`AppState.updateWidgetData` 返回生成 payload 供刷新按钮复用。
+- **Core Engine 与同步**：
+  - 多异常按“单次删除 > cancel > reschedule > room_change > makeup”确定性优先级合并（与输入顺序无关），未知/未来异常类型不再被误当作停课；`TimelineEngine` 与 `CalendarEventProjector` 同步忽略无法识别的异常。
+  - ICS 导入解析完整属性参数，支持 UTC `Z` 与 `TZID=` 转换到目标时区并正确计算跨日/星期，嵌套 `VALARM` 的 `DESCRIPTION` 不再覆盖 VEVENT 描述；ICS 导出按学期时间窗生成含 DST 转换（如 America/New_York 同时含 -0400 与 -0500）的 VTIMEZONE，并修复描述换行被二次转义。
+  - `SyncEngine` 发布 snapshot/manifest 时使用实际上传批次最后序号（上传期间新增操作不再被提前广播）；peer 游标仅应用到实际成功读取的数据，瞬时 snapshot/list 读取失败会在下次同步重试；重启后若持久化本地序号领先自身 manifest，会发布最新本地快照而非被旧云端覆盖。
+- **验证与打包**：`ClassFlowCore` **98 项**、macOS **198 项**测试通过；Build 60 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **98 项**、macOS **198 项**测试通过；Build 60 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 真实 EventKit 大量映射清理耗时、长期后台功耗曲线、真实 tunnel-client 子进程清理与 CachyOS 端 Build 60 对应同步变更。
+
+---
+
 ## 2026-12-21 修订（macOS build 59，修复切换 L/XL 显示设置时小组件预览回退旧/示例数据）
 
 - [macOS build 59 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）

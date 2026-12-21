@@ -16,7 +16,7 @@ public struct MCPToolHandlers: Sendable {
     ) {
         self.database = database
         self.widgetStore = widgetStore
-        self.timelineEngine = TimelineEngine()
+        self.timelineEngine = TimelineEngine(timeZoneId: TimeZone.current.identifier)
         self.enablesAppIntegration = enablesAppIntegration
     }
 
@@ -580,14 +580,12 @@ public struct MCPToolHandlers: Sendable {
 
     // MARK: - Helpers
 
-    private func calculateCurrentWeek(for semester: Semester) -> Int {
-        let cal = Calendar.current
-        guard let sDate = SharedFormatters.parseYYYYMMDD(String(semester.startDate.prefix(10))) else { return 1 }
-        let now = Date()
-        if now < sDate { return 1 }
-        let diff = cal.dateComponents([.day], from: sDate, to: now).day ?? 0
-        let w = (diff / 7) + 1
-        return min(max(1, w), semester.totalWeeks)
+    private func calculateCurrentWeek(for semester: Semester, at now: Date = Date()) -> Int {
+        // Use the same Monday-aligned WeekCalculator as the app/WidgetKit so non-Monday
+        // semester start dates never disagree by a week in MCP results.
+        let today = timelineEngine.weekCalculator.formatDate(now)
+        let week = timelineEngine.weekCalculator.weekIndex(for: today, semesterStartDate: semester.startDate) ?? 1
+        return max(1, min(week, semester.totalWeeks))
     }
 
     func resolveColorHex(_ color: String?) -> String {

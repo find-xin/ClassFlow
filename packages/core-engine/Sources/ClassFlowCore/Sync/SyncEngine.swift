@@ -252,22 +252,30 @@ public final class SyncEngine: @unchecked Sendable {
         )
 
         var needsBootstrapPublish = false
+        var restoredLocalSequenceAhead = false
         if !hasLocalOpsToUpload && !hasPublishedToStorage {
             let ownManifestPath = "devices/\(deviceId)/device_manifest.json"
-            if (try? await storage.readObject(path: ownManifestPath)) == nil {
+            if let ownManifestData = try? await storage.readObject(path: ownManifestPath) {
+                hasPublishedToStorage = true
+                if let ownManifest = try? decoder.decode(DeviceSyncManifest.self, from: ownManifestData),
+                   localSequence > ownManifest.latestSequence {
+                    // Pending operation journal is process-memory only; a persisted sequence ahead
+                    // of our own manifest means offline edits survived a restart and must be
+                    // published as a fresh snapshot instead of being overwritten by peers.
+                    restoredLocalSequenceAhead = true
+                }
+            } else {
                 needsBootstrapPublish = true
                 if localSequence == 0 {
                     localSequence = 1
                 }
-            } else {
-                hasPublishedToStorage = true
             }
         }
 
         // Detect direct array/tombstone mutations made without calling recordOperation(...),
         // without triggering uploads during idle multi-device syncs.
-        var hasUnqueuedLocalMutations = false
-        if !hasLocalOpsToUpload && !needsBootstrapPublish && hasPublishedToStorage,
+        var hasUnqueuedLocalMutations = restoredLocalSequenceAhead
+        if !hasLocalOpsToUpload && !needsBootstrapPublish && hasPublishedToStorage && !hasUnqueuedLocalMutations,
            let lastPublishedStateFingerprint,
            preSyncFingerprint != lastPublishedStateFingerprint {
             hasUnqueuedLocalMutations = true
@@ -285,10 +293,11 @@ public final class SyncEngine: @unchecked Sendable {
             }
 
             let hasNeverSyncedWithPeer = (peerSequences[peerId] == nil)
-            var lastSeenSeq = peerSequences[peerId] ?? 0
+            let previousSeenSeq = peerSequences[peerId] ?? 0
             let peerSeq = peerManifest?.latestSequence ?? (hasNeverSyncedWithPeer ? 1 : 0)
 
-            if peerSeq > lastSeenSeq || hasNeverSyncedWithPeer {
+            if peerSeq > previousSeenSeq || hasNeverSyncedWithPeer {
+                var appliedSeq = previousSeenSeq
                 let snapRelPath = peerManifest?.snapshotFile ?? "snapshots/snapshot.json"
                 let snapFullPath = "devices/\(peerId)/\(snapRelPath)"
                 if let snapData = try? await storage.readObject(path: snapFullPath),
@@ -305,7 +314,7 @@ public final class SyncEngine: @unchecked Sendable {
                         tombstones: &tombstones
                     )
                     summary.downloadedPeerOperationsCount += 1
-                    lastSeenSeq = max(lastSeenSeq, peerSnapshot.sequence)
+                    appliedSeq = max(appliedSeq, peerSnapshot.sequence)
                 }
 
                 // Skip already-consumed revision files by prefix sequence before issuing HTTPS reads.
@@ -313,12 +322,12 @@ public final class SyncEngine: @unchecked Sendable {
                 if let revObjects = try? await storage.listObjects(prefix: prefix) {
                     for obj in revObjects.sorted(by: { $0.key < $1.key }) {
                         if let filenameSeq = Self.revisionSequence(fromObjectKey: obj.key),
-                           filenameSeq <= lastSeenSeq {
+                           filenameSeq <= appliedSeq {
                             continue
                         }
                         let revData = try await storage.readObject(path: obj.key)
                         guard let peerOp = try? decoder.decode(SyncOperation.self, from: revData) else { continue }
-                        guard peerOp.sequence > lastSeenSeq else { continue }
+                        guard peerOp.sequence > appliedSeq else { continue }
 
                         applyPeerOperation(
                             peerOp,
@@ -333,18 +342,36 @@ public final class SyncEngine: @unchecked Sendable {
                             decoder: decoder
                         )
                         summary.downloadedPeerOperationsCount += 1
+                        appliedSeq = max(appliedSeq, peerOp.sequence)
                     }
                 }
 
-                peerSequences[peerId] = peerManifest?.latestSequence ?? max(lastSeenSeq, 1)
+                // Only advance the peer cursor through data actually applied. Transient snapshot/list
+                // failures must leave the cursor behind so the next sync retries instead of skipping
+                // the peer's updates forever.
+                let targetSeq = peerManifest?.latestSequence ?? max(appliedSeq, 1)
+                if appliedSeq >= targetSeq {
+                    peerSequences[peerId] = max(previousSeenSeq, targetSeq)
+                } else if appliedSeq > previousSeenSeq {
+                    peerSequences[peerId] = appliedSeq
+                } else if peerManifest == nil && appliedSeq > 0 {
+                    peerSequences[peerId] = appliedSeq
+                }
             }
         }
 
         // 4. Publish authoritative local snapshot/manifest once only when needed (no idle multi-device ping-pong)
         if hasLocalOpsToUpload || needsBootstrapPublish || hasUnqueuedLocalMutations {
+            let publishedSequence: Int
+            if hasLocalOpsToUpload, let lastUploaded = uploadedOperations.last {
+                publishedSequence = lastUploaded.sequence
+            } else {
+                publishedSequence = localSequence
+            }
             try await publishLocalSnapshotAndManifest(
                 storage: storage,
                 encoder: encoder,
+                publishedSequence: publishedSequence,
                 latestRevisionFile: latestRevFile,
                 courses: courses,
                 exceptions: exceptions,
@@ -481,6 +508,7 @@ public final class SyncEngine: @unchecked Sendable {
         try await publishLocalSnapshotAndManifest(
             storage: storage,
             encoder: encoder,
+            publishedSequence: localSequence,
             latestRevisionFile: "revisions/latest.json",
             courses: courses,
             exceptions: exceptions,
@@ -615,6 +643,7 @@ public final class SyncEngine: @unchecked Sendable {
     private func publishLocalSnapshotAndManifest(
         storage: StorageProvider,
         encoder: JSONEncoder,
+        publishedSequence: Int,
         latestRevisionFile: String,
         courses: [Course],
         exceptions: [ScheduleException],
@@ -628,7 +657,7 @@ public final class SyncEngine: @unchecked Sendable {
         let snapshotFile = "snapshots/snapshot.json"
         let snapshot = DeviceSnapshot(
             deviceId: deviceId,
-            sequence: localSequence,
+            sequence: publishedSequence,
             courses: courses,
             exceptions: exceptions,
             semesters: semesters,
@@ -645,7 +674,7 @@ public final class SyncEngine: @unchecked Sendable {
             schemaVersion: 1,
             deviceId: deviceId,
             deviceName: deviceName,
-            latestSequence: localSequence,
+            latestSequence: publishedSequence,
             latestRevisionFile: latestRevisionFile,
             snapshotFile: snapshotFile
         )

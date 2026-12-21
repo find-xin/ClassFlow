@@ -35,7 +35,7 @@ struct CalendarEventProjectorTests {
                 ["2026-10-20", "2026-10-22"])
     }
 
-    @Test("Batch projection preserves order and first matching exceptions per event and date")
+    @Test("Batch projection preserves order and lets cancellation override earlier room changes")
     func batchProjection() {
         let single = event("none")
         let recurring = event("daily", 2)
@@ -46,13 +46,21 @@ struct CalendarEventProjectorTests {
             ScheduleException(scheduleId: UUID(), originalDate: "2026-10-20", exceptionType: .cancel, reason: "单次删除")
         ]
         let items = projector.project(events: [single, recurring], semester: semester, week: 1, exceptions: exceptions)
-        #expect(items.map(\.calendarEventId) == [single.id, recurring.id, recurring.id])
-        #expect(items.map(\.date) == ["2026-10-19", "2026-10-19", "2026-10-20"])
-        #expect(items.map(\.status) == [.normal, .cancelled, .normal])
+        #expect(items.map(\.calendarEventId) == [recurring.id, recurring.id])
+        #expect(items.map(\.date) == ["2026-10-19", "2026-10-20"])
+        #expect(items.map(\.status) == [.cancelled, .normal])
         #expect(items == [single, recurring].flatMap {
             projector.project($0, semester: semester, week: 1, exceptions: exceptions)
         })
         #expect(projector.project(events: [], semester: semester, week: 1).isEmpty)
+
+        // Reversing input order must not resurrect the deleted occurrence.
+        var unknown = ScheduleException(scheduleId: recurring.id, originalDate: "2026-10-19", exceptionType: .cancel, reason: "单次删除")
+        unknown.unrecognizedType = "FUTURE_TYPE"
+        let reversedWithUnknown = Array(exceptions.reversed()) + [unknown]
+        let reversedItems = projector.project(events: [single, recurring], semester: semester, week: 1, exceptions: reversedWithUnknown)
+        #expect(reversedItems.map(\.date) == ["2026-10-19", "2026-10-20"])
+        #expect(reversedItems.map(\.status) == [.cancelled, .normal])
     }
 
     @Test("Count-limited cross-week series retains tails and exceptions at its original date")
