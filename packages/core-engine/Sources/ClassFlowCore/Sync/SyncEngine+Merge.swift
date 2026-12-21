@@ -187,11 +187,19 @@ extension SyncEngine {
             let titleKey = OptionalSemesterTitleKey(semesterId: resolvedSemId, title: ptTitle)
 
             if let idx = taskIndexById[pt.id] {
-                var merged = mergeTaskProgress(pomodoroTasks[idx], peer: pt)
-                merged.semesterId = resolvedSemId
-                pomodoroTasks[idx] = merged
+                pomodoroTasks[idx] = Self.mergeTask(
+                    pomodoroTasks[idx],
+                    peer: pt,
+                    resolvedSemesterId: resolvedSemId,
+                    context: .snapshotById
+                )
             } else if let idx = taskIndexByTitle[titleKey] {
-                pomodoroTasks[idx] = mergeTaskProgress(pomodoroTasks[idx], peer: pt)
+                pomodoroTasks[idx] = Self.mergeTask(
+                    pomodoroTasks[idx],
+                    peer: pt,
+                    resolvedSemesterId: resolvedSemId,
+                    context: .snapshotByTitle
+                )
             } else {
                 var newT = pt
                 newT.semesterId = resolvedSemId
@@ -258,34 +266,259 @@ extension SyncEngine {
                 continue
             }
             if let existingSchedIdx = course.schedules.firstIndex(where: {
-                $0.dayOfWeek == s.dayOfWeek && max($0.startSection, s.startSection) <= min($0.endSection, s.endSection)
+                Self.canMergeOverlappingSchedules($0, s)
             }) {
-                var existingSched = course.schedules[existingSchedIdx]
-                existingSched.startSection = min(existingSched.startSection, s.startSection)
-                existingSched.endSection = max(existingSched.endSection, s.endSection)
-                if existingSched.classroom == nil || existingSched.classroom!.isEmpty {
-                    existingSched.classroom = s.classroom
-                }
-                if let w1 = existingSched.weekPattern.customWeeks, let w2 = s.weekPattern.customWeeks {
-                    existingSched.weekPattern.customWeeks = Array(Set(w1 + w2)).sorted()
-                } else if s.weekPattern.customWeeks != nil {
-                    existingSched.weekPattern.customWeeks = s.weekPattern.customWeeks
-                }
-                course.schedules[existingSchedIdx] = existingSched
+                course.schedules[existingSchedIdx] = Self.mergedOverlappingSchedule(
+                    keeping: course.schedules[existingSchedIdx],
+                    with: s
+                )
             } else if existingIds.insert(s.id).inserted {
                 course.schedules.append(s)
             }
         }
     }
 
-    private func mergeTaskProgress(_ local: PomodoroTask, peer: PomodoroTask) -> PomodoroTask {
-        var merged = local
-        if peer.isCompleted {
-            merged.isCompleted = true
-            merged.completedAt = peer.completedAt
+    enum TaskMergeContext: Equatable {
+        case snapshotById
+        case snapshotByTitle
+        case operationUpdate(opTimestamp: Date?)
+    }
+
+    static func normalizedScheduleMeta(_ value: String?) -> String {
+        (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    static func canMergeOverlappingSchedules(_ a: CourseSchedule, _ b: CourseSchedule) -> Bool {
+        guard a.dayOfWeek == b.dayOfWeek else { return false }
+        let sectionsOverlap = max(a.startSection, b.startSection) <= min(a.endSection, b.endSection)
+        guard sectionsOverlap else { return false }
+
+        let roomA = normalizedScheduleMeta(a.classroom)
+        let roomB = normalizedScheduleMeta(b.classroom)
+        if !roomA.isEmpty && !roomB.isEmpty && roomA != roomB {
+            return false
         }
-        merged.completedPomodoros = max(merged.completedPomodoros, peer.completedPomodoros)
-        merged.totalFocusMinutes = max(merged.totalFocusMinutes, peer.totalFocusMinutes)
+
+        let teacherA = normalizedScheduleMeta(a.teacher)
+        let teacherB = normalizedScheduleMeta(b.teacher)
+        if !teacherA.isEmpty && !teacherB.isEmpty && teacherA != teacherB {
+            return false
+        }
+
+        guard normalizedScheduleMeta(a.customStartTime) == normalizedScheduleMeta(b.customStartTime),
+              normalizedScheduleMeta(a.customEndTime) == normalizedScheduleMeta(b.customEndTime) else {
+            return false
+        }
+
+        let horizon = max(
+            60,
+            a.weekPattern.endWeek,
+            b.weekPattern.endWeek,
+            a.weekPattern.customWeeks?.max() ?? 0,
+            b.weekPattern.customWeeks?.max() ?? 0
+        )
+        let wA = a.weekPattern.expandedWeeks(maxHorizon: horizon)
+        let wB = b.weekPattern.expandedWeeks(maxHorizon: horizon)
+        guard !wA.isEmpty, !wB.isEmpty, !wA.isDisjoint(with: wB) else {
+            return false
+        }
+
+        let sameSectionRange = (a.startSection == b.startSection && a.endSection == b.endSection)
+        let sameWeekSet = (wA == wB)
+        return sameSectionRange || sameWeekSet
+    }
+
+    static func mergedOverlappingSchedule(keeping base: CourseSchedule, with other: CourseSchedule) -> CourseSchedule {
+        var merged = base
+        merged.startSection = min(base.startSection, other.startSection)
+        merged.endSection = max(base.endSection, other.endSection)
+        if normalizedScheduleMeta(merged.classroom).isEmpty,
+           !normalizedScheduleMeta(other.classroom).isEmpty {
+            merged.classroom = other.classroom
+        }
+        if normalizedScheduleMeta(merged.teacher).isEmpty,
+           !normalizedScheduleMeta(other.teacher).isEmpty {
+            merged.teacher = other.teacher
+        }
+        let horizon = max(
+            60,
+            base.weekPattern.endWeek,
+            other.weekPattern.endWeek,
+            base.weekPattern.customWeeks?.max() ?? 0,
+            other.weekPattern.customWeeks?.max() ?? 0
+        )
+        let wBase = base.weekPattern.expandedWeeks(maxHorizon: horizon)
+        let wOther = other.weekPattern.expandedWeeks(maxHorizon: horizon)
+        merged.weekPattern = WeekPattern.canonicalized(from: wBase.union(wOther))
+        return merged
+    }
+
+    static func mergeTask(
+        _ local: PomodoroTask,
+        peer: PomodoroTask,
+        resolvedSemesterId: UUID?,
+        context: TaskMergeContext
+    ) -> PomodoroTask {
+        let localTS = local.updatedAt
+        let peerTS: Date?
+        switch context {
+        case .operationUpdate(let opTS):
+            peerTS = peer.updatedAt ?? opTS
+        case .snapshotById, .snapshotByTitle:
+            peerTS = peer.updatedAt
+        }
+
+        let peerIsPrimary: Bool
+        let strictTimestampWinner: Bool
+        if let l = localTS, let p = peerTS, l != p {
+            peerIsPrimary = p > l
+            strictTimestampWinner = true
+        } else if (localTS != nil) != (peerTS != nil) {
+            peerIsPrimary = (peerTS != nil)
+            strictTimestampWinner = false
+        } else {
+            strictTimestampWinner = false
+            switch context {
+            case .operationUpdate:
+                peerIsPrimary = true
+            case .snapshotById:
+                if localTS == nil && peerTS == nil {
+                    peerIsPrimary = true
+                } else {
+                    let localKey = (local.title, local.notes ?? "", local.dueDate ?? "", local.priority.rawValue, local.frequency ?? "")
+                    let peerKey = (peer.title, peer.notes ?? "", peer.dueDate ?? "", peer.priority.rawValue, peer.frequency ?? "")
+                    peerIsPrimary = localKey == peerKey ? true : (peerKey > localKey)
+                }
+            case .snapshotByTitle:
+                peerIsPrimary = false
+            }
+        }
+
+        let primary = peerIsPrimary ? peer : local
+        let secondary = peerIsPrimary ? local : peer
+
+        var merged = local
+        if let resolvedSemesterId {
+            merged.semesterId = resolvedSemesterId
+        }
+
+        // Monotonic progress protection (independent of timestamps)
+        merged.completedPomodoros = max(local.completedPomodoros, peer.completedPomodoros)
+        merged.totalFocusMinutes = max(local.totalFocusMinutes, peer.totalFocusMinutes)
+        merged.isCompleted = local.isCompleted || peer.isCompleted
+        if !merged.isCompleted {
+            merged.completedAt = nil
+        } else if let a = local.completedAt, let b = peer.completedAt {
+            merged.completedAt = min(a, b)
+        } else {
+            merged.completedAt = local.completedAt ?? peer.completedAt
+        }
+        merged.createdAt = min(local.createdAt, peer.createdAt)
+        if let a = localTS, let b = peerTS {
+            merged.updatedAt = max(a, b)
+        } else {
+            merged.updatedAt = localTS ?? peerTS
+        }
+
+        // Metadata merge
+        let primaryTitle = primary.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        merged.title = primaryTitle.isEmpty ? secondary.title : primary.title
+
+        func mergeOptionalString(_ p: String?, _ s: String?) -> String? {
+            if strictTimestampWinner { return p }
+            if let p, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return p }
+            return s
+        }
+        merged.notes = mergeOptionalString(primary.notes, secondary.notes)
+        merged.startDate = mergeOptionalString(primary.startDate, secondary.startDate)
+        merged.dueDate = mergeOptionalString(primary.dueDate, secondary.dueDate)
+
+        // Paired courseId + courseName merge
+        func hasCourseBinding(_ task: PomodoroTask) -> Bool {
+            if task.courseId != nil { return true }
+            if let name = task.courseName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            return false
+        }
+        if strictTimestampWinner {
+            merged.courseId = primary.courseId
+            merged.courseName = primary.courseName
+        } else {
+            let chosen = hasCourseBinding(primary) ? primary : (hasCourseBinding(secondary) ? secondary : primary)
+            let other = hasCourseBinding(primary) ? secondary : (hasCourseBinding(secondary) ? primary : secondary)
+            merged.courseId = chosen.courseId
+            merged.courseName = chosen.courseName
+            let chosenName = chosen.courseName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let otherName = other.courseName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if merged.courseId == nil,
+               !chosenName.isEmpty,
+               let otherId = other.courseId,
+               !otherName.isEmpty,
+               otherName.caseInsensitiveCompare(chosenName) == .orderedSame {
+                merged.courseId = otherId
+            } else if chosenName.isEmpty,
+                      let chosenId = chosen.courseId,
+                      other.courseId == chosenId,
+                      !otherName.isEmpty {
+                merged.courseName = other.courseName
+            }
+        }
+
+        // Priority merge
+        if strictTimestampWinner {
+            merged.priority = primary.priority
+        } else if primary.priority != .medium {
+            merged.priority = primary.priority
+        } else if secondary.priority != .medium {
+            merged.priority = secondary.priority
+        } else {
+            merged.priority = .medium
+        }
+
+        // Linked targetMinutes + estimatedPomodoros merge
+        if strictTimestampWinner {
+            merged.targetMinutes = primary.targetMinutes
+            merged.estimatedPomodoros = max(1, primary.estimatedPomodoros)
+        } else if let m = primary.targetMinutes {
+            merged.targetMinutes = m
+            merged.estimatedPomodoros = m > 0 ? max(1, (m + 24) / 25) : max(1, primary.estimatedPomodoros)
+        } else if let m = secondary.targetMinutes {
+            merged.targetMinutes = m
+            merged.estimatedPomodoros = m > 0 ? max(1, (m + 24) / 25) : max(1, secondary.estimatedPomodoros)
+        } else {
+            merged.targetMinutes = nil
+            if primary.estimatedPomodoros != 2 {
+                merged.estimatedPomodoros = max(1, primary.estimatedPomodoros)
+            } else if secondary.estimatedPomodoros != 2 {
+                merged.estimatedPomodoros = max(1, secondary.estimatedPomodoros)
+            } else {
+                merged.estimatedPomodoros = max(1, primary.estimatedPomodoros)
+            }
+        }
+
+        // Atomic recurrence rule group merge
+        let recSource: PomodoroTask
+        if strictTimestampWinner {
+            recSource = primary
+        } else {
+            let primaryHasRec = CalendarEventProjector.normalizedFrequency(primary.frequency) != "none"
+            let secondaryHasRec = CalendarEventProjector.normalizedFrequency(secondary.frequency) != "none"
+            if primaryHasRec {
+                recSource = primary
+            } else if secondaryHasRec {
+                recSource = secondary
+            } else {
+                recSource = primary
+            }
+        }
+        merged.frequency = recSource.frequency ?? "none"
+        merged.customDaysOfWeek = recSource.customDaysOfWeek.flatMap { $0.isEmpty ? nil : $0 }
+        merged.customWeeks = recSource.customWeeks.flatMap { $0.isEmpty ? nil : $0 }
+        merged.endRepeatType = recSource.endRepeatType
+        merged.endRepeatUntil = recSource.endRepeatUntil
+        merged.endRepeatCount = recSource.endRepeatCount
+
         return merged
     }
 
@@ -319,10 +552,10 @@ extension SyncEngine {
                         var merged = courses[idx]
                         merged.name = peerCourse.name
                         if let peerTeacher = peerCourse.teacher { merged.teacher = peerTeacher }
+                        if let peerCredit = peerCourse.credit { merged.credit = peerCredit }
                         merged.color = peerCourse.color
-                        if !activePeerSchedules.isEmpty || peerCourse.schedules.isEmpty {
-                            merged.schedules = activePeerSchedules
-                        }
+                        if let peerNotes = peerCourse.notes { merged.notes = peerNotes }
+                        mergeSchedules(into: &merged, from: activePeerSchedules, tombstoneIds: deletedScheduleIds)
                         courses[idx] = merged
                     } else {
                         // Delete vs Modify conflict: Modify wins! Restore entity
@@ -421,7 +654,13 @@ extension SyncEngine {
                 if let payload = op.payload,
                    let peerTask = try? decoder.decode(PomodoroTask.self, from: payload) {
                     if let idx = pomodoroTasks.firstIndex(where: { $0.id == peerTask.id }) {
-                        pomodoroTasks[idx] = mergeTaskProgress(pomodoroTasks[idx], peer: peerTask)
+                        let opTimestamp = FastISODate.parseISO8601(op.timestamp)
+                        pomodoroTasks[idx] = Self.mergeTask(
+                            pomodoroTasks[idx],
+                            peer: peerTask,
+                            resolvedSemesterId: pomodoroTasks[idx].semesterId ?? peerTask.semesterId,
+                            context: .operationUpdate(opTimestamp: opTimestamp)
+                        )
                     } else {
                         pomodoroTasks.append(peerTask)
                     }
@@ -433,11 +672,19 @@ extension SyncEngine {
                 break
             }
         } else if op.entityType == "pomodoroRecord" {
-            if op.action == "INSERT", let payload = op.payload,
-               let peerRecord = try? decoder.decode(PomodoroRecord.self, from: payload) {
-                if !pomodoroRecords.contains(where: { $0.id == peerRecord.id }) {
-                    pomodoroRecords.append(peerRecord)
+            switch op.action {
+            case "INSERT":
+                if let payload = op.payload,
+                   let peerRecord = try? decoder.decode(PomodoroRecord.self, from: payload) {
+                    if !pomodoroRecords.contains(where: { $0.id == peerRecord.id }) {
+                        pomodoroRecords.append(peerRecord)
+                    }
                 }
+            case "DELETE":
+                pomodoroRecords.removeAll(where: { $0.id == op.entityId })
+                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "pomodoroRecord"))
+            default:
+                break
             }
         } else if op.entityType == "timetableProfile" {
             switch op.action {

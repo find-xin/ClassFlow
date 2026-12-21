@@ -96,19 +96,21 @@ public struct ScheduleMutationCoordinator: Sendable {
                     let futureWeeks = (effectiveWeek...safeTotalWeeks).filter {
                         originalSchedule.weekPattern.isActive(inWeek: $0, totalWeeks: safeTotalWeeks)
                     }
-                    let newSchedule = CourseSchedule(
-                        id: UUID(),
-                        courseId: course.id,
-                        dayOfWeek: updatedDayOfWeek,
-                        startSection: updatedStartSection,
-                        endSection: updatedEndSection,
-                        classroom: updatedClassroom,
-                        teacher: originalSchedule.teacher,
-                        weekPattern: .custom(Array(futureWeeks)),
-                        customStartTime: originalSchedule.customStartTime,
-                        customEndTime: originalSchedule.customEndTime
-                    )
-                    mutableCourse.schedules.append(newSchedule)
+                    if !futureWeeks.isEmpty {
+                        let newSchedule = CourseSchedule(
+                            id: UUID(),
+                            courseId: course.id,
+                            dayOfWeek: updatedDayOfWeek,
+                            startSection: updatedStartSection,
+                            endSection: updatedEndSection,
+                            classroom: updatedClassroom,
+                            teacher: originalSchedule.teacher,
+                            weekPattern: .custom(Array(futureWeeks)),
+                            customStartTime: originalSchedule.customStartTime,
+                            customEndTime: originalSchedule.customEndTime
+                        )
+                        mutableCourse.schedules.append(newSchedule)
+                    }
                 }
             }
 

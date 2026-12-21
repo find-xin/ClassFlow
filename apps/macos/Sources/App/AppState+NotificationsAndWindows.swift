@@ -4,77 +4,6 @@ import UserNotifications
 import ClassFlowCore
 
 extension AppState {
-    // MARK: - Calendar Synchronization (EventKit)
-
-    public func allSemesterOccurrences(for semester: Semester) -> [TimelineItem] {
-        let semesterCourses = courses.filter { $0.semesterId == semester.id }
-        var allItems: [TimelineItem] = []
-        let currentWeek = calculatedCurrentWeek
-        for week in 1...max(1, semester.totalWeeks) {
-            let weekItems = timelineEngine.generateOccurrences(
-                semester: semester,
-                courses: semesterCourses,
-                exceptions: exceptions,
-                forWeek: week,
-                activeWeek: currentWeek,
-                showNonCurrentWeekCourses: false
-            )
-            allItems.append(contentsOf: weekItems)
-        }
-        return allItems
-    }
-
-    public func syncToSystemCalendar() async throws -> CalendarSyncExecutionResult {
-        guard let current = currentSemester else {
-            throw NSError(domain: "ClassFlow", code: 400, userInfo: [NSLocalizedDescriptionKey: "未选择当前学期"])
-        }
-
-        let allOccurrences = allSemesterOccurrences(for: current)
-        let options = CalendarSyncOptions(
-            calendarName: settings.calendarName,
-            reminderMinutes: settings.calendarReminderMinutes,
-            includeTeacherAndNotes: settings.calendarIncludeNotes
-        )
-
-        let plan = calendarPlanner.generatePlan(
-            occurrences: allOccurrences,
-            semester: current,
-            existingMappings: calendarMappings,
-            options: options
-        )
-
-        let result = try await calendarService.executePlan(plan, inCalendarNamed: settings.calendarName)
-
-        // Prune deleted mappings
-        let deletedKeys = Set(plan.toDelete.map { $0.logicalKey })
-        calendarMappings.removeAll(where: { deletedKeys.contains($0.logicalKey) })
-
-        // Apply new/updated mappings (deduplicate keys safely)
-        let updatedDict = Dictionary(result.newMappings.map { ($0.logicalKey, $0) }, uniquingKeysWith: { _, latest in latest })
-        for i in 0..<calendarMappings.count {
-            if let updated = updatedDict[calendarMappings[i].logicalKey] {
-                calendarMappings[i] = updated
-            }
-        }
-        for newMapping in result.newMappings {
-            if !calendarMappings.contains(where: { $0.logicalKey == newMapping.logicalKey }) {
-                calendarMappings.append(newMapping)
-            }
-        }
-
-        settings.lastCalendarSyncTime = SharedFormatters.iso8601String(from: Date())
-        save()
-        return result
-    }
-
-    public func clearSystemCalendar() async throws -> Int {
-        let count = try calendarService.clearMappedEvents(calendarMappings, inCalendarNamed: settings.calendarName)
-        calendarMappings.removeAll()
-        settings.lastCalendarSyncTime = nil
-        save()
-        return count
-    }
-
     // MARK: - Notifications & Reminder Bridge
 
     func configureReminderBridge() {
@@ -196,6 +125,19 @@ extension AppState {
         installNotificationDelegate()
         installWindowVisibilityObservers()
         bindFocusFloatingHUD()
+        if isInitialLoadComplete {
+            finishStartingReminderServices()
+        } else {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.waitForInitialLoadIfNeeded()
+                guard !Task.isCancelled else { return }
+                self.finishStartingReminderServices()
+            }
+        }
+    }
+
+    private func finishStartingReminderServices() {
         lastMenuBarTickerEnabled = settings.enableMenuBarExtra && settings.showMenuBarCountdown
         refreshMenuBarCountdown()
         syncFloatingFocusPill()
@@ -283,7 +225,7 @@ extension AppState {
         reminderCoordinator.setDisplayAwake(awake)
         TunnelManager.shared.setDisplayAwake(awake)
         FocusFloatingHUDController.shared.setDisplayAwake(awake)
-        if awake {
+        if awake && reminderCoordinator.onMenuBarTick == nil {
             handlePotentialDayRollover()
             refreshMenuBarCountdown()
         }
@@ -306,6 +248,7 @@ extension AppState {
 
         let wasViewingCurrent = (selectedWeek == lastKnownCurrentWeek || selectedWeek == newCurrentWeek)
         lastKnownCalendarDay = today
+        currentCalendarDay = today
         lastKnownCurrentWeek = newCurrentWeek
 
         invalidateOccurrencesCache()
@@ -464,6 +407,17 @@ extension AppState {
         reminderId: String? = nil,
         eventDateString: String? = nil
     ) {
+        guard isInitialLoadComplete else {
+            pendingReminderInteractions.append(
+                PendingReminderInteraction(
+                    targetTab: targetTab,
+                    sourceId: sourceId,
+                    reminderId: reminderId,
+                    eventDateString: eventDateString
+                )
+            )
+            return
+        }
         let baseReminderId = reminderId?.components(separatedBy: "_snooze_").first ?? reminderId
         var normalized = (targetTab == "courses" || targetTab == "profile") ? "timetable" : targetTab
         if let baseReminderId, baseReminderId.hasPrefix("classflow_event_") || baseReminderId.hasPrefix("classflow_alert_") {
@@ -623,13 +577,27 @@ extension AppState {
     }
 
     public func scheduleNotifications() async {
-        let previous = notificationUpdateTask
-        let update = Task { @MainActor in
-            await previous?.value
-            await self.rebuildNotifications()
+        if let activeTask = notificationUpdateTask {
+            needsNotificationRebuild = true
+            await activeTask.value
+            return
         }
-        notificationUpdateTask = update
-        await update.value
+        needsNotificationRebuild = false
+        let task = Task { @MainActor [weak self] in
+            defer {
+                self?.notificationUpdateTask = nil
+                self?.needsNotificationRebuild = false
+            }
+            while let self, !Task.isCancelled {
+                await self.rebuildNotifications()
+                if !self.needsNotificationRebuild {
+                    break
+                }
+                self.needsNotificationRebuild = false
+            }
+        }
+        notificationUpdateTask = task
+        await task.value
     }
 
     private struct NotificationPlanComputeOutput: Sendable {
@@ -687,16 +655,18 @@ extension AppState {
     }
 
     private func rebuildNotifications() async {
-        // Flush queued async saves before reading disk so notifications always reflect the latest edit.
-        await databaseWriter.flushAsync()
-
         let db = self.database
         let targetSemesterId = self.currentSemesterId
         let timeZoneId = TimeZone.current.identifier
 
-        // Offload database decode and 7-day notification planning onto a utility background executor.
+        guard let snapshot = try? await databaseWriter.performSerialized({
+            try db.loadForAutomation()
+        }) else {
+            return
+        }
+
+        // Offload 7-day notification planning onto a utility background executor.
         let computed: NotificationPlanComputeOutput? = await Task.detached(priority: .utility) {
-            guard let snapshot = try? db.loadForAutomation() else { return nil }
             let fp = AppState.computeNotificationFingerprint(for: snapshot, currentSemesterId: targetSemesterId)
             let options = NotificationScheduleOptions(settings: snapshot.settings)
             let semesters = snapshot.semesters

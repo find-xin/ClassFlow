@@ -8,16 +8,6 @@ extension SyncEngine {
         let grouped = Dictionary(grouping: schedules, by: { $0.dayOfWeek })
         var result: [CourseSchedule] = []
 
-        func normalizedMeta(_ value: String?) -> String {
-            (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        }
-
-        func expandedWeeks(for pattern: WeekPattern) -> Set<Int> {
-            let maxW = max(pattern.endWeek, pattern.customWeeks?.max() ?? 30)
-            guard maxW >= 1 else { return [] }
-            return Set((1...maxW).filter { pattern.isActive(inWeek: $0, totalWeeks: maxW) })
-        }
-
         for (_, dayScheds) in grouped {
             var pending = dayScheds.sorted(by: { $0.startSection < $1.startSection })
             var i = 0
@@ -27,29 +17,8 @@ extension SyncEngine {
                 var j = i + 1
                 while j < pending.count {
                     let candidate = pending[j]
-                    let sectionsOverlap = max(current.startSection, candidate.startSection) <= min(current.endSection, candidate.endSection)
-                    let sameMeta =
-                        normalizedMeta(current.classroom) == normalizedMeta(candidate.classroom) &&
-                        normalizedMeta(current.teacher) == normalizedMeta(candidate.teacher) &&
-                        normalizedMeta(current.customStartTime) == normalizedMeta(candidate.customStartTime) &&
-                        normalizedMeta(current.customEndTime) == normalizedMeta(candidate.customEndTime)
-                    let w1 = expandedWeeks(for: current.weekPattern)
-                    let w2 = expandedWeeks(for: candidate.weekPattern)
-                    let weeksOverlap = !w1.isDisjoint(with: w2)
-
-                    if sectionsOverlap && sameMeta && weeksOverlap {
-                        let mergedWeeks = Array(w1.union(w2)).sorted()
-                        current.startSection = min(current.startSection, candidate.startSection)
-                        current.endSection = max(current.endSection, candidate.endSection)
-                        if current.classroom == nil || current.classroom!.isEmpty {
-                            current.classroom = candidate.classroom
-                        }
-                        if current.teacher == nil || current.teacher!.isEmpty {
-                            current.teacher = candidate.teacher
-                        }
-                        if !mergedWeeks.isEmpty {
-                            current.weekPattern = .custom(mergedWeeks)
-                        }
+                    if canMergeOverlappingSchedules(current, candidate) {
+                        current = mergedOverlappingSchedule(keeping: current, with: candidate)
                         pending.remove(at: j)
                         pending[i] = current
                         mergedAny = true

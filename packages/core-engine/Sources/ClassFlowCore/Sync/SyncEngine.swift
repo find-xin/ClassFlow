@@ -325,7 +325,13 @@ public final class SyncEngine: @unchecked Sendable {
                            filenameSeq <= appliedSeq {
                             continue
                         }
-                        let revData = try await storage.readObject(path: obj.key)
+                        let revData: Data
+                        do {
+                            revData = try await storage.readObject(path: obj.key)
+                        } catch {
+                            // Preserve appliedSeq at the last successfully processed revision so the next sync retries.
+                            break
+                        }
                         guard let peerOp = try? decoder.decode(SyncOperation.self, from: revData) else { continue }
                         guard peerOp.sequence > appliedSeq else { continue }
 
@@ -606,6 +612,7 @@ public final class SyncEngine: @unchecked Sendable {
             hasher.combine(task.endRepeatUntil)
             hasher.combine(task.endRepeatCount)
             hasher.combine(task.completedAt)
+            hasher.combine(task.updatedAt)
         }
         hasher.combine(pomodoroRecords.count)
         for record in pomodoroRecords {

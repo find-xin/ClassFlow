@@ -66,7 +66,7 @@ public struct S3SignatureV4: Sendable {
         let signedHeaders = sortedHeaderKeys.joined(separator: ";")
 
         // 3. Canonical URI & Query string
-        let canonicalURI = url.path.isEmpty ? "/" : url.path
+        let canonicalURI = url.path.isEmpty ? "/" : Self.uriEncode(url.path, encodeSlash: false)
         let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let canonicalQuery = queryItems
             .sorted { $0.name < $1.name }

@@ -85,10 +85,11 @@ public struct OpenFormatCourseImporter: Sendable {
 
             let color = pastelColors[idx % pastelColors.count]
 
+            let safeStart = max(1, startSec)
             let schedule = CourseSchedule(
                 dayOfWeek: min(7, max(1, day)),
-                startSection: max(1, startSec),
-                endSection: max(startSec, endSec),
+                startSection: safeStart,
+                endSection: max(safeStart, endSec),
                 classroom: room?.isEmpty == false ? room : nil,
                 teacher: teacher?.isEmpty == false ? teacher : nil,
                 weekPattern: weekPattern
@@ -166,10 +167,11 @@ public struct OpenFormatCourseImporter: Sendable {
 
             let color = (item["color"] as? String) ?? pastelColors[idx % pastelColors.count]
 
+            let safeStart = max(1, start)
             let schedule = CourseSchedule(
                 dayOfWeek: min(7, max(1, day)),
-                startSection: max(1, start),
-                endSection: max(start, endSec),
+                startSection: safeStart,
+                endSection: max(safeStart, endSec),
                 classroom: room?.isEmpty == false ? room : nil,
                 teacher: teacher?.isEmpty == false ? teacher : nil,
                 weekPattern: weekPattern

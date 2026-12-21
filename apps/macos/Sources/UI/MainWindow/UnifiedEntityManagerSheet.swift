@@ -150,7 +150,8 @@ public struct UnifiedEntityManagerSheet: View {
                 }
             }
         }
-        .frame(width: 560, height: 600)
+        .frame(width: 560)
+        .frame(minHeight: 480, idealHeight: 580, maxHeight: 660)
         .background(Color(nsColor: .windowBackgroundColor))
         // Confirmation dialogs
         .confirmationDialog(

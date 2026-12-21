@@ -15,11 +15,6 @@ struct FocusLiveClockView: View {
     let activeTask: PomodoroTask?
     let isVisible: Bool
     let subtitleText: String
-    let onPomodoroExpired: () -> Void
-    let onBreakExpired: () -> Void
-
-    @State private var expiredSessionId: UUID? = nil
-    @State private var expiredBreakTarget: Date? = nil
 
     var body: some View {
         if isRunning && isVisible {
@@ -46,25 +41,10 @@ struct FocusLiveClockView: View {
             displaySeconds = remaining
             progressValue = breakTotal > 0 ? Double(breakTotal - remaining) / Double(breakTotal) : 0
             detailText = "\(timerState.rawValue) · 放松一下"
-            if isRunning, remaining == 0, let end = breakEndDate, expiredBreakTarget != end {
-                Task { @MainActor in
-                    guard expiredBreakTarget != end else { return }
-                    expiredBreakTarget = end
-                    onBreakExpired()
-                }
-            }
         } else if let session {
             displaySeconds = session.mode == .countUp ? session.elapsedSeconds(at: now) : session.remainingSeconds(at: now)
             progressValue = session.mode == .countUp ? 1.0 : session.progress(at: now)
             detailText = session.detailedProgressText(at: now, targetMinutes: activeTask?.effectiveTargetMinutes)
-            if session.mode != .countUp && session.isCompleted(at: now) && expiredSessionId != session.id {
-                let sId = session.id
-                Task { @MainActor in
-                    guard expiredSessionId != sId else { return }
-                    expiredSessionId = sId
-                    onPomodoroExpired()
-                }
-            }
         } else if focusMode == .countUp {
             displaySeconds = 0
             progressValue = 1.0

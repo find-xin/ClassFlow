@@ -348,8 +348,10 @@ public struct MCPToolHandlers: Sendable {
 
         let isCompleted = arguments["is_completed"] as? Bool ?? true
         let wasCompleted = payload.pomodoroTasks[idx].isCompleted
+        let now = Date()
         payload.pomodoroTasks[idx].isCompleted = isCompleted
-        payload.pomodoroTasks[idx].completedAt = isCompleted ? Date() : nil
+        payload.pomodoroTasks[idx].completedAt = isCompleted ? now : nil
+        payload.pomodoroTasks[idx].updatedAt = now
         if isCompleted && !wasCompleted, let semester = try? editSemester(payload.pomodoroTasks[idx].semesterId, payload: payload),
            let next = TaskRecurrence.next(after: payload.pomodoroTasks[idx], semester: semester), !payload.pomodoroTasks.contains(where: { $0.id == next.id }) { payload.pomodoroTasks.append(next) }
         try database.save(payload)
@@ -409,6 +411,7 @@ public struct MCPToolHandlers: Sendable {
             if let index = payload.pomodoroTasks.firstIndex(where: { $0.id == session.taskId }) {
                 payload.pomodoroTasks[index].totalFocusMinutes += minutes
                 payload.pomodoroTasks[index].completedPomodoros += session.mode == .pomodoro ? minutes / 25 : 0
+                payload.pomodoroTasks[index].updatedAt = Date()
             }
         }
         payload.focusSession = nil

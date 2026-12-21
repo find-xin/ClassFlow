@@ -182,6 +182,7 @@ public struct WallpaperBackgroundView: View, Equatable {
                 asyncDecodedPath = nil
                 WallpaperImageCache.shared.clearCache()
             } else {
+                guard isWindowVisible else { return }
                 Task { await refreshCustomWallpaper() }
             }
         }
@@ -200,112 +201,50 @@ public struct WallpaperBackgroundView: View, Equatable {
         asyncDecodedImage = img
     }
 
+    public static func presetGradientColors(for preset: String, isDarkMode: Bool) -> [Color] {
+        if isDarkMode {
+            switch preset {
+            case "aurora":
+                return [Color(hex: "#0A111C"), Color(hex: "#14223A"), Color(hex: "#0D332F")]
+            case "mint":
+                return [Color(hex: "#0A1412"), Color(hex: "#112620"), Color(hex: "#0E1D19")]
+            case "lavender":
+                return [Color(hex: "#120E1C"), Color(hex: "#1C152B"), Color(hex: "#151120")]
+            case "warm_cream":
+                return [Color(hex: "#161311"), Color(hex: "#221D18"), Color(hex: "#181512")]
+            case "midnight":
+                return [Color(hex: "#08090C"), Color(hex: "#0F1117"), Color(hex: "#060709")]
+            case "sky":
+                return [Color(hex: "#09131E"), Color(hex: "#0F1D2E"), Color(hex: "#0B1622")]
+            default:
+                return [Color(hex: "#0D1117"), Color(hex: "#161B22"), Color(hex: "#0A0D12")]
+            }
+        } else {
+            switch preset {
+            case "aurora":
+                return [Color(hex: "#C5D7F2"), Color(hex: "#D5E6F5"), Color(hex: "#BFEAE2")]
+            case "mint":
+                return [Color(hex: "#C6E8DB"), Color(hex: "#DDF4EC"), Color(hex: "#C3E3D6")]
+            case "lavender":
+                return [Color(hex: "#D6CAEC"), Color(hex: "#ECE4F7"), Color(hex: "#CFBFE8")]
+            case "warm_cream":
+                return [Color(hex: "#EFE0CE"), Color(hex: "#F9F2E7"), Color(hex: "#E8D5BF")]
+            case "midnight":
+                return [Color(hex: "#D0D7E5"), Color(hex: "#E1E6F0"), Color(hex: "#C7D0E0")]
+            case "sky":
+                return [Color(hex: "#E0F2FE"), Color(hex: "#BAE6FD"), Color(hex: "#7DD3FC")]
+            default:
+                return [Color(hex: "#B7D2EC"), Color(hex: "#CFE1F6"), Color(hex: "#B9CCE6")]
+            }
+        }
+    }
+
     @ViewBuilder
     private func presetGradient(for preset: String) -> some View {
-        if isDarkMode {
-            darkPresetGradient(for: preset)
-        } else {
-            lightPresetGradient(for: preset)
-        }
-    }
-
-    @ViewBuilder
-    private func darkPresetGradient(for preset: String) -> some View {
-        switch preset {
-        case "aurora":
-            LinearGradient(
-                colors: [Color(hex: "#0A111C"), Color(hex: "#14223A"), Color(hex: "#0D332F")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "mint":
-            LinearGradient(
-                colors: [Color(hex: "#0A1412"), Color(hex: "#112620"), Color(hex: "#0E1D19")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "lavender":
-            LinearGradient(
-                colors: [Color(hex: "#120E1C"), Color(hex: "#1C152B"), Color(hex: "#151120")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "warm_cream":
-            LinearGradient(
-                colors: [Color(hex: "#161311"), Color(hex: "#221D18"), Color(hex: "#181512")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "midnight":
-            LinearGradient(
-                colors: [Color(hex: "#08090C"), Color(hex: "#0F1117"), Color(hex: "#060709")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "sky":
-            LinearGradient(
-                colors: [Color(hex: "#09131E"), Color(hex: "#0F1D2E"), Color(hex: "#0B1622")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        default:
-            LinearGradient(
-                colors: [Color(hex: "#0D1117"), Color(hex: "#161B22"), Color(hex: "#0A0D12")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func lightPresetGradient(for preset: String) -> some View {
-        switch preset {
-        case "aurora":
-            LinearGradient(
-                colors: [Color(hex: "#C5D7F2"), Color(hex: "#D5E6F5"), Color(hex: "#BFEAE2")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "mint":
-            LinearGradient(
-                colors: [Color(hex: "#C6E8DB"), Color(hex: "#DDF4EC"), Color(hex: "#C3E3D6")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "lavender":
-            LinearGradient(
-                colors: [Color(hex: "#D6CAEC"), Color(hex: "#ECE4F7"), Color(hex: "#CFBFE8")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "warm_cream":
-            LinearGradient(
-                colors: [Color(hex: "#EFE0CE"), Color(hex: "#F9F2E7"), Color(hex: "#E8D5BF")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "midnight":
-            LinearGradient(
-                colors: [Color(hex: "#D0D7E5"), Color(hex: "#E1E6F0"), Color(hex: "#C7D0E0")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case "sky":
-            LinearGradient(
-                colors: [Color(hex: "#E0F2FE"), Color(hex: "#BAE6FD"), Color(hex: "#7DD3FC")],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        default:
-            LinearGradient(
-                colors: [
-                    Color(hex: "#B7D2EC"),
-                    Color(hex: "#CFE1F6"),
-                    Color(hex: "#B9CCE6")
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        }
+        LinearGradient(
+            colors: Self.presetGradientColors(for: preset, isDarkMode: isDarkMode),
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 }

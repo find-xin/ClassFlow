@@ -44,6 +44,18 @@ public struct MenuBarCompanionView: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
+        if !appState.isInitialLoadComplete {
+            VStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("正在加载课表...")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .padding(.horizontal, 12)
+        } else {
         let snapshot = appState.menuBarSnapshot(at: now)
         let nowMinutes = Calendar.current.component(.hour, from: now) * 60 + Calendar.current.component(.minute, from: now)
 
@@ -114,6 +126,7 @@ public struct MenuBarCompanionView: View {
             footerView
         }
         .padding(10)
+        }
     }
 
     // MARK: - All-Day Strip

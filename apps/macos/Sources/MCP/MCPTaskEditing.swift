@@ -39,6 +39,7 @@ extension MCPToolHandlers {
         try recurrence(arguments, frequency: &frequency, days: &task.customDaysOfWeek, weeks: &task.customWeeks, endType: &task.endRepeatType, until: &task.endRepeatUntil, count: &task.endRepeatCount,
             start: task.startDate ?? String(task.dueDate?.prefix(10) ?? Substring(formatForEdit(task.createdAt))), semester: semester)
         task.frequency = frequency
+        task.updatedAt = Date()
         if let index { payload.pomodoroTasks[index] = task } else { payload.pomodoroTasks.append(task) }
         try saveEdit(payload)
         return try textJSON(["task_id": task.id.uuidString, "title": task.title, "target_minutes": task.effectiveTargetMinutes, "updated": true])

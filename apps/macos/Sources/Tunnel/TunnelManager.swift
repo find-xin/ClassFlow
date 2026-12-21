@@ -119,21 +119,53 @@ final class TunnelManager {
         guard !state.isActive else { return }
         do {
             try configuration.validate(requireConnection: true)
-            guard let key = secrets.read(), !key.isEmpty else {
-                hasSavedKey = false
-                defaults.set(false, forKey: "chatgpt_tunnel_key_saved")
-                throw TunnelError.missingKey
+            let useDetachedKeychainRead = secrets is KeychainTunnelSecrets
+            let preloadedKey: String?
+            if useDetachedKeychainRead {
+                preloadedKey = nil
+            } else {
+                guard let key = secrets.read(), !key.isEmpty else {
+                    hasSavedKey = false
+                    defaults.set(false, forKey: "chatgpt_tunnel_key_saved")
+                    throw TunnelError.missingKey
+                }
+                preloadedKey = key
             }
-            let token = UUID()
-            let plan = try TunnelLaunchPlan(configuration: configuration, root: root, mcpExecutable: mcpExecutable, key: key, runID: token)
             try acquireLock()
+            let token = UUID()
+            let configSnapshot = configuration
+            let rootURL = root
+            let mcpURL = mcpExecutable
             generation = token
-            healthFile = plan.healthFile
+            healthFile = nil
             state = .starting
             message = ""
             startTask = Task { [weak self] in
                 guard let self else { return }
                 do {
+                    let plan = try await Task.detached(priority: .userInitiated) {
+                        let key: String
+                        if useDetachedKeychainRead {
+                            guard let stored = KeychainService().readSecret(account: "openai_tunnel_runtime_key"),
+                                  !stored.isEmpty else {
+                                throw TunnelError.missingKey
+                            }
+                            key = stored
+                        } else if let preloadedKey {
+                            key = preloadedKey
+                        } else {
+                            throw TunnelError.missingKey
+                        }
+                        return try TunnelLaunchPlan(
+                            configuration: configSnapshot,
+                            root: rootURL,
+                            mcpExecutable: mcpURL,
+                            key: key,
+                            runID: token
+                        )
+                    }.value
+                    guard self.generation == token, !Task.isCancelled else { return }
+                    self.healthFile = plan.healthFile
                     let code = try await self.prepare(plan.preparation, token: token)
                     guard self.generation == token, !Task.isCancelled else { return }
                     self.preparation = nil
@@ -145,12 +177,16 @@ final class TunnelManager {
                     }, onIssue: { [weak self] issue in
                         Task { @MainActor in self?.received(issue, token: token) }
                     })
-                    guard self.generation == token else { child.terminate(); return }
+                    guard self.generation == token else { child.forceKill(); return }
                     self.consecutiveNotReadyCount = 0
                     self.state = .connecting
                     self.restartMonitorIfNeeded(token: token)
                 } catch {
-                    guard self.generation == token else { return }
+                    guard self.generation == token, !Task.isCancelled else { return }
+                    if case TunnelError.missingKey = error {
+                        self.hasSavedKey = false
+                        self.defaults.set(false, forKey: "chatgpt_tunnel_key_saved")
+                    }
                     self.finishFailure(error.localizedDescription)
                 }
             }
@@ -158,8 +194,9 @@ final class TunnelManager {
     }
 
     func stop() {
-        guard state.isActive else { return }
-        generation = UUID()
+        guard state.isActive, state != .stopping else { return }
+        let stopToken = UUID()
+        generation = stopToken
         startTask?.cancel()
         monitorTask?.cancel()
         state = .stopping
@@ -168,12 +205,15 @@ final class TunnelManager {
         stopTask = Task { [weak self] in
             guard let self else { return }
             for _ in 0..<30 {
+                guard !Task.isCancelled, self.generation == stopToken else { return }
                 if self.preparation?.isRunning != true && self.runtime?.isRunning != true { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            guard !Task.isCancelled, self.generation == stopToken else { return }
             self.preparation?.forceKill()
             self.runtime?.forceKill()
             self.cleanup()
+            self.stopTask = nil
             self.state = .stopped
             self.message = "已停止由 ClassFlow 启动的隧道。"
         }
@@ -185,6 +225,7 @@ final class TunnelManager {
         startTask?.cancel()
         monitorTask?.cancel()
         stopTask?.cancel()
+        stopTask = nil
         preparation?.terminate()
         runtime?.terminate()
         let deadline = Date().addingTimeInterval(1)
@@ -281,8 +322,11 @@ final class TunnelManager {
     }
 
     private func finishFailure(_ details: String) {
-        preparation?.terminate()
-        runtime?.terminate()
+        generation = UUID()
+        startTask?.cancel()
+        monitorTask?.cancel()
+        if let preparation, preparation.isRunning { preparation.forceKill() }
+        if let runtime, runtime.isRunning { runtime.forceKill() }
         cleanup()
         state = .failed
         message = details

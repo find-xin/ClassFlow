@@ -6,8 +6,13 @@ import ClassFlowCore
 public struct TimetableAppearanceSheet: View {
     @Bindable public var appState: AppState
     @Binding public var isPresented: Bool
+    @Environment(\.colorScheme) private var colorScheme
     @State private var debouncedSaveTask: Task<Void, Never>? = nil
     @State private var isConfirmingResetDefaults: Bool = false
+
+    private var isDarkMode: Bool {
+        appState.settings.themeMode == "dark" || (appState.settings.themeMode == "system" && colorScheme == .dark)
+    }
 
     public struct SkinPreset: Identifiable {
         public let id: String
@@ -54,7 +59,8 @@ public struct TimetableAppearanceSheet: View {
                 .padding(20)
             }
         }
-        .frame(width: 520, height: 680)
+        .frame(width: 520)
+        .frame(minHeight: 480, idealHeight: 580, maxHeight: 660)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: appState.settings) { _, _ in
             let wantsWeekends = appState.settings.showSaturday || appState.settings.showSunday
@@ -99,7 +105,7 @@ public struct TimetableAppearanceSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ZStack(alignment: .bottomLeading) {
                                 LinearGradient(
-                                    colors: preset.colors,
+                                    colors: WallpaperBackgroundView.presetGradientColors(for: preset.id, isDarkMode: isDarkMode),
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )

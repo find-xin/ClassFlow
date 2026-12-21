@@ -17,6 +17,9 @@ extension AppState {
         if t.semesterId == nil {
             t.semesterId = currentSemester?.id
         }
+        if t.updatedAt == nil {
+            t.updatedAt = Date()
+        }
         pomodoroTasks.insert(t, at: 0)
         if setAsActive || activePomodoroTaskId == nil {
             activePomodoroTaskId = t.id
@@ -311,9 +314,11 @@ extension AppState {
 
     public func updatePomodoroTask(_ task: PomodoroTask) {
         if let idx = pomodoroTasks.firstIndex(where: { $0.id == task.id }) {
-            pomodoroTasks[idx] = task
-            if let data = try? JSONEncoder().encode(task) {
-                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: task.id, payload: data)
+            var updated = task
+            updated.updatedAt = Date()
+            pomodoroTasks[idx] = updated
+            if let data = try? JSONEncoder().encode(updated) {
+                _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: updated.id, payload: data)
             }
             save()
         }
@@ -321,8 +326,10 @@ extension AppState {
 
     public func toggleTaskCompletion(id: UUID) {
         if let idx = pomodoroTasks.firstIndex(where: { $0.id == id }) {
+            let now = Date()
             pomodoroTasks[idx].isCompleted.toggle()
-            pomodoroTasks[idx].completedAt = pomodoroTasks[idx].isCompleted ? Date() : nil
+            pomodoroTasks[idx].completedAt = pomodoroTasks[idx].isCompleted ? now : nil
+            pomodoroTasks[idx].updatedAt = now
             spawnNextRecurrenceIfNeeded(for: pomodoroTasks[idx])
             if let data = try? JSONEncoder().encode(pomodoroTasks[idx]) {
                 _ = syncEngine.recordOperation(action: "UPDATE", entityType: "pomodoroTask", entityId: id, payload: data)
@@ -380,6 +387,7 @@ extension AppState {
     ) {
         guard let idx = pomodoroTasks.firstIndex(where: { $0.id == taskId }) else { return }
         pomodoroTasks[idx].totalFocusMinutes += durationMinutes
+        pomodoroTasks[idx].updatedAt = now
         if incrementPomodoroCount {
             pomodoroTasks[idx].completedPomodoros += 1
             if pomodoroTasks[idx].completedPomodoros >= pomodoroTasks[idx].estimatedPomodoros && !pomodoroTasks[idx].isCompleted {

@@ -15,56 +15,84 @@ public struct MainWindowView: View {
     }
 
     private var todayDateString: String {
-        SharedFormatters.formatYYYYMMDD(Date())
+        appState.currentCalendarDay.isEmpty ? SharedFormatters.formatYYYYMMDD(Date()) : appState.currentCalendarDay
     }
 
     public var body: some View {
         let tab = activeTab
         ZStack(alignment: .bottom) {
-            // Lazy keep-alive ZStack preserves visited tab hierarchies full-bleed behind the floating capsule
-            ZStack {
-                if visitedTabs.contains("timetable") || tab == "timetable" {
-                    timetableContent(isActive: tab == "timetable")
-                        .opacity(tab == "timetable" ? 1 : 0)
-                        .allowsHitTesting(tab == "timetable")
-                        .accessibilityHidden(tab != "timetable")
-                        .zIndex(tab == "timetable" ? 1 : 0)
+            if appState.isInitialLoadComplete {
+                // Lazy keep-alive ZStack preserves visited tab hierarchies full-bleed behind the floating capsule
+                ZStack {
+                    if visitedTabs.contains("timetable") || tab == "timetable" {
+                        TimetableTabContent(
+                            appState: appState,
+                            isActive: tab == "timetable",
+                            todayDateString: todayDateString
+                        )
+                            .opacity(tab == "timetable" ? 1 : 0)
+                            .allowsHitTesting(tab == "timetable")
+                            .accessibilityHidden(tab != "timetable")
+                            .zIndex(tab == "timetable" ? 1 : 0)
+                    }
+                    if visitedTabs.contains("schedule") || tab == "schedule" {
+                        TodayAgendaTimelineView(appState: appState, isTabActive: tab == "schedule")
+                            .opacity(tab == "schedule" ? 1 : 0)
+                            .allowsHitTesting(tab == "schedule")
+                            .accessibilityHidden(tab != "schedule")
+                            .zIndex(tab == "schedule" ? 1 : 0)
+                    }
+                    if appState.settings.enableStudyModule && (visitedTabs.contains("study") || tab == "study") {
+                        StudyFocusView(appState: appState, isTabActive: tab == "study")
+                            .opacity(tab == "study" ? 1 : 0)
+                            .allowsHitTesting(tab == "study")
+                            .accessibilityHidden(tab != "study")
+                            .zIndex(tab == "study" ? 1 : 0)
+                    }
                 }
-                if visitedTabs.contains("schedule") || tab == "schedule" {
-                    TodayAgendaTimelineView(appState: appState, isTabActive: tab == "schedule")
-                        .opacity(tab == "schedule" ? 1 : 0)
-                        .allowsHitTesting(tab == "schedule")
-                        .accessibilityHidden(tab != "schedule")
-                        .zIndex(tab == "schedule" ? 1 : 0)
-                }
-                if appState.settings.enableStudyModule && (visitedTabs.contains("study") || tab == "study") {
-                    StudyFocusView(appState: appState, isTabActive: tab == "study")
-                        .opacity(tab == "study" ? 1 : 0)
-                        .allowsHitTesting(tab == "study")
-                        .accessibilityHidden(tab != "study")
-                        .zIndex(tab == "study" ? 1 : 0)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
 
-            // Floating Bottom Navigation Capsule (日程, 课程, [学习])
-            WakeUpTabBar(
-                selectedTab: $appState.settings.selectedTab,
-                showStudyTab: appState.settings.enableStudyModule,
-                onTabSelected: { tab in
-                    handleTabSelection(tab)
+                // Floating Bottom Navigation Capsule (日程, 课程, [学习])
+                WakeUpTabBar(
+                    selectedTab: $appState.settings.selectedTab,
+                    showStudyTab: appState.settings.enableStudyModule,
+                    onTabSelected: { tab in
+                        handleTabSelection(tab)
+                    }
+                )
+                .padding(.bottom, 12)
+                .transition(.opacity)
+            } else {
+                // Neutral loading transition while disk database decodes off the main actor
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
                 }
-            )
-            .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.18), value: appState.isInitialLoadComplete)
         .frame(minWidth: 780, minHeight: 560)
         .onAppear {
-            visitedTabs.insert(tab)
+            if appState.isInitialLoadComplete {
+                visitedTabs.insert(tab)
+            }
+            appState.handlePotentialDayRollover()
             appState.openMainWindowAction = { openWindow(id: "main") }
             appState.openSettingsAction = { openSettings() }
         }
+        .onChange(of: appState.isInitialLoadComplete) { _, isComplete in
+            if isComplete {
+                visitedTabs.insert(activeTab)
+            }
+        }
         .onChange(of: appState.settings.selectedTab) { _, _ in
-            visitedTabs.insert(activeTab)
+            if appState.isInitialLoadComplete {
+                visitedTabs.insert(activeTab)
+            }
         }
         .onChange(of: appState.settings.enableStudyModule) { _, enabled in
             if !enabled {
@@ -221,7 +249,8 @@ public struct MainWindowView: View {
 
                 WidgetSettingsTab(appState: appState)
             }
-            .frame(width: 640, height: 640)
+            .frame(width: 640)
+            .frame(minHeight: 480, idealHeight: 580, maxHeight: 660)
             .background(Color(nsColor: .windowBackgroundColor))
         }
         // Unified Entity Manager Sheet (课程、日程与待办统一管理)
@@ -303,8 +332,38 @@ public struct MainWindowView: View {
         return "timetable"
     }
 
-    @ViewBuilder
-    private func timetableContent(isActive: Bool) -> some View {
+    private func handleTabSelection(_ tab: String) {
+        if tab == "study" && !appState.settings.enableStudyModule {
+            appState.settings.selectedTab = "timetable"
+            return
+        }
+    }
+
+    // MARK: - Autocomplete Search Candidates
+    private var existingCourseNames: [String] {
+        Array(Set(appState.courses.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
+    }
+
+    private var existingTeachers: [String] {
+        let courseTeachers = appState.courses.compactMap { $0.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let scheduleTeachers = appState.courses.flatMap { $0.schedules.compactMap { $0.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) } }
+        return Array(Set((courseTeachers + scheduleTeachers).filter { !$0.isEmpty })).sorted()
+    }
+
+    private var existingClassrooms: [String] {
+        let rooms = appState.courses.flatMap { $0.schedules.compactMap { $0.classroom?.trimmingCharacters(in: .whitespacesAndNewlines) } }
+        return Array(Set(rooms.filter { !$0.isEmpty })).sorted()
+    }
+}
+
+/// Isolated timetable tab container so unrelated AppState updates (e.g. `menuBarCountdownText` or focus timer ticks)
+/// never trigger `TimetableGridView` body recomputation.
+private struct TimetableTabContent: View {
+    let appState: AppState
+    let isActive: Bool
+    let todayDateString: String
+
+    var body: some View {
         VStack(spacing: 0) {
             WakeUpHeaderView(appState: appState)
                 .padding(.leading, ClassFlowDesign.topBarLeading)
@@ -368,60 +427,33 @@ public struct MainWindowView: View {
                     }
                 )
             } else {
-                emptySemesterPlaceholder
+                VStack(spacing: 14) {
+                    Text("无课表，通过教务导课")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary.opacity(0.8))
+
+                    HStack(spacing: 12) {
+                        Button {
+                            ScheduleImportHelper.openImportDialog(appState: appState)
+                        } label: {
+                            Text("一键导入")
+                                .font(.system(size: 13, weight: .semibold))
+                                .classFlowPill(.material, horizontalPadding: 16, verticalPadding: 8)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            appState.isShowingCreateSemester = true
+                        } label: {
+                            Text("新建课表")
+                                .font(.system(size: 13, weight: .semibold))
+                                .classFlowPill(.primary, horizontalPadding: 16, verticalPadding: 8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-    }
-
-    private func handleTabSelection(_ tab: String) {
-        if tab == "study" && !appState.settings.enableStudyModule {
-            appState.settings.selectedTab = "timetable"
-            return
-        }
-    }
-
-    private var emptySemesterPlaceholder: some View {
-        VStack(spacing: 14) {
-            Text("无课表，通过教务导课")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.primary.opacity(0.8))
-
-            HStack(spacing: 12) {
-                Button {
-                    ScheduleImportHelper.openImportDialog(appState: appState)
-                } label: {
-                    Text("一键导入")
-                        .font(.system(size: 13, weight: .semibold))
-                        .classFlowPill(.material, horizontalPadding: 16, verticalPadding: 8)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appState.isShowingCreateSemester = true
-                } label: {
-                    Text("新建课表")
-                        .font(.system(size: 13, weight: .semibold))
-                        .classFlowPill(.primary, horizontalPadding: 16, verticalPadding: 8)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Autocomplete Search Candidates
-    private var existingCourseNames: [String] {
-        Array(Set(appState.courses.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
-    }
-
-    private var existingTeachers: [String] {
-        let courseTeachers = appState.courses.compactMap { $0.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let scheduleTeachers = appState.courses.flatMap { $0.schedules.compactMap { $0.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) } }
-        return Array(Set((courseTeachers + scheduleTeachers).filter { !$0.isEmpty })).sorted()
-    }
-
-    private var existingClassrooms: [String] {
-        let rooms = appState.courses.flatMap { $0.schedules.compactMap { $0.classroom?.trimmingCharacters(in: .whitespacesAndNewlines) } }
-        return Array(Set(rooms.filter { !$0.isEmpty })).sorted()
     }
 }

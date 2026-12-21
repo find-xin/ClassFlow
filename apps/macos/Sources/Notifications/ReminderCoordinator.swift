@@ -11,15 +11,21 @@ public final class ReminderCoordinator {
     private var firedIds: [String: Date] = [:]
     private var currentOptions: NotificationScheduleOptions = NotificationScheduleOptions()
 
-    private var precisionTimerTask: Task<Void, Never>?
-    private var periodicRefreshTask: Task<Void, Never>?
-    private var menuBarTickTask: Task<Void, Never>?
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private nonisolated(unsafe) var precisionTimerTask: Task<Void, Never>?
+    private nonisolated(unsafe) var periodicRefreshTask: Task<Void, Never>?
+    private nonisolated(unsafe) var menuBarTickTask: Task<Void, Never>?
+    private nonisolated(unsafe) var workspaceObservers: [NSObjectProtocol] = []
+    private nonisolated(unsafe) var defaultCenterObservers: [NSObjectProtocol] = []
     private var isDisplayAwake: Bool = true
+    private var lastWakeHandledAt: Date? = nil
+
+    var hasActivePrecisionTimer: Bool { precisionTimerTask != nil }
 
     public var onOpenReminder: ((ScheduledReminder) -> Void)?
     public var onSnoozeReminder: ((ScheduledReminder, Int) -> Void)?
     public var onRefreshRequested: (() async -> Void)?
+    /// Called on wake/day rollover. When set, `.NSCalendarDayChanged` delegates day rollover
+    /// (including notification refresh) solely to this callback to avoid duplicate rebuilds.
     public var onDayChanged: (() -> Void)?
     public var onMenuBarTick: (() -> Void)?
     /// Returns the desired adaptive sleep duration (seconds) before the next menu bar countdown tick.
@@ -33,6 +39,18 @@ public final class ReminderCoordinator {
 
     public init(hudPresenter: any ReminderHUDPresenting = FloatingReminderHUDController.shared) {
         self.hudPresenter = hudPresenter
+    }
+
+    deinit {
+        precisionTimerTask?.cancel()
+        periodicRefreshTask?.cancel()
+        menuBarTickTask?.cancel()
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        for observer in defaultCenterObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public var pendingHUDReminders: [ScheduledReminder] {
@@ -60,11 +78,19 @@ public final class ReminderCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                self?.onDayChanged?()
-                self?.onMenuBarTick?()
-                self?.pollDue(now: Date())
-                await self?.onRefreshRequested?()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let now = Date()
+                if self.lastWakeHandledAt.map({ now.timeIntervalSince($0) >= 1.0 }) ?? true {
+                    self.lastWakeHandledAt = now
+                    if let onMenuBarTick = self.onMenuBarTick {
+                        onMenuBarTick()
+                    } else {
+                        self.onDayChanged?()
+                    }
+                    self.pollDue(now: now)
+                }
+                await self.onRefreshRequested?()
             }
         }
 
@@ -74,13 +100,18 @@ public final class ReminderCoordinator {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.onDayChanged?()
-                self?.onMenuBarTick?()
-                await self?.onRefreshRequested?()
+                guard let self else { return }
+                if let onDayChanged = self.onDayChanged {
+                    onDayChanged()
+                } else {
+                    self.onMenuBarTick?()
+                    await self.onRefreshRequested?()
+                }
             }
         }
 
-        workspaceObservers = [wakeObserver, dayObserver]
+        workspaceObservers = [wakeObserver]
+        defaultCenterObservers = [dayObserver]
     }
 
     public func stop() {
@@ -92,9 +123,12 @@ public final class ReminderCoordinator {
         menuBarTickTask = nil
         for observer in workspaceObservers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
-            NotificationCenter.default.removeObserver(observer)
         }
         workspaceObservers.removeAll()
+        for observer in defaultCenterObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        defaultCenterObservers.removeAll()
         hudPresenter.dismissAll()
     }
 
@@ -128,14 +162,21 @@ public final class ReminderCoordinator {
         hudPresenter.dismissAll()
     }
 
-    /// Pauses the 1Hz menu bar ticker while the display is asleep/locked, while preserving a single wakeup for an active focus session.
+    /// Pauses the 1Hz menu bar ticker and precision HUD timer while the display is asleep/locked,
+    /// while preserving a single wakeup for an active focus session.
     public func setDisplayAwake(_ awake: Bool) {
         guard isDisplayAwake != awake else { return }
         isDisplayAwake = awake
         if !awake {
+            precisionTimerTask?.cancel()
+            precisionTimerTask = nil
             restartMenuBarTicker()
         } else {
+            let now = Date()
+            lastWakeHandledAt = now
             onMenuBarTick?()
+            pollDue(now: now)
+            armPrecisionTimer(now: now)
             restartMenuBarTicker()
         }
     }
@@ -276,6 +317,7 @@ public final class ReminderCoordinator {
     private func armPrecisionTimer(now: Date) {
         precisionTimerTask?.cancel()
         precisionTimerTask = nil
+        guard isDisplayAwake else { return }
         guard currentOptions.enableFloatingReminderHUD else { return }
 
         let upcoming = mergedUpcoming()
