@@ -626,8 +626,9 @@ TEST(M2ScheduleMergeTest, PreservesDisjointParityRoomsAndCustomTimes) {
         auto second = make(classflow::WeekPattern::all(), "A101");
         auto merged = classflow::SyncEngine::consolidateSchedules({first, second});
         ASSERT_EQ(merged.size(), 1u);
-        EXPECT_EQ(merged[0].weekPattern.type, classflow::WeekPattern::Type::Custom);
-        EXPECT_FALSE(merged[0].weekPattern.customWeeks->empty());
+        EXPECT_EQ(merged[0].weekPattern.type, classflow::WeekPattern::Type::All);
+        EXPECT_EQ(merged[0].weekPattern.startWeek, 1);
+        EXPECT_EQ(merged[0].weekPattern.endWeek, 30);
     }
     {
         auto first = make(classflow::WeekPattern::all(), "A101");
@@ -799,4 +800,494 @@ TEST(M2SyncEngineTest, SameUuidPeerScheduleUpdatesInPlace) {
     EXPECT_EQ(coursesA[0].schedules[0].dayOfWeek, 2);
     EXPECT_EQ(coursesA[0].schedules[0].startSection, 3);
     EXPECT_EQ(coursesA[0].schedules[0].endSection, 4);
+}
+
+namespace {
+
+using SyncTp = std::chrono::system_clock::time_point;
+
+SyncTp syncTime(int offsetSeconds) {
+    return SyncTp{std::chrono::seconds(1760000000 + offsetSeconds)};
+}
+
+class FailOnceRevisionStorage : public classflow::StorageProvider {
+public:
+    FailOnceRevisionStorage(classflow::MockStorageProvider& base, std::string failingPeerId)
+        : base_(base), failingPeerId_(std::move(failingPeerId)) {}
+
+    classflow::ConfigurationValidationResult validateConfiguration() const override { return {true, {}}; }
+    classflow::ConnectionHealth testConnection() override { return base_.testConnection(); }
+    std::string readObject(const std::string& path) override {
+        if (path.find("devices/" + failingPeerId_ + "/snapshots/") != std::string::npos) {
+            throw classflow::StorageException(404, "injected snapshot failure");
+        }
+        if (path.find("devices/" + failingPeerId_ + "/revisions/") != std::string::npos) {
+            std::lock_guard<std::mutex> lock(mu_);
+            if (!didFailRevision_) {
+                didFailRevision_ = true;
+                throw classflow::StorageException(503, "injected revision failure");
+            }
+        }
+        return base_.readObject(path);
+    }
+    void writeObject(const std::string& path, const std::string& data,
+                     const std::map<std::string, std::string>& metadata = {}) override {
+        base_.writeObject(path, data, metadata);
+    }
+    void deleteObject(const std::string& path) override { base_.deleteObject(path); }
+    std::vector<classflow::StorageObjectSummary> listObjects(const std::string& prefix) override {
+        return base_.listObjects(prefix);
+    }
+    classflow::StorageObjectMetadata getObjectMetadata(const std::string& path) override {
+        return base_.getObjectMetadata(path);
+    }
+
+private:
+    classflow::MockStorageProvider& base_;
+    std::string failingPeerId_;
+    std::mutex mu_;
+    bool didFailRevision_ = false;
+};
+
+} // namespace
+
+TEST(M2SyncMergeMatrixTest, OverlappingScheduleGuardsRoomsTeachersWeeksAndSections) {
+    using namespace classflow;
+    CourseSchedule base;
+    base.id = generateUuid();
+    base.dayOfWeek = 1;
+    base.startSection = 1;
+    base.endSection = 2;
+    base.classroom = "A101";
+    base.teacher = "张老师";
+    base.weekPattern = WeekPattern::custom({1, 2, 3});
+
+    CourseSchedule mergeable = base;
+    mergeable.id = generateUuid();
+    mergeable.classroom = "a101 ";
+    mergeable.teacher = std::nullopt;
+    mergeable.weekPattern = WeekPattern::custom({3, 4});
+    EXPECT_TRUE(SyncEngine::canMergeOverlappingSchedules(base, mergeable));
+    auto merged = SyncEngine::mergedOverlappingSchedule(base, mergeable);
+    EXPECT_EQ(merged.id, base.id);
+    EXPECT_EQ(merged.weekPattern.type, WeekPattern::Type::All);
+    EXPECT_EQ(merged.weekPattern.startWeek, 1);
+    EXPECT_EQ(merged.weekPattern.endWeek, 4);
+    EXPECT_EQ(merged.classroom.value_or(""), "A101");
+
+    CourseSchedule diffRoom = base;
+    diffRoom.id = generateUuid();
+    diffRoom.classroom = "B202";
+    diffRoom.weekPattern = WeekPattern::custom({3, 4});
+    EXPECT_FALSE(SyncEngine::canMergeOverlappingSchedules(base, diffRoom));
+
+    CourseSchedule diffTeacher = base;
+    diffTeacher.id = generateUuid();
+    diffTeacher.teacher = "李老师";
+    diffTeacher.weekPattern = WeekPattern::custom({3, 4});
+    EXPECT_FALSE(SyncEngine::canMergeOverlappingSchedules(base, diffTeacher));
+
+    CourseSchedule odd = base;
+    odd.id = generateUuid();
+    odd.weekPattern = WeekPattern::range(1, 16, WeekPattern::Type::Odd);
+    CourseSchedule even = base;
+    even.id = generateUuid();
+    even.weekPattern = WeekPattern::range(1, 16, WeekPattern::Type::Even);
+    EXPECT_FALSE(SyncEngine::canMergeOverlappingSchedules(odd, even));
+
+    CourseSchedule bothDiffer = base;
+    bothDiffer.id = generateUuid();
+    bothDiffer.startSection = 2;
+    bothDiffer.endSection = 3;
+    bothDiffer.weekPattern = WeekPattern::custom({2, 3, 4});
+    EXPECT_FALSE(SyncEngine::canMergeOverlappingSchedules(base, bothDiffer));
+
+    CourseSchedule customTime = base;
+    customTime.id = generateUuid();
+    customTime.weekPattern = WeekPattern::custom({3, 4});
+    customTime.customStartTime = "08:15";
+    customTime.customEndTime = "09:50";
+    EXPECT_FALSE(SyncEngine::canMergeOverlappingSchedules(base, customTime));
+
+    auto consolidated = SyncEngine::consolidateSchedules({base, mergeable, diffRoom});
+    EXPECT_EQ(consolidated.size(), 2u);
+}
+
+TEST(M2SyncMergeMatrixTest, PomodoroTaskMergeTimestampsPreserveMonotonicProgress) {
+    using namespace classflow;
+    const std::string id = generateUuid();
+    const std::string sem = generateUuid();
+    const std::string courseA = generateUuid();
+    const SyncTp t0 = syncTime(0);
+    const SyncTp t1 = syncTime(3600);
+    const SyncTp t2 = syncTime(7200);
+
+    PomodoroTask local;
+    local.id = id;
+    local.semesterId = sem;
+    local.title = "旧标题";
+    local.courseId = courseA;
+    local.courseName = "高等数学";
+    local.estimatedPomodoros = 4;
+    local.targetMinutes = 90;
+    local.completedPomodoros = 3;
+    local.totalFocusMinutes = 75;
+    local.isCompleted = true;
+    local.priority = TaskPriority::High;
+    local.notes = "旧备注";
+    local.startDate = "2026-10-01";
+    local.dueDate = "2026-10-02";
+    local.frequency = "weekly";
+    local.customDaysOfWeek = std::set<int>{1, 3};
+    local.customWeeks = std::set<int>{1, 2};
+    local.endRepeatType = "untilDate";
+    local.endRepeatUntil = "2026-12-01";
+    local.createdAt = t1;
+    local.completedAt = t1;
+    local.updatedAt = t1;
+
+    PomodoroTask peer;
+    peer.id = id;
+    peer.semesterId = sem;
+    peer.title = "新标题";
+    peer.estimatedPomodoros = 1;
+    peer.completedPomodoros = 1;
+    peer.totalFocusMinutes = 25;
+    peer.isCompleted = false;
+    peer.priority = TaskPriority::Low;
+    peer.frequency = "none";
+    peer.customDaysOfWeek = std::set<int>{};
+    peer.customWeeks = std::set<int>{};
+    peer.endRepeatType = "never";
+    peer.createdAt = t0;
+    peer.updatedAt = t2;
+
+    auto merged = SyncEngine::mergeTask(local, peer, std::optional<std::string>(sem),
+                                        SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(merged.title, "新标题");
+    EXPECT_FALSE(merged.notes.has_value());
+    EXPECT_FALSE(merged.startDate.has_value());
+    EXPECT_FALSE(merged.dueDate.has_value());
+    EXPECT_FALSE(merged.courseId.has_value());
+    EXPECT_FALSE(merged.courseName.has_value());
+    EXPECT_EQ(merged.priority, TaskPriority::Low);
+    EXPECT_FALSE(merged.targetMinutes.has_value());
+    EXPECT_EQ(merged.estimatedPomodoros, 1);
+    EXPECT_EQ(merged.frequency.value_or(""), "none");
+    EXPECT_FALSE(merged.customDaysOfWeek.has_value());
+    EXPECT_FALSE(merged.customWeeks.has_value());
+    EXPECT_FALSE(merged.endRepeatUntil.has_value());
+    EXPECT_EQ(merged.completedPomodoros, 3);
+    EXPECT_EQ(merged.totalFocusMinutes, 75);
+    EXPECT_TRUE(merged.isCompleted);
+    EXPECT_TRUE(merged.completedAt.has_value());
+    EXPECT_EQ(*merged.completedAt, t1);
+    EXPECT_EQ(merged.createdAt, t0);
+    EXPECT_TRUE(merged.updatedAt.has_value());
+    EXPECT_EQ(*merged.updatedAt, t2);
+
+    // Older peer keeps local metadata but advances monotonic progress.
+    PomodoroTask localNewer = local;
+    localNewer.title = "本地最新";
+    localNewer.completedPomodoros = 1;
+    localNewer.totalFocusMinutes = 20;
+    localNewer.priority = TaskPriority::High;
+    localNewer.notes = "本地备注";
+    localNewer.completedAt = t2;
+    localNewer.updatedAt = t2;
+    PomodoroTask peerOlder = peer;
+    peerOlder.title = "远端较旧";
+    peerOlder.completedPomodoros = 4;
+    peerOlder.totalFocusMinutes = 100;
+    peerOlder.isCompleted = true;
+    peerOlder.priority = TaskPriority::Low;
+    peerOlder.notes = "旧备注";
+    peerOlder.completedAt = t0;
+    peerOlder.createdAt = t0;
+    peerOlder.updatedAt = t1;
+    auto merged2 = SyncEngine::mergeTask(localNewer, peerOlder, std::optional<std::string>(sem),
+                                         SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(merged2.title, "本地最新");
+    EXPECT_EQ(merged2.notes.value_or(""), "本地备注");
+    EXPECT_EQ(merged2.priority, TaskPriority::High);
+    EXPECT_EQ(merged2.completedPomodoros, 4);
+    EXPECT_EQ(merged2.totalFocusMinutes, 100);
+    EXPECT_TRUE(merged2.completedAt.has_value());
+    EXPECT_EQ(*merged2.completedAt, t0);
+    EXPECT_EQ(merged2.createdAt, t0);
+    EXPECT_EQ(merged2.updatedAt.value_or(SyncTp{}), t2);
+
+    // Single timestamp is non-strict primary: empty fields fall back to secondary.
+    PomodoroTask oldNoTs;
+    oldNoTs.id = id;
+    oldNoTs.semesterId = sem;
+    oldNoTs.title = "旧无时间戳";
+    oldNoTs.priority = TaskPriority::High;
+    oldNoTs.notes = "保留备注";
+    oldNoTs.dueDate = "2026-11-11";
+    PomodoroTask whitespacePeer;
+    whitespacePeer.id = id;
+    whitespacePeer.semesterId = sem;
+    whitespacePeer.title = "   ";
+    whitespacePeer.priority = TaskPriority::Medium;
+    whitespacePeer.updatedAt = t1;
+    auto merged3 = SyncEngine::mergeTask(oldNoTs, whitespacePeer, std::optional<std::string>(sem),
+                                        SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(merged3.title, "旧无时间戳");
+    EXPECT_EQ(merged3.notes.value_or(""), "保留备注");
+    EXPECT_EQ(merged3.dueDate.value_or(""), "2026-11-11");
+    EXPECT_EQ(merged3.priority, TaskPriority::High);
+    EXPECT_EQ(merged3.updatedAt.value_or(SyncTp{}), t1);
+}
+
+TEST(M2SyncMergeMatrixTest, PomodoroTaskMergeTieBreakersAndAttachedFields) {
+    using namespace classflow;
+    const std::string id = generateUuid();
+    const std::string sem = generateUuid();
+    const SyncTp t1 = syncTime(3600);
+
+    PomodoroTask local;
+    local.id = id;
+    local.semesterId = sem;
+    local.title = "本地标题";
+    PomodoroTask peer = local;
+    peer.title = "远端标题";
+
+    auto byId = SyncEngine::mergeTask(local, peer, std::optional<std::string>(sem),
+                                      SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(byId.title, "远端标题");
+    auto byTitle = SyncEngine::mergeTask(local, peer, std::optional<std::string>(sem),
+                                         SyncEngine::TaskMergeContext::SnapshotByTitle);
+    EXPECT_EQ(byTitle.title, "本地标题");
+    auto byOp = SyncEngine::mergeTask(local, peer, std::optional<std::string>(sem),
+                                      SyncEngine::TaskMergeContext::OperationUpdate, t1);
+    EXPECT_EQ(byOp.title, "远端标题");
+    EXPECT_EQ(byOp.updatedAt.value_or(SyncTp{}), t1);
+
+    // Equal non-nil timestamp snapshotById is commutative.
+    PomodoroTask a = local;
+    a.title = "Alpha";
+    a.notes = "note-a";
+    a.updatedAt = t1;
+    PomodoroTask b = a;
+    b.title = "Beta";
+    b.notes = "note-b";
+    b.priority = TaskPriority::High;
+    auto ab = SyncEngine::mergeTask(a, b, std::optional<std::string>(sem),
+                                    SyncEngine::TaskMergeContext::SnapshotById);
+    auto ba = SyncEngine::mergeTask(b, a, std::optional<std::string>(sem),
+                                    SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(ab.title, ba.title);
+    EXPECT_EQ(ab.notes, ba.notes);
+    EXPECT_EQ(ab.priority, ba.priority);
+    EXPECT_EQ(ab.title, "Beta");
+
+    // Paired courseId/courseName gap fill.
+    PomodoroTask localCourse;
+    localCourse.id = id;
+    localCourse.semesterId = sem;
+    localCourse.title = "作业";
+    localCourse.courseId = generateUuid();
+    localCourse.courseName = "线性代数";
+    PomodoroTask peerNameOnly = localCourse;
+    peerNameOnly.id = id;
+    peerNameOnly.semesterId = sem;
+    peerNameOnly.courseId = std::nullopt;
+    peerNameOnly.courseName = "线性代数";
+    peerNameOnly.updatedAt = t1;
+    auto filled = SyncEngine::mergeTask(localCourse, peerNameOnly, std::optional<std::string>(sem),
+                                        SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(filled.courseId.value_or(""), localCourse.courseId.value_or(""));
+    EXPECT_EQ(filled.courseName.value_or(""), "线性代数");
+
+    peerNameOnly.courseName = "大学物理";
+    auto notBorrowed = SyncEngine::mergeTask(localCourse, peerNameOnly, std::optional<std::string>(sem),
+                                             SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_FALSE(notBorrowed.courseId.has_value());
+    EXPECT_EQ(notBorrowed.courseName.value_or(""), "大学物理");
+
+    // Linked targetMinutes / estimatedPomodoros.
+    PomodoroTask localTarget;
+    localTarget.id = id;
+    localTarget.semesterId = sem;
+    localTarget.title = "阅读";
+    localTarget.estimatedPomodoros = 4;
+    localTarget.targetMinutes = 90;
+    PomodoroTask peerNoTarget = localTarget;
+    peerNoTarget.estimatedPomodoros = 2;
+    peerNoTarget.targetMinutes = std::nullopt;
+    peerNoTarget.updatedAt = t1;
+    auto mergedTarget = SyncEngine::mergeTask(localTarget, peerNoTarget, std::optional<std::string>(sem),
+                                              SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(mergedTarget.targetMinutes.value_or(0), 90);
+    EXPECT_EQ(mergedTarget.estimatedPomodoros, 4);
+
+    // Atomic recurrence group.
+    PomodoroTask localRec;
+    localRec.id = id;
+    localRec.semesterId = sem;
+    localRec.title = "周报";
+    localRec.frequency = "weekly";
+    localRec.customDaysOfWeek = std::set<int>{5};
+    localRec.customWeeks = std::set<int>{1, 2, 3};
+    localRec.endRepeatType = "count";
+    localRec.endRepeatCount = 8;
+    PomodoroTask peerNoRec = localRec;
+    peerNoRec.frequency = "none";
+    peerNoRec.customDaysOfWeek = std::set<int>{};
+    peerNoRec.customWeeks = std::set<int>{};
+    peerNoRec.endRepeatType = "never";
+    peerNoRec.endRepeatUntil = "2026-12-31";
+    peerNoRec.endRepeatCount = std::nullopt;
+    peerNoRec.updatedAt = t1;
+    auto mergedRec = SyncEngine::mergeTask(localRec, peerNoRec, std::optional<std::string>(sem),
+                                           SyncEngine::TaskMergeContext::SnapshotById);
+    EXPECT_EQ(mergedRec.frequency.value_or(""), "weekly");
+    ASSERT_TRUE(mergedRec.customDaysOfWeek.has_value());
+    EXPECT_EQ(*mergedRec.customDaysOfWeek, (std::set<int>{5}));
+    ASSERT_TRUE(mergedRec.customWeeks.has_value());
+    EXPECT_EQ(*mergedRec.customWeeks, (std::set<int>{1, 2, 3}));
+    EXPECT_EQ(mergedRec.endRepeatType.value_or(""), "count");
+    EXPECT_FALSE(mergedRec.endRepeatUntil.has_value());
+    EXPECT_EQ(mergedRec.endRepeatCount.value_or(0), 8);
+}
+
+TEST(M2SyncMergeMatrixTest, CourseUpdateMergesSchedulesAndRecordDeleteRecordsTombstone) {
+    using namespace classflow;
+    SyncEngine engine("local_dev", "Local");
+    const std::string semId = generateUuid();
+    Course course;
+    course.id = generateUuid();
+    course.semesterId = semId;
+    course.name = "编译原理";
+    course.teacher = "张老师";
+    CourseSchedule s1;
+    s1.id = generateUuid();
+    s1.courseId = course.id;
+    s1.dayOfWeek = 1;
+    s1.startSection = 1;
+    s1.endSection = 2;
+    s1.classroom = "A101";
+    course.schedules = {s1};
+
+    Course peer = course;
+    peer.credit = 3.5;
+    peer.notes = "实验必修";
+    CourseSchedule s2;
+    s2.id = generateUuid();
+    s2.courseId = course.id;
+    s2.dayOfWeek = 3;
+    s2.startSection = 3;
+    s2.endSection = 4;
+    s2.classroom = "B202";
+    peer.schedules = {s2};
+
+    std::vector<Course> courses{course};
+    std::vector<ScheduleException> exceptions;
+    std::vector<Semester> semesters;
+    std::vector<CalendarEvent> events;
+    std::vector<PomodoroTask> tasks;
+    PomodoroRecord rec;
+    rec.id = generateUuid();
+    rec.taskTitle = "写词法分析器";
+    rec.durationMinutes = 25;
+    std::vector<PomodoroRecord> records{rec};
+    std::vector<TimetableProfile> profiles;
+    std::vector<SyncTombstone> tombstones;
+
+    SyncOperation updateOp;
+    updateOp.deviceId = "peer";
+    updateOp.sequence = 1;
+    updateOp.entityType = "course";
+    updateOp.entityId = course.id;
+    updateOp.action = "UPDATE";
+    updateOp.payloadJson = nlohmann::json(peer).dump();
+    engine.applyPeerOperation(updateOp, courses, exceptions, semesters, events, tasks,
+                              records, profiles, tombstones);
+
+    ASSERT_EQ(courses.size(), 1u);
+    EXPECT_EQ(courses[0].credit.value_or(0.0), 3.5);
+    EXPECT_EQ(courses[0].notes.value_or(""), "实验必修");
+    EXPECT_EQ(courses[0].schedules.size(), 2u);
+
+    SyncOperation deleteRecOp;
+    deleteRecOp.deviceId = "peer";
+    deleteRecOp.sequence = 2;
+    deleteRecOp.entityType = "pomodoroRecord";
+    deleteRecOp.entityId = rec.id;
+    deleteRecOp.action = "DELETE";
+    engine.applyPeerOperation(deleteRecOp, courses, exceptions, semesters, events, tasks,
+                              records, profiles, tombstones);
+    EXPECT_TRUE(records.empty());
+    ASSERT_FALSE(tombstones.empty());
+    EXPECT_EQ(tombstones.back().entityId, rec.id);
+    EXPECT_EQ(tombstones.back().entityType, "pomodoroRecord");
+}
+
+TEST(M2SyncMergeMatrixTest, TaskOperationUpdateUsesOperationTimestampFallback) {
+    using namespace classflow;
+    SyncEngine engine("local_dev", "Local");
+    const std::string semId = generateUuid();
+    PomodoroTask local;
+    local.id = generateUuid();
+    local.semesterId = semId;
+    local.title = "本地任务";
+    local.priority = TaskPriority::Medium;
+    local.updatedAt = syncTime(0);
+
+    PomodoroTask peer = local;
+    peer.title = "远端通过op更新";
+    peer.priority = TaskPriority::High;
+    peer.notes = std::nullopt;
+    peer.updatedAt = std::nullopt;
+
+    SyncOperation op;
+    op.deviceId = "peer_dev";
+    op.sequence = 1;
+    op.timestamp = formatIsoTimestampUtc(syncTime(7200));
+    op.entityType = "pomodoroTask";
+    op.entityId = local.id;
+    op.action = "UPDATE";
+    op.payloadJson = nlohmann::json(peer).dump();
+
+    std::vector<Course> courses;
+    std::vector<ScheduleException> exceptions;
+    std::vector<Semester> semesters;
+    std::vector<CalendarEvent> events;
+    std::vector<PomodoroTask> tasks{local};
+    std::vector<PomodoroRecord> records;
+    std::vector<TimetableProfile> profiles;
+    std::vector<SyncTombstone> tombstones;
+    engine.applyPeerOperation(op, courses, exceptions, semesters, events, tasks,
+                              records, profiles, tombstones);
+    ASSERT_EQ(tasks.size(), 1u);
+    EXPECT_EQ(tasks[0].title, "远端通过op更新");
+    EXPECT_EQ(tasks[0].priority, TaskPriority::High);
+    EXPECT_EQ(tasks[0].updatedAt.value_or(SyncTp{}), syncTime(7200));
+}
+
+TEST(M2SyncMergeMatrixTest, PeerRevisionReadFailureKeepsCursorForRetry) {
+    using namespace classflow;
+    MockStorageProvider base;
+    SyncEngine failingPeer("peer_fail", "Fail Peer");
+    const std::string semId = generateUuid();
+    Course failedCourse;
+    failedCourse.id = generateUuid();
+    failedCourse.semesterId = semId;
+    failedCourse.name = "失败重试课程";
+    std::vector<Course> failCourses{failedCourse};
+    std::vector<ScheduleException> failExceptions;
+    failingPeer.recordOperation("INSERT", "course", failedCourse.id, nlohmann::json(failedCourse).dump());
+    failingPeer.executeSync(base, failCourses, failExceptions);
+
+    FailOnceRevisionStorage storage(base, "peer_fail");
+    SyncEngine target("target", "Target");
+    std::vector<Course> targetCourses;
+    std::vector<ScheduleException> targetExceptions;
+    target.executeSync(storage, targetCourses, targetExceptions);
+    EXPECT_TRUE(targetCourses.empty());
+
+    target.executeSync(storage, targetCourses, targetExceptions);
+    ASSERT_EQ(targetCourses.size(), 1u);
+    EXPECT_EQ(targetCourses[0].id, failedCourse.id);
 }

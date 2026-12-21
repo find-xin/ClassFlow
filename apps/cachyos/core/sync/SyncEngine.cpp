@@ -1,4 +1,5 @@
 #include "core/sync/SyncEngine.h"
+#include "core/engine/CalendarEventProjector.h"
 #include "core/utils/CryptoUtils.h"
 #include "core/utils/DateUtils.h"
 #include "core/utils/Uuid.h"
@@ -7,6 +8,7 @@
 #include <cstdio>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 
 namespace classflow {
 
@@ -34,32 +36,269 @@ std::string normalizedScheduleMeta(const std::optional<std::string>& value) {
     return value ? toLowerAscii(trimAscii(*value)) : std::string();
 }
 
-std::set<int> expandedScheduleWeeks(const WeekPattern& pattern) {
-    int maxWeek = std::max(1, pattern.endWeek);
-    if (pattern.customWeeks.has_value()) {
-        for (int week : *pattern.customWeeks) maxWeek = std::max(maxWeek, week);
+int scheduleMergeHorizon(const CourseSchedule& a, const CourseSchedule& b) {
+    int horizon = std::max(60, std::max(a.weekPattern.endWeek, b.weekPattern.endWeek));
+    if (a.weekPattern.customWeeks.has_value()) {
+        for (int week : *a.weekPattern.customWeeks) horizon = std::max(horizon, week);
     }
-    maxWeek = std::min(60, maxWeek);
-    std::set<int> weeks;
-    for (int week = 1; week <= maxWeek; ++week) {
-        if (pattern.isActive(week, maxWeek)) weeks.insert(week);
+    if (b.weekPattern.customWeeks.has_value()) {
+        for (int week : *b.weekPattern.customWeeks) horizon = std::max(horizon, week);
     }
-    return weeks;
+    return horizon;
+}
+
+std::set<int> expandedScheduleWeeks(const WeekPattern& pattern, int horizon = 60) {
+    return pattern.expandedWeeks(horizon);
 }
 
 bool schedulesCanMerge(const CourseSchedule& a, const CourseSchedule& b) {
     if (a.dayOfWeek != b.dayOfWeek) return false;
     if (std::max(a.startSection, b.startSection) > std::min(a.endSection, b.endSection)) return false;
-    if (normalizedScheduleMeta(a.classroom) != normalizedScheduleMeta(b.classroom)) return false;
-    if (normalizedScheduleMeta(a.teacher) != normalizedScheduleMeta(b.teacher)) return false;
+
+    const std::string roomA = normalizedScheduleMeta(a.classroom);
+    const std::string roomB = normalizedScheduleMeta(b.classroom);
+    if (!roomA.empty() && !roomB.empty() && roomA != roomB) return false;
+
+    const std::string teacherA = normalizedScheduleMeta(a.teacher);
+    const std::string teacherB = normalizedScheduleMeta(b.teacher);
+    if (!teacherA.empty() && !teacherB.empty() && teacherA != teacherB) return false;
+
     if (normalizedScheduleMeta(a.customStartTime) != normalizedScheduleMeta(b.customStartTime)) return false;
     if (normalizedScheduleMeta(a.customEndTime) != normalizedScheduleMeta(b.customEndTime)) return false;
-    const auto weeksA = expandedScheduleWeeks(a.weekPattern);
-    const auto weeksB = expandedScheduleWeeks(b.weekPattern);
+
+    const int horizon = scheduleMergeHorizon(a, b);
+    const auto weeksA = expandedScheduleWeeks(a.weekPattern, horizon);
+    const auto weeksB = expandedScheduleWeeks(b.weekPattern, horizon);
+    if (weeksA.empty() || weeksB.empty()) return false;
+    bool overlap = false;
     for (int week : weeksB) {
-        if (weeksA.count(week) > 0) return true;
+        if (weeksA.count(week) > 0) {
+            overlap = true;
+            break;
+        }
     }
-    return false;
+    if (!overlap) return false;
+
+    const bool sameSectionRange = (a.startSection == b.startSection && a.endSection == b.endSection);
+    const bool sameWeekSet = (weeksA == weeksB);
+    return sameSectionRange || sameWeekSet;
+}
+
+CourseSchedule mergedOverlappingScheduleImpl(const CourseSchedule& base, const CourseSchedule& other) {
+    CourseSchedule merged = base;
+    merged.startSection = std::min(base.startSection, other.startSection);
+    merged.endSection = std::max(base.endSection, other.endSection);
+    if (normalizedScheduleMeta(merged.classroom).empty() && !normalizedScheduleMeta(other.classroom).empty()) {
+        merged.classroom = other.classroom;
+    }
+    if (normalizedScheduleMeta(merged.teacher).empty() && !normalizedScheduleMeta(other.teacher).empty()) {
+        merged.teacher = other.teacher;
+    }
+    const int horizon = scheduleMergeHorizon(base, other);
+    auto weeks = expandedScheduleWeeks(base.weekPattern, horizon);
+    const auto otherWeeks = expandedScheduleWeeks(other.weekPattern, horizon);
+    weeks.insert(otherWeeks.begin(), otherWeeks.end());
+    merged.weekPattern = WeekPattern::canonicalized(weeks);
+    return merged;
+}
+
+void mergeSchedulesInto(std::vector<CourseSchedule>& targetSchedules,
+                        const std::vector<CourseSchedule>& peerSchedules,
+                        const std::set<std::string>& tombstoneIds) {
+    std::set<std::string> knownIds;
+    for (const auto& schedule : targetSchedules) knownIds.insert(toLowerAscii(schedule.id));
+
+    for (const auto& s : peerSchedules) {
+        if (containsIdCI(tombstoneIds, s.id)) continue;
+        auto sameIdIt = std::find_if(targetSchedules.begin(), targetSchedules.end(),
+                                     [&](const CourseSchedule& existing) {
+                                         return equalsIgnoreCase(existing.id, s.id);
+                                     });
+        if (sameIdIt != targetSchedules.end()) {
+            CourseSchedule updated = s;
+            if (!updated.classroom || trimAscii(*updated.classroom).empty()) {
+                updated.classroom = sameIdIt->classroom;
+            }
+            if (!updated.teacher || trimAscii(*updated.teacher).empty()) {
+                updated.teacher = sameIdIt->teacher;
+            }
+            if (updated.weekPattern.type == WeekPattern::Type::Custom &&
+                !updated.weekPattern.customWeeks.has_value()) {
+                updated.weekPattern = sameIdIt->weekPattern;
+            }
+            *sameIdIt = std::move(updated);
+            continue;
+        }
+        auto overlapIt = std::find_if(targetSchedules.begin(), targetSchedules.end(),
+                                     [&](const CourseSchedule& existing) {
+                                         return schedulesCanMerge(existing, s);
+                                     });
+        if (overlapIt != targetSchedules.end()) {
+            *overlapIt = mergedOverlappingScheduleImpl(*overlapIt, s);
+        } else if (knownIds.count(toLowerAscii(s.id)) == 0) {
+            targetSchedules.push_back(s);
+            knownIds.insert(toLowerAscii(s.id));
+        }
+    }
+}
+
+std::optional<std::string> mergeOptionalTaskString(const std::optional<std::string>& primary,
+                                                   const std::optional<std::string>& secondary,
+                                                   bool strictTimestampWinner) {
+    if (strictTimestampWinner) return primary;
+    if (primary.has_value() && !trimAscii(*primary).empty()) return primary;
+    return secondary;
+}
+
+bool hasTaskCourseBinding(const PomodoroTask& task) {
+    if (task.courseId.has_value()) return true;
+    return task.courseName.has_value() && !trimAscii(*task.courseName).empty();
+}
+
+PomodoroTask mergePomodoroTaskImpl(const PomodoroTask& local,
+                                   const PomodoroTask& peer,
+                                   const std::optional<std::string>& resolvedSemesterId,
+                                   SyncEngine::TaskMergeContext context,
+                                   const std::optional<std::chrono::system_clock::time_point>& opTimestamp = std::nullopt) {
+    const auto localTS = local.updatedAt;
+    std::optional<std::chrono::system_clock::time_point> peerTS;
+    if (context == SyncEngine::TaskMergeContext::OperationUpdate) {
+        peerTS = peer.updatedAt.has_value() ? peer.updatedAt : opTimestamp;
+    } else {
+        peerTS = peer.updatedAt;
+    }
+
+    bool peerIsPrimary = false;
+    bool strictTimestampWinner = false;
+    if (localTS.has_value() && peerTS.has_value() && *localTS != *peerTS) {
+        peerIsPrimary = *peerTS > *localTS;
+        strictTimestampWinner = true;
+    } else if (localTS.has_value() != peerTS.has_value()) {
+        peerIsPrimary = peerTS.has_value();
+        strictTimestampWinner = false;
+    } else {
+        strictTimestampWinner = false;
+        if (context == SyncEngine::TaskMergeContext::OperationUpdate) {
+            peerIsPrimary = true;
+        } else if (context == SyncEngine::TaskMergeContext::SnapshotById) {
+            if (!localTS.has_value() && !peerTS.has_value()) {
+                peerIsPrimary = true;
+            } else {
+                const auto localKey = std::make_tuple(
+                    local.title, local.notes.value_or(""), local.dueDate.value_or(""),
+                    taskPriorityToSlug(local.priority), local.frequency.value_or(""));
+                const auto peerKey = std::make_tuple(
+                    peer.title, peer.notes.value_or(""), peer.dueDate.value_or(""),
+                    taskPriorityToSlug(peer.priority), peer.frequency.value_or(""));
+                peerIsPrimary = (peerKey == localKey) ? true : (peerKey > localKey);
+            }
+        } else {
+            peerIsPrimary = false;
+        }
+    }
+
+    const PomodoroTask& primary = peerIsPrimary ? peer : local;
+    const PomodoroTask& secondary = peerIsPrimary ? local : peer;
+
+    PomodoroTask merged = local;
+    if (resolvedSemesterId.has_value()) merged.semesterId = resolvedSemesterId;
+
+    // Monotonic progress protection (independent of timestamps)
+    merged.completedPomodoros = std::max(local.completedPomodoros, peer.completedPomodoros);
+    merged.totalFocusMinutes = std::max(local.totalFocusMinutes, peer.totalFocusMinutes);
+    merged.isCompleted = local.isCompleted || peer.isCompleted;
+    if (!merged.isCompleted) {
+        merged.completedAt = std::nullopt;
+    } else if (local.completedAt.has_value() && peer.completedAt.has_value()) {
+        merged.completedAt = std::min(*local.completedAt, *peer.completedAt);
+    } else {
+        merged.completedAt = local.completedAt.has_value() ? local.completedAt : peer.completedAt;
+    }
+    merged.createdAt = std::min(local.createdAt, peer.createdAt);
+    if (localTS.has_value() && peerTS.has_value()) {
+        merged.updatedAt = std::max(*localTS, *peerTS);
+    } else {
+        merged.updatedAt = localTS.has_value() ? localTS : peerTS;
+    }
+
+    const std::string primaryTitle = trimAscii(primary.title);
+    merged.title = primaryTitle.empty() ? secondary.title : primary.title;
+    merged.notes = mergeOptionalTaskString(primary.notes, secondary.notes, strictTimestampWinner);
+    merged.startDate = mergeOptionalTaskString(primary.startDate, secondary.startDate, strictTimestampWinner);
+    merged.dueDate = mergeOptionalTaskString(primary.dueDate, secondary.dueDate, strictTimestampWinner);
+
+    if (strictTimestampWinner) {
+        merged.courseId = primary.courseId;
+        merged.courseName = primary.courseName;
+    } else {
+        const bool primaryBound = hasTaskCourseBinding(primary);
+        const bool secondaryBound = hasTaskCourseBinding(secondary);
+        const PomodoroTask& chosen = primaryBound ? primary : (secondaryBound ? secondary : primary);
+        const PomodoroTask& other = primaryBound ? secondary : (secondaryBound ? primary : secondary);
+        merged.courseId = chosen.courseId;
+        merged.courseName = chosen.courseName;
+        const std::string chosenName = trimAscii(chosen.courseName.value_or(""));
+        const std::string otherName = trimAscii(other.courseName.value_or(""));
+        if (!merged.courseId.has_value() && !chosenName.empty() && other.courseId.has_value()
+            && !otherName.empty() && toLowerAscii(otherName) == toLowerAscii(chosenName)) {
+            merged.courseId = other.courseId;
+        } else if (chosenName.empty() && merged.courseId.has_value() && other.courseId.has_value()
+                   && equalsIgnoreCase(*merged.courseId, *other.courseId) && !otherName.empty()) {
+            merged.courseName = other.courseName;
+        }
+    }
+
+    if (strictTimestampWinner) {
+        merged.priority = primary.priority;
+    } else if (primary.priority != TaskPriority::Medium) {
+        merged.priority = primary.priority;
+    } else if (secondary.priority != TaskPriority::Medium) {
+        merged.priority = secondary.priority;
+    } else {
+        merged.priority = TaskPriority::Medium;
+    }
+
+    if (strictTimestampWinner) {
+        merged.targetMinutes = primary.targetMinutes;
+        merged.estimatedPomodoros = std::max(1, primary.estimatedPomodoros);
+    } else if (primary.targetMinutes.has_value()) {
+        merged.targetMinutes = primary.targetMinutes;
+        const int minutes = *primary.targetMinutes;
+        merged.estimatedPomodoros = minutes > 0 ? std::max(1, (minutes + 24) / 25)
+                                               : std::max(1, primary.estimatedPomodoros);
+    } else if (secondary.targetMinutes.has_value()) {
+        merged.targetMinutes = secondary.targetMinutes;
+        const int minutes = *secondary.targetMinutes;
+        merged.estimatedPomodoros = minutes > 0 ? std::max(1, (minutes + 24) / 25)
+                                               : std::max(1, secondary.estimatedPomodoros);
+    } else {
+        merged.targetMinutes = std::nullopt;
+        if (primary.estimatedPomodoros != 2) {
+            merged.estimatedPomodoros = std::max(1, primary.estimatedPomodoros);
+        } else if (secondary.estimatedPomodoros != 2) {
+            merged.estimatedPomodoros = std::max(1, secondary.estimatedPomodoros);
+        } else {
+            merged.estimatedPomodoros = std::max(1, primary.estimatedPomodoros);
+        }
+    }
+
+    const PomodoroTask* recSource = &primary;
+    if (!strictTimestampWinner) {
+        const bool primaryHasRec = CalendarEventProjector::normalizedFrequency(primary.frequency) != "none";
+        const bool secondaryHasRec = CalendarEventProjector::normalizedFrequency(secondary.frequency) != "none";
+        if (primaryHasRec) recSource = &primary;
+        else if (secondaryHasRec) recSource = &secondary;
+        else recSource = &primary;
+    }
+    merged.frequency = recSource->frequency.value_or("none");
+    merged.customDaysOfWeek = (recSource->customDaysOfWeek.has_value() && !recSource->customDaysOfWeek->empty())
+                                  ? recSource->customDaysOfWeek : std::nullopt;
+    merged.customWeeks = (recSource->customWeeks.has_value() && !recSource->customWeeks->empty())
+                             ? recSource->customWeeks : std::nullopt;
+    merged.endRepeatType = recSource->endRepeatType;
+    merged.endRepeatUntil = recSource->endRepeatUntil;
+    merged.endRepeatCount = recSource->endRepeatCount;
+    return merged;
 }
 
 std::optional<int> revisionSequenceFromKey(const std::string& key) {
@@ -72,13 +311,6 @@ std::optional<int> revisionSequenceFromKey(const std::string& key) {
         sequence = sequence * 10 + (name[i] - '0');
     }
     return sequence;
-}
-
-std::set<int> mergedScheduleWeeks(const CourseSchedule& a, const CourseSchedule& b) {
-    auto weeks = expandedScheduleWeeks(a.weekPattern);
-    const auto other = expandedScheduleWeeks(b.weekPattern);
-    weeks.insert(other.begin(), other.end());
-    return weeks;
 }
 
 std::vector<SectionTime> syncStandardSections() {
@@ -352,20 +584,34 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
                         sequence.has_value() && *sequence <= lastSeenSeq) {
                         continue;
                     }
+                    std::string revData;
                     try {
-                        auto revData = storage.readObject(obj.key);
+                        revData = storage.readObject(obj.key);
+                    } catch (...) {
+                        // Preserve the cursor at the last successfully processed revision so
+                        // transient read failures are retried on the next sync.
+                        break;
+                    }
+                    try {
                         auto peerOp = nlohmann::json::parse(revData).get<SyncOperation>();
                         if (peerOp.sequence <= lastSeenSeq) continue;
                         applyPeerOperation(peerOp, courses, exceptions, semesters, calendarEvents,
                                            pomodoroTasks, pomodoroRecords, timetableProfiles, tombstones);
                         ++summary.downloadedPeerOperationsCount;
+                        lastSeenSeq = std::max(lastSeenSeq, peerOp.sequence);
                     } catch (...) {
                     }
                 }
             } catch (...) {
             }
 
-            peerSequences_[peerId] = peerManifest ? peerManifest->latestSequence : std::max(lastSeenSeq, 1);
+            const int targetSeq = peerManifest ? peerManifest->latestSequence : std::max(lastSeenSeq, 1);
+            if (lastSeenSeq >= targetSeq) {
+                int& cursor = peerSequences_[peerId];
+                cursor = std::max(cursor, targetSeq);
+            } else if (lastSeenSeq > 0) {
+                peerSequences_[peerId] = lastSeenSeq;
+            }
         }
     }
 
@@ -712,55 +958,6 @@ void SyncEngine::applyPeerSnapshot(
     };
 
     // 4. Merge Courses
-    auto mergeSchedulesInto = [&](std::vector<CourseSchedule>& targetSchedules, const std::vector<CourseSchedule>& peerSchedules) {
-        std::set<std::string> knownIds;
-        for (const auto& s : targetSchedules) knownIds.insert(toLowerAscii(s.id));
-
-        for (const auto& s : peerSchedules) {
-            if (containsIdCI(tombstoneIds, s.id)) continue;
-            // Same schedule UUID means the same logical session even if its day/sections
-            // were edited elsewhere; update in place instead of letting overlap merge drop it.
-            auto sameIdIt = std::find_if(targetSchedules.begin(), targetSchedules.end(),
-                                         [&](const CourseSchedule& existing) {
-                                             return equalsIgnoreCase(existing.id, s.id);
-                                         });
-            if (sameIdIt != targetSchedules.end()) {
-                CourseSchedule updated = s;
-                if (!updated.classroom || trimAscii(*updated.classroom).empty()) {
-                    updated.classroom = sameIdIt->classroom;
-                }
-                if (!updated.teacher || trimAscii(*updated.teacher).empty()) {
-                    updated.teacher = sameIdIt->teacher;
-                }
-                if (updated.weekPattern.type == WeekPattern::Type::Custom &&
-                    !updated.weekPattern.customWeeks.has_value()) {
-                    updated.weekPattern = sameIdIt->weekPattern;
-                }
-                *sameIdIt = std::move(updated);
-                continue;
-            }
-            auto overlapIt = std::find_if(targetSchedules.begin(), targetSchedules.end(), [&](const CourseSchedule& existing) {
-                return schedulesCanMerge(existing, s);
-            });
-            if (overlapIt != targetSchedules.end()) {
-                overlapIt->startSection = std::min(overlapIt->startSection, s.startSection);
-                overlapIt->endSection = std::max(overlapIt->endSection, s.endSection);
-                if (!overlapIt->classroom || overlapIt->classroom->empty()) {
-                    overlapIt->classroom = s.classroom;
-                }
-                if (!overlapIt->teacher || overlapIt->teacher->empty()) {
-                    overlapIt->teacher = s.teacher;
-                }
-                const auto merged = mergedScheduleWeeks(*overlapIt, s);
-                overlapIt->weekPattern = WeekPattern::custom(
-                    std::vector<int>(merged.begin(), merged.end()));
-            } else if (knownIds.count(toLowerAscii(s.id)) == 0) {
-                targetSchedules.push_back(s);
-                knownIds.insert(toLowerAscii(s.id));
-            }
-        }
-    };
-
     for (const auto& pc : snapshot.courses) {
         if (containsIdCI(tombstoneIds, pc.id)) continue;
         std::string resolvedSemId = resolveSemId(pc.semesterId);
@@ -775,7 +972,7 @@ void SyncEngine::applyPeerSnapshot(
             if (pc.credit) byId->credit = pc.credit;
             byId->color = pc.color;
             if (pc.notes) byId->notes = pc.notes;
-            mergeSchedulesInto(byId->schedules, pc.schedules);
+            mergeSchedulesInto(byId->schedules, pc.schedules, tombstoneIds);
             continue;
         }
 
@@ -786,7 +983,7 @@ void SyncEngine::applyPeerSnapshot(
             if (pc.teacher && (!byName->teacher || byName->teacher->empty())) byName->teacher = pc.teacher;
             if (pc.credit && !byName->credit) byName->credit = pc.credit;
             if (pc.notes && (!byName->notes || byName->notes->empty())) byName->notes = pc.notes;
-            mergeSchedulesInto(byName->schedules, pc.schedules);
+            mergeSchedulesInto(byName->schedules, pc.schedules, tombstoneIds);
             continue;
         }
 
@@ -838,29 +1035,20 @@ void SyncEngine::applyPeerSnapshot(
         auto byId = std::find_if(pomodoroTasks.begin(), pomodoroTasks.end(), [&](const PomodoroTask& t) {
             return equalsIgnoreCase(t.id, pt.id);
         });
+        const std::optional<std::string> resolvedSemesterOpt = resolvedSemId;
         if (byId != pomodoroTasks.end()) {
-            byId->semesterId = resolvedSemId;
-            if (pt.isCompleted) {
-                byId->isCompleted = true;
-                byId->completedAt = pt.completedAt;
-            }
-            byId->completedPomodoros = std::max(byId->completedPomodoros, pt.completedPomodoros);
-            byId->totalFocusMinutes = std::max(byId->totalFocusMinutes, pt.totalFocusMinutes);
+            *byId = mergePomodoroTaskImpl(*byId, pt, resolvedSemesterOpt, SyncEngine::TaskMergeContext::SnapshotById);
             continue;
         }
 
         auto byTitle = std::find_if(pomodoroTasks.begin(), pomodoroTasks.end(), [&](const PomodoroTask& t) {
-            bool sameSem = (!resolvedSemId && !t.semesterId) ||
-                           (resolvedSemId && t.semesterId && equalsIgnoreCase(*resolvedSemId, *t.semesterId));
+            bool sameSem = (!resolvedSemId.has_value() && !t.semesterId.has_value()) ||
+                           (resolvedSemId.has_value() && t.semesterId.has_value()
+                            && equalsIgnoreCase(*resolvedSemId, *t.semesterId));
             return sameSem && trimAscii(t.title) == ptTitle;
         });
         if (byTitle != pomodoroTasks.end()) {
-            if (pt.isCompleted) {
-                byTitle->isCompleted = true;
-                byTitle->completedAt = pt.completedAt;
-            }
-            byTitle->completedPomodoros = std::max(byTitle->completedPomodoros, pt.completedPomodoros);
-            byTitle->totalFocusMinutes = std::max(byTitle->totalFocusMinutes, pt.totalFocusMinutes);
+            *byTitle = mergePomodoroTaskImpl(*byTitle, pt, resolvedSemesterOpt, SyncEngine::TaskMergeContext::SnapshotByTitle);
             continue;
         }
 
@@ -927,10 +1115,10 @@ void SyncEngine::applyPeerOperation(
             if (it != courses.end()) {
                 it->name = peerCourse.name;
                 if (peerCourse.teacher) it->teacher = peerCourse.teacher;
+                if (peerCourse.credit) it->credit = peerCourse.credit;
                 it->color = peerCourse.color;
-                if (!activePeerSchedules.empty() || peerCourse.schedules.empty()) {
-                    it->schedules = std::move(activePeerSchedules);
-                }
+                if (peerCourse.notes) it->notes = peerCourse.notes;
+                mergeSchedulesInto(it->schedules, activePeerSchedules, deletedSchedIds);
             } else {
                 // Delete vs Modify conflict: Modify wins
                 peerCourse.schedules = std::move(activePeerSchedules);
@@ -1029,12 +1217,14 @@ void SyncEngine::applyPeerOperation(
                 return equalsIgnoreCase(t.id, peerTask.id);
             });
             if (it != pomodoroTasks.end()) {
-                if (peerTask.isCompleted) {
-                    it->isCompleted = true;
-                    it->completedAt = peerTask.completedAt;
+                const std::optional<std::string> resolvedSemesterOpt =
+                    it->semesterId.has_value() ? it->semesterId : peerTask.semesterId;
+                std::optional<std::chrono::system_clock::time_point> opTimestamp;
+                if (auto parsed = parseJsonTimestamp(nlohmann::json(op.timestamp))) {
+                    opTimestamp = *parsed;
                 }
-                it->completedPomodoros = std::max(it->completedPomodoros, peerTask.completedPomodoros);
-                it->totalFocusMinutes = std::max(it->totalFocusMinutes, peerTask.totalFocusMinutes);
+                *it = mergePomodoroTaskImpl(*it, peerTask, resolvedSemesterOpt,
+                                        SyncEngine::TaskMergeContext::OperationUpdate, opTimestamp);
             } else {
                 pomodoroTasks.push_back(std::move(peerTask));
             }
@@ -1052,6 +1242,13 @@ void SyncEngine::applyPeerOperation(
                 return equalsIgnoreCase(r.id, peerRec.id);
             });
             if (!exists) pomodoroRecords.push_back(std::move(peerRec));
+        } else if (op.action == "DELETE") {
+            pomodoroRecords.erase(std::remove_if(pomodoroRecords.begin(), pomodoroRecords.end(),
+                                                 [&](const PomodoroRecord& r) {
+                                                     return equalsIgnoreCase(r.id, op.entityId);
+                                                 }),
+                                  pomodoroRecords.end());
+            tombstones.push_back(SyncTombstone{op.entityId, "pomodoroRecord"});
         }
     } else if (op.entityType == "timetableProfile") {
         if ((op.action == "INSERT" || op.action == "UPDATE") && op.payloadJson) {
@@ -1069,6 +1266,22 @@ void SyncEngine::applyPeerOperation(
             tombstones.push_back(SyncTombstone{op.entityId, "timetableProfile"});
         }
     }
+}
+
+bool SyncEngine::canMergeOverlappingSchedules(const CourseSchedule& a, const CourseSchedule& b) {
+    return schedulesCanMerge(a, b);
+}
+
+CourseSchedule SyncEngine::mergedOverlappingSchedule(const CourseSchedule& base, const CourseSchedule& other) {
+    return mergedOverlappingScheduleImpl(base, other);
+}
+
+PomodoroTask SyncEngine::mergeTask(const PomodoroTask& local,
+                                   const PomodoroTask& peer,
+                                   const std::optional<std::string>& resolvedSemesterId,
+                                   TaskMergeContext context,
+                                   const std::optional<std::chrono::system_clock::time_point>& opTimestamp) {
+    return mergePomodoroTaskImpl(local, peer, resolvedSemesterId, context, opTimestamp);
 }
 
 std::vector<CourseSchedule> SyncEngine::consolidateSchedules(const std::vector<CourseSchedule>& schedules) {
@@ -1089,17 +1302,7 @@ std::vector<CourseSchedule> SyncEngine::consolidateSchedules(const std::vector<C
             while (j < dayScheds.size()) {
                 const auto& cand = dayScheds[j];
                 if (schedulesCanMerge(current, cand)) {
-                    const auto mergedWeeks = mergedScheduleWeeks(current, cand);
-                    current.startSection = std::min(current.startSection, cand.startSection);
-                    current.endSection = std::max(current.endSection, cand.endSection);
-                    if (!current.classroom || current.classroom->empty()) {
-                        current.classroom = cand.classroom;
-                    }
-                    if (!current.teacher || current.teacher->empty()) {
-                        current.teacher = cand.teacher;
-                    }
-                    current.weekPattern = WeekPattern::custom(
-                        std::vector<int>(mergedWeeks.begin(), mergedWeeks.end()));
+                    current = mergedOverlappingScheduleImpl(current, cand);
                     dayScheds.erase(dayScheds.begin() + static_cast<ptrdiff_t>(j));
                     dayScheds[i] = current;
                     mergedAny = true;

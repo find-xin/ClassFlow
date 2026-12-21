@@ -534,6 +534,7 @@ QString AppState::addTask(const QVariantMap& input) {
     if (QString eru = strVal(input, "endRepeatUntil").trimmed(); !eru.isEmpty()) t.endRepeatUntil = eru.toStdString();
     if (int erc = intVal(input, "endRepeatCount", 0); erc > 0) t.endRepeatCount = erc;
     if (QString notes = strVal(input, "notes"); !notes.isEmpty()) t.notes = notes.toStdString();
+    t.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
 
     QString newId = QString::fromStdString(t.id);
     payload_.pomodoroTasks.push_back(std::move(t));
@@ -601,6 +602,7 @@ bool AppState::updateTask(const QString& taskId, const QVariantMap& input) {
             QString n = strVal(input, "notes").trimmed();
             t.notes = n.isEmpty() ? std::nullopt : std::optional<std::string>(n.toStdString());
         }
+        t.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
         saveTasksOnly();
         return true;
     }
@@ -612,9 +614,11 @@ bool AppState::toggleTaskCompleted(const QString& taskId) {
     for (size_t i = 0; i < payload_.pomodoroTasks.size(); ++i) {
         if (payload_.pomodoroTasks[i].id != tid) continue;
         auto& t = payload_.pomodoroTasks[i];
+        const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
         t.isCompleted = !t.isCompleted;
+        t.updatedAt = now;
         if (t.isCompleted) {
-            t.completedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+            t.completedAt = now;
             if (cachedSemester_ && t.frequency.value_or("none") != "none") {
                 if (auto nextTask = TaskRecurrence::next(t, *cachedSemester_, cachedSemester_->timeZone)) {
                     payload_.pomodoroTasks.push_back(*nextTask);
@@ -843,6 +847,7 @@ void AppState::stopFocus(bool recordIfCompleted) {
                     if (t.id != *s.taskId) continue;
                     if (s.mode == FocusMode::Pomodoro) ++t.completedPomodoros;
                     t.totalFocusMinutes += mins;
+                    t.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
                     break;
                 }
             }

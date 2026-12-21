@@ -20,28 +20,32 @@ std::optional<PomodoroTask> TaskRecurrence::next(
         return std::nullopt;
     }
 
+    const std::string trimmedStart = task.startDate.has_value() ? trimAscii(*task.startDate) : std::string();
+    const std::string trimmedDue = task.dueDate.has_value() ? trimAscii(*task.dueDate) : std::string();
     std::string anchor;
-    if (task.startDate.has_value() && !task.startDate->empty()) {
-        anchor = *task.startDate;
-    } else if (task.dueDate.has_value() && task.dueDate->size() >= 10) {
-        anchor = task.dueDate->substr(0, 10);
+    if (!trimmedStart.empty()) {
+        anchor = trimmedStart;
+    } else if (!trimmedDue.empty()) {
+        anchor = trimmedDue;
     } else {
         anchor = localDateString(task.createdAt, timeZoneId);
     }
 
-    auto originOpt = parseIsoDate(anchor);
+    std::string anchorDate = anchor.size() >= 10 ? anchor.substr(0, 10) : anchor;
+    auto originOpt = parseIsoDate(anchorDate);
     if (!originOpt) return std::nullopt;
+    anchorDate = formatIsoDate(*originOpt);
     auto horizon = addYears(*originOpt, 5);
 
     CalendarEvent ev;
     ev.semesterId = semester.id;
     ev.title = task.title;
-    ev.startTime = anchor + "T09:00:00";
-    ev.endTime = anchor + "T10:00:00";
+    ev.startTime = anchorDate + "T09:00:00";
+    ev.endTime = anchorDate + "T10:00:00";
     ev.frequency = freq;
     ev.customWeeks = task.customWeeks;
     ev.customDaysOfWeek = task.customDaysOfWeek;
-    ev.startDate = anchor;
+    ev.startDate = anchorDate;
     ev.endRepeatType = (endType == "count") ? std::optional<std::string>("never") : std::optional<std::string>(endType);
     ev.endRepeatUntil = task.endRepeatUntil;
 
@@ -63,10 +67,10 @@ std::optional<PomodoroTask> TaskRecurrence::next(
 
     int shift = static_cast<int>((*nextDateOpt - *originOpt).count());
     std::optional<std::string> nextDue;
-    if (task.dueDate.has_value() && task.dueDate->size() >= 10) {
-        if (auto oldDate = parseIsoDate(task.dueDate->substr(0, 10))) {
+    if (trimmedDue.size() >= 10) {
+        if (auto oldDate = parseIsoDate(trimmedDue.substr(0, 10))) {
             auto shifted = addDays(*oldDate, shift);
-            nextDue = formatIsoDate(shifted) + task.dueDate->substr(10);
+            nextDue = formatIsoDate(shifted) + trimmedDue.substr(10);
         }
     }
 

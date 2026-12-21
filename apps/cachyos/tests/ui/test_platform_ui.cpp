@@ -905,10 +905,20 @@ TEST(M4AppStateTest, TaskAndFocusMutationsKeepTimetableRevisionUnchanged) {
     ASSERT_FALSE(taskId.isEmpty());
     EXPECT_EQ(state.revision(), revAfterCourse);
     EXPECT_EQ(state.tasksModel().size(), 1);
+    ASSERT_EQ(state.payload().pomodoroTasks.size(), 1u);
+    ASSERT_TRUE(state.payload().pomodoroTasks[0].updatedAt.has_value());
+    const auto addTaskTs = *state.payload().pomodoroTasks[0].updatedAt;
+
+    EXPECT_TRUE(state.updateTask(taskId, {{"title", "完成实验报告 v2"}}));
+    ASSERT_TRUE(state.payload().pomodoroTasks[0].updatedAt.has_value());
+    const auto updateTaskTs = *state.payload().pomodoroTasks[0].updatedAt;
+    EXPECT_GE(updateTaskTs, addTaskTs);
 
     EXPECT_TRUE(state.toggleTaskCompleted(taskId));
     EXPECT_EQ(state.revision(), revAfterCourse);
     EXPECT_TRUE(state.tasksModel()[0].toMap().value("isCompleted").toBool());
+    ASSERT_TRUE(state.payload().pomodoroTasks[0].updatedAt.has_value());
+    EXPECT_GE(*state.payload().pomodoroTasks[0].updatedAt, updateTaskTs);
 
     state.startFocus("pomodoro", 25, "专注重构", taskId);
     EXPECT_TRUE(state.focusIsRunning());

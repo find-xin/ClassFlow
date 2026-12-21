@@ -89,18 +89,20 @@ ScheduleMutationCoordinator::MutationResult ScheduleMutationCoordinator::applySc
                     futureWeeks.push_back(w);
                 }
             }
-            CourseSchedule newSched;
-            newSched.id = generateUuid();
-            newSched.courseId = course.id;
-            newSched.dayOfWeek = updatedDayOfWeek;
-            newSched.startSection = updatedStartSection;
-            newSched.endSection = updatedEndSection;
-            newSched.classroom = updatedClassroom;
-            newSched.teacher = originalSchedule.teacher;
-            newSched.weekPattern = WeekPattern::custom(futureWeeks);
-            newSched.customStartTime = originalSchedule.customStartTime;
-            newSched.customEndTime = originalSchedule.customEndTime;
-            mutableCourse.schedules.push_back(std::move(newSched));
+            if (!futureWeeks.empty()) {
+                CourseSchedule newSched;
+                newSched.id = generateUuid();
+                newSched.courseId = course.id;
+                newSched.dayOfWeek = updatedDayOfWeek;
+                newSched.startSection = updatedStartSection;
+                newSched.endSection = updatedEndSection;
+                newSched.classroom = updatedClassroom;
+                newSched.teacher = originalSchedule.teacher;
+                newSched.weekPattern = WeekPattern::custom(futureWeeks);
+                newSched.customStartTime = originalSchedule.customStartTime;
+                newSched.customEndTime = originalSchedule.customEndTime;
+                mutableCourse.schedules.push_back(std::move(newSched));
+            }
         }
         break;
     }

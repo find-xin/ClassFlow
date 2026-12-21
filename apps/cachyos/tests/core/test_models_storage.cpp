@@ -231,3 +231,59 @@ TEST(M1SettingsTest, WidgetDisplaySettingsSplitAcrossLargeAndExtraLarge) {
     EXPECT_EQ(normalized.widgetExtraLargeDisplayMode, "focusedGrid");
     EXPECT_EQ(normalized.widgetExtraLargeTimeRangeMode, "auto");
 }
+
+TEST(M1ModelTest, WeekPatternSanitizesCustomWeeksAndCanonicalizesRanges) {
+    auto cleaned = classflow::WeekPattern::custom({0, -2, 3, 1, 3, 2});
+    ASSERT_TRUE(cleaned.customWeeks.has_value());
+    EXPECT_EQ(*cleaned.customWeeks, (std::vector<int>{1, 2, 3}));
+    EXPECT_EQ(cleaned.startWeek, 1);
+    EXPECT_EQ(cleaned.endWeek, 3);
+
+    auto all = classflow::WeekPattern::canonicalized({1, 2, 3, 4});
+    EXPECT_EQ(all.type, classflow::WeekPattern::Type::All);
+    EXPECT_EQ(all.startWeek, 1);
+    EXPECT_EQ(all.endWeek, 4);
+
+    auto odd = classflow::WeekPattern::canonicalized({1, 3, 5, 7});
+    EXPECT_EQ(odd.type, classflow::WeekPattern::Type::Odd);
+    EXPECT_EQ(odd.startWeek, 1);
+    EXPECT_EQ(odd.endWeek, 7);
+
+    auto even = classflow::WeekPattern::canonicalized({2, 4, 6});
+    EXPECT_EQ(even.type, classflow::WeekPattern::Type::Even);
+    EXPECT_EQ(even.startWeek, 2);
+    EXPECT_EQ(even.endWeek, 6);
+
+    auto single = classflow::WeekPattern::canonicalized({5});
+    EXPECT_EQ(single.type, classflow::WeekPattern::Type::Custom);
+    EXPECT_EQ(*single.customWeeks, (std::vector<int>{5}));
+
+    auto mixed = classflow::WeekPattern::canonicalized({1, 3, 6});
+    EXPECT_EQ(mixed.type, classflow::WeekPattern::Type::Custom);
+    EXPECT_EQ(*mixed.customWeeks, (std::vector<int>{1, 3, 6}));
+
+    EXPECT_TRUE(classflow::WeekPattern::canonicalized({}).expandedWeeks().empty());
+    EXPECT_EQ(classflow::WeekPattern::range(1, 8, classflow::WeekPattern::Type::Odd).expandedWeeks(60).size(), 4u);
+}
+
+TEST(M1ModelTest, PomodoroTaskUpdatedAtRoundTripsAndLegacyCompletedMinutesCompatibility) {
+    auto legacy = nlohmann::json::parse(R"({
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "兼容测试",
+        "completedMinutes": 40,
+        "updatedAt": "2026-10-19T08:30:00Z"
+    })");
+    auto decoded = legacy.get<classflow::PomodoroTask>();
+    EXPECT_EQ(decoded.totalFocusMinutes, 40);
+    EXPECT_TRUE(decoded.updatedAt.has_value());
+    EXPECT_EQ(classflow::formatIsoTimestampUtc(*decoded.updatedAt), "2026-10-19T08:30:00Z");
+
+    auto encoded = nlohmann::json(decoded);
+    EXPECT_EQ(encoded.at("completedMinutes").get<int>(), 40);
+    EXPECT_TRUE(encoded.contains("updatedAt"));
+
+    classflow::PomodoroTask noTimestamp;
+    noTimestamp.title = "无更新时间";
+    auto nilEncoded = nlohmann::json(noTimestamp);
+    EXPECT_FALSE(nilEncoded.contains("updatedAt"));
+}

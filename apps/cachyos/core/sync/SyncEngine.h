@@ -97,6 +97,26 @@ public:
         std::vector<TimetableProfile>& timetableProfiles,
         std::vector<SyncTombstone>& tombstones);
 
+    enum class TaskMergeContext { SnapshotById, SnapshotByTitle, OperationUpdate };
+
+    static bool canMergeOverlappingSchedules(const CourseSchedule& a, const CourseSchedule& b);
+    static CourseSchedule mergedOverlappingSchedule(const CourseSchedule& base, const CourseSchedule& other);
+    static PomodoroTask mergeTask(const PomodoroTask& local,
+                                  const PomodoroTask& peer,
+                                  const std::optional<std::string>& resolvedSemesterId,
+                                  TaskMergeContext context,
+                                  const std::optional<std::chrono::system_clock::time_point>& opTimestamp = std::nullopt);
+    void applyPeerOperation(
+        const SyncOperation& op,
+        std::vector<Course>& courses,
+        std::vector<ScheduleException>& exceptions,
+        std::vector<Semester>& semesters,
+        std::vector<CalendarEvent>& calendarEvents,
+        std::vector<PomodoroTask>& pomodoroTasks,
+        std::vector<PomodoroRecord>& pomodoroRecords,
+        std::vector<TimetableProfile>& timetableProfiles,
+        std::vector<SyncTombstone>& tombstones);
+
     static std::vector<CourseSchedule> consolidateSchedules(const std::vector<CourseSchedule>& schedules);
     static std::vector<Course> consolidateCourses(const std::vector<Course>& courses);
 
@@ -119,16 +139,6 @@ private:
         std::vector<TimetableProfile>& timetableProfiles,
         std::vector<SyncTombstone>& tombstones);
 
-    void applyPeerOperation(
-        const SyncOperation& op,
-        std::vector<Course>& courses,
-        std::vector<ScheduleException>& exceptions,
-        std::vector<Semester>& semesters,
-        std::vector<CalendarEvent>& calendarEvents,
-        std::vector<PomodoroTask>& pomodoroTasks,
-        std::vector<PomodoroRecord>& pomodoroRecords,
-        std::vector<TimetableProfile>& timetableProfiles,
-        std::vector<SyncTombstone>& tombstones);
 };
 
 } // namespace classflow

@@ -97,6 +97,7 @@ struct PomodoroTask {
     std::optional<int> endRepeatCount;
     std::chrono::system_clock::time_point createdAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     std::optional<std::chrono::system_clock::time_point> completedAt;
+    std::optional<std::chrono::system_clock::time_point> updatedAt;
 
     bool operator==(const PomodoroTask&) const = default;
 
@@ -133,6 +134,9 @@ inline void to_json(nlohmann::json& j, const PomodoroTask& t) {
     json_util::putOpt(j, "endRepeatCount", t.endRepeatCount);
     if (t.completedAt.has_value()) {
         j["completedAt"] = formatIsoTimestampUtc(*t.completedAt);
+    }
+    if (t.updatedAt.has_value()) {
+        j["updatedAt"] = formatIsoTimestampUtc(*t.updatedAt);
     }
 }
 
@@ -174,6 +178,12 @@ inline void from_json(const nlohmann::json& j, PomodoroTask& t) {
         }
     } else {
         t.completedAt = std::nullopt;
+    }
+    t.updatedAt = std::nullopt;
+    if (auto it = j.find("updatedAt"); it != j.end() && !it->is_null()) {
+        if (auto tp = parseJsonTimestamp(*it)) {
+            t.updatedAt = std::chrono::floor<std::chrono::seconds>(*tp);
+        }
     }
 }
 

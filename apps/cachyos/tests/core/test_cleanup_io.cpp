@@ -337,3 +337,48 @@ TEST(M1BackupAndICSTest, IcsExportUsesSemesterTimezoneAndSkipsInactiveWeeks) {
     EXPECT_NE(ics.find("TZOFFSETTO:-0500"), std::string::npos);
     EXPECT_EQ(ics.find("TZOFFSETTO:+0800"), std::string::npos);
 }
+
+TEST(M1BackupAndICSTest, IcsImporterParametersUnescapeAndEmptyWeeks) {
+    classflow::Semester sem;
+    sem.id = classflow::generateUuid();
+    sem.name = "秋季";
+    sem.startDate = "2026-09-07";
+    sem.endDate = "2026-12-27";
+    sem.totalWeeks = 16;
+    sem.isCurrent = true;
+    sem.timeZone = "Asia/Shanghai";
+
+    const std::string ics =
+        "BEGIN:VCALENDAR\n"
+        "VERSION:2.0\n"
+        "BEGIN:VEVENT\n"
+        "UID;X-CUSTOM=1:evt-123\n"
+        "SUMMARY;LANGUAGE=zh-CN:线性代数\\,强化\\;版\n"
+        "LOCATION;LANGUAGE=zh-CN:东楼\\N101室\n"
+        "DESCRIPTION;LANGUAGE=zh-CN:第一行\\n字面反斜杠n:\\\\n\n"
+        "DTSTART;TZID=Asia/Shanghai:20260907T080000\n"
+        "DTEND;TZID=Asia/Shanghai:20260907T093500\n"
+        "RRULE;X-TEST=1:FREQ=WEEKLY;COUNT=1\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:out-of-range\n"
+        "SUMMARY:超范围课程\n"
+        "DTSTART;TZID=Asia/Shanghai:20300907T080000\n"
+        "DTEND;TZID=Asia/Shanghai:20300907T093500\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n";
+
+    classflow::ICSImporter importer("Asia/Shanghai");
+    auto events = importer.parseICS(ics);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].uid, "evt-123");
+    EXPECT_EQ(events[0].summary, "线性代数,强化;版");
+    EXPECT_EQ(events[0].location, "东楼\n101室");
+    EXPECT_EQ(events[0].description, "第一行\n字面反斜杠n:\\n");
+    ASSERT_TRUE(events[0].recurrenceRule.has_value());
+    EXPECT_EQ(*events[0].recurrenceRule, "FREQ=WEEKLY;COUNT=1");
+
+    auto courses = importer.convertToCourses(events, sem);
+    ASSERT_EQ(courses.size(), 1u);
+    EXPECT_EQ(courses[0].name, "线性代数,强化;版");
+}

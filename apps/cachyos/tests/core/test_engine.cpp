@@ -431,3 +431,41 @@ TEST(M1MutationAndTaskTest, TaskRecurrenceNormalizesAliasesAndStopsAtUntilDate) 
     afterTuesday.startDate = "2026-10-27";
     EXPECT_FALSE(classflow::TaskRecurrence::next(afterTuesday, sem, "Asia/Shanghai").has_value());
 }
+
+TEST(M1MutationAndTaskTest, ScheduleMutationSkipsEmptyFutureSchedule) {
+    auto sem = makeSemester("2026-09-07", 6);
+    classflow::Course course;
+    course.semesterId = sem.id;
+    course.name = "单周实验";
+    classflow::CourseSchedule sched;
+    sched.courseId = course.id;
+    sched.dayOfWeek = 1;
+    sched.startSection = 1;
+    sched.endSection = 2;
+    sched.weekPattern = classflow::WeekPattern::custom({1, 3, 5});
+    course.schedules = {sched};
+
+    classflow::ScheduleMutationCoordinator coordinator;
+    auto result = coordinator.applyScheduleMutation(
+        course, sched.id, classflow::EditingScope::ThisAndFuture, 6, 6,
+        "2026-10-19", 2, 3, 4, "B101");
+    ASSERT_EQ(result.updatedCourse.schedules.size(), 1u);
+    ASSERT_TRUE(result.updatedCourse.schedules[0].weekPattern.customWeeks.has_value());
+    EXPECT_EQ(*result.updatedCourse.schedules[0].weekPattern.customWeeks,
+              (std::vector<int>{1, 3, 5}));
+}
+
+TEST(M1MutationAndTaskTest, TaskRecurrenceTrimsAndParsesDatetimePrefixes) {
+    auto sem = makeSemester("2026-10-19", 16);
+    classflow::PomodoroTask task;
+    task.title = "前缀日期任务";
+    task.startDate = "   ";
+    task.dueDate = "  2026-10-19T18:30:00  ";
+    task.frequency = "daily";
+
+    auto next = classflow::TaskRecurrence::next(task, sem, "Asia/Shanghai");
+    ASSERT_TRUE(next.has_value());
+    EXPECT_EQ(next->startDate, "2026-10-20");
+    ASSERT_TRUE(next->dueDate.has_value());
+    EXPECT_EQ(*next->dueDate, "2026-10-20T18:30:00");
+}

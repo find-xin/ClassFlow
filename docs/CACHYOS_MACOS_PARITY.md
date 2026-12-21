@@ -385,3 +385,19 @@
 - **根因**：主程序 `AppState::updateSettings` 会防抖写回 `database.json`，而 plasmoid 只在 5 分钟 `dataRefreshTimer` 或右键命令后读取 `--widget-data`，没有监听设置落盘，导致最长 5 分钟内无反应。
 - **修复**：plasmoid `main.qml` 新增 `Qt.labs.folderlistmodel.FolderListModel` 监听 `StandardPaths.GenericDataLocation/classflow` 下的 `database.json`，通过 `FileModified:FileSize` 签名变化在 300ms 防抖后调用 `refresh(true)`；刷新期间再次变更以 `refreshPending` 排队并在完成后立即补刷新；保留 5 分钟轮询作为兜底，并为 `Qt.labs.platform` 的 `StandardPaths` 增加别名导入。任何设置/课程/同步写入数据库后都会触发刷新，运行中的旧主程序 131 的设置保存也会立即生效。
 - **验证**：确认 plasmashell 进程对 `~/.local/share/classflow` 建立 inotify watch；离屏渲染 656×368 验证 `extraLargeDisplayMode = coursesOnly/smart` 分别解析为 `focusedGrid`/`smart` 布局；GUI CTest **67/67**、Headless **46/46**、`qmllint` 通过；打包 `dist/classflow-1.2.0-132-x86_64.pkg.tar.zst`（SHA-256 `acb4266474befbad835eaff94d94c3103e48d0e35ee6550e583b49a05016a447`）并安装为 `1.2.0-132`，重启 plasmashell 后 Applet-103 几何保持 656×368；未推送/未发布。
+
+### 13.20 上游 macOS build 61 对照：CachyOS 同类问题修复（CachyOS build 133）
+
+- **上游 build 61 审查**：`c8a2694` 覆盖 P0/P1 修复、性能优化与 UI 拆分。CachyOS 端逐项对照后确认存在同类问题的部分已修复；平台专属项（EventKit 系统日历同步、ChatGPT 隧道进程治理、WidgetKit/CoalescingDatabaseWriter 启动门控、macOS UI 文件拆分）不适用或 CachyOS 已有等价实现，保持现状。
+- **同步合并矩阵（核心）**：
+  - `PomodoroTask` 新增可空 `updatedAt`，支持旧 `completedMinutes`/ISO 时间戳读写；`AppState` 的 addTask/updateTask/toggleTaskCompleted/stopFocus 及 MCP task/focus 处理器在任务变更时写入 `updatedAt`。
+  - `SyncEngine::mergeTask` 移植新版字段级合并：`updatedAt` 新旧主版本判定与显式清空、单侧时间戳非严格回退、snapshotById 相同时间戳字典序可交换、`operationUpdate` 以 `op.timestamp` 兜底；始终单调保护 `completedPomodoros`/`totalFocusMinutes`/完成状态与最早 `completedAt`；`courseId/courseName` 成对补全、`targetMinutes/estimatedPomodoros` 联动、重复规则整组原子合并并归一化空集合。
+  - `WeekPattern` 新增 `expandedWeeks`/`canonicalized`，`custom` 过滤 <1 并去重；`SyncEngine::canMergeOverlappingSchedules` 对齐房间/教师空值兼容、自定义时间、周次重叠及「相同节次区间或相同周集合」双重约束，合并后周表规范化为 All/Odd/Even/Custom；同 UUID 课表迁移继续原位更新。
+  - `applyPeerOperation` 的课程 UPDATE 改为合并 `credit`/`notes`/课表而不是整体覆盖；新增 `pomodoroRecord` DELETE 处理并写入墓碑；peer 修订读取失败时保留上次成功游标供下次重试，不再跳过未读修订。
+  - `S3StorageProvider::listObjects` 增加 continuation token 循环保护，避免云端异常响应导致无限分页。
+- **Core/IO 修复**：
+  - `ScheduleMutationCoordinator` 在 `ThisAndFuture` 的 `futureWeeks` 为空时不再追加空周次课程副本。
+  - `TaskRecurrence` 对 `startDate`/`dueDate` 去空白并支持 `YYYY-MM-DDTHH:mm` 前缀日期，同时保留 due 时间后缀。
+  - `ICSImporter` 使用属性名/参数解析（支持 `UID;X=...`、`SUMMARY;LANGUAGE=...` 等）、单遍反转义（`\n`、`\\n`、`\,`、`\;` 与未知转义保留），跳过没有有效教学周的 ICS 事件。
+- **验证**：新增/扩展 C++ 回归覆盖 `WeekPattern` 规范化、`PomodoroTask.updatedAt` JSON、ICS 参数/反转义/空周、TaskRecurrence 前缀日期、ScheduleMutation 空 future、同步合并矩阵（任务时间戳/进度/课程绑定/重复规则/课表合并约束）、课程 UPDATE/pomodoroRecord DELETE、任务操作时间戳兜底、peer 修订失败重试、AppState 任务更新时间戳。GUI CTest **78/78**、Headless CTest **57/57**、`qmllint` 通过。
+- **交付**：`dist/classflow-1.2.0-133-x86_64.pkg.tar.zst`（SHA-256 `a2487e395e7d5fd63859929903c715224096a93e10e64c062359a7214fd5cf7d`）已本机安装为 `1.2.0-133`；未触碰 Android 平板端并行改动，未推送/未发布。

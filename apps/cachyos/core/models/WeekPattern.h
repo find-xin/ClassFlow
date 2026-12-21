@@ -49,10 +49,67 @@ struct WeekPattern {
         return {t, s, e, std::nullopt};
     }
     static WeekPattern custom(std::vector<int> weeks) {
-        std::sort(weeks.begin(), weeks.end());
-        int s = weeks.empty() ? 1 : weeks.front();
-        int e = weeks.empty() ? 30 : weeks.back();
-        return {Type::Custom, std::max(1, s), std::max(std::max(1, s), e), std::move(weeks)};
+        std::set<int> uniqueWeeks;
+        for (int week : weeks) {
+            if (week >= 1) uniqueWeeks.insert(week);
+        }
+        std::vector<int> sorted(uniqueWeeks.begin(), uniqueWeeks.end());
+        int s = sorted.empty() ? 1 : sorted.front();
+        int e = sorted.empty() ? 30 : sorted.back();
+        return {Type::Custom, std::max(1, s), std::max(std::max(1, s), e), std::move(sorted)};
+    }
+
+    /// Expands this pattern into an explicit set of active 1-indexed week numbers.
+    std::set<int> expandedWeeks(int maxHorizon = 60) const {
+        std::set<int> out;
+        if (maxHorizon < 1) return out;
+        if (type == Type::Custom && customWeeks.has_value()) {
+            for (int week : *customWeeks) {
+                if (week >= 1 && week <= maxHorizon) out.insert(week);
+            }
+            return out;
+        }
+        const int upper = std::min(endWeek, maxHorizon);
+        if (startWeek > upper) return out;
+        for (int week = std::max(1, startWeek); week <= upper; ++week) {
+            switch (type) {
+            case Type::All:
+            case Type::Custom: out.insert(week); break;
+            case Type::Odd: if (week % 2 == 1) out.insert(week); break;
+            case Type::Even: if (week % 2 == 0) out.insert(week); break;
+            }
+        }
+        return out;
+    }
+
+    /// Returns the most compact canonical representation for explicit teaching weeks.
+    static WeekPattern canonicalized(const std::set<int>& weeks) {
+        std::vector<int> sorted;
+        for (int week : weeks) {
+            if (week >= 1) sorted.push_back(week);
+        }
+        if (sorted.empty()) return custom({});
+        const int first = sorted.front();
+        const int last = sorted.back();
+        if (sorted.size() >= 2) {
+            const int count = static_cast<int>(sorted.size());
+            if (last - first == count - 1) {
+                return {Type::All, first, last, std::nullopt};
+            }
+            bool allOdd = true;
+            bool allEven = true;
+            for (int week : sorted) {
+                if (week % 2 == 0) allOdd = false;
+                else allEven = false;
+            }
+            if (allOdd && last - first == (count - 1) * 2) {
+                return {Type::Odd, first, last, std::nullopt};
+            }
+            if (allEven && last - first == (count - 1) * 2) {
+                return {Type::Even, first, last, std::nullopt};
+            }
+        }
+        return custom(sorted);
     }
 
     bool isActive(int weekNumber, int totalWeeks = 30) const {
@@ -139,7 +196,11 @@ inline void from_json(const nlohmann::json& j, WeekPattern& w) {
     w.endWeek = std::max(w.startWeek, json_util::getInt(j, "endWeek", 30));
     w.customWeeks = json_util::optIntVec(j, "customWeeks");
     if (w.customWeeks.has_value()) {
-        std::sort(w.customWeeks->begin(), w.customWeeks->end());
+        std::set<int> uniqueWeeks;
+        for (int week : *w.customWeeks) {
+            if (week >= 1) uniqueWeeks.insert(week);
+        }
+        w.customWeeks = std::vector<int>(uniqueWeeks.begin(), uniqueWeeks.end());
     }
 }
 

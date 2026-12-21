@@ -103,6 +103,7 @@ std::string MCPHandlers::editTask(const nlohmann::json& arguments, bool creating
                           task.endRepeatType, task.endRepeatUntil, task.endRepeatCount,
                           anchor, semester);
 
+    task.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     if (index) payload.pomodoroTasks[*index] = task;
     else payload.pomodoroTasks.push_back(task);
 
@@ -134,9 +135,11 @@ std::string MCPHandlers::completeTask(const nlohmann::json& arguments) {
                            ? arguments.at("is_completed").get<bool>()
                            : true;
     bool wasCompleted = payload.pomodoroTasks[idx].isCompleted;
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     payload.pomodoroTasks[idx].isCompleted = isCompleted;
+    payload.pomodoroTasks[idx].updatedAt = now;
     if (isCompleted) {
-        payload.pomodoroTasks[idx].completedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        payload.pomodoroTasks[idx].completedAt = now;
     } else {
         payload.pomodoroTasks[idx].completedAt = std::nullopt;
     }

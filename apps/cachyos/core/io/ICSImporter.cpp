@@ -54,11 +54,49 @@ std::string replaceAllStr(std::string s, std::string_view from, std::string_view
 }
 
 std::string unescapeICS(const std::string& s) {
-    std::string out = replaceAllStr(s, "\\n", "\n");
-    out = replaceAllStr(out, "\\,", ",");
-    out = replaceAllStr(out, "\\;", ";");
-    out = replaceAllStr(out, "\\\\", "\\");
+    std::string out;
+    out.reserve(s.size());
+    bool escaped = false;
+    for (char ch : s) {
+        if (escaped) {
+            switch (ch) {
+            case 'n':
+            case 'N': out.push_back('\n'); break;
+            case ',': out.push_back(','); break;
+            case ';': out.push_back(';'); break;
+            case '\\': out.push_back('\\'); break;
+            default:
+                out.push_back('\\');
+                out.push_back(ch);
+                break;
+            }
+            escaped = false;
+        } else if (ch == '\\') {
+            escaped = true;
+        } else {
+            out.push_back(ch);
+        }
+    }
+    if (escaped) out.push_back('\\');
     return out;
+}
+
+struct ICSPropertyLine {
+    std::string name;
+    std::string value;
+};
+
+std::optional<ICSPropertyLine> splitICSProperty(const std::string& line) {
+    const size_t colon = line.find(':');
+    if (colon == std::string::npos) return std::nullopt;
+    const std::string head = line.substr(0, colon);
+    const size_t semicolon = head.find(';');
+    const std::string namePart = semicolon == std::string::npos ? head : head.substr(0, semicolon);
+    ICSPropertyLine prop;
+    prop.name = toUpperAscii(trimAscii(namePart));
+    prop.value = trimAscii(line.substr(colon + 1));
+    if (prop.name.empty()) return std::nullopt;
+    return prop;
 }
 
 std::optional<std::string> extractTeacher(const std::optional<std::string>& desc) {
@@ -147,22 +185,22 @@ std::vector<ICSEvent> ICSImporter::parseICS(const std::string& content) const {
         } else if (inEvent) {
             if (trimmed == "X-CLASSFLOW-SOURCE:CALENDAR_EVENT") {
                 nativeCalendarEvent = true;
-            } else if (trimmed.rfind("UID:", 0) == 0) {
-                currentUid = trimmed.substr(4);
-            } else if (trimmed.rfind("SUMMARY:", 0) == 0) {
-                currentSummary = unescapeICS(trimmed.substr(8));
-            } else if (trimmed.rfind("LOCATION:", 0) == 0) {
-                currentLocation = unescapeICS(trimmed.substr(9));
-            } else if (trimmed.rfind("DESCRIPTION:", 0) == 0) {
-                currentDescription = unescapeICS(trimmed.substr(12));
-            } else if (trimmed.find("DTSTART") != std::string::npos) {
-                auto colon = trimmed.rfind(':');
-                if (colon != std::string::npos) currentDTStart = trimmed.substr(colon + 1);
-            } else if (trimmed.find("DTEND") != std::string::npos) {
-                auto colon = trimmed.rfind(':');
-                if (colon != std::string::npos) currentDTEnd = trimmed.substr(colon + 1);
-            } else if (trimmed.rfind("RRULE:", 0) == 0) {
-                currentRRule = trimmed.substr(6);
+            } else if (auto prop = splitICSProperty(trimmed)) {
+                if (prop->name == "UID") {
+                    currentUid = prop->value;
+                } else if (prop->name == "SUMMARY") {
+                    currentSummary = unescapeICS(prop->value);
+                } else if (prop->name == "LOCATION") {
+                    currentLocation = unescapeICS(prop->value);
+                } else if (prop->name == "DESCRIPTION") {
+                    currentDescription = unescapeICS(prop->value);
+                } else if (prop->name == "DTSTART") {
+                    currentDTStart = prop->value;
+                } else if (prop->name == "DTEND") {
+                    currentDTEnd = prop->value;
+                } else if (prop->name == "RRULE") {
+                    currentRRule = prop->value;
+                }
             }
         }
     }
@@ -206,6 +244,7 @@ std::vector<Course> ICSImporter::convertToCourses(
             }
         }
         std::vector<int> uniqueWeeks(activeWeeks.begin(), activeWeeks.end());
+        if (uniqueWeeks.empty()) continue;
 
         std::vector<int> allWeeks;
         int totalW = std::max(1, semester.totalWeeks);

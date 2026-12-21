@@ -37,6 +37,7 @@ std::string MCPHandlers::startFocusTimer(const nlohmann::json& arguments) {
                 created.title = course->name + " 课前预习与复习";
                 created.courseId = course->id;
                 created.courseName = course->name;
+                created.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
                 payload.pomodoroTasks.push_back(created);
                 task = created;
             }
@@ -59,6 +60,7 @@ std::string MCPHandlers::startFocusTimer(const nlohmann::json& arguments) {
                     if (s.isCurrent) { created.semesterId = s.id; break; }
                 }
                 created.title = title;
+                created.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
                 payload.pomodoroTasks.push_back(created);
                 task = created;
             }
@@ -161,6 +163,7 @@ std::string MCPHandlers::stopFocusTimer() {
                     if (session.mode == FocusMode::Pomodoro) {
                         t.completedPomodoros += minutes / 25;
                     }
+                    t.updatedAt = now;
                     break;
                 }
             }

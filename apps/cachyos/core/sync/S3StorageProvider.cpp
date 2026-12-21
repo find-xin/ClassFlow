@@ -1,4 +1,5 @@
 #include "core/sync/S3StorageProvider.h"
+#include <set>
 #include "core/utils/Uuid.h"
 
 #include <chrono>
@@ -319,6 +320,7 @@ std::vector<StorageObjectSummary> S3StorageProvider::listObjects(const std::stri
     }
     std::vector<StorageObjectSummary> all;
     std::string token;
+    std::set<std::string> seenTokens;
 
     while (true) {
         std::string url = makeListUrl(fullPrefix, token);
@@ -350,7 +352,12 @@ std::vector<StorageObjectSummary> S3StorageProvider::listObjects(const std::stri
         static const std::regex kTruncatedRe("<IsTruncated>\\s*true\\s*</IsTruncated>", std::regex::icase);
         static const std::regex kTokenRe("<NextContinuationToken>([^<]+)</NextContinuationToken>");
         if (std::regex_search(resp.body, kTruncatedRe) && std::regex_search(resp.body, m, kTokenRe) && m.size() > 1) {
-            token = m[1].str();
+            const std::string nextToken = trimAscii(m[1].str());
+            if (!nextToken.empty() && seenTokens.insert(nextToken).second) {
+                token = nextToken;
+            } else {
+                break;
+            }
         } else {
             break;
         }
