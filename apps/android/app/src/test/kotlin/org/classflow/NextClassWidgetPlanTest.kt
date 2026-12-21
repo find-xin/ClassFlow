@@ -50,6 +50,18 @@ class NextClassWidgetPlanTest {
         assertEquals(now("00:00").plusDays(1).toInstant(), plan.refreshAt)
     }
 
+    @Test fun suppressesScheduleEventOverlappingCourseLikeMac() {
+        val event = item("event", "13:00", "15:00").copy(calendarEventId = "evt-1")
+        val course = item("course", "14:30", "16:05")
+        val plan = NextClassWidgetPlan.build(listOf(event, course), now("13:30"))
+        assertEquals(listOf("course"), plan.entries.map { it.item.id })
+        assertEquals(now("14:30").toInstant(), plan.refreshAt)
+
+        val nonOverlapping = item("event2", "13:00", "14:00").copy(calendarEventId = "evt-2")
+        val both = NextClassWidgetPlan.build(listOf(nonOverlapping, course), now("13:30"))
+        assertEquals(listOf("event2", "course"), both.entries.map { it.item.id })
+    }
+
     @Test fun allDayEndsAtLocalMidnightAcrossDaylightSavingChange() {
         val dst = ZonedDateTime.parse("2026-11-01T23:59:00-05:00[America/New_York]")
         val allDay = item("all-day", "00:00", "23:59").copy(date = "2026-11-01", isAllDay = true)

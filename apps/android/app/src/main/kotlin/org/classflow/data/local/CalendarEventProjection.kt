@@ -39,12 +39,17 @@ object CalendarEventProjection {
         val baseMonday = runCatching { LocalDate.parse(TimelineProjection.calculateDateString(semesterStart, 1, 1)) }.getOrNull()
             ?: monday
 
-        val exceptionMap = HashMap<String, HashMap<String, ScheduleException>>()
+        val grouped = HashMap<String, HashMap<String, MutableList<ScheduleException>>>()
         for (ex in exceptions) {
-            val byDate = exceptionMap.getOrPut(ex.scheduleId.lowercase()) { HashMap() }
-            if (!byDate.containsKey(ex.originalDate)) {
-                byDate[ex.originalDate] = ex
-            }
+            if (ex.unrecognizedType != null) continue
+            grouped.getOrPut(ex.scheduleId.lowercase()) { HashMap() }
+                .getOrPut(ex.originalDate) { mutableListOf() }
+                .add(ex)
+        }
+        val exceptionMap = grouped.mapValues { (_, byDate) ->
+            byDate.mapNotNull { (date, list) ->
+                TimelineProjection.resolveException(list)?.let { date to it }
+            }.toMap()
         }
         val sectionByNumber = sections.associateBy { it.section }
         val result = ArrayList<TimelineItem>(events.size)

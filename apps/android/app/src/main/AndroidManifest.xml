@@ -41,6 +41,9 @@
         </service>
 
         <receiver android:name=".notifications.ReminderReceiver" android:exported="false" />
+        <receiver android:name=".notifications.ReminderActionReceiver" android:exported="false" />
+        <receiver android:name=".notifications.FocusActionReceiver" android:exported="false" />
+        <receiver android:name=".notifications.FocusCompletionReceiver" android:exported="false" />
         <receiver android:name=".notifications.ReminderSystemReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -64,6 +67,7 @@
         <!-- Glance Widget Receivers -->
         <receiver
             android:name=".widgets.NextClassWidgetReceiver"
+            android:label="@string/widget_next_class_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -75,6 +79,7 @@
 
         <receiver
             android:name=".widgets.TodayClassesWidgetReceiver"
+            android:label="@string/widget_today_classes_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -86,6 +91,7 @@
 
         <receiver
             android:name=".widgets.WeekTimetableWidgetReceiver"
+            android:label="@string/widget_week_timetable_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -93,6 +99,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/week_timetable_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.ExtraLargeWeekTimetableWidgetReceiver"
+            android:label="@string/widget_extra_large_week_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/extra_large_week_widget_info" />
         </receiver>
 
     </application>

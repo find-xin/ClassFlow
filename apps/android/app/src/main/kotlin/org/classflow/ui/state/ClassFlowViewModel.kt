@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import org.classflow.data.local.CourseDataManager
 import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.TimelineProjection
@@ -21,8 +22,17 @@ import org.classflow.data.model.ScheduleException
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.Semester
 import org.classflow.data.model.StudyTask
+import org.classflow.data.model.TimetableProfile
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.classflow.notifications.FocusNotificationController
 import org.classflow.notifications.ReminderScheduler
 import org.classflow.ui.NavigationTab
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Holds user data and navigation/selection state across configuration changes and
@@ -43,9 +53,16 @@ class ClassFlowViewModel(
     val exceptions = mutableStateListOf<ScheduleException>()
     val sectionTimes = mutableStateListOf<SectionTime>()
     val studyTasks = mutableStateListOf<StudyTask>()
+    val timetableProfiles = mutableStateListOf<TimetableProfile>()
+    var activeProfileId by mutableStateOf("")
+        private set
     val focusRecords = mutableStateListOf<FocusRecord>()
     val dailyMinutesMap = mutableStateMapOf<String, Int>()
     val topCourseSelections = mutableStateMapOf<String, String>()
+
+    var focusTimer by mutableStateOf(restoreFocusTimer())
+        private set
+    private var focusTickerJob: Job? = null
 
     private var selectedTabState by mutableStateOf(
         savedStateHandle.get<String>(KEY_TAB)?.let { runCatching { NavigationTab.valueOf(it) }.getOrNull() }
@@ -116,7 +133,23 @@ class ClassFlowViewModel(
 
     init {
         reloadAll(selectDefaultSemester = true)
+        syncFocusTicker()
+        FocusNotificationController.actionListener = { command ->
+            when (command) {
+                FocusNotificationController.CMD_TOGGLE -> toggleFocusTimer()
+                FocusNotificationController.CMD_SETTLE -> settleFocusTimer()
+            }
+        }
+        FocusNotificationController.sync(context, focusTimer, activeFocusTaskTitle())
     }
+
+    override fun onCleared() {
+        FocusNotificationController.actionListener = null
+        super.onCleared()
+    }
+
+    private fun activeFocusTaskTitle(): String? =
+        studyTasks.firstOrNull { it.id == focusTimer.activeTaskId }?.title
 
     val currentSemester: Semester
         get() = semesters.find { it.id == activeSemesterId }
@@ -153,6 +186,12 @@ class ClassFlowViewModel(
         topCourseSelections.putAll(CourseDataManager.loadTopCourseSelections(context))
         semesters.clear()
         semesters.addAll(CourseDataManager.loadSemesters(context))
+        timetableProfiles.clear()
+        timetableProfiles.addAll(CourseDataManager.loadTimetableProfiles(context))
+        val storedProfileId = CourseDataManager.loadActiveProfileId(context)
+        activeProfileId = timetableProfiles.firstOrNull { it.id == storedProfileId }?.id
+            ?: timetableProfiles.firstOrNull()?.id
+            ?: ""
 
         val existing = semesters.find { it.id == activeSemesterId }
         val active = existing ?: semesters.find { it.isCurrent } ?: semesters.firstOrNull()
@@ -176,6 +215,9 @@ class ClassFlowViewModel(
     fun updateSettings(updated: AppSettings) {
         appSettings = updated
         SettingsManager.saveSettings(context, updated)
+        // Widgets read SettingsManager directly (theme/palette/card style); refresh them even if
+        // the user leaves the app immediately after changing a setting.
+        WidgetDataManager.triggerWidgetUpdate(context)
     }
 
     fun selectSemester(semester: Semester) {
@@ -230,6 +272,43 @@ class ClassFlowViewModel(
             selectedWeek = TimelineProjection.calculateCurrentWeek(next.startDate, next.totalWeeks)
             agendaSelectedWeek = selectedWeek
         }
+    }
+
+    fun selectTimetableProfile(profile: TimetableProfile) {
+        if (timetableProfiles.none { it.id == profile.id }) return
+        activeProfileId = profile.id
+        CourseDataManager.saveActiveProfileId(context, profile.id)
+        applyProfileSections(profile)
+    }
+
+    fun saveTimetableProfile(profile: TimetableProfile) {
+        val idx = timetableProfiles.indexOfFirst { it.id == profile.id }
+        if (idx >= 0) timetableProfiles[idx] = profile else timetableProfiles.add(profile)
+        CourseDataManager.saveTimetableProfiles(context, timetableProfiles.toList())
+        if (activeProfileId.isBlank() || activeProfileId == profile.id) {
+            activeProfileId = profile.id
+            CourseDataManager.saveActiveProfileId(context, profile.id)
+            applyProfileSections(profile)
+        }
+    }
+
+    fun deleteTimetableProfile(profile: TimetableProfile) {
+        if (timetableProfiles.size <= 1) return
+        val removed = timetableProfiles.removeAll { it.id == profile.id }
+        if (!removed) return
+        CourseDataManager.addTombstone(context, profile.id, "timetableProfile")
+        CourseDataManager.saveTimetableProfiles(context, timetableProfiles.toList())
+        if (activeProfileId == profile.id) {
+            val next = timetableProfiles.firstOrNull()
+            activeProfileId = next?.id ?: ""
+            CourseDataManager.saveActiveProfileId(context, next?.id)
+            if (next != null) applyProfileSections(next)
+        }
+    }
+
+    private fun applyProfileSections(profile: TimetableProfile) {
+        val sorted = profile.sections.sortedBy { it.section }
+        if (sorted.isNotEmpty()) updateSectionTimes(sorted)
     }
 
     fun updateSectionTimes(updated: List<SectionTime>) {
@@ -292,6 +371,9 @@ class ClassFlowViewModel(
 
     fun deleteStudyTask(task: StudyTask) {
         studyTasks.removeAll { it.id == task.id }
+        if (focusTimer.activeTaskId == task.id) {
+            updateFocusTimer(focusTimer.withActiveTask(null))
+        }
         CourseDataManager.addTombstone(context, task.id, "studyTask")
         saveStudyTasks()
     }
@@ -363,6 +445,185 @@ class ClassFlowViewModel(
         ReminderScheduler.requestRebuild(context)
     }
 
+    fun toggleFocusTimer() {
+        updateFocusTimer(focusTimer.toggleRunning())
+    }
+
+    fun setFocusMode(mode: StudyFocusMode) {
+        val next = focusTimer.setMode(mode)
+        if (next != focusTimer) {
+            SettingsManager.savePreferredFocusMode(
+                context,
+                if (mode == StudyFocusMode.COUNT_UP) "countUp" else "pomodoro"
+            )
+        }
+        updateFocusTimer(next)
+    }
+
+    fun setFocusDuration(minutes: Int) {
+        val next = focusTimer.setDuration(minutes)
+        if (next != focusTimer) {
+            SettingsManager.savePreferredFocusMinutes(context, next.durationMinutes)
+        }
+        updateFocusTimer(next)
+    }
+
+    fun resetFocusTimer() {
+        updateFocusTimer(focusTimer.reset())
+    }
+
+    fun setActiveFocusTask(taskId: String?) {
+        updateFocusTimer(focusTimer.withActiveTask(taskId))
+    }
+
+    fun startFocusForTask(taskId: String) {
+        val inSession = focusTimer.isRunning ||
+            focusTimer.phase != org.classflow.ui.state.TimerPhase.IDLE ||
+            (focusTimer.mode == org.classflow.ui.state.StudyFocusMode.POMODORO &&
+                focusTimer.secondsRemaining < focusTimer.durationMinutes * 60) ||
+            (focusTimer.mode == org.classflow.ui.state.StudyFocusMode.COUNT_UP && focusTimer.countUpSeconds > 0)
+        val next = if (inSession) focusTimer.withActiveTask(taskId) else focusTimer.startForTask(taskId)
+        updateFocusTimer(next)
+    }
+
+    fun startFocusFromTitle(title: String, courseName: String?) {
+        val defaultSemId = semesters.firstOrNull()?.id ?: "sem_1"
+        val activeTasks = studyTasks.filter {
+            it.semesterId == activeSemesterId ||
+                (it.semesterId.isNullOrBlank() && activeSemesterId == defaultSemId)
+        }
+        val existing = activeTasks.firstOrNull { it.title == title }
+        val target = existing ?: StudyTask(
+            title = title,
+            courseName = courseName,
+            targetMinutes = 25,
+            semesterId = activeSemesterId
+        ).also {
+            studyTasks.add(0, it)
+            saveStudyTasks()
+        }
+        updateFocusTimer(focusTimer.startForTask(target.id))
+    }
+
+    fun settleFocusTimer() {
+        val activeTask = studyTasks.firstOrNull { it.id == focusTimer.activeTaskId }
+        val result = focusTimer.settle()
+        if (result.earnedMinutes > 0) {
+            recordFocusSession(result.earnedMinutes, activeTask)
+            updateActiveTaskProgress(result.earnedMinutes, activeTask)
+        }
+        updateFocusTimer(result.state)
+    }
+
+    private fun tickFocusTimer() {
+        val activeTask = studyTasks.firstOrNull { it.id == focusTimer.activeTaskId }
+        val result = focusTimer.tick()
+        if (result.completedMinutes > 0) {
+            FocusNotificationController.onSessionCompleted(context, activeTask?.title, result.completedMinutes)
+            recordFocusSession(result.completedMinutes, activeTask)
+            updateActiveTaskProgress(result.completedMinutes, activeTask)
+        }
+        updateFocusTimer(result.state)
+    }
+
+    private fun updateActiveTaskProgress(minutes: Int, activeTask: StudyTask?) {
+        if (activeTask == null) return
+        val current = studyTasks.firstOrNull { it.id == activeTask.id } ?: return
+        val newCompleted = current.completedMinutes + minutes
+        toggleOrUpdateTask(
+            current.copy(
+                completedMinutes = newCompleted,
+                isCompleted = newCompleted >= current.targetMinutes
+            )
+        )
+    }
+
+    private fun recordFocusSession(minutes: Int, activeTask: StudyTask?) {
+        val now = Date()
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
+        dailyMinutesMap[todayKey] = (dailyMinutesMap[todayKey] ?: 0) + minutes
+        val completedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(now)
+        focusRecords.add(
+            0,
+            FocusRecord(
+                taskTitle = activeTask?.title ?: "自由专注",
+                courseName = activeTask?.courseName,
+                durationMinutes = minutes,
+                completedAt = completedAt,
+                taskId = activeTask?.id,
+                focusMode = if (focusTimer.mode == StudyFocusMode.COUNT_UP) "正向计时" else "番茄钟",
+                tag = "日常自习"
+            )
+        )
+        CourseDataManager.saveFocusRecords(context, focusRecords.toList())
+        CourseDataManager.saveDailyMinutes(context, dailyMinutesMap.toMap())
+    }
+
+    private fun updateFocusTimer(next: FocusTimerState) {
+        if (next == focusTimer) return
+        focusTimer = next
+        FocusNotificationController.sync(
+            context,
+            next,
+            studyTasks.firstOrNull { it.id == next.activeTaskId }?.title
+        )
+        savedStateHandle[KEY_FOCUS_MODE] = next.mode.name
+        savedStateHandle[KEY_FOCUS_PHASE] = next.phase.name
+        savedStateHandle[KEY_FOCUS_DURATION] = next.durationMinutes
+        savedStateHandle[KEY_FOCUS_SECONDS] = next.secondsRemaining
+        savedStateHandle[KEY_FOCUS_COUNT_UP] = next.countUpSeconds
+        savedStateHandle[KEY_FOCUS_RUNNING] = next.isRunning
+        savedStateHandle[KEY_FOCUS_COMPLETED] = next.completedPomodoroCount
+        savedStateHandle[KEY_FOCUS_ACTIVE_TASK] = next.activeTaskId
+        syncFocusTicker()
+    }
+
+    private fun syncFocusTicker() {
+        if (focusTimer.isRunning) {
+            if (focusTickerJob?.isActive != true) {
+                focusTickerJob = viewModelScope.launch {
+                    while (isActive && focusTimer.isRunning) {
+                        delay(1000L)
+                        tickFocusTimer()
+                    }
+                }
+            }
+        } else {
+            focusTickerJob?.cancel()
+            focusTickerJob = null
+        }
+    }
+
+    private fun restoreFocusTimer(): FocusTimerState {
+        if (savedStateHandle.get<String>(KEY_FOCUS_PHASE) == null) {
+            FocusNotificationController.loadSession(context)?.let { return it.first }
+        }
+        val preferenceMode = if (SettingsManager.loadPreferredFocusMode(context) == "countUp") {
+            StudyFocusMode.COUNT_UP
+        } else {
+            StudyFocusMode.POMODORO
+        }
+        val mode = savedStateHandle.get<String>(KEY_FOCUS_MODE)
+            ?.let { runCatching { StudyFocusMode.valueOf(it) }.getOrNull() }
+            ?: preferenceMode
+        val phase = savedStateHandle.get<String>(KEY_FOCUS_PHASE)
+            ?.let { runCatching { TimerPhase.valueOf(it) }.getOrNull() }
+            ?: TimerPhase.IDLE
+        val duration = (savedStateHandle.get<Int>(KEY_FOCUS_DURATION)
+            ?: SettingsManager.loadPreferredFocusMinutes(context)).coerceIn(1, 360)
+        return FocusTimerState(
+            mode = mode,
+            phase = phase,
+            durationMinutes = duration,
+            secondsRemaining = savedStateHandle.get<Int>(KEY_FOCUS_SECONDS)
+                ?: (if (mode == StudyFocusMode.POMODORO) duration * 60 else 0),
+            countUpSeconds = savedStateHandle.get<Int>(KEY_FOCUS_COUNT_UP) ?: 0,
+            isRunning = savedStateHandle.get<Boolean>(KEY_FOCUS_RUNNING) ?: false,
+            completedPomodoroCount = savedStateHandle.get<Int>(KEY_FOCUS_COMPLETED) ?: 3,
+            activeTaskId = savedStateHandle.get<String>(KEY_FOCUS_ACTIVE_TASK)
+        )
+    }
+
     fun clearFocusHistory() {
         focusRecords.clear()
         dailyMinutesMap.clear()
@@ -395,5 +656,13 @@ class ClassFlowViewModel(
         private const val KEY_AGENDA_DAY = "cf_agenda_day"
         private const val KEY_STUDY_TAB = "cf_study_tab"
         private const val KEY_SETTINGS_CATEGORY = "cf_settings_category"
+        private const val KEY_FOCUS_MODE = "cf_focus_mode"
+        private const val KEY_FOCUS_PHASE = "cf_focus_phase"
+        private const val KEY_FOCUS_DURATION = "cf_focus_duration"
+        private const val KEY_FOCUS_SECONDS = "cf_focus_seconds"
+        private const val KEY_FOCUS_COUNT_UP = "cf_focus_count_up"
+        private const val KEY_FOCUS_RUNNING = "cf_focus_running"
+        private const val KEY_FOCUS_COMPLETED = "cf_focus_completed"
+        private const val KEY_FOCUS_ACTIVE_TASK = "cf_focus_active_task"
     }
 }

@@ -15,6 +15,59 @@ data class SectionTime(
     val endTime: String
 )
 
+data class TimetableProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val sections: List<SectionTime>,
+    val fixedDuration: Boolean = true,
+    val sectionDurationMinutes: Int = 45
+) {
+    companion object {
+        fun standardDefault(): TimetableProfile = TimetableProfile(
+            id = "11111111-1111-4111-8111-111111111101",
+            name = "默认",
+            sections = listOf(
+                SectionTime(1, "08:30", "09:15"),
+                SectionTime(2, "09:20", "10:05"),
+                SectionTime(3, "10:15", "11:00"),
+                SectionTime(4, "11:05", "11:50"),
+                SectionTime(5, "14:30", "15:15"),
+                SectionTime(6, "15:20", "16:05"),
+                SectionTime(7, "16:15", "17:00"),
+                SectionTime(8, "17:05", "17:50"),
+                SectionTime(9, "18:30", "19:15"),
+                SectionTime(10, "19:20", "20:05"),
+                SectionTime(11, "20:15", "21:00"),
+                SectionTime(12, "21:05", "21:50"),
+                SectionTime(13, "21:35", "22:20")
+            ),
+            fixedDuration = true,
+            sectionDurationMinutes = 45
+        )
+
+        fun earlyDefault(): TimetableProfile = TimetableProfile(
+            id = "11111111-1111-4111-8111-111111111102",
+            name = "早读作息 (08:00 开始)",
+            sections = listOf(
+                SectionTime(1, "08:00", "08:45"),
+                SectionTime(2, "08:50", "09:35"),
+                SectionTime(3, "10:05", "10:50"),
+                SectionTime(4, "10:55", "11:40"),
+                SectionTime(5, "14:00", "14:45"),
+                SectionTime(6, "14:50", "15:35"),
+                SectionTime(7, "15:55", "16:40"),
+                SectionTime(8, "16:45", "17:30"),
+                SectionTime(9, "18:30", "19:15"),
+                SectionTime(10, "19:20", "20:05"),
+                SectionTime(11, "20:10", "20:55"),
+                SectionTime(12, "21:00", "21:45")
+            ),
+            fixedDuration = true,
+            sectionDurationMinutes = 45
+        )
+    }
+}
+
 data class Semester(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -56,7 +109,8 @@ data class Course(
 enum class ExceptionType {
     CANCEL,
     RESCHEDULE,
-    ROOM_CHANGE
+    ROOM_CHANGE,
+    MAKEUP
 }
 
 data class ScheduleException(
@@ -189,8 +243,22 @@ data class FocusRecord(
     val taskTitle: String,
     val courseName: String? = null,
     val durationMinutes: Int,
-    val completedAt: String
-)
+    val completedAt: String,
+    val taskId: String? = null,
+    /** macOS FocusMode raw value: 番茄钟 / 正向计时 / 定目标. */
+    val focusMode: String = "番茄钟",
+    val tag: String = "日常自习"
+) {
+    companion object {
+        fun normalizeFocusMode(raw: String?): String {
+            return when (raw?.trim()?.lowercase()) {
+                "正向计时", "countup", "count_up", "count-up" -> "正向计时"
+                "定目标", "countdown" -> "定目标"
+                else -> "番茄钟"
+            }
+        }
+    }
+}
 
 data class SyncTombstone(
     val entityId: String,
@@ -204,7 +272,7 @@ data class AppSettings(
     val showWeekends: Boolean = true,
     val showNonCurrentWeekCourses: Boolean = true,
     val cardOpacity: Float = 0.88f,
-    val wallpaperPreset: String = "default", // "default", "aurora", "midnight", "warm_cream", "mint", "sky"
+    val wallpaperPreset: String = "aurora", // "aurora", "default", "midnight", "warm_cream", "mint", "sky", "lavender"
     val customWallpaperUri: String? = null,
     val usePureColorBackground: Boolean = false,
     val headerColorHex: String = "#1F1F1F",
@@ -232,8 +300,12 @@ data class AppSettings(
     val autoSyncEnabled: Boolean = false,
     val syncOnStartup: Boolean = false,
     val lastSyncedTime: String? = null,
-    val calendarName: String = "ClassFlow",
+    val calendarName: String = "ClassFlow 课程表",
     val calendarReminderMinutes: Int? = 15,
-    val calendarIncludeNotes: Boolean = true
+    val calendarIncludeNotes: Boolean = true,
+    val widgetWeekDisplayMode: String = "smart", // "smart", "coursesOnly", "focusedGrid"
+    val widgetWeekTimeRangeMode: String = "auto", // "auto", "fullDay"
+    val widgetExtraLargeDisplayMode: String = "smart", // "smart", "coursesOnly", "focusedGrid"
+    val widgetExtraLargeTimeRangeMode: String = "auto" // "auto", "fullDay"
 )
 

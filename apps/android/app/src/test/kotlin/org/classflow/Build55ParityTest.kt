@@ -242,8 +242,10 @@ class Build55ParityTest {
 
         val ny = ClassFlowBackupManager.generateICSCalendar(emptyList(), emptyList(), semester.copy(timeZone = "America/New_York"))
         assertTrue(ny.contains("TZID:America/New_York"))
-        assertTrue(ny.contains("TZOFFSETFROM:-0500"))
+        // Windowed VTIMEZONE: semester starts in EDT (-0400) and transitions to EST (-0500).
+        assertTrue(ny.contains("TZOFFSETFROM:-0400"))
         assertTrue(ny.contains("TZOFFSETTO:-0400"))
+        assertTrue(ny.contains("TZOFFSETTO:-0500"))
 
         val nested = sampleSemester(totalWeeks = 0)
         val nestedIcs = ClassFlowBackupManager.generateSemesterICSCalendar(nested, emptyList(), emptyList())
@@ -277,7 +279,8 @@ class Build55ParityTest {
             localSemesters = mutableListOf(),
             localFocusRecords = mutableListOf(),
             localStudyTasks = mutableListOf(),
-            localTombstones = mutableListOf()
+            localTombstones = mutableListOf(),
+            localTimetableProfiles = mutableListOf()
         )
         assertEquals(0, downloaded)
         val schedules = local.single().schedules

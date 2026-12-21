@@ -34,6 +34,9 @@ class AdaptiveLayoutTest {
         val landscapeTablet = AdaptiveLayout.forWindow(1216f, 1f, 760f)
         assertEquals(WindowClass.Expanded, landscapeTablet.windowClass)
         assertTrue(landscapeTablet.supportsTwoPane)
+        assertTrue(landscapeTablet.usesFloatingCapsule)
+        assertFalse(landscapeTablet.usesNavigationRail)
+        assertTrue(landscapeTablet.isTabletLayout)
     }
 
     @Test fun shortWindowsAndLargeFontKeepReadableLayouts() {
@@ -43,5 +46,24 @@ class AdaptiveLayoutTest {
         assertEquals(WindowClass.Medium, AdaptiveLayout.forWindow(1000f, 1.4f, 760f).windowClass)
         // Split-screen narrow tablet stays compact.
         assertEquals(WindowClass.Compact, AdaptiveLayout.forWindow(540f, 1f, 900f).windowClass)
+        // Y900-class 11-inch portrait (853 x 1280 dp) uses medium rail + single column.
+        val portraitTablet = AdaptiveLayout.forWindow(853f, 1f, 1280f)
+        assertEquals(WindowClass.Medium, portraitTablet.windowClass)
+        assertTrue(portraitTablet.usesNavigationRail)
+        assertFalse(portraitTablet.usesFloatingCapsule)
+        // Same device landscape uses expanded two-pane + macOS-style floating capsule.
+        val landscapeTablet = AdaptiveLayout.forWindow(1280f, 1f, 853f)
+        assertEquals(WindowClass.Expanded, landscapeTablet.windowClass)
+        assertTrue(landscapeTablet.supportsTwoPane)
+        assertTrue(landscapeTablet.usesFloatingCapsule)
+        assertFalse(landscapeTablet.usesNavigationRail)
+    }
+
+    @Test fun largePortraitWindowKeepsRailInsteadOfFloatingCapsule() {
+        val largePortrait = AdaptiveLayout.forWindow(1100f, 1f, 1400f)
+        assertEquals(WindowClass.Expanded, largePortrait.windowClass)
+        assertTrue(largePortrait.supportsTwoPane)
+        assertTrue(largePortrait.usesNavigationRail)
+        assertFalse(largePortrait.usesFloatingCapsule)
     }
 }

@@ -466,6 +466,92 @@ object CourseDataManager {
         return arr.toString()
     }
 
+    // MARK: - Timetable Profiles Persistence
+
+    private const val KEY_TIMETABLE_PROFILES = "timetable_profiles_json"
+    private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
+
+    fun defaultTimetableProfiles(): List<TimetableProfile> = listOf(
+        TimetableProfile.standardDefault(),
+        TimetableProfile.earlyDefault()
+    )
+
+    fun serializeTimetableProfiles(profiles: List<TimetableProfile>): String {
+        val arr = JSONArray()
+        profiles.forEach { profile ->
+            val obj = JSONObject()
+            obj.put("id", profile.id)
+            obj.put("name", profile.name)
+            obj.put("fixedDuration", profile.fixedDuration)
+            obj.put("sectionDurationMinutes", profile.sectionDurationMinutes)
+            val secArr = JSONArray()
+            profile.sections.sortedBy { it.section }.forEach { sec ->
+                secArr.put(JSONObject().apply {
+                    put("section", sec.section)
+                    put("startTime", sec.startTime)
+                    put("endTime", sec.endTime)
+                })
+            }
+            obj.put("sections", secArr)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun deserializeTimetableProfiles(jsonStr: String): List<TimetableProfile> {
+        return try {
+            val arr = JSONArray(jsonStr)
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val secArr = obj.optJSONArray("sections") ?: JSONArray()
+                val sections = (0 until secArr.length()).mapNotNull { j ->
+                    val s = secArr.optJSONObject(j) ?: return@mapNotNull null
+                    SectionTime(
+                        section = s.optInt("section", j + 1).coerceAtLeast(1),
+                        startTime = s.optString("startTime", "08:00"),
+                        endTime = s.optString("endTime", "08:45")
+                    )
+                }.sortedBy { it.section }
+                if (sections.isEmpty()) return@mapNotNull null
+                TimetableProfile(
+                    id = ensureValidUuid(obj.optString("id")),
+                    name = obj.optString("name", "默认").trim().ifEmpty { "默认" },
+                    sections = sections,
+                    fixedDuration = obj.optBoolean("fixedDuration", true),
+                    sectionDurationMinutes = obj.optInt("sectionDurationMinutes", 45).coerceIn(1, 180)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun loadTimetableProfiles(context: Context): List<TimetableProfile> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_TIMETABLE_PROFILES, null)
+        val parsed = if (json.isNullOrBlank()) emptyList() else deserializeTimetableProfiles(json)
+        if (parsed.isNotEmpty()) return parsed
+        val defaults = defaultTimetableProfiles()
+        saveTimetableProfiles(context, defaults)
+        return defaults
+    }
+
+    fun saveTimetableProfiles(context: Context, profiles: List<TimetableProfile>) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_TIMETABLE_PROFILES, serializeTimetableProfiles(profiles)).apply()
+    }
+
+    fun loadActiveProfileId(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_ACTIVE_PROFILE_ID, null)
+    }
+
+    fun saveActiveProfileId(context: Context, profileId: String?) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (profileId.isNullOrBlank()) prefs.edit().remove(KEY_ACTIVE_PROFILE_ID).apply()
+        else prefs.edit().putString(KEY_ACTIVE_PROFILE_ID, profileId).apply()
+    }
+
     fun loadSemesters(context: Context): List<Semester> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_SEMESTERS, null)
@@ -522,7 +608,10 @@ object CourseDataManager {
                         taskTitle = obj.optString("taskTitle", "自由专注"),
                         courseName = obj.optString("courseName").ifEmpty { null },
                         durationMinutes = obj.optInt("durationMinutes", 25),
-                        completedAt = obj.optString("completedAt", "")
+                        completedAt = obj.optString("completedAt", ""),
+                        taskId = obj.optString("taskId").takeIf { it.isNotBlank() },
+                        focusMode = FocusRecord.normalizeFocusMode(obj.optString("focusMode", "番茄钟")),
+                        tag = obj.optString("tag", "日常自习").ifBlank { "日常自习" }
                     )
                 )
             }
@@ -539,8 +628,11 @@ object CourseDataManager {
             obj.put("id", r.id)
             obj.put("taskTitle", r.taskTitle)
             obj.put("courseName", r.courseName ?: "")
+            if (r.taskId != null) obj.put("taskId", r.taskId)
+            obj.put("focusMode", FocusRecord.normalizeFocusMode(r.focusMode))
             obj.put("durationMinutes", r.durationMinutes)
             obj.put("completedAt", r.completedAt)
+            obj.put("tag", r.tag.ifBlank { "日常自习" })
             arr.put(obj)
         }
         return arr.toString()

@@ -29,7 +29,11 @@ object WidgetWeekLayout {
         return if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
     }
 
-    fun build(data: WidgetData): Layout {
+    fun build(
+        data: WidgetData,
+        minuteWindow: IntRange? = null,
+        proportional: Boolean = false
+    ): Layout {
         val sections = data.sectionTimes.mapNotNull { (label, times) ->
             val parts = times.lines()
             val start = parts.firstOrNull()?.let(::minutes) ?: return@mapNotNull null
@@ -43,14 +47,30 @@ object WidgetWeekLayout {
                 val start = minutes(item.startTime) ?: sections.firstOrNull { it.first.toIntOrNull() == item.startSection }?.second
                 val end = minutes(item.endTime) ?: sections.firstOrNull { it.first.toIntOrNull() == item.endSection }?.third
                 if (start == null || end == null || end <= start) null else Card(item, start, end, 0, 1)
-            }.toList()
-        val cards = timed.groupBy { it.occurrence.dayOfWeek }.values.flatMap(::assignLanes)
-        val points = (sections.flatMap { listOf(it.second, it.third) } + cards.flatMap { listOf(it.start, it.end) })
-            .distinct().sorted().ifEmpty { listOf(480, 1320) }
+            }
+            .toList()
+        val clipped = if (minuteWindow == null) timed else timed.mapNotNull { card ->
+            val start = maxOf(card.start, minuteWindow.first)
+            val end = minOf(card.end, minuteWindow.last)
+            if (end <= start) null else card.copy(start = start, end = end)
+        }
+        val cards = clipped.groupBy { it.occurrence.dayOfWeek }.values.flatMap(::assignLanes)
+        val sectionPoints = sections.flatMap { listOf(it.second, it.third) }
+            .filter { minuteWindow == null || it in minuteWindow }
+        val rawPoints = (sectionPoints + cards.flatMap { listOf(it.start, it.end) })
+            .distinct().sorted()
+        val points = if (minuteWindow == null) {
+            rawPoints.ifEmpty { listOf(480, 1320) }
+        } else {
+            (rawPoints + listOf(minuteWindow.first, minuteWindow.last))
+                .filter { it in minuteWindow }.distinct().sorted()
+        }
         val offsets = linkedMapOf(points.first() to 0f)
         points.zipWithNext().forEach { (start, end) ->
             // Keep every shared timestamp at exactly the same Y, including short appointments.
-            offsets[end] = offsets.getValue(start) + maxOf(26f, (end - start) * 0.65f)
+            // Proportional mode maps minutes linearly so widget cards align with hour gridlines.
+            offsets[end] = offsets.getValue(start) +
+                if (proportional) (end - start).toFloat() else maxOf(26f, (end - start) * 0.65f)
         }
         // Only cut where no card crosses the boundary. A card is never split to fit a list row.
         val sortedCards = cards.sortedBy { it.start }
@@ -70,7 +90,11 @@ object WidgetWeekLayout {
         val bands = cuts.zipWithNext().mapIndexed { index, (start, end) ->
             Band(start, end, cardsByBand[index].orEmpty())
         }
-        return Layout(bands, sections.map { Tick(it.second, "${it.first}\n${formatTime(it.second)}") }.distinctBy { it.minute }, offsets)
+        val ticks = sections
+            .filter { minuteWindow == null || it.second in minuteWindow }
+            .map { Tick(it.second, "${it.first}\n${formatTime(it.second)}") }
+            .distinctBy { it.minute }
+        return Layout(bands, ticks, offsets)
     }
 
     private fun assignLanes(items: List<Card>): List<Card> {

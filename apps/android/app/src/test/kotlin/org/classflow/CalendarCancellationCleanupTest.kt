@@ -56,8 +56,12 @@ class CalendarCancellationCleanupTest {
             ScheduleException(scheduleId = "series", originalDate = "2026-02-30", type = ExceptionType.CANCEL))
         val plan = CalendarCancellationCleanup.preview(listOf(series), records, setOf("course-slot"))
         assertEquals(records, plan.exceptions); assertEquals(listOf(series), plan.events)
-        val unknown = CourseDataManager.deserializeExceptions("""[{"id":"unknown","scheduleId":"series","originalDate":"2026-11-04","type":"MAKEUP"}]""")
-        assertEquals("MAKEUP", unknown.single().unrecognizedType)
+        // MAKEUP is a recognized Core exception type since Build 60; truly unknown future types stay opaque.
+        val makeup = CourseDataManager.deserializeExceptions("""[{"id":"makeup","scheduleId":"series","originalDate":"2026-11-04","type":"MAKEUP"}]""")
+        assertEquals(null, makeup.single().unrecognizedType)
+        assertEquals(ExceptionType.MAKEUP, makeup.single().type)
+        val unknown = CourseDataManager.deserializeExceptions("""[{"id":"unknown","scheduleId":"series","originalDate":"2026-11-04","type":"FUTURE_OVERRIDE"}]""")
+        assertEquals("FUTURE_OVERRIDE", unknown.single().unrecognizedType)
         assertTrue(CalendarCancellationCleanup.preview(listOf(series), unknown, emptySet()).removed.isEmpty())
         assertEquals(unknown, CourseDataManager.deserializeExceptions(CourseDataManager.serializeExceptions(unknown)))
     }
@@ -98,7 +102,7 @@ class CalendarCancellationCleanupTest {
         val local = mutableListOf(series)
         fun merge(peer: CalendarEvent) {
             FullSyncManager.mergePeerSnapshot(JSONObject().put("calendarEvents", JSONArray(CourseDataManager.serializeSchedules(listOf(peer)))),
-                mutableListOf(), local, mutableListOf(), mutableListOf(), mutableListOf(), mutableListOf(), mutableListOf())
+                mutableListOf(), local, mutableListOf(), mutableListOf(), mutableListOf(), mutableListOf(), mutableListOf(), mutableListOf())
         }
         merge(series.copy(excludedDates = listOf("2026-11-04")))
         merge(series.copy(excludedDates = emptyList()))

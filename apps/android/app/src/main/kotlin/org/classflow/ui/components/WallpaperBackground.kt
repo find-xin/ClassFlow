@@ -22,12 +22,27 @@ import androidx.compose.ui.platform.LocalContext
  * Supported presets:
  * - "default": 默认设置
  * - "aurora": 极光
+ * - "lavender": 薰衣草
  * - "midnight": 星空
  * - "warm_cream": 暖阳
  * - "mint": 薄荷
  * - "sky": 天空
  * Supports custom wallpaper image loaded from gallery/storage via customWallpaperUri.
  */
+private fun decodeSampledWallpaper(file: java.io.File, maxDimension: Int): android.graphics.Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    var width = bounds.outWidth
+    var height = bounds.outHeight
+    while (maxOf(width, height) / sample > maxDimension) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(file.absolutePath, opts)
+}
+
 fun isWallpaperDark(
     preset: String,
     isSystemDark: Boolean,
@@ -39,8 +54,7 @@ fun isWallpaperDark(
         try {
             val file = java.io.File(customWallpaperUri)
             if (file.exists() && file.canRead()) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-                val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
+                val bmp = decodeSampledWallpaper(file, 256)
                 if (bmp != null) {
                     var totalLum = 0.0
                     var count = 0
@@ -68,10 +82,9 @@ fun isWallpaperDark(
         } catch (_: Throwable) {}
         return isSystemDark
     }
-    return when (preset) {
-        "aurora", "midnight" -> true
-        else -> isSystemDark
-    }
+    // Gradient presets follow the active light/dark palette; only custom photos
+    // need luminance sampling to decide whether wallpaper chrome is dark.
+    return isSystemDark
 }
 
 @Composable
@@ -85,17 +98,27 @@ fun WallpaperBackground(
 ) {
     val context = LocalContext.current
 
-    // Safely load custom image bitmap if URI or file path provided
+    // Safely load a downsampled custom image (bounds memory to ~2048px instead of full camera resolution)
     val customBitmap = remember(customWallpaperUri) {
         if (!customWallpaperUri.isNullOrBlank()) {
             try {
                 val file = java.io.File(customWallpaperUri)
                 if (file.exists() && file.canRead()) {
-                    BitmapFactory.decodeFile(file.absolutePath)
+                    decodeSampledWallpaper(file, 2048)
                 } else {
                     val uri = Uri.parse(customWallpaperUri)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
+                        BitmapFactory.decodeStream(stream, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@remember null
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(
+                            stream, null,
+                            BitmapFactory.Options().apply { inSampleSize = sample }
+                        )
                     }
                 }
             } catch (e: Throwable) {
@@ -108,26 +131,28 @@ fun WallpaperBackground(
 
     val gradientColors = if (usePureColorBackground) {
         listOf(
-            if (isDark) Color(0xFF0E1117) else Color(0xFFF5F7FB),
-            if (isDark) Color(0xFF0E1117) else Color(0xFFF5F7FB)
+            if (isDark) Color(0xFF0E1117) else Color(0xFFECECEC),
+            if (isDark) Color(0xFF0E1117) else Color(0xFFECECEC)
         )
     } else if (isDark) {
         when (wallpaperPreset) {
             "aurora" -> listOf(Color(0xFF0A111C), Color(0xFF14223A), Color(0xFF0D332F))
             "mint" -> listOf(Color(0xFF0A1412), Color(0xFF112620), Color(0xFF0E1D19))
+            "lavender" -> listOf(Color(0xFF120E1C), Color(0xFF1C152B), Color(0xFF151120))
             "warm_cream" -> listOf(Color(0xFF161311), Color(0xFF221D18), Color(0xFF181512))
             "midnight" -> listOf(Color(0xFF08090C), Color(0xFF0F1117), Color(0xFF060709))
             "sky" -> listOf(Color(0xFF09131E), Color(0xFF0F1D2E), Color(0xFF0B1622))
-            else -> listOf(Color(0xFF0F1117), Color(0xFF161922), Color(0xFF0D0F15)) // default
+            else -> listOf(Color(0xFF0D1117), Color(0xFF161B22), Color(0xFF0A0D12))
         }
     } else {
         when (wallpaperPreset) {
-            "aurora" -> listOf(Color(0xFF1A2238), Color(0xFF283C63), Color(0xFF1B998B))
+            "aurora" -> listOf(Color(0xFFC5D7F2), Color(0xFFD5E6F5), Color(0xFFBFEAE2))
             "mint" -> listOf(Color(0xFFC6E8DB), Color(0xFFDDF4EC), Color(0xFFC3E3D6))
+            "lavender" -> listOf(Color(0xFFD6CAEC), Color(0xFFECE4F7), Color(0xFFCFBFE8))
             "warm_cream" -> listOf(Color(0xFFEFE0CE), Color(0xFFF9F2E7), Color(0xFFE8D5BF))
-            "midnight" -> listOf(Color(0xFF151821), Color(0xFF1E2433), Color(0xFF11141B))
+            "midnight" -> listOf(Color(0xFFD0D7E5), Color(0xFFE1E6F0), Color(0xFFC7D0E0))
             "sky" -> listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD), Color(0xFF7DD3FC))
-            else -> listOf(Color(0xFFF1F4F9), Color(0xFFF8FAFD), Color(0xFFEDF2F8)) // default macOS light canvas
+            else -> listOf(Color(0xFFB7D2EC), Color(0xFFCFE1F6), Color(0xFFB9CCE6))
         }
     }
 
@@ -156,15 +181,7 @@ fun WallpaperBackground(
                     .background(Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f))
             )
         } else {
-            // macOS safety baseboard: only applied for vivid presets, not needed for pure color or default
-            val safetyAlpha = if (usePureColorBackground || wallpaperPreset == "default") 0f else if (isDark) 0.25f else 0.06f
-            if (safetyAlpha > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = safetyAlpha))
-                )
-            }
+            // Gradient presets use the exact macOS palette without an extra scrim.
         }
 
         content()

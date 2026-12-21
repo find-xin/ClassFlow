@@ -98,7 +98,10 @@ class CourseDataManagerTest {
                 taskTitle = "高等数学复习",
                 courseName = "高等数学",
                 durationMinutes = 45,
-                completedAt = "今日 14:30"
+                completedAt = "2026-12-21 14:30",
+                taskId = "task_math",
+                focusMode = "正向计时",
+                tag = "日常自习"
             ),
             FocusRecord(
                 id = "fr_free",
@@ -120,10 +123,23 @@ class CourseDataManagerTest {
         assertEquals("高等数学复习", restored[0].taskTitle)
         assertEquals("高等数学", restored[0].courseName)
         assertEquals(45, restored[0].durationMinutes)
+        assertEquals("2026-12-21 14:30", restored[0].completedAt)
+        assertEquals("task_math", restored[0].taskId)
+        assertEquals("正向计时", restored[0].focusMode)
+        assertEquals("日常自习", restored[0].tag)
 
         assertEquals("fr_free", restored[1].id)
         assertNull(restored[1].courseName)
         assertEquals(25, restored[1].durationMinutes)
+    }
+
+    @Test
+    fun testFocusRecordModeAliasesNormalize() {
+        assertEquals("番茄钟", FocusRecord.normalizeFocusMode(null))
+        assertEquals("番茄钟", FocusRecord.normalizeFocusMode("pomodoro"))
+        assertEquals("正向计时", FocusRecord.normalizeFocusMode("countUp"))
+        assertEquals("正向计时", FocusRecord.normalizeFocusMode("正向计时"))
+        assertEquals("定目标", FocusRecord.normalizeFocusMode("定目标"))
     }
 
     @Test

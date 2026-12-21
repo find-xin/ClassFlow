@@ -11,7 +11,7 @@ class ClassFlowApplication : Application() {
         org.classflow.widgets.NextClassWidgetRefresh.request(this)
     }
     private val dataListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key in setOf("courses_json", "schedules_json", "sections_json", "semesters_json", "exceptions_json")) {
+        if (key in setOf("courses_json", "schedules_json", "sections_json", "semesters_json", "exceptions_json", "study_tasks_json")) {
             handler.removeCallbacks(refreshScheduledUpdates)
             handler.postDelayed(refreshScheduledUpdates, 500)
         }

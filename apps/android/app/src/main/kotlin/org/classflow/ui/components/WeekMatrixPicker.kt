@@ -1,6 +1,7 @@
 package org.classflow.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,16 +35,18 @@ fun WeekMatrixPicker(
     isDark: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val cardBg = if (isDark) Color(0xFF1E202B) else Color(0xFFF3F4F6)
-    val pillBg = if (isDark) Color(0xFF282B3C) else Color(0xFFE5E7EB)
-    val unselectedItemBg = if (isDark) Color(0xFF282B3C) else Color(0xFFFFFFFF)
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1F2937)
-    val textSecondary = if (isDark) Color(0xFFA1A3AC) else Color(0xFF6B7280)
+    val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White.copy(alpha = 0.6f)
+    val pillBg = if (isDark) Color(0xFF2C2C2E) else Color.White
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val unselectedItemBg = if (isDark) Color(0xFF2C2C2E) else Color(0x99FFFFFF)
+    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val textSecondary = if (isDark) Color(0xFFA1A1A6) else Color(0xFF6E6E73)
+    val selectedText = if (accentColor.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(cardBg)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -54,24 +58,24 @@ fun WeekMatrixPicker(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            PresetButton("全选", pillBg, textPrimary) {
+            PresetButton("全选", pillBg, pillBorder, textPrimary) {
                 onWeeksChange((1..maxWeeks).toSet())
             }
-            PresetButton("单周", pillBg, textPrimary) {
+            PresetButton("单周", pillBg, pillBorder, textPrimary) {
                 onWeeksChange((1..maxWeeks).filter { it % 2 == 1 }.toSet())
             }
-            PresetButton("双周", pillBg, textPrimary) {
+            PresetButton("双周", pillBg, pillBorder, textPrimary) {
                 onWeeksChange((1..maxWeeks).filter { it % 2 == 0 }.toSet())
             }
-            PresetButton("前八周", pillBg, textPrimary) {
+            PresetButton("前八周", pillBg, pillBorder, textPrimary) {
                 onWeeksChange((1..minOf(8, maxWeeks)).toSet())
             }
-            PresetButton("后八周", pillBg, textPrimary) {
+            PresetButton("后八周", pillBg, pillBorder, textPrimary) {
                 val s = minOf(9, maxWeeks)
                 val e = minOf(16, maxWeeks)
                 onWeeksChange(if (s <= e) (s..e).toSet() else emptySet())
             }
-            PresetButton("清空", pillBg, textPrimary) {
+            PresetButton("清空", pillBg, pillBorder, textPrimary) {
                 onWeeksChange(emptySet())
             }
         }
@@ -106,7 +110,7 @@ fun WeekMatrixPicker(
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     fontFamily = FontFamily.Monospace,
-                                    color = if (isSelected) Color.White else textPrimary
+                                    color = if (isSelected) selectedText else textPrimary
                                 )
                             }
                         } else {
@@ -144,6 +148,7 @@ fun WeekMatrixPicker(
 private fun PresetButton(
     title: String,
     bg: Color,
+    borderColor: Color,
     textColor: Color,
     onClick: () -> Unit
 ) {
@@ -151,15 +156,17 @@ private fun PresetButton(
         modifier = Modifier
             .clip(CircleShape)
             .background(bg)
+            .border(0.8.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 4.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = title,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            color = textColor
+            color = textColor,
+            maxLines = 1
         )
     }
 }

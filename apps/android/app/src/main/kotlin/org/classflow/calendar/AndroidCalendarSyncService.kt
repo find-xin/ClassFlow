@@ -40,13 +40,14 @@ class AndroidCalendarSyncService(private val context: Context) {
     /**
      * Finds or creates a dedicated ClassFlow calendar in the Android CalendarProvider.
      */
-    fun getOrCreateCalendarId(): Long? {
+    fun getOrCreateCalendarId(calendarName: String = CALENDAR_NAME): Long? {
         if (!hasCalendarPermission()) return null
+        val effectiveName = calendarName.trim().ifEmpty { CALENDAR_NAME }
 
         val projection = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.NAME)
         val uri = CalendarContract.Calendars.CONTENT_URI
         val selection = "${CalendarContract.Calendars.NAME} = ?"
-        val selectionArgs = arrayOf(CALENDAR_NAME)
+        val selectionArgs = arrayOf(effectiveName)
 
         context.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -58,9 +59,9 @@ class AndroidCalendarSyncService(private val context: Context) {
         val values = ContentValues().apply {
             put(CalendarContract.Calendars.ACCOUNT_NAME, ACCOUNT_NAME)
             put(CalendarContract.Calendars.ACCOUNT_TYPE, ACCOUNT_TYPE)
-            put(CalendarContract.Calendars.NAME, CALENDAR_NAME)
-            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, CALENDAR_NAME)
-            put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF4F46E5.toInt())
+            put(CalendarContract.Calendars.NAME, effectiveName)
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, effectiveName)
+            put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF007AFF.toInt())
             put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.CAL_ACCESS_OWNER)
             put(CalendarContract.Calendars.OWNER_ACCOUNT, ACCOUNT_NAME)
             put(CalendarContract.Calendars.VISIBLE, 1)
@@ -84,9 +85,11 @@ class AndroidCalendarSyncService(private val context: Context) {
         occurrences: List<TimelineItem>,
         semesterId: String,
         existingMappings: List<CalendarMapping>,
-        reminderMinutes: Int = 15
+        reminderMinutes: Int = 15,
+        calendarName: String = CALENDAR_NAME,
+        includeNotes: Boolean = true
     ): SyncResult {
-        val calendarId = getOrCreateCalendarId() ?: return SyncResult(0, 0, 0, emptyList())
+        val calendarId = getOrCreateCalendarId(calendarName) ?: return SyncResult(0, 0, 0, emptyList())
 
         val mappingMap = existingMappings.associateBy {
             "${it.courseId}_${it.occurrenceDate}_${it.startSection}_${it.endSection}"
@@ -110,7 +113,11 @@ class AndroidCalendarSyncService(private val context: Context) {
                 put(CalendarContract.Events.DTEND, endDate)
                 put(CalendarContract.Events.TITLE, item.title)
                 put(CalendarContract.Events.EVENT_LOCATION, item.location ?: "")
-                put(CalendarContract.Events.DESCRIPTION, "任课教师：${item.teacher ?: "暂无"}\n节次：第 ${item.startSection}-${item.endSection} 节")
+                put(CalendarContract.Events.DESCRIPTION, if (includeNotes) {
+                    "任课教师：${item.teacher ?: "暂无"}\n节次：第 ${item.startSection}-${item.endSection} 节"
+                } else {
+                    item.notes ?: ""
+                })
                 put(CalendarContract.Events.CALENDAR_ID, calendarId)
                 put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
                 put(CalendarContract.Events.HAS_ALARM, if (reminderMinutes > 0) 1 else 0)
@@ -164,5 +171,17 @@ class AndroidCalendarSyncService(private val context: Context) {
         }
 
         return SyncResult(created, updated, deleted, newMappings)
+    }
+
+    /** Removes previously synchronized system-calendar events. */
+    fun deleteEvents(mappings: List<CalendarMapping>): Int {
+        if (!hasCalendarPermission()) return 0
+        var deleted = 0
+        mappings.forEach { mapping ->
+            val eventId = mapping.externalEventId.toLongOrNull() ?: return@forEach
+            val eventUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            deleted += context.contentResolver.delete(eventUri, null, null)
+        }
+        return deleted
     }
 }

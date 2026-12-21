@@ -1,6 +1,11 @@
 package org.classflow.ui.navigation
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +14,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.outlined.School
@@ -31,6 +38,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,7 +51,11 @@ import androidx.compose.ui.unit.sp
 import org.classflow.ui.NavigationTab
 import org.classflow.ui.components.AdaptiveLayout
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.glassPillBorder
+import org.classflow.ui.components.glassPillBrush
+import org.classflow.ui.components.glassSheenBrush
 import org.classflow.ui.theme.ClassFlowTheme
+import androidx.compose.ui.draw.shadow
 
 private data class TabSpec(
     val tab: NavigationTab,
@@ -60,7 +72,7 @@ private fun tabSpecs(showStudyTab: Boolean): List<TabSpec> = buildList {
     }
 }
 
-/** Android-native adaptive navigation: bottom bar on compact, rail on medium/expanded. */
+/** Android-native adaptive navigation: bottom bar on compact, rail on medium/portrait, floating capsule on expanded landscape. */
 @Composable
 fun AdaptiveAppShell(
     selectedTab: NavigationTab,
@@ -71,11 +83,18 @@ fun AdaptiveAppShell(
     content: @Composable () -> Unit
 ) {
     val layout = LocalAdaptiveLayout.current
-    val colors = ClassFlowTheme.colors
     val tabs = tabSpecs(showStudyTab)
 
-    if (layout.usesNavigationRail) {
-        AdaptiveRailShell(
+    when {
+        layout.usesFloatingCapsule -> AdaptiveFloatingCapsuleShell(
+            tabs = tabs,
+            selectedTab = selectedTab,
+            onTabSelected = onTabSelected,
+            onOpenSettings = onOpenSettings,
+            modifier = modifier,
+            content = content
+        )
+        layout.usesNavigationRail -> AdaptiveRailShell(
             layout = layout,
             tabs = tabs,
             selectedTab = selectedTab,
@@ -84,8 +103,7 @@ fun AdaptiveAppShell(
             modifier = modifier,
             content = content
         )
-    } else {
-        AdaptiveBottomShell(
+        else -> AdaptiveBottomShell(
             tabs = tabs,
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,
@@ -110,7 +128,7 @@ private fun AdaptiveBottomShell(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         bottomBar = {
             NavigationBar(
-                containerColor = colors.card.copy(alpha = 0.94f),
+                containerColor = colors.card.copy(alpha = if (colors.isDark) 0.88f else 0.92f),
                 tonalElevation = 0.dp
             ) {
                 tabs.forEach { spec ->
@@ -135,7 +153,7 @@ private fun AdaptiveBottomShell(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = colors.accent,
                             selectedTextColor = colors.accent,
-                            indicatorColor = colors.fill,
+                            indicatorColor = colors.fillStrong,
                             unselectedIconColor = colors.textSecondary,
                             unselectedTextColor = colors.textSecondary
                         )
@@ -172,7 +190,7 @@ private fun AdaptiveRailShell(
                 .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
-            containerColor = colors.card.copy(alpha = 0.88f),
+            containerColor = colors.card.copy(alpha = if (colors.isDark) 0.86f else 0.90f),
             contentColor = colors.textPrimary,
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             header = {
@@ -208,7 +226,7 @@ private fun AdaptiveRailShell(
                     colors = NavigationRailItemDefaults.colors(
                         selectedIconColor = colors.accent,
                         selectedTextColor = colors.accent,
-                        indicatorColor = colors.fill,
+                        indicatorColor = colors.fillStrong,
                         unselectedIconColor = colors.textSecondary,
                         unselectedTextColor = colors.textSecondary
                     )
@@ -232,6 +250,81 @@ private fun AdaptiveRailShell(
                 .navigationBarsPadding()
         ) {
             content()
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveFloatingCapsuleShell(
+    tabs: List<TabSpec>,
+    selectedTab: NavigationTab,
+    onTabSelected: (NavigationTab) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val colors = ClassFlowTheme.colors
+    val capsuleShape = RoundedCornerShape(20.dp)
+    val itemShape = RoundedCornerShape(16.dp)
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            content()
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp, start = 16.dp, end = 16.dp)
+                .shadow(14.dp, capsuleShape, clip = false)
+                .clip(capsuleShape)
+                .background(glassPillBrush(colors.isDark), capsuleShape)
+                .background(glassSheenBrush(colors.isDark), capsuleShape)
+                .border(0.6.dp, glassPillBorder(colors.isDark), capsuleShape)
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+            ) {
+                tabs.forEach { spec ->
+                    val selected = selectedTab == spec.tab
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .widthIn(min = 62.dp)
+                            .clip(itemShape)
+                            .background(
+                                if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent
+                            )
+                            .clickable { onTabSelected(spec.tab) }
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = spec.label,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) colors.accent else colors.textSecondary
+                        )
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 2.dp)
+                                    .size(width = 16.dp, height = 2.5.dp)
+                                    .clip(RoundedCornerShape(1.25.dp))
+                                    .background(colors.accent)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

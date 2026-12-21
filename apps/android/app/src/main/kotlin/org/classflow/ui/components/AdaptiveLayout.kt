@@ -12,33 +12,49 @@ import androidx.compose.ui.platform.LocalDensity
 /** Material 3 window classes, with large system text and short windows demoted safely. */
 enum class WindowClass { Compact, Medium, Expanded }
 
-data class AdaptiveLayout(val windowClass: WindowClass = WindowClass.Compact) {
+data class AdaptiveLayout(
+    val windowClass: WindowClass = WindowClass.Compact,
+    val isPortrait: Boolean = false
+) {
     val isCompact: Boolean get() = windowClass == WindowClass.Compact
     val isMedium: Boolean get() = windowClass == WindowClass.Medium
     val isExpanded: Boolean get() = windowClass == WindowClass.Expanded
-    val usesNavigationRail: Boolean get() = windowClass != WindowClass.Compact
+    val isTabletLayout: Boolean get() = windowClass != WindowClass.Compact
+
+    /**
+     * Expanded landscape follows the macOS full-width canvas with a floating bottom
+     * capsule; medium and expanded portrait keep an Android navigation rail.
+     */
+    val usesFloatingCapsule: Boolean get() = windowClass == WindowClass.Expanded && !isPortrait
+    val usesNavigationRail: Boolean get() = when (windowClass) {
+        WindowClass.Compact -> false
+        WindowClass.Medium -> true
+        WindowClass.Expanded -> isPortrait
+    }
     val supportsTwoPane: Boolean get() = windowClass == WindowClass.Expanded
     val maxContentWidthDp: Int get() = if (windowClass == WindowClass.Expanded) 1280 else 760
 
     // Legacy names retained for existing grid screens while they migrate to WindowClass.
     val desktopToolbar: Boolean get() = isExpanded
-    val axisWidth: Int get() = if (isExpanded) 64 else 44
+    val axisWidth: Int get() = 44
     val gridPadding: Int get() = when (windowClass) {
-        WindowClass.Expanded -> 20
-        WindowClass.Medium -> 14
-        WindowClass.Compact -> 8
+        WindowClass.Expanded -> 10
+        WindowClass.Medium -> 12
+        WindowClass.Compact -> 12
     }
 
     companion object {
         fun forWindow(widthDp: Float, fontScale: Float = 1f, heightDp: Float = 800f): AdaptiveLayout {
             val scale = fontScale.coerceAtLeast(1f)
             val effectiveWidth = widthDp / scale
+            val isPortrait = heightDp > widthDp
+            val isSmallPortraitTablet = isPortrait && effectiveWidth < 1000f
             val windowClass = when {
-                effectiveWidth >= 840f && heightDp >= 480f -> WindowClass.Expanded
+                effectiveWidth >= 840f && heightDp >= 480f && !isSmallPortraitTablet -> WindowClass.Expanded
                 effectiveWidth >= 600f && heightDp >= 400f -> WindowClass.Medium
                 else -> WindowClass.Compact
             }
-            return AdaptiveLayout(windowClass)
+            return AdaptiveLayout(windowClass, isPortrait)
         }
 
         fun fromWindowSizeClass(
@@ -53,18 +69,21 @@ data class AdaptiveLayout(val windowClass: WindowClass = WindowClass.Compact) {
                 else -> WindowClass.Compact
             }
             // Font scaling and very short landscape windows must not force cramped multi-pane layouts.
+            val effectiveWidth = widthDp / fontScale.coerceAtLeast(1f)
+            val isPortrait = heightDp > widthDp
+            val isSmallPortraitTablet = isPortrait && effectiveWidth < 1000f
             val guarded = when (base) {
                 WindowClass.Expanded -> when {
-                    heightDp < 480f || widthDp / fontScale.coerceAtLeast(1f) < 720f -> WindowClass.Medium
+                    heightDp < 480f || effectiveWidth < 720f || isSmallPortraitTablet -> WindowClass.Medium
                     else -> WindowClass.Expanded
                 }
                 WindowClass.Medium -> when {
-                    heightDp < 400f || widthDp / fontScale.coerceAtLeast(1f) < 520f -> WindowClass.Compact
+                    heightDp < 400f || effectiveWidth < 520f -> WindowClass.Compact
                     else -> WindowClass.Medium
                 }
                 WindowClass.Compact -> WindowClass.Compact
             }
-            return AdaptiveLayout(guarded)
+            return AdaptiveLayout(guarded, isPortrait)
         }
     }
 }

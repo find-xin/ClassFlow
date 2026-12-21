@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_next_class_label">下节 (S)</string>
+    <string name="widget_next_class_desc">下一节课与倒计时</string>
+    <string name="widget_today_classes_desc">今日课程与日程列表</string>
+    <string name="widget_today_classes_label">今日 (M)</string>
+    <string name="widget_week_timetable_label">周课表 (L)</string>
+    <string name="widget_week_timetable_desc">一周课程总览与今日安排</string>
+    <string name="widget_extra_large_week_label">巨幕周表 (XL)</string>
+    <string name="widget_extra_large_week_desc">今日日程与本周课程双栏仪表盘</string>
+</resources>

@@ -1,5 +1,6 @@
 package org.classflow.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,22 +11,34 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.classflow.ui.components.GlassBackdropBlur
 import org.classflow.data.model.AppSettings
+import org.classflow.ui.components.AnchoredCustomColorPopup
+import org.classflow.ui.components.GoogleCalendarColorPicker
+import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.parseHexColor
+import org.classflow.ui.theme.ClassFlowPalette
+import org.classflow.ui.theme.ClassFlowTheme
 
 data class SkinPreset(
     val id: String,
@@ -37,20 +50,20 @@ data class SkinPreset(
 val skinPresets = listOf(
     SkinPreset(
         id = "default",
-        name = "默认设置",
+        name = "默认蓝灰",
         lightColors = listOf(Color(0xFFB7D2EC), Color(0xFFCFE1F6), Color(0xFFB9CCE6)),
         darkColors = listOf(Color(0xFF0D1117), Color(0xFF161B22), Color(0xFF0A0D12))
     ),
     SkinPreset(
         id = "aurora",
         name = "极光",
-        lightColors = listOf(Color(0xFF1A2238), Color(0xFF283C63), Color(0xFF1B998B)),
+        lightColors = listOf(Color(0xFFC5D7F2), Color(0xFFD5E6F5), Color(0xFFBFEAE2)),
         darkColors = listOf(Color(0xFF0A111C), Color(0xFF14223A), Color(0xFF0D332F))
     ),
     SkinPreset(
         id = "midnight",
         name = "星空",
-        lightColors = listOf(Color(0xFF151821), Color(0xFF1E2433), Color(0xFF11141B)),
+        lightColors = listOf(Color(0xFFD0D7E5), Color(0xFFE1E6F0), Color(0xFFC7D0E0)),
         darkColors = listOf(Color(0xFF08090C), Color(0xFF0F1117), Color(0xFF060709))
     ),
     SkinPreset(
@@ -66,6 +79,12 @@ val skinPresets = listOf(
         darkColors = listOf(Color(0xFF0A1412), Color(0xFF112620), Color(0xFF0E1D19))
     ),
     SkinPreset(
+        id = "lavender",
+        name = "薰衣草",
+        lightColors = listOf(Color(0xFFD6CAEC), Color(0xFFECE4F7), Color(0xFFCFBFE8)),
+        darkColors = listOf(Color(0xFF120E1C), Color(0xFF1C152B), Color(0xFF151120))
+    ),
+    SkinPreset(
         id = "sky",
         name = "天空",
         lightColors = listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD), Color(0xFF7DD3FC)),
@@ -73,11 +92,104 @@ val skinPresets = listOf(
     )
 )
 
+@Composable
+internal fun ClassFlowSheetHeader(
+    title: String,
+    isDark: Boolean,
+    subtitle: String? = null,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isDark) Color(0xFF2C2C2E) else Color.White)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary,
+                    maxLines = 1
+                )
+                if (!subtitle.isNullOrEmpty()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = textSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+            trailing()
+        }
+        HorizontalDivider(
+            color = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5EA),
+            thickness = 0.5.dp
+        )
+    }
+}
+
+@Composable
+internal fun ClassFlowTintedPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.13f))
+            .border(0.5.dp, accent.copy(alpha = 0.22f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = accent
+        )
+    }
+}
+
+@Composable
+internal fun ClassFlowPrimaryPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(accent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = onAccent
+        )
+    }
+}
+
 /**
- * Direct Kotlin/Compose port of macOS TimetableAppearanceSheet.swift:
- * - 皮肤设置 (Horizontal gradient cards with selection border & checkmark)
- * - 整体界面 (Pure color background, grid guidelines, time axis, weekends, non-current week)
- * - 课程格子 (Text color mode, border mode, grid height, radius, opacity, font size, at prefix, centering)
+ * Android presentation of the macOS/CachyOS timetable appearance sheet.
+ * Grouped cards: skin presets, overall interface, course card styling & grid.
  */
 @Composable
 fun TimetableAppearanceDialog(
@@ -86,11 +198,18 @@ fun TimetableAppearanceDialog(
     onUpdateSettings: (AppSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dialogBg = if (isDark) Color(0xFF161822) else Color(0xFFF9FAFC)
-    val cardBg = if (isDark) Color(0xFF202332) else Color.White
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1F2937)
-    val textSecondary = if (isDark) Color(0xFFA1A3AC) else Color(0xFF6B7280)
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFF0F0F2)
+    val palette = ClassFlowTheme.colors
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val bodyPadding = if (compact) 14.dp else 20.dp
+    val cardBg = if (palette.isDark) palette.card else Color(0xFFFAFAFA)
+    val hairline = if (palette.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.09f)
+    val dangerRed = Color(0xFFFF3B30)
+
+    var showResetConfirm by remember { mutableStateOf(false) }
+    var showHeaderColorDialog by remember { mutableStateOf(false) }
+    var headerSwatchRect by remember { mutableStateOf<Rect?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val photoPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -110,461 +229,687 @@ fun TimetableAppearanceDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        )
     ) {
+        GlassBackdropBlur(20.dp)
         Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = palette.windowBg,
+            border = BorderStroke(0.6.dp, hairline),
+            shadowElevation = 16.dp,
             modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.92f)
-                .clip(RoundedCornerShape(20.dp))
+                .widthIn(max = 553.dp)
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 680.dp)
                 .imePadding()
-                .navigationBarsPadding(),
-            color = dialogBg,
-            tonalElevation = 6.dp
+                .navigationBarsPadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header (macOS title bar style)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (isDark) Color(0xFF1C1E2A) else Color.White)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = textPrimary)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ClassFlowSheetHeader(
+                    title = "课表外观",
+                    isDark = palette.isDark,
+                    trailing = {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showResetConfirm = true }
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "恢复默认",
+                                fontSize = 13.sp,
+                                color = dangerRed
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        ClassFlowPrimaryPill(text = "完成", onClick = onDismiss)
                     }
-
-                    Text("课表外观", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textPrimary)
-
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Text("完成", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                }
-
-                HorizontalDivider(color = dividerColor)
+                )
 
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = bodyPadding, vertical = if (compact) 14.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp)
                 ) {
-                    // 1. Skin Presets (皮肤设置)
-                    Text("皮肤设置", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = textSecondary)
+                    // 1. Skin presets
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppearanceSectionLabel("皮肤设置", textSecondary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            skinPresets.forEach { preset ->
+                                val isSelected = settings.wallpaperPreset == preset.id &&
+                                    settings.customWallpaperUri.isNullOrBlank() &&
+                                    !settings.usePureColorBackground
+                                val colors = if (isDark) preset.darkColors else preset.lightColors
+                                val cardWidth = if (compact) 120.dp else 140.dp
+                                val cardHeight = if (compact) 180.dp else 210.dp
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        skinPresets.forEach { preset ->
-                            val isSelected = (settings.wallpaperPreset == preset.id && settings.customWallpaperUri.isNullOrBlank() && !settings.usePureColorBackground)
-                            val colors = if (isDark) preset.darkColors else preset.lightColors
-
-                            Column(
-                                modifier = Modifier
-                                    .width(110.dp)
-                                    .clickable {
-                                        onUpdateSettings(
-                                            settings.copy(
-                                                wallpaperPreset = preset.id,
-                                                customWallpaperUri = null,
-                                                usePureColorBackground = false
-                                            )
-                                        )
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .size(width = 110.dp, height = 150.dp)
+                                        .width(cardWidth)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = colors,
-                                                start = Offset(0f, 0f),
-                                                end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                                        .clickable {
+                                            onUpdateSettings(
+                                                settings.copy(
+                                                    wallpaperPreset = preset.id,
+                                                    customWallpaperUri = null,
+                                                    usePureColorBackground = false
+                                                )
                                             )
-                                        )
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(2.5.dp, Color(0xFFFF5A5F), RoundedCornerShape(14.dp))
-                                            } else Modifier
-                                        )
-                                        .padding(8.dp),
-                                    contentAlignment = Alignment.BottomStart
+                                        },
+                                    horizontalAlignment = Alignment.Start
                                 ) {
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFFF5A5F)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(12.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = cardWidth, height = cardHeight)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    colors = colors,
+                                                    start = Offset(0f, 0f),
+                                                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.BottomStart
+                                    ) {
+                                        if (isSelected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .border(2.5.dp, palette.accent, RoundedCornerShape(14.dp))
                                             )
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(8.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.accent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = palette.onAccent,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
                                         }
                                     }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Text(
+                                        text = preset.name,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = textPrimary,
+                                        modifier = Modifier.padding(start = 2.dp)
+                                    )
                                 }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Text(
-                                    text = preset.name,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color(0xFFFF5A5F) else textPrimary
-                                )
                             }
                         }
                     }
 
-                    // 2. Interface Section (整体界面)
-                    Text("整体界面", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = textSecondary)
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 2. Overall interface
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppearanceSectionLabel("整体界面", textSecondary)
+                        AppearanceGroupCard(palette, cardBg, hairline, corner = 12.dp) {
                             AppearanceSwitchRow(
                                 title = "使用纯色背景",
                                 checked = settings.usePureColorBackground,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(usePureColorBackground = it)) }
                             )
-                            HorizontalDivider(color = dividerColor)
 
-                            // Custom wallpaper picker row matching macOS
+                            AppearanceDivider(palette)
+
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("背景图片", fontSize = 13.5.sp, color = textPrimary)
+                                    Text("背景图片", fontSize = 14.sp, color = textPrimary)
+                                    if (!settings.customWallpaperUri.isNullOrBlank()) {
+                                        Text(
+                                            text = "已选择自定义背景壁纸",
+                                            fontSize = 11.sp,
+                                            color = textSecondary
+                                        )
+                                    }
+                                }
+                                if (!settings.customWallpaperUri.isNullOrBlank()) {
                                     Text(
-                                        if (!settings.customWallpaperUri.isNullOrBlank()) "已选择自定义背景壁纸" else "当前使用主题预设背景",
-                                        fontSize = 11.sp,
-                                        color = textSecondary
+                                        text = "恢复默认",
+                                        fontSize = 12.sp,
+                                        color = dangerRed,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable {
+                                                onUpdateSettings(
+                                                    settings.copy(customWallpaperUri = null, wallpaperPreset = "default")
+                                                )
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (!settings.customWallpaperUri.isNullOrBlank()) {
-                                        OutlinedButton(
-                                            onClick = { onUpdateSettings(settings.copy(customWallpaperUri = null, wallpaperPreset = "default")) },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(28.dp)
-                                        ) {
-                                            Text("恢复默认", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                    Button(
-                                        onClick = { photoPickerLauncher.launch("image/*") },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F)),
-                                        modifier = Modifier.height(28.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(cardBg)
+                                        .border(0.6.dp, if (palette.isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                        .clickable { photoPickerLauncher.launch("image/*") }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (!settings.customWallpaperUri.isNullOrBlank()) "更换壁纸..." else "选择壁纸...",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = textPrimary
+                                    )
+                                }
+                            }
+
+                            AppearanceDivider(palette)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("表头颜色", fontSize = 14.sp, color = textPrimary, modifier = Modifier.weight(1f))
+                                // macOS ColorPicker color-well frame: dark outer rim + white inner ring + swatch.
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 40.dp, height = 26.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (palette.isDark) Color.White.copy(alpha = 0.28f)
+                                            else Color.Black.copy(alpha = 0.82f)
+                                        )
+                                        .padding(1.5.dp)
+                                        .onGloballyPositioned { headerSwatchRect = it.boundsInRoot() }
+                                        .clickable { showHeaderColorDialog = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(4.5.dp))
+                                            .background(Color.White)
+                                            .padding(2.dp)
                                     ) {
-                                        Text(
-                                            if (!settings.customWallpaperUri.isNullOrBlank()) "更换图片..." else "选择壁纸...",
-                                            fontSize = 11.sp,
-                                            color = Color.White
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(parseHexColor(settings.headerColorHex))
                                         )
                                     }
                                 }
                             }
-                            HorizontalDivider(color = dividerColor)
+
+                            AppearanceDivider(palette)
+
                             AppearanceSwitchRow(
                                 title = "显示网格辅助线",
                                 checked = settings.showGridGuideLines,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showGridGuideLines = it)) }
                             )
-                            HorizontalDivider(color = dividerColor)
+
+                            AppearanceDivider(palette)
+
                             AppearanceSwitchRow(
                                 title = "节数栏显示时间",
                                 checked = settings.showSectionTimeInAxis,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showSectionTimeInAxis = it)) }
                             )
-                            HorizontalDivider(color = dividerColor)
+
+                            AppearanceDivider(palette)
+
                             AppearanceSwitchRow(
                                 title = "显示周六",
                                 checked = settings.showSaturday,
-                                textPrimary = textPrimary,
-                                onCheckedChange = { onUpdateSettings(settings.copy(showSaturday = it)) }
+                                palette = palette,
+                                onCheckedChange = { checked ->
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            showSaturday = checked,
+                                            showWeekends = checked || settings.showSunday
+                                        )
+                                    )
+                                }
                             )
-                            HorizontalDivider(color = dividerColor)
+
+                            AppearanceDivider(palette)
+
                             AppearanceSwitchRow(
                                 title = "显示周日",
                                 checked = settings.showSunday,
-                                textPrimary = textPrimary,
-                                onCheckedChange = { onUpdateSettings(settings.copy(showSunday = it)) }
+                                palette = palette,
+                                onCheckedChange = { checked ->
+                                    onUpdateSettings(
+                                        settings.copy(
+                                            showSunday = checked,
+                                            showWeekends = settings.showSaturday || checked
+                                        )
+                                    )
+                                }
                             )
-                            HorizontalDivider(color = dividerColor)
+
+                            AppearanceDivider(palette)
+
                             AppearanceSwitchRow(
                                 title = "显示非本周课程",
                                 checked = settings.showNonCurrentWeekCourses,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showNonCurrentWeekCourses = it)) }
                             )
                         }
                     }
 
-                    // 3. Card Section (课程格子)
-                    Text("课程格子", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = textSecondary)
+                    // 3. Course cards & grid
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppearanceSectionLabel("课程格子", textSecondary)
+                        AppearanceGroupCard(palette, cardBg, hairline, corner = 12.dp) {
+                            AppearanceChoiceRow(
+                                title = "文字颜色",
+                                options = listOf("auto" to "自动", "light" to "浅色", "dark" to "深色"),
+                                selected = settings.cardTextColorMode,
+                                palette = palette,
+                                segmentWidth = if (compact) 132.dp else 160.dp,
+                                onSelect = { onUpdateSettings(settings.copy(cardTextColorMode = it)) }
+                            )
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            // Text Color Mode
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("文字颜色", fontSize = 13.5.sp, color = textPrimary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    listOf("auto" to "自动", "light" to "浅色", "dark" to "深色").forEach { (mode, label) ->
-                                        val isSel = (settings.cardTextColorMode == mode)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (isSel) Color(0xFFFF5A5F) else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
-                                                .clickable { onUpdateSettings(settings.copy(cardTextColorMode = mode)) }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(label, fontSize = 11.5.sp, color = if (isSel) Color.White else textSecondary)
-                                        }
-                                    }
-                                }
-                            }
+                            AppearanceDivider(palette)
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceChoiceRow(
+                                title = "边框颜色",
+                                options = listOf("none" to "无边框", "cardColor" to "与格子同色", "subtle" to "浅灰细线"),
+                                selected = settings.cardBorderColorMode,
+                                palette = palette,
+                                segmentWidth = if (compact) 196.dp else 236.dp,
+                                onSelect = { onUpdateSettings(settings.copy(cardBorderColorMode = it)) }
+                            )
 
-                            // Border Color Mode
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("边框颜色", fontSize = 13.5.sp, color = textPrimary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    listOf("none" to "默认", "cardColor" to "同色", "subtle" to "细线").forEach { (mode, label) ->
-                                        val isSel = (settings.cardBorderColorMode == mode)
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (isSel) Color(0xFFFF5A5F) else if (isDark) Color(0xFF282B3C) else Color(0xFFF3F4F6))
-                                                .clickable { onUpdateSettings(settings.copy(cardBorderColorMode = mode)) }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(label, fontSize = 11.5.sp, color = if (isSel) Color.White else textSecondary)
-                                        }
-                                    }
-                                }
-                            }
+                            AppearanceDivider(palette)
 
-                            HorizontalDivider(color = dividerColor)
-
-                            // Grid Height
                             AppearanceSliderRow(
                                 title = "格子高度",
                                 value = settings.gridHeight,
-                                valueDisplay = "${settings.gridHeight.toInt()} dp",
+                                valueDisplay = "${settings.gridHeight.toInt()}",
                                 valueRange = 48f..96f,
-                                textPrimary = textPrimary,
+                                steps = 23,
+                                palette = palette,
                                 onValueChange = { onUpdateSettings(settings.copy(gridHeight = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
-                            // Card Radius
                             AppearanceSliderRow(
                                 title = "圆角半径",
                                 value = settings.cardCornerRadius,
-                                valueDisplay = "${settings.cardCornerRadius.toInt()} dp",
+                                valueDisplay = "${settings.cardCornerRadius.toInt()}",
                                 valueRange = 0f..16f,
-                                textPrimary = textPrimary,
+                                steps = 15,
+                                palette = palette,
                                 onValueChange = { onUpdateSettings(settings.copy(cardCornerRadius = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
-                            // Card Opacity
                             AppearanceSliderRow(
                                 title = "不透明度",
                                 value = settings.cardOpacity,
                                 valueDisplay = "${(settings.cardOpacity * 100).toInt()}%",
                                 valueRange = 0.20f..1.0f,
-                                textPrimary = textPrimary,
+                                steps = 15,
+                                palette = palette,
                                 onValueChange = { onUpdateSettings(settings.copy(cardOpacity = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
-                            // Non-current Week Opacity Ratio
                             AppearanceSliderRow(
                                 title = "非本周课程不透明比",
                                 value = settings.nonCurrentWeekOpacityRatio,
                                 valueDisplay = "${(settings.nonCurrentWeekOpacityRatio * 100).toInt()}%",
                                 valueRange = 0.10f..1.0f,
-                                textPrimary = textPrimary,
+                                steps = 17,
+                                palette = palette,
                                 onValueChange = { onUpdateSettings(settings.copy(nonCurrentWeekOpacityRatio = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
-                            // Card Font Size
                             AppearanceSliderRow(
                                 title = "字体大小",
                                 value = settings.cardFontSize,
-                                valueDisplay = "${settings.cardFontSize.toInt()} sp",
+                                valueDisplay = "${settings.cardFontSize.toInt()}",
                                 valueRange = 10f..18f,
-                                textPrimary = textPrimary,
+                                steps = 7,
+                                palette = palette,
                                 onValueChange = { onUpdateSettings(settings.copy(cardFontSize = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子内显示上课时间",
                                 checked = settings.showTimeInCard,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showTimeInCard = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子内显示上课地点",
                                 checked = settings.showLocationInCard,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showLocationInCard = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "教室前显示 @",
                                 checked = settings.showAtPrefixForRoom,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showAtPrefixForRoom = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
-                                title = "格子前显示授课老师",
+                                title = "格子内显示授课老师",
                                 checked = settings.showTeacherInCard,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showTeacherInCard = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子内显示备注",
                                 checked = settings.showNotesInCard,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(showNotesInCard = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子文字水平居中",
                                 checked = settings.cardTextHorizontalCenter,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(cardTextHorizontalCenter = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子文字垂直居中",
                                 checked = settings.cardTextVerticalCenter,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(cardTextVerticalCenter = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "格子使用虚线边框",
                                 checked = settings.cardUseDottedBorder,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(cardUseDottedBorder = it)) }
                             )
 
-                            HorizontalDivider(color = dividerColor)
-
-                            AppearanceSwitchRow(
-                                title = "边框使用格子颜色",
-                                checked = settings.cardBorderUseCardColor,
-                                textPrimary = textPrimary,
-                                onCheckedChange = { onUpdateSettings(settings.copy(cardBorderUseCardColor = it)) }
-                            )
-
-                            HorizontalDivider(color = dividerColor)
+                            AppearanceDivider(palette)
 
                             AppearanceSwitchRow(
                                 title = "课程文字颜色叠加格子颜色",
                                 checked = settings.cardTextBlendCardColor,
-                                textPrimary = textPrimary,
+                                palette = palette,
                                 onCheckedChange = { onUpdateSettings(settings.copy(cardTextBlendCardColor = it)) }
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+                if (showHeaderColorDialog) {
+                    AnchoredCustomColorPopup(
+                        anchorRect = headerSwatchRect,
+                        initialHex = settings.headerColorHex,
+                        onDismiss = { showHeaderColorDialog = false },
+                        onConfirm = { hex ->
+                            onUpdateSettings(settings.copy(headerColorHex = hex))
+                            showHeaderColorDialog = false
+                        }
+                    )
                 }
             }
         }
     }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = cardBg,
+            title = {
+                Text(
+                    text = "恢复默认外观",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "将重置皮肤预设、背景与课程格子样式为默认值，确定继续吗？",
+                    fontSize = 13.sp,
+                    color = textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val defaults = AppSettings()
+                        onUpdateSettings(
+                            settings.copy(
+                                wallpaperPreset = defaults.wallpaperPreset,
+                                customWallpaperUri = null,
+                                usePureColorBackground = defaults.usePureColorBackground,
+                                headerColorHex = defaults.headerColorHex,
+                                showGridGuideLines = defaults.showGridGuideLines,
+                                showSectionTimeInAxis = defaults.showSectionTimeInAxis,
+                                showSaturday = defaults.showSaturday,
+                                showSunday = defaults.showSunday,
+                                showWeekends = defaults.showWeekends,
+                                showNonCurrentWeekCourses = defaults.showNonCurrentWeekCourses,
+                                cardTextColorMode = defaults.cardTextColorMode,
+                                cardBorderColorMode = defaults.cardBorderColorMode,
+                                gridHeight = defaults.gridHeight,
+                                cardCornerRadius = defaults.cardCornerRadius,
+                                cardOpacity = defaults.cardOpacity,
+                                nonCurrentWeekOpacityRatio = defaults.nonCurrentWeekOpacityRatio,
+                                cardFontSize = defaults.cardFontSize,
+                                showTimeInCard = defaults.showTimeInCard,
+                                showLocationInCard = defaults.showLocationInCard,
+                                showAtPrefixForRoom = defaults.showAtPrefixForRoom,
+                                showTeacherInCard = defaults.showTeacherInCard,
+                                showNotesInCard = defaults.showNotesInCard,
+                                cardTextHorizontalCenter = defaults.cardTextHorizontalCenter,
+                                cardTextVerticalCenter = defaults.cardTextVerticalCenter,
+                                cardUseDottedBorder = defaults.cardUseDottedBorder,
+                                cardBorderUseCardColor = defaults.cardBorderUseCardColor,
+                                cardTextBlendCardColor = defaults.cardTextBlendCardColor
+                            )
+                        )
+                        showResetConfirm = false
+                    }
+                ) {
+                    Text("确认恢复", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = dangerRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("取消", fontSize = 14.sp, color = textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppearanceSectionLabel(
+    title: String,
+    color: Color
+) {
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = color,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun AppearanceGroupCard(
+    palette: ClassFlowPalette,
+    cardBg: Color,
+    hairline: Color,
+    corner: Dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(corner),
+        color = cardBg,
+        border = BorderStroke(0.6.dp, hairline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun AppearanceDivider(palette: ClassFlowPalette) {
+    HorizontalDivider(
+        color = palette.separator.copy(alpha = 0.75f),
+        thickness = 0.5.dp,
+        modifier = Modifier.padding(start = 16.dp)
+    )
 }
 
 @Composable
 private fun AppearanceSwitchRow(
     title: String,
     checked: Boolean,
-    textPrimary: Color,
+    palette: ClassFlowPalette,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontSize = 13.5.sp, color = textPrimary)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFFFF5A5F)
-            )
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            color = palette.textPrimary,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
         )
+        SettingsSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Composable
+private fun AppearanceChoiceRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    palette: ClassFlowPalette,
+    segmentWidth: Dp,
+    onSelect: (String) -> Unit
+) {
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val selectedBg = if (palette.isDark) Color(0xFF636366) else Color.White
+    val trackBg = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            color = palette.textPrimary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        Row(
+            modifier = Modifier
+                .width(segmentWidth)
+                .height(if (compact) 28.dp else 30.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(trackBg)
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = selected == value
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (isSelected) selectedBg else Color.Transparent)
+                        .clickable { onSelect(value) }
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -574,26 +919,50 @@ private fun AppearanceSliderRow(
     value: Float,
     valueDisplay: String,
     valueRange: ClosedFloatingPointRange<Float>,
-    textPrimary: Color,
+    steps: Int,
+    palette: ClassFlowPalette,
     onValueChange: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, fontSize = 13.5.sp, color = textPrimary)
-            Text(valueDisplay, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF5A5F))
-        }
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val sliderWidth = if (compact) 88.dp else 140.dp
+    val valueWidth = if (compact) 36.dp else 44.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            color = palette.textPrimary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFFF5A5F),
-                activeTrackColor = Color(0xFFFF5A5F)
-            )
+                thumbColor = palette.accent,
+                activeTrackColor = palette.accent,
+                inactiveTrackColor = if (palette.isDark) Color.White.copy(alpha = 0.18f) else Color(0xFFD9D9DE),
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
+            ),
+            modifier = Modifier.width(sliderWidth)
+        )
+        Text(
+            text = valueDisplay,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            color = palette.textPrimary,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            modifier = Modifier.width(valueWidth)
         )
     }
 }

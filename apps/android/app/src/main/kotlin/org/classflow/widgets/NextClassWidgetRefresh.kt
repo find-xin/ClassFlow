@@ -27,14 +27,33 @@ internal object NextClassWidgetRefresh {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val revision = MutableStateFlow(0L)
 
-    data class Snapshot(val now: ZonedDateTime, val semesterName: String, val themeMode: String, val plan: NextClassWidgetPlan.Plan)
+    data class Snapshot(
+        val now: ZonedDateTime,
+        val semesterName: String,
+        val themeMode: String,
+        val plan: NextClassWidgetPlan.Plan,
+        val currentWeek: Int = 1,
+        val showAtPrefixForRoom: Boolean = true
+    )
+
+    private fun widgetIds(context: Context, receiver: Class<*>): IntArray = AppWidgetManager.getInstance(context)
+        .getAppWidgetIds(ComponentName(context, receiver))
+
+    private fun hasWidgets(context: Context): Boolean = listOf(
+        NextClassWidgetReceiver::class.java,
+        TodayClassesWidgetReceiver::class.java,
+        WeekTimetableWidgetReceiver::class.java,
+        ExtraLargeWeekTimetableWidgetReceiver::class.java
+    ).any { widgetIds(context, it).isNotEmpty() }
 
     fun load(context: Context): Snapshot {
         val now = ZonedDateTime.now()
         val semesters = CourseDataManager.loadSemesters(context)
         val semester = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
+        val week = semester?.let {
+            TimelineProjection.calculateCurrentWeek(it.startDate, it.totalWeeks, Date.from(now.toInstant()))
+        } ?: 1
         val items = if (semester == null) emptyList() else {
-            val week = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, Date.from(now.toInstant()))
             val isDefaultSemester = semesters.firstOrNull()?.id == semester.id
             TimelineProjection.projectOccurrences(
                 courses = CourseDataManager.loadCourses(context).filter {
@@ -51,16 +70,35 @@ internal object NextClassWidgetRefresh {
         }
         val plan = NextClassWidgetPlan.build(items, now)
         arm(context, plan.fallbackAt)
-        return Snapshot(now, semester?.name.orEmpty(), SettingsManager.loadSettings(context).themeMode, plan)
+        val settings = SettingsManager.loadSettings(context)
+        return Snapshot(
+            now, semester?.name.orEmpty(), settings.themeMode, plan, week,
+            showAtPrefixForRoom = settings.showAtPrefixForRoom
+        )
     }
 
     fun invalidate() { revision.update { it + 1 } }
 
     suspend fun refresh(context: Context) {
-        if (hasWidgets(context)) {
-            invalidate()
+        if (!hasWidgets(context)) {
+            cancel(context)
+            return
+        }
+        // Re-arm transitions/midnight/15-minute fallback for every widget kind, not only 2x2.
+        runCatching { load(context) }
+        invalidate()
+        if (widgetIds(context, NextClassWidgetReceiver::class.java).isNotEmpty()) {
             NextClassGlanceWidget().updateAll(context)
-        } else cancel(context)
+        }
+        if (widgetIds(context, TodayClassesWidgetReceiver::class.java).isNotEmpty()) {
+            TodayClassesGlanceWidget().updateAll(context)
+        }
+        if (widgetIds(context, WeekTimetableWidgetReceiver::class.java).isNotEmpty()) {
+            LargeWeekTimetableGlanceWidget().updateAll(context)
+        }
+        if (widgetIds(context, ExtraLargeWeekTimetableWidgetReceiver::class.java).isNotEmpty()) {
+            ExtraLargeWeekTimetableGlanceWidget().updateAll(context)
+        }
     }
 
     fun request(context: Context) {
@@ -72,8 +110,9 @@ internal object NextClassWidgetRefresh {
         }
     }
 
-    private fun hasWidgets(context: Context): Boolean = AppWidgetManager.getInstance(context)
-        .getAppWidgetIds(ComponentName(context, NextClassWidgetReceiver::class.java)).isNotEmpty()
+    fun cancelIfNoWidgets(context: Context) {
+        if (!hasWidgets(context)) cancel(context)
+    }
 
     private fun alarm(context: Context) = PendingIntent.getBroadcast(context, 0,
         Intent(context, NextClassWidgetClockReceiver::class.java).setAction(BOUNDARY),

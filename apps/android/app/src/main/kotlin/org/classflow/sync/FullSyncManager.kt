@@ -27,6 +27,7 @@ data class FullSyncBundle(
     val todos: List<CalendarEvent> = emptyList(),
     val studyTasks: List<StudyTask> = emptyList(),
     val focusRecords: List<FocusRecord> = emptyList(),
+    val timetableProfiles: List<TimetableProfile> = emptyList(),
     val settings: AppSettings = AppSettings()
 )
 
@@ -85,16 +86,20 @@ object FullSyncManager {
         root.put("schedules", JSONArray(CourseDataManager.serializeSchedules(bundle.schedules)))
         root.put("todos", JSONArray(CourseDataManager.serializeSchedules(bundle.todos)))
         root.put("studyTasks", JSONArray(CourseDataManager.serializeStudyTasks(bundle.studyTasks)))
+        root.put("timetableProfiles", JSONArray(CourseDataManager.serializeTimetableProfiles(bundle.timetableProfiles)))
 
         // Focus Records
         val recordsArr = JSONArray()
         bundle.focusRecords.forEach { fr ->
             val rObj = JSONObject()
             rObj.put("id", fr.id)
+            if (fr.taskId != null) rObj.put("taskId", fr.taskId)
             rObj.put("taskTitle", fr.taskTitle)
             rObj.put("courseName", fr.courseName ?: "")
+            rObj.put("focusMode", FocusRecord.normalizeFocusMode(fr.focusMode))
             rObj.put("durationMinutes", fr.durationMinutes)
             rObj.put("completedAt", fr.completedAt)
+            rObj.put("tag", fr.tag.ifBlank { "日常自习" })
             recordsArr.put(rObj)
         }
         root.put("focusRecords", recordsArr)
@@ -178,6 +183,9 @@ object FullSyncManager {
         val schedules = CourseDataManager.deserializeSchedules(root.optJSONArray("schedules")?.toString() ?: "[]")
         val todos = CourseDataManager.deserializeSchedules(root.optJSONArray("todos")?.toString() ?: "[]").map { it.copy(isTask = true) }
         val studyTasks = CourseDataManager.deserializeStudyTasks(root.optJSONArray("studyTasks")?.toString() ?: "[]")
+        val timetableProfiles = CourseDataManager.deserializeTimetableProfiles(
+            root.optJSONArray("timetableProfiles")?.toString() ?: "[]"
+        )
 
         // Focus Records
         val focusRecords = mutableListOf<FocusRecord>()
@@ -191,7 +199,10 @@ object FullSyncManager {
                         taskTitle = rObj.optString("taskTitle", "专注记录"),
                         courseName = rObj.optString("courseName").ifEmpty { null },
                         durationMinutes = rObj.optInt("durationMinutes", 25),
-                        completedAt = rObj.optString("completedAt", "")
+                        completedAt = rObj.optString("completedAt", ""),
+                        taskId = rObj.optString("taskId").takeIf { it.isNotBlank() },
+                        focusMode = FocusRecord.normalizeFocusMode(rObj.optString("focusMode", "番茄钟")),
+                        tag = rObj.optString("tag", "日常自习").ifBlank { "日常自习" }
                     )
                 )
             }
@@ -221,6 +232,7 @@ object FullSyncManager {
             todos = todos,
             studyTasks = studyTasks,
             focusRecords = focusRecords,
+            timetableProfiles = timetableProfiles,
             settings = settings
         )
     }
@@ -281,7 +293,8 @@ object FullSyncManager {
         localSemesters: MutableList<Semester>,
         localFocusRecords: MutableList<FocusRecord>,
         localStudyTasks: MutableList<StudyTask>,
-        localTombstones: MutableList<SyncTombstone>
+        localTombstones: MutableList<SyncTombstone>,
+        localTimetableProfiles: MutableList<TimetableProfile>
     ): Int {
         var downloadedCount = 0
 
@@ -331,6 +344,7 @@ object FullSyncManager {
         localSemesters.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
         localFocusRecords.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
         localStudyTasks.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
+        localTimetableProfiles.removeAll { it.id in tombstoneIds || it.id.lowercase() in tombstoneIds }
 
         // 3. Merge Semesters first to establish peer-to-local semesterId mapping (by id or by name)
         val semesterIdMapping = mutableMapOf<String, String>()
@@ -490,6 +504,21 @@ object FullSyncManager {
             }
         }
 
+        // 9. Merge Timetable Profiles (local wins on id conflict)
+        val peerProfilesArr = peerSnapJson.optJSONArray("timetableProfiles")
+        if (peerProfilesArr != null) {
+            val peerProfiles = runCatching {
+                org.classflow.data.local.CourseDataManager.deserializeTimetableProfiles(peerProfilesArr.toString())
+            }.getOrElse { emptyList() }
+            for (pp in peerProfiles) {
+                if (pp.id in tombstoneIds || pp.id.lowercase() in tombstoneIds) continue
+                if (localTimetableProfiles.none { it.id.equals(pp.id, ignoreCase = true) }) {
+                    localTimetableProfiles.add(pp)
+                    downloadedCount++
+                }
+            }
+        }
+
         return downloadedCount
     }
 
@@ -530,6 +559,66 @@ object FullSyncManager {
         return result
     }
 
+    private fun buildDeviceSnapshot(
+        deviceId: String,
+        sequence: Int,
+        localCourses: List<Course>,
+        localSchedules: List<CalendarEvent>,
+        localExceptions: List<ScheduleException>,
+        localSemesters: List<Semester>,
+        localFocusRecords: List<FocusRecord>,
+        localStudyTasks: List<StudyTask>,
+        localTombstones: List<SyncTombstone>,
+        localTimetableProfiles: List<TimetableProfile>
+    ): JSONObject {
+        val snapObj = JSONObject()
+        snapObj.put("deviceId", deviceId)
+        snapObj.put("sequence", sequence)
+        snapObj.put("courses", JSONArray(CourseDataManager.serializeCourses(localCourses)))
+        val schedsJson = JSONArray(CourseDataManager.serializeSchedules(localSchedules))
+        snapObj.put("schedules", schedsJson)
+        snapObj.put("calendarEvents", schedsJson)
+        snapObj.put("exceptions", JSONArray(CourseDataManager.serializeExceptions(localExceptions)))
+        snapObj.put("semesters", JSONArray(CourseDataManager.serializeSemesters(localSemesters)))
+        val focusRecordsJson = JSONArray(CourseDataManager.serializeFocusRecords(localFocusRecords))
+        snapObj.put("focusRecords", focusRecordsJson)
+        snapObj.put("pomodoroRecords", focusRecordsJson)
+        val studyTasksJson = JSONArray(CourseDataManager.serializeStudyTasks(localStudyTasks))
+        snapObj.put("studyTasks", studyTasksJson)
+        snapObj.put("pomodoroTasks", studyTasksJson)
+        val gcedTombstones = CourseDataManager.garbageCollectTombstones(localTombstones)
+        snapObj.put("tombstones", JSONArray(CourseDataManager.serializeTombstones(gcedTombstones)))
+        snapObj.put("timetableProfiles", JSONArray(CourseDataManager.serializeTimetableProfiles(localTimetableProfiles)))
+        return snapObj
+    }
+
+    private fun buildDeviceRevision(deviceId: String, sequence: Int, formatter: SimpleDateFormat): JSONObject =
+        JSONObject().apply {
+            put("opId", UUID.randomUUID().toString())
+            put("deviceId", deviceId)
+            put("sequence", sequence)
+            put("timestamp", formatter.format(Date()))
+            put("entityType", "snapshot")
+            put("entityId", UUID.randomUUID().toString())
+            put("action", "SYNC")
+        }
+
+    private fun buildDeviceManifest(
+        deviceId: String,
+        sequence: Int,
+        revisionFile: String,
+        formatter: SimpleDateFormat
+    ): JSONObject = JSONObject().apply {
+        put("schemaVersion", 1)
+        put("deviceId", deviceId)
+        put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
+        put("clientVersion", "1.0.0")
+        put("lastUpdated", formatter.format(Date()))
+        put("latestSequence", sequence)
+        put("latestRevisionFile", revisionFile)
+        put("snapshotFile", "snapshots/snapshot.json")
+    }
+
     /**
      * Executes decentralized synchronization adhering to docs/SYNC_PROTOCOL.md.
      * Uses device-isolated paths (devices/{deviceId}/) and snapshot bootstrapping.
@@ -549,6 +638,7 @@ object FullSyncManager {
             val deviceId = org.classflow.data.local.SettingsManager.getOrCreateSyncDeviceId(context)
             val currentSeq = org.classflow.data.local.SettingsManager.getSyncSequence(context)
             val nextSeq = currentSeq + 1
+            var finalSeq = nextSeq
 
             val localCourses = org.classflow.data.local.CourseDataManager.loadCourses(context).toMutableList()
             val localSchedules = org.classflow.data.local.CourseDataManager.loadSchedules(context).toMutableList()
@@ -557,6 +647,7 @@ object FullSyncManager {
             val localFocusRecords = org.classflow.data.local.CourseDataManager.loadFocusRecords(context).toMutableList()
             val localStudyTasks = org.classflow.data.local.CourseDataManager.loadStudyTasks(context).toMutableList()
             val localTombstones = org.classflow.data.local.CourseDataManager.loadTombstones(context).toMutableList()
+            val localTimetableProfiles = org.classflow.data.local.CourseDataManager.loadTimetableProfiles(context).toMutableList()
 
             var downloadedCount = 0
             var peersFound = 0
@@ -593,23 +684,10 @@ object FullSyncManager {
                 provider.writeObject(regPath, regBytes)
 
                 // 2. Upload snapshot to devices/{deviceId}/snapshots/snapshot.json
-                val snapObj = JSONObject()
-                snapObj.put("deviceId", deviceId)
-                snapObj.put("sequence", nextSeq)
-                snapObj.put("courses", JSONArray(org.classflow.data.local.CourseDataManager.serializeCourses(localCourses)))
-                val schedsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeSchedules(localSchedules))
-                snapObj.put("schedules", schedsJson)
-                snapObj.put("calendarEvents", schedsJson)
-                snapObj.put("exceptions", JSONArray(org.classflow.data.local.CourseDataManager.serializeExceptions(localExceptions)))
-                snapObj.put("semesters", JSONArray(org.classflow.data.local.CourseDataManager.serializeSemesters(localSemesters)))
-                val focusRecordsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeFocusRecords(localFocusRecords))
-                snapObj.put("focusRecords", focusRecordsJson)
-                snapObj.put("pomodoroRecords", focusRecordsJson)
-                val studyTasksJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeStudyTasks(localStudyTasks))
-                snapObj.put("studyTasks", studyTasksJson)
-                snapObj.put("pomodoroTasks", studyTasksJson)
-                val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(localTombstones)
-                snapObj.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+                val snapObj = buildDeviceSnapshot(
+                    deviceId, nextSeq, localCourses, localSchedules, localExceptions, localSemesters,
+                    localFocusRecords, localStudyTasks, localTombstones, localTimetableProfiles
+                )
                 val snapBytes = snapObj.toString(2).toByteArray(Charsets.UTF_8)
                 val snapPath = "devices/$deviceId/snapshots/snapshot.json"
                 val writeSnapRes = provider.writeObject(snapPath, snapBytes)
@@ -618,27 +696,12 @@ object FullSyncManager {
                 }
 
                 // 3. Upload append-only revision log to devices/{deviceId}/revisions/
-                val revObj = JSONObject()
-                revObj.put("opId", UUID.randomUUID().toString())
-                revObj.put("deviceId", deviceId)
-                revObj.put("sequence", nextSeq)
-                revObj.put("timestamp", isoDateFormatter.format(Date()))
-                revObj.put("entityType", "snapshot")
-                revObj.put("entityId", UUID.randomUUID().toString())
-                revObj.put("action", "SYNC")
+                val revObj = buildDeviceRevision(deviceId, nextSeq, isoDateFormatter)
                 val revBytes = revObj.toString(2).toByteArray(Charsets.UTF_8)
                 provider.writeObject("devices/$deviceId/revisions/$revFileName", revBytes)
 
                 // 4. Upload manifest to devices/{deviceId}/device_manifest.json
-                val manifestObj = JSONObject()
-                manifestObj.put("schemaVersion", 1)
-                manifestObj.put("deviceId", deviceId)
-                manifestObj.put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
-                manifestObj.put("clientVersion", "1.0.0")
-                manifestObj.put("lastUpdated", isoDateFormatter.format(Date()))
-                manifestObj.put("latestSequence", nextSeq)
-                manifestObj.put("latestRevisionFile", "revisions/$revFileName")
-                manifestObj.put("snapshotFile", "snapshots/snapshot.json")
+                val manifestObj = buildDeviceManifest(deviceId, nextSeq, "revisions/$revFileName", isoDateFormatter)
                 val manifestBytes = manifestObj.toString(2).toByteArray(Charsets.UTF_8)
                 provider.writeObject("devices/$deviceId/device_manifest.json", manifestBytes)
 
@@ -662,7 +725,8 @@ object FullSyncManager {
                                 localSemesters = localSemesters,
                                 localFocusRecords = localFocusRecords,
                                 localStudyTasks = localStudyTasks,
-                                localTombstones = localTombstones
+                                localTombstones = localTombstones,
+                                localTimetableProfiles = localTimetableProfiles
                             )
                         } catch (_: Exception) {}
                     }
@@ -670,24 +734,18 @@ object FullSyncManager {
 
                 // If downloaded new peer items, re-publish self snapshot immediately so cloud snapshot reflects the merged truth
                 if (downloadedCount > 0) {
-                    val updatedSnap = JSONObject()
-                    updatedSnap.put("deviceId", deviceId)
-                    updatedSnap.put("sequence", nextSeq + 1)
-                    updatedSnap.put("courses", JSONArray(org.classflow.data.local.CourseDataManager.serializeCourses(localCourses)))
-                    val schedsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeSchedules(localSchedules))
-                    updatedSnap.put("schedules", schedsJson)
-                    updatedSnap.put("calendarEvents", schedsJson)
-                    updatedSnap.put("exceptions", JSONArray(org.classflow.data.local.CourseDataManager.serializeExceptions(localExceptions)))
-                    updatedSnap.put("semesters", JSONArray(org.classflow.data.local.CourseDataManager.serializeSemesters(localSemesters)))
-                    val focusRecordsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeFocusRecords(localFocusRecords))
-                    updatedSnap.put("focusRecords", focusRecordsJson)
-                    updatedSnap.put("pomodoroRecords", focusRecordsJson)
-                    val studyTasksJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeStudyTasks(localStudyTasks))
-                    updatedSnap.put("studyTasks", studyTasksJson)
-                    updatedSnap.put("pomodoroTasks", studyTasksJson)
-                    val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(localTombstones)
-                    updatedSnap.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+                    val mergedSeq = nextSeq + 1
+                    val updatedSnap = buildDeviceSnapshot(
+                        deviceId, mergedSeq, localCourses, localSchedules, localExceptions, localSemesters,
+                        localFocusRecords, localStudyTasks, localTombstones, localTimetableProfiles
+                    )
                     provider.writeObject(snapPath, updatedSnap.toString(2).toByteArray(Charsets.UTF_8))
+                    val mergedRevFile = String.format("%06d_%s.json", mergedSeq, UUID.randomUUID().toString())
+                    val mergedRev = buildDeviceRevision(deviceId, mergedSeq, isoDateFormatter)
+                    provider.writeObject("devices/$deviceId/revisions/$mergedRevFile", mergedRev.toString(2).toByteArray(Charsets.UTF_8))
+                    val mergedManifest = buildDeviceManifest(deviceId, mergedSeq, "revisions/$mergedRevFile", isoDateFormatter)
+                    provider.writeObject("devices/$deviceId/device_manifest.json", mergedManifest.toString(2).toByteArray(Charsets.UTF_8))
+                    finalSeq = mergedSeq
                 }
             } else if (creds.providerType == "webdav") {
                 if (creds.webdavUrl.isBlank() || creds.webdavUsername.isBlank() || creds.webdavPassword.isBlank()) {
@@ -714,23 +772,10 @@ object FullSyncManager {
                 provider.uploadFile(regPath, regBytes)
 
                 // 2. Snapshot
-                val snapObj = JSONObject()
-                snapObj.put("deviceId", deviceId)
-                snapObj.put("sequence", nextSeq)
-                snapObj.put("courses", JSONArray(org.classflow.data.local.CourseDataManager.serializeCourses(localCourses)))
-                val schedsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeSchedules(localSchedules))
-                snapObj.put("schedules", schedsJson)
-                snapObj.put("calendarEvents", schedsJson)
-                snapObj.put("exceptions", JSONArray(org.classflow.data.local.CourseDataManager.serializeExceptions(localExceptions)))
-                snapObj.put("semesters", JSONArray(org.classflow.data.local.CourseDataManager.serializeSemesters(localSemesters)))
-                val focusRecordsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeFocusRecords(localFocusRecords))
-                snapObj.put("focusRecords", focusRecordsJson)
-                snapObj.put("pomodoroRecords", focusRecordsJson)
-                val studyTasksJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeStudyTasks(localStudyTasks))
-                snapObj.put("studyTasks", studyTasksJson)
-                snapObj.put("pomodoroTasks", studyTasksJson)
-                val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(localTombstones)
-                snapObj.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+                val snapObj = buildDeviceSnapshot(
+                    deviceId, nextSeq, localCourses, localSchedules, localExceptions, localSemesters,
+                    localFocusRecords, localStudyTasks, localTombstones, localTimetableProfiles
+                )
                 val snapBytes = snapObj.toString(2).toByteArray(Charsets.UTF_8)
                 val snapPath = "devices/$deviceId/snapshots/snapshot.json"
                 val writeSnapRes = provider.uploadFile(snapPath, snapBytes)
@@ -739,27 +784,12 @@ object FullSyncManager {
                 }
 
                 // 3. Upload revision log
-                val revObj = JSONObject()
-                revObj.put("opId", UUID.randomUUID().toString())
-                revObj.put("deviceId", deviceId)
-                revObj.put("sequence", nextSeq)
-                revObj.put("timestamp", isoDateFormatter.format(Date()))
-                revObj.put("entityType", "snapshot")
-                revObj.put("entityId", UUID.randomUUID().toString())
-                revObj.put("action", "SYNC")
+                val revObj = buildDeviceRevision(deviceId, nextSeq, isoDateFormatter)
                 val revBytes = revObj.toString(2).toByteArray(Charsets.UTF_8)
                 provider.uploadFile("devices/$deviceId/revisions/$revFileName", revBytes)
 
                 // 4. Manifest
-                val manifestObj = JSONObject()
-                manifestObj.put("schemaVersion", 1)
-                manifestObj.put("deviceId", deviceId)
-                manifestObj.put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
-                manifestObj.put("clientVersion", "1.0.0")
-                manifestObj.put("lastUpdated", isoDateFormatter.format(Date()))
-                manifestObj.put("latestSequence", nextSeq)
-                manifestObj.put("latestRevisionFile", "revisions/$revFileName")
-                manifestObj.put("snapshotFile", "snapshots/snapshot.json")
+                val manifestObj = buildDeviceManifest(deviceId, nextSeq, "revisions/$revFileName", isoDateFormatter)
                 val manifestBytes = manifestObj.toString(2).toByteArray(Charsets.UTF_8)
                 provider.uploadFile("devices/$deviceId/device_manifest.json", manifestBytes)
 
@@ -783,7 +813,8 @@ object FullSyncManager {
                                 localSemesters = localSemesters,
                                 localFocusRecords = localFocusRecords,
                                 localStudyTasks = localStudyTasks,
-                                localTombstones = localTombstones
+                                localTombstones = localTombstones,
+                                localTimetableProfiles = localTimetableProfiles
                             )
                         } catch (_: Exception) {}
                     }
@@ -791,24 +822,18 @@ object FullSyncManager {
 
                 // If downloaded new peer items, re-publish self snapshot immediately so cloud snapshot reflects the merged truth
                 if (downloadedCount > 0) {
-                    val updatedSnap = JSONObject()
-                    updatedSnap.put("deviceId", deviceId)
-                    updatedSnap.put("sequence", nextSeq + 1)
-                    updatedSnap.put("courses", JSONArray(org.classflow.data.local.CourseDataManager.serializeCourses(localCourses)))
-                    val schedsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeSchedules(localSchedules))
-                    updatedSnap.put("schedules", schedsJson)
-                    updatedSnap.put("calendarEvents", schedsJson)
-                    updatedSnap.put("exceptions", JSONArray(org.classflow.data.local.CourseDataManager.serializeExceptions(localExceptions)))
-                    updatedSnap.put("semesters", JSONArray(org.classflow.data.local.CourseDataManager.serializeSemesters(localSemesters)))
-                    val focusRecordsJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeFocusRecords(localFocusRecords))
-                    updatedSnap.put("focusRecords", focusRecordsJson)
-                    updatedSnap.put("pomodoroRecords", focusRecordsJson)
-                    val studyTasksJson = JSONArray(org.classflow.data.local.CourseDataManager.serializeStudyTasks(localStudyTasks))
-                    updatedSnap.put("studyTasks", studyTasksJson)
-                    updatedSnap.put("pomodoroTasks", studyTasksJson)
-                    val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(localTombstones)
-                    updatedSnap.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+                    val mergedSeq = nextSeq + 1
+                    val updatedSnap = buildDeviceSnapshot(
+                        deviceId, mergedSeq, localCourses, localSchedules, localExceptions, localSemesters,
+                        localFocusRecords, localStudyTasks, localTombstones, localTimetableProfiles
+                    )
                     provider.uploadFile(snapPath, updatedSnap.toString(2).toByteArray(Charsets.UTF_8))
+                    val mergedRevFile = String.format("%06d_%s.json", mergedSeq, UUID.randomUUID().toString())
+                    val mergedRev = buildDeviceRevision(deviceId, mergedSeq, isoDateFormatter)
+                    provider.uploadFile("devices/$deviceId/revisions/$mergedRevFile", mergedRev.toString(2).toByteArray(Charsets.UTF_8))
+                    val mergedManifest = buildDeviceManifest(deviceId, mergedSeq, "revisions/$mergedRevFile", isoDateFormatter)
+                    provider.uploadFile("devices/$deviceId/device_manifest.json", mergedManifest.toString(2).toByteArray(Charsets.UTF_8))
+                    finalSeq = mergedSeq
                 }
             }
 
@@ -824,7 +849,8 @@ object FullSyncManager {
             org.classflow.data.local.CourseDataManager.saveFocusRecords(context, localFocusRecords)
             org.classflow.data.local.CourseDataManager.saveStudyTasks(context, localStudyTasks)
             org.classflow.data.local.CourseDataManager.saveTombstones(context, localTombstones)
-            org.classflow.data.local.SettingsManager.setSyncSequence(context, nextSeq)
+            org.classflow.data.local.CourseDataManager.saveTimetableProfiles(context, localTimetableProfiles)
+            org.classflow.data.local.SettingsManager.setSyncSequence(context, finalSeq)
 
             lastSyncTimestamp = System.currentTimeMillis()
             val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastSyncTimestamp))
@@ -886,7 +912,8 @@ object FullSyncManager {
         semesters: List<Semester>,
         focusRecords: List<FocusRecord>,
         studyTasks: List<StudyTask>,
-        tombstones: List<SyncTombstone>
+        tombstones: List<SyncTombstone>,
+        timetableProfiles: List<TimetableProfile>
     ): JSONObject {
         val snapObj = JSONObject()
         snapObj.put("deviceId", deviceId)
@@ -905,6 +932,7 @@ object FullSyncManager {
         snapObj.put("pomodoroTasks", studyTasksJson)
         val gcedTombstones = org.classflow.data.local.CourseDataManager.garbageCollectTombstones(tombstones)
         snapObj.put("tombstones", JSONArray(org.classflow.data.local.CourseDataManager.serializeTombstones(gcedTombstones)))
+        snapObj.put("timetableProfiles", JSONArray(org.classflow.data.local.CourseDataManager.serializeTimetableProfiles(timetableProfiles)))
         return snapObj
     }
 
@@ -1021,6 +1049,12 @@ object FullSyncManager {
             val peerTaskArr = targetSnap.optJSONArray("pomodoroTasks") ?: targetSnap.optJSONArray("studyTasks")
             val studyTasks = (if (peerTaskArr != null) org.classflow.data.local.CourseDataManager.deserializeStudyTasks(peerTaskArr.toString()) else emptyList())
                 .filterNot { it.id.lowercase() in tombstoneIdsLower }
+            val peerProfileArr = targetSnap.optJSONArray("timetableProfiles")
+            val pulledTimetableProfiles = if (peerProfileArr != null) {
+                runCatching {
+                    org.classflow.data.local.CourseDataManager.deserializeTimetableProfiles(peerProfileArr.toString())
+                }.getOrElse { emptyList() }.filterNot { it.id.lowercase() in tombstoneIdsLower }
+            } else emptyList()
 
             org.classflow.data.local.CourseDataManager.saveCourses(context, courses)
             org.classflow.data.local.CourseDataManager.replaceSchedules(context, scheds)
@@ -1035,6 +1069,12 @@ object FullSyncManager {
             org.classflow.data.local.CourseDataManager.saveFocusRecords(context, focusRecords)
             org.classflow.data.local.CourseDataManager.saveStudyTasks(context, studyTasks)
             org.classflow.data.local.CourseDataManager.saveTombstones(context, targetTombstones)
+            val resolvedTimetableProfiles = if (pulledTimetableProfiles.isNotEmpty()) {
+                org.classflow.data.local.CourseDataManager.saveTimetableProfiles(context, pulledTimetableProfiles)
+                pulledTimetableProfiles
+            } else {
+                org.classflow.data.local.CourseDataManager.loadTimetableProfiles(context)
+            }
 
             // Publish Android's newly overwritten state directly without merging stale peer snapshots back in.
             devicesMap.put(deviceId, "Android Device (${android.os.Build.MODEL ?: "Phone"})")
@@ -1050,7 +1090,8 @@ object FullSyncManager {
                 semesters = semesters,
                 focusRecords = focusRecords,
                 studyTasks = studyTasks,
-                tombstones = targetTombstones
+                tombstones = targetTombstones,
+                timetableProfiles = resolvedTimetableProfiles
             )
             writeObjectForProvider("devices/$deviceId/snapshots/snapshot.json", snapObj.toString(2).toByteArray(Charsets.UTF_8))
 

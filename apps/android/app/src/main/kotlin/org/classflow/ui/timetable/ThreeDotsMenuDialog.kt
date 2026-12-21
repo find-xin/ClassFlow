@@ -1,21 +1,58 @@
 package org.classflow.ui.timetable
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import org.classflow.data.model.AppSettings
+import org.classflow.ui.components.MacPopoverPlacement
+import org.classflow.ui.components.frostPopoverBorder
+import org.classflow.ui.components.LocalMacPopoverAnchor
+import org.classflow.ui.components.frostPopoverColor
+import org.classflow.ui.components.glassSheenBrush
+import org.classflow.ui.components.rememberMacPopoverPosition
+import org.classflow.ui.theme.ClassFlowTheme
 
 enum class QuickActionSheetType {
     NONE,
@@ -35,75 +72,104 @@ fun ThreeDotsMenuDialog(
     onOpenAction: (QuickActionSheetType) -> Unit,
     onToggleTheme: () -> Unit
 ) {
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1F2937)
+    val palette = ClassFlowTheme.colors
+    val dark = isDark || palette.isDark
+    val cardColor = frostPopoverColor(dark)
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val menuWidth = minOf(300, (screenWidthDp - 24).coerceAtLeast(220)).dp
+    val quickAnchor = LocalMacPopoverAnchor.current?.boundsById?.get("header_quick_menu")
+    val menuPosition = if (quickAnchor != null) {
+        rememberMacPopoverPosition(
+            placement = MacPopoverPlacement.BELOW_RECT_CENTER,
+            marginDp = 18.dp,
+            gapDp = 6.dp,
+            anchorRect = quickAnchor
+        )
+    } else {
+        rememberMacPopoverPosition(
+            placement = MacPopoverPlacement.TOP_RIGHT_UNDER_HEADER,
+            headerHeightDp = 58.dp,
+            marginDp = 18.dp
+        )
+    }
 
-    AlertDialog(
+    Popup(
+        popupPositionProvider = menuPosition,
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF1E202B) else Color.White,
-        title = {
-            Text("课表快捷功能", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = textPrimary)
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Box(modifier = Modifier.padding(12.dp)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cardColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp,
+                border = BorderStroke(0.5.dp, frostPopoverBorder(dark)),
+                modifier = Modifier.width(menuWidth)
             ) {
-                // 3 x 2 Quick Grid matching macOS WakeUpQuickGridPopover
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(glassSheenBrush(dark))
+                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Default.AccessTime,
-                        title = "上课时间",
-                        onClick = { onOpenAction(QuickActionSheetType.SECTION_TIMES) }
-                    )
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Default.Settings,
-                        title = "课表设置",
-                        onClick = { onOpenAction(QuickActionSheetType.TIMETABLE_SETTINGS) }
-                    )
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        title = "事项管理",
-                        onClick = { onOpenAction(QuickActionSheetType.COURSE_LIST) }
-                    )
-                }
+                    // 3 x 2 quick grid matching the macOS / CachyOS popover
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.AccessTime,
+                            title = "上课时间",
+                            onClick = { onOpenAction(QuickActionSheetType.SECTION_TIMES) }
+                        )
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.Tune,
+                            title = "偏好设置",
+                            onClick = { onOpenAction(QuickActionSheetType.TIMETABLE_SETTINGS) }
+                        )
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.Inventory2,
+                            title = "事项管理",
+                            onClick = { onOpenAction(QuickActionSheetType.COURSE_LIST) }
+                        )
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Default.Palette,
-                        title = "课表外观",
-                        onClick = { onOpenAction(QuickActionSheetType.APPEARANCE) }
-                    )
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Default.Widgets,
-                        title = "小组件",
-                        onClick = { onOpenAction(QuickActionSheetType.WIDGETS) }
-                    )
-                    QuickGridItem(
-                        modifier = Modifier.weight(1f),
-                        icon = if (currentSettings.themeMode == "dark") Icons.Default.DarkMode else Icons.Default.LightMode,
-                        title = if (currentSettings.themeMode == "dark") "深色模式" else "浅色模式",
-                        onClick = onToggleTheme
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.Brush,
+                            title = "课表外观",
+                            onClick = { onOpenAction(QuickActionSheetType.APPEARANCE) }
+                        )
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.Widgets,
+                            title = "桌面小组件",
+                            onClick = { onOpenAction(QuickActionSheetType.WIDGETS) }
+                        )
+                        QuickGridItem(
+                            modifier = Modifier.weight(1f),
+                            icon = if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                            title = if (dark) "浅色模式" else "夜间模式",
+                            onClick = onToggleTheme
+                        )
+                    }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("完成")
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -113,34 +179,60 @@ fun QuickGridItem(
     title: String,
     onClick: () -> Unit
 ) {
-    Card(
+    val palette = ClassFlowTheme.colors
+    val dark = palette.isDark
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val iconColor = if (pressed) palette.accent else if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val circleColor = when {
+        pressed && dark -> Color.White.copy(alpha = 0.18f)
+        pressed -> Color(0xFF1C1C1E).copy(alpha = 0.12f)
+        dark -> Color.White.copy(alpha = 0.08f)
+        else -> Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    }
+    val itemBackground = when {
+        pressed && dark -> Color.White.copy(alpha = 0.06f)
+        pressed -> Color.Black.copy(alpha = 0.04f)
+        else -> Color.Transparent
+    }
+
+    Column(
         modifier = modifier
-            .height(72.dp)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        )
+            .heightIn(min = 76.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(itemBackground)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(circleColor),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = title,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
+                tint = iconColor,
+                modifier = Modifier.size(18.dp)
             )
         }
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            text = title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Normal,
+            color = if (dark) Color(0xFFF5F5F7).copy(alpha = 0.9f) else Color(0xFF1C1C1E).copy(alpha = 0.88f),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
     }
 }

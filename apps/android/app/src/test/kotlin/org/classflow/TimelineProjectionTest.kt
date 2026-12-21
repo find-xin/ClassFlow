@@ -192,6 +192,60 @@ class TimelineProjectionTest {
     }
 
     @Test
+    fun testCalendarEventsDoNotReceiveOrTriggerConflictBadges() {
+        val course = Course(
+            id = "c_conflict_scope",
+            semesterId = "sem_1",
+            name = "程序分析与安全",
+            schedules = listOf(
+                CourseSchedule(id = "s_scope", dayOfWeek = 1, startSection = 5, endSection = 6)
+            )
+        )
+        val eventA = CalendarEvent(
+            id = "ev_a",
+            semesterId = "sem_1",
+            title = "科研深度工作 A",
+            startTime = "2026-09-07T09:00:00",
+            endTime = "2026-09-07T11:30:00",
+            startDate = "2026-09-07",
+            frequency = "none",
+            timeMode = "time"
+        )
+        val eventB = CalendarEvent(
+            id = "ev_b",
+            semesterId = "sem_1",
+            title = "技术学习与实践",
+            startTime = "2026-09-07T13:00:00",
+            endTime = "2026-09-07T15:00:00",
+            startDate = "2026-09-07",
+            frequency = "none",
+            timeMode = "time"
+        )
+        val sections = listOf(
+            SectionTime(1, "08:30", "09:15"),
+            SectionTime(2, "09:20", "10:05"),
+            SectionTime(3, "10:15", "11:00"),
+            SectionTime(4, "11:05", "11:50"),
+            SectionTime(5, "14:30", "15:15"),
+            SectionTime(6, "15:20", "16:05")
+        )
+
+        val occurrences = TimelineProjection.projectOccurrences(
+            courses = listOf(course),
+            schedules = listOf(eventA, eventB),
+            selectedWeek = 1,
+            currentWeek = 1,
+            sectionTimes = sections,
+            totalWeeks = 16,
+            semesterStartDate = "2026-09-07"
+        )
+
+        assertEquals(3, occurrences.size)
+        assertTrue("Calendar events must never carry conflict badges like macOS", occurrences.none { it.calendarEventId != null && it.hasConflict })
+        assertFalse("Events must not flag an overlapping course", occurrences.first { it.calendarEventId == null }.hasConflict)
+    }
+
+    @Test
     fun testScheduleExceptionHandling() {
         val course = Course(
             id = "c_phy",

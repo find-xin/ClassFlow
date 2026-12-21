@@ -95,4 +95,52 @@ class WidgetWeekLayoutTest {
         assertNull(WidgetWeekLayout.minutes("24:01"))
         assertNull(WidgetWeekLayout.minutes("12:99"))
     }
+    @Test fun minuteWindowClipsCardsAndDropsEveningContent() {
+        val plan = WidgetWeekLayout.build(
+            WidgetData(
+                currentWeek = 10,
+                sectionTimes = listOf(
+                    "1" to "08:30\n09:15",
+                    "2" to "09:20\n10:05",
+                    "3" to "14:30\n15:15",
+                    "9" to "19:00\n19:45"
+                ),
+                items = listOf(
+                    event("morning", "09:00", "10:00"),
+                    event("evening", "19:00", "20:00")
+                )
+            ),
+            minuteWindow = 480..1005
+        )
+        val cards = plan.bands.flatMap { it.cards }
+        assertEquals(listOf("morning"), cards.map { it.occurrence.id })
+        assertEquals(480, plan.bands.first().start)
+        assertEquals(1005, plan.bands.last().end)
+        assertTrue(plan.bands.all { it.start >= 480 && it.end <= 1005 })
+        assertTrue(plan.ticks.all { it.minute in 480..1005 })
+        assertTrue(plan.offsets.keys.all { it in 480..1005 })
+    }
+
+    @Test fun proportionalLayoutMapsMinutesLinearlyForWidgetGrid() {
+        val data = org.classflow.data.local.WidgetData(
+            currentWeek = 1,
+            items = listOf(
+                org.classflow.data.local.WidgetOccurrence(
+                    id = "a", title = "课程", teacher = null, classroom = null,
+                    dayOfWeek = 1, startSection = 1, endSection = 2,
+                    startTime = "08:30", endTime = "10:00", colorHex = "#4F46E5",
+                    isCurrentWeek = true, isSchedule = false, date = "2026-09-07", weekNumber = 1
+                )
+            ),
+            sectionTimes = listOf("1" to "08:30\n09:15", "2" to "09:20\n10:00")
+        )
+        val layout = WidgetWeekLayout.build(data, proportional = true)
+        val points = layout.offsets.keys.sorted()
+        val first = points.first()
+        val span = layout.offsets.getValue(points.last()) - layout.offsets.getValue(first)
+        val expectedSpan = (points.last() - first).toFloat()
+        assertEquals(expectedSpan, span, 0.01f)
+        val card = layout.bands.flatMap { it.cards }.single()
+        assertEquals((card.start - first).toFloat(), layout.offsets.getValue(card.start) - layout.offsets.getValue(first), 0.01f)
+    }
 }

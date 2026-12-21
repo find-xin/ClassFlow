@@ -15,12 +15,39 @@ internal object NextClassWidgetPlan {
         val fallbackAt: Instant = refreshAt
     )
 
+    private fun isSchedule(item: TimelineItem): Boolean =
+        item.calendarEventId != null || item.isTask
+
+    private fun rawRange(item: TimelineItem): Pair<Int, Int>? {
+        if (item.isAllDay) return 0 to 1440
+        val start = WidgetWeekLayout.minutes(item.startTime.orEmpty()) ?: return null
+        val end = WidgetWeekLayout.minutes(item.endTime.orEmpty()) ?: return null
+        if (start >= end) return null
+        return start to end
+    }
+
+    /** Mirrors macOS suppressingEventsOverlappingCourses for the small widget's single-day plan. */
+    private fun suppressEventsOverlappingCourses(items: List<TimelineItem>): List<TimelineItem> {
+        val courseRanges = items.asSequence()
+            .filter { !isSchedule(it) }
+            .mapNotNull { rawRange(it) }
+            .toList()
+        if (courseRanges.isEmpty()) return items
+        return items.filter { item ->
+            if (!isSchedule(item)) return@filter true
+            val range = rawRange(item) ?: return@filter true
+            courseRanges.none { course -> course.first < range.second && course.second > range.first }
+        }
+    }
+
     fun build(items: List<TimelineItem>, now: ZonedDateTime): Plan {
         val today = now.toLocalDate()
         val midnight = today.plusDays(1).atStartOfDay(now.zone).toInstant()
         val instant = now.toInstant()
-        val timed = items.asSequence()
-            .filter { it.date == today.toString() && it.isCurrentWeek && it.status != OccurrenceStatus.CANCELLED }
+        val todayItems = items.filter {
+            it.date == today.toString() && it.isCurrentWeek && it.status != OccurrenceStatus.CANCELLED
+        }
+        val timed = suppressEventsOverlappingCourses(todayItems).asSequence()
             .mapNotNull { item ->
                 val start = if (item.isAllDay) 0 else WidgetWeekLayout.minutes(item.startTime.orEmpty()) ?: return@mapNotNull null
                 val end = if (item.isAllDay) 1440 else WidgetWeekLayout.minutes(item.endTime.orEmpty()) ?: return@mapNotNull null

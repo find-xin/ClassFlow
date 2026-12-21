@@ -1,5 +1,6 @@
 package org.classflow.ui.timetable
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,43 +11,63 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Input
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import org.classflow.ui.components.LocalAdaptiveLayout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.data.local.CourseDataManager
+import org.classflow.data.model.SectionTime
 import org.classflow.data.model.Semester
+import org.classflow.data.model.TimetableProfile
+import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.MacPopoverPlacement
+import org.classflow.ui.components.frostPopoverBorder
+import org.classflow.ui.components.LocalMacPopoverAnchor
+import org.classflow.ui.components.frostPopoverColor
+import org.classflow.ui.components.glassSheenBrush
+import org.classflow.ui.components.rememberMacPopoverPosition
+import org.classflow.ui.components.showDatePicker
+import org.classflow.ui.theme.ClassFlowTheme
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
 
 /**
- * WakeUp 课程表 Aesthetic Top Bar matching Image 3:
- * - Top-Left:
- *     Line 1: 2026/10/16
- *     Line 2: 第 7 周 周五
- *     (Clicking opens floating Week Slider & Timetable Switcher drawer)
- * - Top-Right (4 distinct action icon buttons):
- *     (+) Add (Course / Schedule)
- *     (↓) Import (.classflow / .ics / Paste JSON)
- *     (⤴) Export (Export .ics / Full Backup .classflow)
- *     (⋮) More / Settings Drawer
+ * WakeUp / macOS parity top bar:
+ * - Left: clickable "第N周 · 周X" title and date range subtitle (opens week drawer)
+ * - Right: optional jump pill, week/day segmented control, ghost action icons
  */
 @Composable
 fun WakeUpHeaderView(
@@ -57,6 +78,7 @@ fun WakeUpHeaderView(
     activeSemesterId: String = "",
     semestersList: List<Semester> = emptyList(),
     displayMode: String = "week", // "week" or "day"
+    selectedDayOfWeek: Int? = null,
     isDark: Boolean = false,
     isWallpaperDark: Boolean = true,
     onWeekChange: (Int) -> Unit,
@@ -71,622 +93,757 @@ fun WakeUpHeaderView(
     onImportClick: (ImportType) -> Unit,
     onExportClick: (ExportType) -> Unit,
     onOpenThreeDotsMenu: () -> Unit,
+    initialSections: List<SectionTime> = emptyList(),
+    onJumpToToday: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showWeekDrawer by remember { mutableStateOf(false) }
+    var weekTitleRect by remember { mutableStateOf<Rect?>(null) }
+    var moreButtonRect by remember { mutableStateOf<Rect?>(null) }
+    val popoverAnchorState = LocalMacPopoverAnchor.current
     var showAddMenu by remember { mutableStateOf(false) }
     var showImportMenu by remember { mutableStateOf(false) }
     var showExportMenu by remember { mutableStateOf(false) }
     var showCreateSemesterDialog by remember { mutableStateOf(false) }
     var showManageSemestersDialog by remember { mutableStateOf(false) }
+    var showSectionTimesDialog by remember { mutableStateOf(false) }
     var editingSemester by remember { mutableStateOf<Semester?>(null) }
     var semesterToDelete by remember { mutableStateOf<Semester?>(null) }
     var showDeleteSemesterConfirm by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val palette = ClassFlowTheme.colors
+    val accent = MaterialTheme.colorScheme.primary
     val fallbackSemesters = remember {
         mutableStateListOf<Semester>().apply {
-            addAll(org.classflow.data.local.CourseDataManager.loadSemesters(context))
+            addAll(CourseDataManager.loadSemesters(context))
         }
     }
     val semesters = if (semestersList.isNotEmpty()) semestersList else fallbackSemesters
     val effectiveActiveSemId = if (activeSemesterId.isNotBlank()) activeSemesterId else (semesters.firstOrNull()?.id ?: "sem_main")
 
-    val textPrimary = if (isWallpaperDark) Color.White else Color(0xFF1F2937)
-    val textSecondary = if (isWallpaperDark) Color.White.copy(alpha = 0.85f) else Color(0xFF6B7280)
-    val iconTint = if (isWallpaperDark) Color.White else Color(0xFF374151)
-    val menuBg = if (isDark) Color(0xFF222432) else Color.White
+    val textPrimary = if (isWallpaperDark) Color.White else palette.textPrimary
+    val textSecondary = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else palette.textSecondary
+    val iconTint = if (isWallpaperDark) Color.White.copy(alpha = 0.92f) else palette.textPrimary.copy(alpha = 0.85f)
+    val menuBg = frostPopoverColor(isDark)
 
-    val todayWeekdayShort = remember {
-        val cal = Calendar.getInstance()
-        when (cal.get(Calendar.DAY_OF_WEEK)) {
-            Calendar.MONDAY -> "一"
-            Calendar.TUESDAY -> "二"
-            Calendar.WEDNESDAY -> "三"
-            Calendar.THURSDAY -> "四"
-            Calendar.FRIDAY -> "五"
-            Calendar.SATURDAY -> "六"
-            Calendar.SUNDAY -> "日"
-            else -> "五"
-        }
+    val todayWeekday = remember {
+        val w = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        if (w == Calendar.SUNDAY) 7 else w - 1
     }
+    val weekdayNames = listOf("一", "二", "三", "四", "五", "六", "日")
+    val todayWeekdayShort = weekdayNames.getOrElse(todayWeekday - 1) { "一" }
+    val displayedWeekdayShort = selectedDayOfWeek?.let { weekdayNames.getOrNull(it - 1) } ?: todayWeekdayShort
 
-    val currentDateStr = remember {
-        SimpleDateFormat("yyyy/MM/dd", Locale.getDefault()).format(Date())
-    }
-
-    val desktopToolbar = LocalAdaptiveLayout.current.usesNavigationRail
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (desktopToolbar) 16.dp else 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 1. Left: Clickable Date & Week Title (exact WakeUp layout Image 1)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { showWeekDrawer = true }
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = currentDateStr,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = if (desktopToolbar) 22.sp else 18.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontWeight = FontWeight.Bold,
-                color = textPrimary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "第 $selectedWeek 周 周$todayWeekdayShort",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
-                    modifier = Modifier.weight(1f, fill = false),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Medium,
-                    color = textSecondary
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    if (showWeekDrawer) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = textSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
+    val selectedSemesterStartDate = semesters.firstOrNull { it.id == effectiveActiveSemId }?.startDate
+        ?: semesters.firstOrNull { it.isCurrent }?.startDate
+    val selectedWeekRange = remember(selectedWeek, selectedSemesterStartDate) {
+        fun monthDay(dateStr: String): String {
+            val parts = dateStr.split("-")
+            return if (parts.size == 3) {
+                val month = parts[1].toIntOrNull()
+                val day = parts[2].toIntOrNull()
+                if (month != null && day != null) "$month/$day" else "${parts[1]}/${parts[2]}"
+            } else {
+                SimpleDateFormat("MM/dd", Locale.getDefault()).format(Date())
             }
         }
+        val monday = org.classflow.data.local.TimelineProjection.calculateDateString(
+            semesterStartDate = selectedSemesterStartDate,
+            selectedWeek = selectedWeek,
+            dayOfWeek = 1
+        )
+        val sunday = org.classflow.data.local.TimelineProjection.calculateDateString(
+            semesterStartDate = selectedSemesterStartDate,
+            selectedWeek = selectedWeek,
+            dayOfWeek = 7
+        )
+        "${monthDay(monday)} – ${monthDay(sunday)}"
+    }
 
-        // 2. Center-Right: Week / Day View Toggle & 4 Action Icons
+    val tabletHeader = LocalAdaptiveLayout.current.isTabletLayout
+    val compactHeader = LocalAdaptiveLayout.current.isCompact
+    val isDayMode = displayMode == "day"
+    val showJumpPill = selectedWeek != currentWeek ||
+        (isDayMode && selectedDayOfWeek != null && selectedDayOfWeek != todayWeekday)
+
+    val headerControls: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (desktopToolbar) 6.dp else 2.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (desktopToolbar) {
-                IconButton(onClick = { onWeekChange(selectedWeek - 1) }, enabled = selectedWeek > 1) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "上一周", tint = iconTint)
+            // Compact/medium-only inline week stepper (macOS desktop relies on the week popover).
+            if (LocalAdaptiveLayout.current.isMedium) {
+                IconButton(
+                    onClick = { onWeekChange(selectedWeek - 1) },
+                    enabled = selectedWeek > 1,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "上一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
-                TextButton(onClick = { onWeekChange(currentWeek) }, enabled = selectedWeek != currentWeek) {
-                    Text("本周", color = textPrimary)
-                }
-                IconButton(onClick = { onWeekChange(selectedWeek + 1) }, enabled = selectedWeek < totalWeeks) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "下一周", tint = iconTint)
-                }
-            }
-
-            // Week / Day View Toggle Capsule (macOS & mobile parity)
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (isWallpaperDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f))
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (displayMode == "week") (if (isWallpaperDark) Color.White.copy(alpha = 0.25f) else Color.White) else Color.Transparent)
-                        .clickable { onToggleDisplayMode("week") }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                TextButton(
+                    onClick = { onWeekChange(currentWeek) },
+                    enabled = selectedWeek != currentWeek,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp).widthIn(min = 40.dp)
                 ) {
                     Text(
-                        text = "周",
-                        fontSize = 11.5.sp,
-                        fontWeight = if (displayMode == "week") FontWeight.Bold else FontWeight.Medium,
-                        color = textPrimary
+                        "本周",
+                        color = if (selectedWeek != currentWeek) textPrimary else textPrimary.copy(alpha = 0.45f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (displayMode == "day") (if (isWallpaperDark) Color.White.copy(alpha = 0.25f) else Color.White) else Color.Transparent)
-                        .clickable { onToggleDisplayMode("day") }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "日",
-                        fontSize = 11.5.sp,
-                        fontWeight = if (displayMode == "day") FontWeight.Bold else FontWeight.Medium,
-                        color = textPrimary
-                    )
-                }
-            }
-
-            // (+) Add Action (macOS popover menu anchored to button)
-            Box {
                 IconButton(
-                    onClick = { showAddMenu = true },
-                    modifier = Modifier.size(if (desktopToolbar) 48.dp else 36.dp)
+                    onClick = { onWeekChange(selectedWeek + 1) },
+                    enabled = selectedWeek < totalWeeks,
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = "添加",
-                        tint = iconTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                SlotActionMenu(
-                    expanded = showAddMenu,
-                    dayOfWeek = 1,
-                    section = 1,
-                    isDark = isDark,
-                    onDismiss = { showAddMenu = false },
-                    onAddCourse = { _, _ ->
-                        showAddMenu = false
-                        onAddCourseClick()
-                    },
-                    onAddSchedule = { _, _ ->
-                        showAddMenu = false
-                        onAddScheduleClick()
-                    }
-                )
-            }
-
-            // (↓) Import Menu
-            Box {
-                IconButton(
-                    onClick = { showImportMenu = true },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        Icons.Default.FileDownload,
-                        contentDescription = "导入",
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = showImportMenu,
-                    onDismissRequest = { showImportMenu = false },
-                    modifier = Modifier.background(menuBg)
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("从 .classflow 备份包导入...", fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        onClick = {
-                            showImportMenu = false
-                            onImportClick(ImportType.CLASSFLOW)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("从 .ics 日历文件导入...", fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        onClick = {
-                            showImportMenu = false
-                            onImportClick(ImportType.ICS)
-                        }
-                    )
-                    HorizontalDivider(color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFF0F0F2))
-                    DropdownMenuItem(
-                        text = { Text("粘贴教务脚本 / WakeUp JSON 导入...", fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        onClick = {
-                            showImportMenu = false
-                            onImportClick(ImportType.PASTE_JSON)
-                        }
-                    )
+                    Icon(Icons.Default.ChevronRight, contentDescription = "下一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
             }
 
-            // (⤴) Export Menu
-            Box {
-                IconButton(
-                    onClick = { showExportMenu = true },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Share,
-                        contentDescription = "导出",
-                        tint = iconTint,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = showExportMenu,
-                    onDismissRequest = { showExportMenu = false },
-                    modifier = Modifier.background(menuBg)
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("导出当前课表为日历 (.ics)...", fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        onClick = {
-                            showExportMenu = false
-                            onExportClick(ExportType.ICS)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("导出完整全量备份包 (.classflow)...", fontSize = 13.5.sp) },
-                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        onClick = {
-                            showExportMenu = false
-                            onExportClick(ExportType.CLASSFLOW)
-                        }
-                    )
-                }
-            }
-
-            // (⋮) More / Settings Menu
-            IconButton(
-                onClick = onOpenThreeDotsMenu,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = "设置与快捷功能",
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-
-    // macOS 1:1 Parity Week Popover & Timetable Switcher (matching media_1792142244324_8535e84f.png)
-    if (showWeekDrawer) {
-        Dialog(onDismissRequest = { showWeekDrawer = false }) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = if (isDark) Color(0xFF1E202B) else Color(0xFFF9FAFB),
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // 1. Header: "周次选择" & "回到本周" / "当前正是本周"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "周次选择",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = if (isDark) Color.White else Color(0xFF1F2937)
-                        )
-
-                        if (selectedWeek != currentWeek) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        onWeekChange(currentWeek)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF5A5F),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "回到本周",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFFF5A5F)
-                                )
-                            }
+            if (showJumpPill) {
+                Surface(
+                    onClick = {
+                        if (isDayMode) {
+                            onJumpToToday?.invoke() ?: onWeekChange(currentWeek)
                         } else {
-                            Text(
-                                text = "当前正是本周",
-                                fontSize = 11.5.sp,
-                                color = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF9CA3AF)
-                            )
+                            onWeekChange(currentWeek)
                         }
-                    }
-
-                    // 2. Custom Week Slider with Floating White Pill Thumb
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(if (isDark) Color(0xFF2C2D3B) else Color(0xFFE5E7EB))
-                                .pointerInput(totalWeeks) {
-                                    detectTapGestures { offset ->
-                                        val trackWidth = size.width - 46.dp.toPx()
-                                        if (trackWidth > 0) {
-                                            val progress = ((offset.x - 23.dp.toPx()) / trackWidth).coerceIn(0f, 1f)
-                                            val targetWeek = (progress * (totalWeeks - 1)).roundToInt() + 1
-                                            onWeekChange(targetWeek.coerceIn(1, totalWeeks))
-                                        }
-                                    }
-                                }
-                                .pointerInput(totalWeeks) {
-                                    detectDragGestures { change, _ ->
-                                        val trackWidth = size.width - 46.dp.toPx()
-                                        if (trackWidth > 0) {
-                                            val progress = ((change.position.x - 23.dp.toPx()) / trackWidth).coerceIn(0f, 1f)
-                                            val targetWeek = (progress * (totalWeeks - 1)).roundToInt() + 1
-                                            onWeekChange(targetWeek.coerceIn(1, totalWeeks))
-                                        }
-                                    }
-                                }
-                        ) {
-                            val trackWidthDp = maxWidth - 46.dp
-                            val fraction = if (totalWeeks > 1) (selectedWeek - 1).toFloat() / (totalWeeks - 1) else 0f
-                            val thumbOffsetDp = trackWidthDp * fraction.coerceIn(0f, 1f)
-
-                            Box(
-                                modifier = Modifier
-                                    .offset(x = thumbOffsetDp)
-                                    .size(width = 46.dp, height = 26.dp)
-                                    .align(Alignment.CenterStart)
-                                    .shadow(elevation = 3.dp, shape = RoundedCornerShape(12.dp))
-                                    .background(if (isDark) Color(0xFF383A4A) else Color.White, RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "$selectedWeek",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = if (isDark) Color.White else Color(0xFF1F2937)
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "第1周",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF6B7280)
-                            )
-                            Text(
-                                text = "第${totalWeeks}周",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF6B7280)
-                            )
-                        }
-                    }
-
-                    // 3. Quick Week Jump Pills Grid (5 columns x 4 rows)
-                    val maxDisplayWeeks = minOf(25, maxOf(20, totalWeeks))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        (1..maxDisplayWeeks).chunked(5).forEach { rowWeeks ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowWeeks.forEach { w ->
-                                    val isSel = (w == selectedWeek)
-                                    val isCur = (w == currentWeek)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(32.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                if (isSel) Color(0xFFFF5A5F)
-                                                else if (isDark) Color(0xFF2C2D3B) else Color(0xFFE5E7EB)
-                                            )
-                                            .clickable { onWeekChange(w) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "$w",
-                                            fontSize = 13.sp,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSel) Color.White else (if (isDark) Color.White else Color(0xFF1F2937))
-                                        )
-                                        if (isCur && !isSel) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .size(5.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFFF5A5F))
-                                            )
-                                        }
-                                    }
-                                }
-                                if (rowWeeks.size < 5) {
-                                    repeat(5 - rowWeeks.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(
-                        color = if (isDark) Color.White.copy(alpha = 0.1f) else Color(0xFFE5E7EB),
-                        thickness = 1.dp
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = accent.copy(alpha = 0.13f),
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(0.5.dp, accent.copy(alpha = 0.22f))
+                ) {
+                    Text(
+                        text = if (isDayMode) "今天" else "本周",
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp)
                     )
+                }
+            }
 
-                    // 4. "切换课表" Header & Action Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "切换课表",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp,
-                            color = if (isDark) Color.White else Color(0xFF1F2937)
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "新建课表",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = Color(0xFFFF5A5F),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        showCreateSemesterDialog = true
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-
-                            Text(
-                                text = "管理",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                color = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF6B7280),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        showManageSemestersDialog = true
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    // 5. Horizontal Scroll of App-Style Semester Cards
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        semesters.forEach { sem ->
-                            val isSelected = (sem.id == effectiveActiveSemId)
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(68.dp)
-                                    .clickable {
-                                        onSelectSemester(sem)
-                                        onSemesterChange(sem.name)
-                                    }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 68.dp, height = 60.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isSelected) {
-                                                androidx.compose.ui.graphics.SolidColor(Color(0xFF2C2C2E))
-                                            } else {
-                                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                                    listOf(Color(0xFF5B7FB5), Color(0xFF7A68A5))
-                                                )
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = "已选择",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Default.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(5.dp))
-
-                                Text(
-                                    text = sem.name,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) (if (isDark) Color.White else Color(0xFF1F2937)) else (if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF6B7280)),
-                                    maxLines = 1,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        // Add Timetable Card ("新建")
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+            // Week / Day segmented control: 88x28, radius 7, selected block 40x22 radius 6
+            val trackBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
+            val selectedSegmentBg = if (isDark) Color.White.copy(alpha = 0.20f) else Color.White
+            val unselectedSegmentText = if (isDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.68f)
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = trackBg,
+                tonalElevation = 0.dp,
+                modifier = Modifier.width(88.dp).height(28.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    listOf("week" to "周", "day" to "日").forEach { (mode, label) ->
+                        val selected = displayMode == mode
+                        Box(
                             modifier = Modifier
-                                .width(68.dp)
-                                .clickable {
-                                    showCreateSemesterDialog = true
-                                }
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { onToggleDisplayMode(mode) },
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 68.dp, height = 60.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = if (isDark) Color.White.copy(alpha = 0.3f) else Color(0xFFD1D5DB),
-                                        shape = RoundedCornerShape(12.dp)
+                                    .size(width = 40.dp, height = 22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) selectedSegmentBg else Color.Transparent)
+                                    .then(
+                                        if (selected && !isDark) {
+                                            Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
+                                        } else Modifier
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = "新建课表",
-                                    tint = if (isDark) Color.White.copy(alpha = 0.7f) else Color(0xFF6B7280),
-                                    modifier = Modifier.size(22.dp)
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        if (isDark) Color.White else Color(0xFF1D1D1F)
+                                    } else unselectedSegmentText
                                 )
                             }
+                        }
+                    }
+                }
+            }
 
-                            Spacer(modifier = Modifier.height(5.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // (+) Add Action (popover menu anchored to button)
+                Box {
+                    IconButton(
+                        onClick = { showAddMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "添加", tint = iconTint, modifier = Modifier.size(16.dp))
+                    }
 
+                    SlotActionMenu(
+                        expanded = showAddMenu,
+                        dayOfWeek = 1,
+                        section = 1,
+                        isDark = isDark,
+                        forHeader = true,
+                        onDismiss = { showAddMenu = false },
+                        onAddCourse = { _, _ ->
+                            showAddMenu = false
+                            onAddCourseClick()
+                        },
+                        onAddSchedule = { _, _ ->
+                            showAddMenu = false
+                            onAddScheduleClick()
+                        }
+                    )
+                }
+
+                // (↓) Import Menu
+                Box {
+                    IconButton(
+                        onClick = { showImportMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Outlined.FileDownload, contentDescription = "导入", tint = iconTint, modifier = Modifier.size(16.dp))
+                    }
+
+                    DropdownMenu(
+                        expanded = showImportMenu,
+                        onDismissRequest = { showImportMenu = false },
+                        modifier = Modifier.background(menuBg).background(glassSheenBrush(isDark))
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("从 .classflow 备份包导入...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showImportMenu = false
+                                onImportClick(ImportType.CLASSFLOW)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("从 .ics 日历文件导入...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showImportMenu = false
+                                onImportClick(ImportType.ICS)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("从 AISchedule / WakeUp JSON 导入...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showImportMenu = false
+                                onImportClick(ImportType.JSON)
+                            }
+                        )
+                        HorizontalDivider(color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFF0F0F2))
+                        DropdownMenuItem(
+                            text = { Text("粘贴教务脚本 JSON 快速导入...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showImportMenu = false
+                                onImportClick(ImportType.PASTE_JSON)
+                            }
+                        )
+                    }
+                }
+
+                // (⤴) Export Menu
+                Box {
+                    IconButton(
+                        onClick = { showExportMenu = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Outlined.IosShare, contentDescription = "导出", tint = iconTint, modifier = Modifier.size(16.dp))
+                    }
+
+                    DropdownMenu(
+                        expanded = showExportMenu,
+                        onDismissRequest = { showExportMenu = false },
+                        modifier = Modifier.background(menuBg).background(glassSheenBrush(isDark))
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("导出当前课表为日历 (.ics)...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Default.Event, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showExportMenu = false
+                                onExportClick(ExportType.ICS)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("导出完整备份包 (.classflow)...", fontSize = 13.5.sp) },
+                            leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                showExportMenu = false
+                                onExportClick(ExportType.CLASSFLOW)
+                            }
+                        )
+                    }
+                }
+
+                // (⋮) More / Settings Menu
+                IconButton(
+                    onClick = {
+                        moreButtonRect?.let { rect ->
+                            popoverAnchorState?.boundsById?.set("header_quick_menu", rect)
+                        }
+                        onOpenThreeDotsMenu()
+                    },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .onGloballyPositioned { moreButtonRect = it.boundsInRoot() }
+                ) {
+                    Icon(Icons.Default.MoreHoriz, contentDescription = "设置与快捷功能", tint = iconTint, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeader) 4.dp else 0.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 1. Left: Clickable Week Title & Date Range Subtitle (floats directly over wallpaper)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showWeekDrawer = true }
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.onGloballyPositioned { weekTitleRect = it.boundsInRoot() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (selectedWeek == currentWeek) "第${selectedWeek}周 · 周$displayedWeekdayShort" else "第${selectedWeek}周",
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
+                    )
+                    Icon(
+                        imageVector = if (showWeekDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = textSecondary.copy(alpha = 0.70f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = selectedWeekRange,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = textSecondary.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                    if (semesterName.isNotBlank()) {
+                        Text(
+                            text = "·",
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textSecondary.copy(alpha = 0.50f)
+                        )
+                        Text(
+                            text = semesterName,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textSecondary.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (!compactHeader) { headerControls() }
+        }
+        if (compactHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) { headerControls() }
+        }
+    }
+
+    // Week slider + timetable switcher popover anchored under the title (macOS .popover parity)
+    if (showWeekDrawer) {
+        val dialogTextPrimary = palette.textPrimary
+        val dialogTextSecondary = palette.textSecondary
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp
+        val dialogWidth = minOf(360, (screenWidthDp - 24).coerceAtLeast(240)).dp
+        val titleAnchor = weekTitleRect
+        val weekPopoverPosition = if (titleAnchor != null) {
+            rememberMacPopoverPosition(
+                placement = MacPopoverPlacement.BELOW_RECT_LEFT,
+                marginDp = 20.dp,
+                gapDp = 6.dp,
+                anchorRect = titleAnchor
+            )
+        } else {
+            rememberMacPopoverPosition(
+                placement = MacPopoverPlacement.TOP_LEFT_UNDER_HEADER,
+                headerHeightDp = 62.dp,
+                marginDp = 20.dp
+            )
+        }
+        Popup(
+            popupPositionProvider = weekPopoverPosition,
+            onDismissRequest = { showWeekDrawer = false },
+            properties = PopupProperties(
+                focusable = true,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true
+            )
+        ) {
+            Box(modifier = Modifier.padding(12.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = frostPopoverColor(isDark),
+                    shadowElevation = 16.dp,
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(0.5.dp, frostPopoverBorder(isDark)),
+                    modifier = Modifier.width(dialogWidth)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(glassSheenBrush(isDark))
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // 1. Header: "周次选择" & "回到本周" / "当前正是本周"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "新建",
-                                fontSize = 11.sp,
-                                color = if (isDark) Color.White.copy(alpha = 0.65f) else Color(0xFF6B7280),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                                text = "周次选择",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = dialogTextPrimary
                             )
+
+                            if (selectedWeek != currentWeek) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onWeekChange(currentWeek) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "回到本周",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = accent
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "当前正是本周",
+                                    fontSize = 11.sp,
+                                    color = dialogTextSecondary
+                                )
+                            }
+                        }
+
+                        // 2. Week Scrubber Slider
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val totalWeeksSafe = totalWeeks.coerceAtLeast(1)
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isDark) Color(0xFF3A3A3C) else Color.Black.copy(alpha = 0.06f))
+                                    .pointerInput(totalWeeksSafe) {
+                                        detectTapGestures { offset ->
+                                            val trackWidth = size.width - 44.dp.toPx()
+                                            if (trackWidth > 0) {
+                                                val progress = ((offset.x - 22.dp.toPx()) / trackWidth).coerceIn(0f, 1f)
+                                                val targetWeek = (progress * (totalWeeksSafe - 1)).roundToInt() + 1
+                                                onWeekChange(targetWeek.coerceIn(1, totalWeeksSafe))
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(totalWeeksSafe) {
+                                        detectDragGestures { change, _ ->
+                                            val trackWidth = size.width - 44.dp.toPx()
+                                            if (trackWidth > 0) {
+                                                val progress = ((change.position.x - 22.dp.toPx()) / trackWidth).coerceIn(0f, 1f)
+                                                val targetWeek = (progress * (totalWeeksSafe - 1)).roundToInt() + 1
+                                                onWeekChange(targetWeek.coerceIn(1, totalWeeksSafe))
+                                            }
+                                        }
+                                    }
+                            ) {
+                                val trackWidthDp = maxWidth - 44.dp
+                                val fraction = if (totalWeeksSafe > 1) (selectedWeek - 1).toFloat() / (totalWeeksSafe - 1) else 0f
+                                val thumbOffsetDp = trackWidthDp * fraction.coerceIn(0f, 1f)
+
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = thumbOffsetDp)
+                                        .size(width = 44.dp, height = 26.dp)
+                                        .align(Alignment.CenterStart)
+                                        .shadow(elevation = 3.dp, shape = RoundedCornerShape(12.dp))
+                                        .background(if (isDark) Color(0xFF4A4B57) else Color.White, RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "$selectedWeek",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = dialogTextPrimary
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "第1周",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = dialogTextSecondary
+                                )
+                                Text(
+                                    text = "第${totalWeeksSafe}周",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = dialogTextSecondary
+                                )
+                            }
+                        }
+
+                        // 3. Quick Week Jump Grid: only 1..totalWeeks (capped at 25)
+                        val totalWeeksSafe = totalWeeks.coerceAtLeast(1)
+                        val maxDisplayWeeks = totalWeeksSafe
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            (1..maxDisplayWeeks).chunked(5).forEach { rowWeeks ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowWeeks.forEach { w ->
+                                        val isSel = (w == selectedWeek)
+                                        val isCur = (w == currentWeek)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (isSel) accent
+                                                    else if (isDark) Color.White.copy(alpha = 0.08f)
+                                                    else Color.Black.copy(alpha = 0.05f)
+                                                )
+                                                .clickable { onWeekChange(w) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "$w",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSel) Color.White else dialogTextPrimary
+                                            )
+                                            if (isCur && !isSel) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(4.dp)
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(accent)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (rowWeeks.size < 5) {
+                                        repeat(5 - rowWeeks.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.08f),
+                            thickness = 1.dp
+                        )
+
+                        // 4. "切换课表" Header & Action Buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "切换课表",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = dialogTextPrimary
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "新建课表",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            showWeekDrawer = false
+                                            showCreateSemesterDialog = true
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+
+                                Text(
+                                    text = "管理",
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.5.sp,
+                                    color = dialogTextSecondary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            showWeekDrawer = false
+                                            showManageSemestersDialog = true
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        // 5. Horizontal Scroll of Semester Cards (78x54, radius 10, 2-line names)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            semesters.forEach { sem ->
+                                val isSelected = (sem.id == effectiveActiveSemId)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(78.dp)
+                                        .clickable {
+                                            onSelectSemester(sem)
+                                            onSemesterChange(sem.name)
+                                        }
+                                ) {
+                                    val tileShape = RoundedCornerShape(10.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 78.dp, height = 52.dp)
+                                            .clip(tileShape)
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.background(Color(0xFF2C2C2E))
+                                                } else {
+                                                    Modifier.background(
+                                                        Brush.linearGradient(
+                                                            listOf(Color(0xFF5B7FB5), Color(0xFF7A68A5))
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                            .then(
+                                                if (isSelected) {
+                                                    Modifier.border(1.5.dp, accent, tileShape)
+                                                } else {
+                                                    Modifier.border(
+                                                        0.6.dp,
+                                                        if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.45f),
+                                                        tileShape
+                                                    )
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = "已选择",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.CalendarMonth,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(5.dp))
+
+                                    Text(
+                                        text = sem.name,
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) dialogTextPrimary else dialogTextSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -694,345 +851,69 @@ fun WakeUpHeaderView(
         }
     }
 
-    // Create Semester Dialog
+    // Create Semester Dialog (macOS 40 parity)
     if (showCreateSemesterDialog) {
-        var semNameInput by remember { mutableStateOf("") }
-        var semWeeksInput by remember { mutableStateOf("20") }
-        AlertDialog(
-            onDismissRequest = { showCreateSemesterDialog = false },
-            title = { Text("新建课表", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = semNameInput,
-                        onValueChange = { semNameInput = it },
-                        label = { Text("课表名称") },
-                        placeholder = { Text("例如：大四下学期") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = semWeeksInput,
-                        onValueChange = { semWeeksInput = it.filter { ch -> ch.isDigit() }.take(2) },
-                        label = { Text("总周数 (1-35)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val name = semNameInput.trim().ifEmpty { "新课表" }
-                        val weeks = semWeeksInput.toIntOrNull()?.coerceIn(1, 35) ?: 20
-                        val newSem = Semester(
-                            id = UUID.randomUUID().toString(),
-                            name = name,
-                            startDate = "2026-09-01",
-                            endDate = "2027-01-20",
-                            totalWeeks = weeks,
-                            isCurrent = true,
-                            sections = org.classflow.data.local.CourseDataManager.defaultSectionTimes()
-                        )
-                        onCreateSemester(newSem)
-                        onSelectSemester(newSem)
-                        onSemesterChange(newSem.name)
-                        showCreateSemesterDialog = false
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F))
-                ) {
-                    Text("创建", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateSemesterDialog = false }) {
-                    Text("取消")
-                }
+        CreateSemesterDialog(
+            existingCount = semesters.size,
+            initialSections = initialSections,
+            onDismiss = { showCreateSemesterDialog = false },
+            onCreate = { newSem ->
+                onCreateSemester(newSem)
+                onSelectSemester(newSem)
+                onSemesterChange(newSem.name)
+                showCreateSemesterDialog = false
             }
         )
     }
 
-    // Manage Semesters Dialog (Parity with macOS SemesterManageSheet)
+    // Manage Semesters Dialog (macOS 39 parity)
     if (showManageSemestersDialog) {
-        Dialog(onDismissRequest = { showManageSemestersDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = if (isDark) Color(0xFF1E202B) else Color.White,
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    // Header Bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "课表管理",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = if (isDark) Color.White else Color(0xFF1F2937)
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TextButton(
-                                onClick = { showCreateSemesterDialog = true },
-                                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF5A5F))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("新建课表", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                }
-                            }
-
-                            Button(
-                                onClick = { showManageSemestersDialog = false },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isDark) Color(0xFF2C2D3B) else Color(0xFFE5E7EB),
-                                    contentColor = if (isDark) Color.White else Color(0xFF1F2937)
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.height(30.dp)
-                            ) {
-                                Text("完成", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    HorizontalDivider(color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFE5E7EB))
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // List of Semesters
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        semesters.forEach { sem ->
-                            val isCurrent = (sem.id == effectiveActiveSemId)
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isDark) Color(0xFF262838) else Color(0xFFF9FAFB),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    if (isCurrent) 1.5.dp else 1.dp,
-                                    if (isCurrent) Color(0xFFFF5A5F) else (if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E7EB))
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        if (isCurrent) {
-                                            Icon(
-                                                Icons.Default.CheckCircle,
-                                                contentDescription = "当前主课表",
-                                                tint = Color(0xFFFF5A5F),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .border(
-                                                        1.5.dp,
-                                                        if (isDark) Color.White.copy(alpha = 0.4f) else Color(0xFF9CA3AF),
-                                                        CircleShape
-                                                    )
-                                            )
-                                        }
-
-                                        Column {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = sem.name,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isDark) Color.White else Color(0xFF1F2937)
-                                                )
-                                                if (isCurrent) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(Color(0xFFFF5A5F).copy(alpha = 0.12f))
-                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = "当前主课表",
-                                                            fontSize = 10.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFFFF5A5F)
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            Spacer(modifier = Modifier.height(2.dp))
-
-                                            Text(
-                                                text = "开学: ${sem.startDate} · 共 ${sem.totalWeeks} 周",
-                                                fontSize = 11.5.sp,
-                                                color = if (isDark) Color.White.copy(alpha = 0.6f) else Color(0xFF6B7280)
-                                            )
-                                        }
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        if (!isCurrent) {
-                                            TextButton(
-                                                onClick = {
-                                                    onSelectSemester(sem)
-                                                    onSemesterChange(sem.name)
-                                                },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                                            ) {
-                                                Text("设为主课表", fontSize = 11.5.sp, color = Color(0xFF4F46E5))
-                                            }
-                                        }
-
-                                        IconButton(
-                                            onClick = { editingSemester = sem },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = "编辑",
-                                                tint = if (isDark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563),
-                                                modifier = Modifier.size(17.dp)
-                                            )
-                                        }
-
-                                        IconButton(
-                                            onClick = {
-                                                if (semesters.size > 1) {
-                                                    semesterToDelete = sem
-                                                    showDeleteSemesterConfirm = true
-                                                }
-                                            },
-                                            enabled = semesters.size > 1,
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.DeleteOutline,
-                                                contentDescription = "删除",
-                                                tint = if (semesters.size > 1) MaterialTheme.colorScheme.error else Color.Gray.copy(alpha = 0.35f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "共 ${semesters.size} 个课表。点击「设为主课表」切换主视图显示的学期。",
-                        fontSize = 11.sp,
-                        color = if (isDark) Color.White.copy(alpha = 0.5f) else Color(0xFF9CA3AF)
-                    )
+        ManageSemestersDialog(
+            semesters = semesters,
+            activeSemesterId = effectiveActiveSemId,
+            onDismiss = { showManageSemestersDialog = false },
+            onCreateClick = {
+                showManageSemestersDialog = false
+                showCreateSemesterDialog = true
+            },
+            onSelectSemester = onSelectSemester,
+            onSemesterChange = onSemesterChange,
+            onEditSemester = { editingSemester = it },
+            onRequestDelete = { sem ->
+                if (semesters.size > 1) {
+                    semesterToDelete = sem
+                    showDeleteSemesterConfirm = true
                 }
-            }
-        }
+            },
+            onEditSections = { showSectionTimesDialog = true }
+        )
     }
 
-    // Inline Edit Semester Dialog
-    if (editingSemester != null) {
-        val sem = editingSemester!!
-        var editName by remember(sem.id) { mutableStateOf(sem.name) }
-        var editWeeks by remember(sem.id) { mutableStateOf(sem.totalWeeks.toString()) }
-        var editStart by remember(sem.id) { mutableStateOf(sem.startDate) }
+    // Section times editor launched from "上课时间" action
+    if (showSectionTimesDialog) {
+        val sectionsForEditor = remember(initialSections) {
+            if (initialSections.isNotEmpty()) initialSections else CourseDataManager.loadSectionTimes(context)
+        }
+        SectionTimesDialog(
+            sections = sectionsForEditor,
+            onUpdateSections = { updated ->
+                CourseDataManager.saveSectionTimes(context, updated)
+            },
+            onDismiss = { showSectionTimesDialog = false }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { editingSemester = null },
-            title = { Text("编辑课表信息", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text("课表名称") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editStart,
-                        onValueChange = { editStart = it },
-                        label = { Text("开学日期 (第一周周一, yyyy-MM-dd)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editWeeks,
-                        onValueChange = { editWeeks = it.filter { ch -> ch.isDigit() }.take(2) },
-                        label = { Text("总周数 (1-35)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+    // Edit Semester Dialog (macOS 440x270 inline sheet parity)
+    editingSemester?.let { sem ->
+        EditSemesterDialog(
+            semester = sem,
+            onDismiss = { editingSemester = null },
+            onSave = { updated ->
+                onUpdateSemester(updated)
+                if (updated.id == effectiveActiveSemId) {
+                    onSemesterChange(updated.name)
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmedName = editName.trim().ifEmpty { sem.name }
-                        val weeks = editWeeks.toIntOrNull()?.coerceIn(1, 35) ?: sem.totalWeeks
-                        val updated = sem.copy(name = trimmedName, totalWeeks = weeks, startDate = editStart.trim().ifEmpty { sem.startDate })
-                        onUpdateSemester(updated)
-                        if (updated.id == effectiveActiveSemId) {
-                            onSemesterChange(updated.name)
-                        }
-                        editingSemester = null
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5A5F))
-                ) {
-                    Text("保存修改", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingSemester = null }) {
-                    Text("取消")
-                }
+                editingSemester = null
             }
         )
     }
@@ -1040,54 +921,1053 @@ fun WakeUpHeaderView(
     // Delete Semester Confirmation Dialog
     if (showDeleteSemesterConfirm && semesterToDelete != null) {
         val targetSem = semesterToDelete!!
-        AlertDialog(
-            onDismissRequest = {
+        DeleteSemesterConfirmDialog(
+            semester = targetSem,
+            onDismiss = {
                 showDeleteSemesterConfirm = false
                 semesterToDelete = null
             },
-            title = {
-                Text(
-                    text = "确定要删除课表「${targetSem.name}」吗？",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
-            },
-            text = {
-                Text(
-                    text = "该课表下的所有课程安排与调课记录都将被移除，此操作不可撤销。",
-                    fontSize = 13.5.sp,
-                    color = if (isDark) Color.White.copy(alpha = 0.8f) else Color(0xFF4B5563)
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteSemester(targetSem)
-                        showDeleteSemesterConfirm = false
-                        semesterToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("删除课表及其全部课程", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteSemesterConfirm = false
-                        semesterToDelete = null
-                    }
-                ) {
-                    Text("取消")
-                }
+            onConfirm = {
+                onDeleteSemester(targetSem)
+                showDeleteSemesterConfirm = false
+                semesterToDelete = null
             }
         )
+    }
+}
+
+@Composable
+private fun SemesterDialogFrame(
+    onDismissRequest: () -> Unit,
+    dialogMaxWidth: Dp = 600.dp,
+    dialogMaxHeight: Dp = 440.dp,
+    fixedHeight: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    val dialogBg = if (palette.isDark) Color(0xFF1E1E20) else Color(0xFFECECEE)
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        GlassBackdropBlur(20.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            val targetWidth = minOf(dialogMaxWidth, (maxWidth - 24.dp).coerceAtLeast(240.dp))
+            val targetMaxHeight = minOf(dialogMaxHeight, (maxHeight - 32.dp).coerceAtLeast(180.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = dialogBg,
+                shadowElevation = 16.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .width(targetWidth)
+                    .then(
+                        if (fixedHeight) Modifier.height(targetMaxHeight)
+                        else Modifier.heightIn(max = targetMaxHeight)
+                    )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManageSemestersDialog(
+    semesters: List<Semester>,
+    activeSemesterId: String,
+    onDismiss: () -> Unit,
+    onCreateClick: () -> Unit,
+    onSelectSemester: (Semester) -> Unit,
+    onSemesterChange: (String) -> Unit,
+    onEditSemester: (Semester) -> Unit,
+    onRequestDelete: (Semester) -> Unit,
+    onEditSections: (Semester) -> Unit = {}
+) {
+    val palette = ClassFlowTheme.colors
+    val accent = MaterialTheme.colorScheme.primary
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val context = LocalContext.current
+    val courseCounts = remember(semesters) {
+        runCatching {
+            CourseDataManager.loadCourses(context).groupingBy { it.semesterId }.eachCount()
+        }.getOrDefault(emptyMap())
+    }
+
+    SemesterDialogFrame(
+        onDismissRequest = onDismiss,
+        dialogMaxWidth = 600.dp,
+        dialogMaxHeight = 440.dp
+    ) {
+        // Header: title + tinted create pill + solid done pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.card)
+                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "课表管理",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+
+            Surface(
+                onClick = onCreateClick,
+                shape = RoundedCornerShape(50),
+                color = accent.copy(alpha = 0.13f),
+                tonalElevation = 0.dp,
+                border = BorderStroke(0.5.dp, accent.copy(alpha = 0.22f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "新建课表",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                color = accent,
+                contentColor = Color.White,
+                tonalElevation = 0.dp
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "完成",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = palette.separator)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            if (semesters.isEmpty()) {
+                Text(
+                    text = "还没有课表，点击右上角「新建课表」开始。",
+                    fontSize = 13.sp,
+                    color = textSecondary,
+                    modifier = Modifier.padding(vertical = 20.dp)
+                )
+            }
+            semesters.forEachIndexed { index, sem ->
+                val isCurrent = sem.id == activeSemesterId
+                SemesterManageRow(
+                    semester = sem,
+                    courseCount = courseCounts[sem.id] ?: 0,
+                    isCurrent = isCurrent,
+                    canDelete = semesters.size > 1,
+                    compact = compact,
+                    alternate = index % 2 == 1,
+                    onSelect = {
+                        if (!isCurrent) {
+                            onSelectSemester(sem)
+                            onSemesterChange(sem.name)
+                        }
+                    },
+                    onEdit = { onEditSemester(sem) },
+                    onEditSections = { onEditSections(sem) },
+                    onDelete = { onRequestDelete(sem) }
+                )
+            }
+        }
+
+        HorizontalDivider(color = palette.separator)
+
+        Text(
+            text = "共 ${semesters.size} 个课表。点击「设为主课表」即可在主视图显示对应学期课程。",
+            fontSize = 11.sp,
+            color = textSecondary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 11.dp)
+        )
+    }
+}
+
+@Composable
+private fun BorderedMiniButton(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    contentColor: Color,
+    borderColor: Color
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        border = BorderStroke(0.8.dp, borderColor)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun BorderedMiniIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color,
+    borderColor: Color
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        border = BorderStroke(0.8.dp, borderColor),
+        modifier = Modifier.size(26.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemesterManageRow(
+    semester: Semester,
+    courseCount: Int,
+    isCurrent: Boolean,
+    canDelete: Boolean,
+    compact: Boolean,
+    alternate: Boolean = false,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onEditSections: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    val accent = MaterialTheme.colorScheme.primary
+    val rowBg = if (palette.isDark) Color.White.copy(alpha = 0.06f) else Color.White
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val borderColor = palette.separator.copy(alpha = 0.85f)
+
+    val metaText = buildString {
+        append("开学: ${semester.startDate}")
+        append(" · 共 ${semester.totalWeeks} 周")
+        append(" · $courseCount 门课程")
+        if (semester.sections.isNotEmpty()) {
+            append(" · ${semester.sections.size} 节/天")
+        }
+    }
+
+    val selectIndicator: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .clickable(enabled = !isCurrent, onClick = onSelect),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isCurrent) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = "当前主课表",
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .border(1.5.dp, palette.textTertiary.copy(alpha = 0.55f), CircleShape)
+                )
+            }
+        }
+    }
+
+    val infoBlock: @Composable RowScope.() -> Unit = {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = semester.name,
+                    fontSize = 14.sp,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                    color = textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "当前主课表",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = metaText,
+                fontSize = 11.sp,
+                color = textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    val actionRow: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!isCurrent) {
+                BorderedMiniButton(
+                    text = "设为主课表",
+                    onClick = onSelect,
+                    contentColor = textPrimary,
+                    borderColor = borderColor
+                )
+            }
+            BorderedMiniButton(
+                text = "上课时间",
+                onClick = onEditSections,
+                contentColor = textPrimary,
+                borderColor = borderColor
+            )
+            BorderedMiniIconButton(
+                icon = Icons.Default.Edit,
+                contentDescription = "编辑",
+                onClick = onEdit,
+                tint = textSecondary,
+                borderColor = borderColor
+            )
+            BorderedMiniIconButton(
+                icon = Icons.Default.DeleteOutline,
+                contentDescription = "删除",
+                onClick = onDelete,
+                enabled = canDelete,
+                tint = if (canDelete) MaterialTheme.colorScheme.error else palette.textTertiary.copy(alpha = 0.35f),
+                borderColor = borderColor
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (alternate) palette.textPrimary.copy(alpha = if (palette.isDark) 0.05f else 0.035f)
+                else if (palette.isDark) Color.Transparent else Color.White
+            )
+    ) {
+        if (compact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    selectIndicator()
+                    infoBlock()
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    actionRow()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                selectIndicator()
+                infoBlock()
+                actionRow()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormHeader(
+    title: String,
+    cancelText: String,
+    confirmText: String,
+    confirmEnabled: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmFontSize: Float = 14f
+) {
+    val palette = ClassFlowTheme.colors
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.card)
+            .height(54.dp)
+            .padding(horizontal = 10.dp)
+    ) {
+        TextButton(
+            onClick = onCancel,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.align(Alignment.CenterStart)
+        ) {
+            Text(cancelText, fontSize = 14.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
+        }
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.Center)
+        )
+        TextButton(
+            onClick = onConfirm,
+            enabled = confirmEnabled,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = accent,
+                disabledContentColor = palette.textTertiary.copy(alpha = 0.5f)
+            ),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Text(confirmText, fontSize = confirmFontSize.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    HorizontalDivider(color = palette.separator)
+}
+
+@Composable
+private fun PlainInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    fontSize: Int = 14
+) {
+    val palette = ClassFlowTheme.colors
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = TextStyle(
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary
+        ),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = modifier,
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = fontSize.sp,
+                        color = palette.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                innerTextField()
+            }
+        }
+    )
+}
+
+@Composable
+private fun FormFieldRow(
+    label: String,
+    labelWidth: Dp,
+    verticalPadding: Dp = 11.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary,
+            maxLines = 1,
+            modifier = Modifier.width(labelWidth)
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun EditSemesterDialog(
+    semester: Semester,
+    onDismiss: () -> Unit,
+    onSave: (Semester) -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    val context = LocalContext.current
+    var editName by remember(semester.id) { mutableStateOf(semester.name) }
+    var editWeeks by remember(semester.id) { mutableIntStateOf(semester.totalWeeks.coerceIn(1, 35)) }
+    var editStart by remember(semester.id) { mutableStateOf(semester.startDate) }
+    val cardBg = if (palette.isDark) Color(0xFF2C2C2E) else Color.White
+    val cardShape = RoundedCornerShape(14.dp)
+    val canSave = editName.isNotBlank()
+
+    SemesterDialogFrame(
+        onDismissRequest = onDismiss,
+        dialogMaxWidth = 440.dp,
+        dialogMaxHeight = 270.dp
+    ) {
+        FormHeader(
+            title = "编辑课表信息",
+            cancelText = "取消",
+            confirmText = "保存修改",
+            confirmEnabled = canSave,
+            onCancel = onDismiss,
+            onConfirm = {
+                val trimmedName = editName.trim().ifEmpty { semester.name }
+                val weeks = editWeeks.coerceIn(1, 35)
+                onSave(
+                    semester.copy(
+                        name = trimmedName,
+                        totalWeeks = weeks,
+                        startDate = editStart.trim().ifEmpty { semester.startDate }
+                    )
+                )
+            },
+            confirmFontSize = 14f
+        )
+
+        Surface(
+            shape = cardShape,
+            color = cardBg,
+            border = BorderStroke(0.5.dp, palette.separator),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                FormFieldRow(label = "课表名称", labelWidth = 110.dp) {
+                    PlainInput(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        placeholder = "课表名称",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                HorizontalDivider(
+                    color = palette.separator,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                FormFieldRow(label = "开学日期", labelWidth = 110.dp, verticalPadding = 9.dp) {
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White)
+                                .border(
+                                    0.6.dp,
+                                    palette.separator.copy(alpha = 0.9f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .clickable {
+                                    showDatePicker(context, editStart) { picked -> editStart = picked }
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = displaySlashDate(editStart),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textPrimary
+                            )
+                            Icon(
+                                Icons.Outlined.UnfoldMore,
+                                contentDescription = "选择日期",
+                                tint = palette.textTertiary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                HorizontalDivider(
+                    color = palette.separator,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                FormFieldRow(label = "总教学周数", labelWidth = 110.dp, verticalPadding = 9.dp) {
+                    WeekStepper(
+                        value = editWeeks,
+                        onValueChange = { editWeeks = it.coerceIn(1, 35) },
+                        palette = palette
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f, fill = false))
+    }
+}
+
+@Composable
+private fun DeleteSemesterConfirmDialog(
+    semester: Semester,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    val errorColor = MaterialTheme.colorScheme.error
+    Dialog(onDismissRequest = onDismiss) {
+        GlassBackdropBlur(20.dp)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = palette.card,
+            shadowElevation = 12.dp,
+            tonalElevation = 0.dp,
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "确定要删除课表「${semester.name}」吗？",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "该课表下的所有课程安排与调课记录都将被移除，此操作不可撤销。",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = palette.textSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消", fontSize = 13.sp, color = palette.textSecondary)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        onClick = onConfirm,
+                        shape = RoundedCornerShape(50),
+                        color = errorColor,
+                        contentColor = Color.White
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "删除课表及其全部课程",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateSemesterDialog(
+    existingCount: Int,
+    initialSections: List<SectionTime>,
+    onDismiss: () -> Unit,
+    onCreate: (Semester) -> Unit
+) {
+    val palette = ClassFlowTheme.colors
+    val context = LocalContext.current
+    val accent = MaterialTheme.colorScheme.primary
+    val cardBg = if (palette.isDark) Color(0xFF2C2C2E) else Color.White
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+
+    val standardSections = remember { TimetableProfile.standardDefault().sections }
+    val earlySections = remember { TimetableProfile.earlyDefault().sections }
+    val templateOptions = remember(initialSections) {
+        buildList {
+            add("高校标准作息 (08:30开始)" to standardSections)
+            add("早八作息 (08:00开始)" to earlySections)
+            if (initialSections.isNotEmpty()) {
+                add("当前作息 (${initialSections.size} 节)" to initialSections)
+            }
+        }
+    }
+    var selectedTemplateIndex by remember { mutableIntStateOf(0) }
+    var nameInput by remember { mutableStateOf("新学期课表 ${existingCount + 1}") }
+    var startDateInput by remember {
+        mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+    }
+    var weeksValue by remember { mutableIntStateOf(20) }
+    var showTemplateMenu by remember { mutableStateOf(false) }
+
+    val canCreate = nameInput.isNotBlank()
+    val selectedSections = templateOptions.getOrNull(selectedTemplateIndex)?.second ?: standardSections
+    val cardShape = RoundedCornerShape(14.dp)
+
+    fun submit() {
+        val trimmedName = nameInput.trim()
+        if (trimmedName.isEmpty()) return
+        val weeks = weeksValue.coerceIn(1, 35)
+        val fallbackDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val startDate = startDateInput.trim().ifEmpty { fallbackDate }
+        val newSem = Semester(
+            id = UUID.randomUUID().toString(),
+            name = trimmedName,
+            startDate = startDate,
+            endDate = computeSemesterEndDate(startDate, weeks),
+            totalWeeks = weeks,
+            isCurrent = true,
+            sections = selectedSections
+        )
+        onCreate(newSem)
+    }
+
+    SemesterDialogFrame(
+        onDismissRequest = onDismiss,
+        dialogMaxWidth = 440.dp,
+        dialogMaxHeight = 340.dp
+    ) {
+        FormHeader(
+            title = "新建课表",
+            cancelText = "取消",
+            confirmText = "创建并使用",
+            confirmEnabled = canCreate,
+            onCancel = onDismiss,
+            onConfirm = { submit() },
+            confirmFontSize = 14.5f
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                shape = cardShape,
+                color = cardBg,
+                border = BorderStroke(0.5.dp, palette.separator),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    FormFieldRow(label = "课表名称", labelWidth = 80.dp) {
+                        PlainInput(
+                            value = nameInput,
+                            onValueChange = { nameInput = it },
+                            placeholder = "例如：大三上课表",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = palette.separator,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+
+                    FormFieldRow(label = "开学日期", labelWidth = 80.dp, verticalPadding = 9.dp) {
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White)
+                                .border(
+                                    0.6.dp,
+                                    palette.separator.copy(alpha = 0.9f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .clickable {
+                                    showDatePicker(context, startDateInput) { picked -> startDateInput = picked }
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = displaySlashDate(startDateInput),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textPrimary
+                            )
+                            Icon(
+                                Icons.Outlined.UnfoldMore,
+                                contentDescription = "选择日期",
+                                tint = palette.textTertiary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = palette.separator,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+
+                    FormFieldRow(label = "总周数", labelWidth = 80.dp, verticalPadding = 9.dp) {
+                        WeekStepper(
+                            value = weeksValue,
+                            onValueChange = { weeksValue = it.coerceIn(1, 35) },
+                            palette = palette
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = palette.separator,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+
+                    FormFieldRow(label = "作息模板", labelWidth = 80.dp, verticalPadding = 9.dp) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White)
+                                    .border(
+                                        0.6.dp,
+                                        palette.separator.copy(alpha = 0.9f),
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable { showTemplateMenu = true }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = templateOptions.getOrNull(selectedTemplateIndex)?.first.orEmpty(),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Outlined.UnfoldMore,
+                                    contentDescription = "选择作息模板",
+                                    tint = palette.textTertiary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = showTemplateMenu,
+                                onDismissRequest = { showTemplateMenu = false },
+                                modifier = Modifier.background(cardBg)
+                            ) {
+                                templateOptions.forEachIndexed { index, option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.first, fontSize = 13.5.sp) },
+                                        trailingIcon = {
+                                            if (index == selectedTemplateIndex) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = "已选择",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedTemplateIndex = index
+                                            showTemplateMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = "创建后可随时通过「上课时间」进一步自定义每节课的起始与结束时间。",
+                fontSize = 11.5.sp,
+                color = textSecondary,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeekStepper(
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    palette: org.classflow.ui.theme.ClassFlowPalette
+) {
+    val cardBg = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "$value 周",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary
+        )
+        Column(
+            modifier = Modifier
+                .width(20.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(cardBg)
+                .border(0.6.dp, palette.separator.copy(alpha = 0.9f), RoundedCornerShape(5.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clickable(enabled = value < 35) { onValueChange((value + 1).coerceAtMost(35)) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowUp,
+                    contentDescription = "增加周数",
+                    tint = if (value < 35) palette.textPrimary else palette.textTertiary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clickable(enabled = value > 1) { onValueChange((value - 1).coerceAtLeast(1)) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "减少周数",
+                    tint = if (value > 1) palette.textPrimary else palette.textTertiary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun displaySlashDate(value: String): String = value.replace('-', '/')
+
+private fun computeSemesterEndDate(startDate: String, totalWeeks: Int): String {
+    return try {
+        val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        format.isLenient = false
+        val parsed = format.parse(startDate) ?: return "2027-01-20"
+        val calendar = Calendar.getInstance()
+        calendar.time = parsed
+        calendar.add(Calendar.DAY_OF_YEAR, totalWeeks.coerceAtLeast(1) * 7 - 1)
+        format.format(calendar.time)
+    } catch (_: Exception) {
+        "2027-01-20"
     }
 }
 
 enum class ImportType {
     CLASSFLOW,
     ICS,
+    JSON,
     PASTE_JSON
 }
 

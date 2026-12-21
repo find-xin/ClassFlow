@@ -1,18 +1,12 @@
 package org.classflow.data.local
 
 import android.content.Context
-import androidx.glance.appwidget.updateAll
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.classflow.data.model.CalendarEvent
 import org.classflow.data.model.Course
 import org.classflow.data.model.ScheduleException
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.TimelineItem
 import org.classflow.widgets.NextClassWidgetRefresh
-import org.classflow.widgets.TodayClassesGlanceWidget
-import org.classflow.widgets.WeekTimetableGlanceWidget
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -45,6 +39,7 @@ data class WidgetData(
 object WidgetDataManager {
     private const val PREFS_NAME = "classflow_widget_prefs"
     private const val KEY_WIDGET_DATA = "widget_data_json"
+    private const val KEY_WIDGET_UPDATED_AT = "widget_data_updated_at"
 
     fun loadWidgetData(context: Context): WidgetData {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -259,19 +254,22 @@ object WidgetDataManager {
         root.put("sectionTimes", secArr)
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_WIDGET_DATA, root.toString()).apply()
+        prefs.edit()
+            .putString(KEY_WIDGET_DATA, root.toString())
+            .putLong(KEY_WIDGET_UPDATED_AT, System.currentTimeMillis())
+            .apply()
 
         triggerWidgetUpdate(context)
     }
 
+    fun lastUpdatedAt(context: Context): Long? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val value = prefs.getLong(KEY_WIDGET_UPDATED_AT, -1L)
+        return value.takeIf { it > 0L }
+    }
+
     fun triggerWidgetUpdate(context: Context) {
+        // Refreshes every installed widget kind and re-arms boundary/15-minute alarms.
         NextClassWidgetRefresh.request(context)
-        // Trigger Glance AppWidgets to update immediately
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                WeekTimetableGlanceWidget().updateAll(context)
-                TodayClassesGlanceWidget().updateAll(context)
-            } catch (_: Throwable) {}
-        }
     }
 }

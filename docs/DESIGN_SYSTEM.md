@@ -91,7 +91,7 @@ ClassFlow features a calibrated 12-color semantic course palette designed for hi
 ## 4. Android / HyperOS Interaction Specifications
 
 ### 4.1 Navigation Architecture
-ClassFlow Android utilizes an intuitive 3-tab bottom navigation structure:
+ClassFlow Android uses adaptive Material 3 navigation: compact windows keep a 3-tab bottom `NavigationBar`; medium and expanded-portrait windows use a `NavigationRail`; expanded-landscape windows use a full-width canvas with a floating bottom capsule (日程 / 课程 / 学习) plus a 48dp settings button, matching the macOS reference hierarchy while keeping Android edge-to-edge insets, ripple, sheets and predictive back.
 
 ```
 [  课程表 (Timetable)  ]    [  日程 (Agenda)  ]    [  我的 (Settings/Sync)  ]

@@ -1,6 +1,7 @@
 package org.classflow.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -9,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.TextUnit
 
 /**
  * macOS-aligned semantic colors layered over Material 3. Interaction primitives
@@ -40,7 +42,7 @@ val LightClassFlowPalette = ClassFlowPalette(
     green = Color(0xFF1E8E3E),
     amber = Color(0xFFFF9500),
     windowBg = Color(0xFFECECEC),
-    card = Color(0xFFFCFCFC),
+    card = Color(0xFFFFFFFF),
     cardElevated = Color.White,
     textPrimary = Color(0xFF1D1D1F),
     textSecondary = Color(0xFF6E6E73),
@@ -57,9 +59,9 @@ val DarkClassFlowPalette = ClassFlowPalette(
     onAccent = Color.White,
     green = Color(0xFF30D158),
     amber = Color(0xFFFF9F0A),
-    windowBg = Color(0xFF1E1E1E),
+    windowBg = Color(0xFF1C1C1E),
     card = Color(0xFF2C2C2E),
-    cardElevated = Color(0xFF363638),
+    cardElevated = Color(0xFF3A3A3C),
     textPrimary = Color(0xFFF5F5F7),
     textSecondary = Color(0xFFA1A1A6),
     textTertiary = Color(0xFF8E8E93),
@@ -91,11 +93,11 @@ fun lightClassFlowColorScheme(p: ClassFlowPalette = LightClassFlowPalette) = lig
     onBackground = p.textPrimary,
     surface = p.card,
     onSurface = p.textPrimary,
-    surfaceVariant = Color(0xFFF3F4F8),
+    surfaceVariant = Color(0xFFF2F2F7),
     onSurfaceVariant = p.textSecondary,
     outline = p.textTertiary,
     outlineVariant = p.separator,
-    error = Color(0xFFD32F2F),
+    error = Color(0xFFFF3B30),
     onError = Color.White
 )
 
@@ -114,11 +116,11 @@ fun darkClassFlowColorScheme(p: ClassFlowPalette = DarkClassFlowPalette) = darkC
     onBackground = p.textPrimary,
     surface = p.card,
     onSurface = p.textPrimary,
-    surfaceVariant = Color(0xFF27272A),
+    surfaceVariant = Color(0xFF2C2C2E),
     onSurfaceVariant = p.textSecondary,
     outline = p.textTertiary,
     outlineVariant = p.separator,
-    error = Color(0xFFFF6B6B),
+    error = Color(0xFFFF453A),
     onError = Color.White
 )
 
@@ -131,8 +133,15 @@ fun ClassFlowTheme(
     val scheme = if (darkTheme) darkClassFlowColorScheme(palette) else lightClassFlowColorScheme(palette)
     CompositionLocalProvider(LocalClassFlowPalette provides palette) {
         MaterialTheme(
-            colorScheme = scheme,
-            content = content
-        )
+            colorScheme = scheme
+        ) {
+            // macOS SwiftUI uses natural line height per font size; Material's default
+            // bodyLarge 24sp line height made compact labels/rows much taller than the reference.
+            CompositionLocalProvider(
+                LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)
+            ) {
+                content()
+            }
+        }
     }
 }

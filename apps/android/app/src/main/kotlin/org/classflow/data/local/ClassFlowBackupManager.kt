@@ -28,7 +28,8 @@ data class ClassFlowImportResult(
     val courses: List<Course> = emptyList(),
     val schedules: List<CalendarEvent> = emptyList(),
     val exceptions: List<ScheduleException> = emptyList(),
-    val settings: Map<String, String> = emptyMap()
+    val settings: Map<String, String> = emptyMap(),
+    val formatVersion: Int = 2
 )
 
 /**
@@ -215,129 +216,241 @@ object ClassFlowBackupManager {
             courses = courses,
             schedules = calendarEvents,
             exceptions = exceptions,
-            settings = settings
+            settings = settings,
+            formatVersion = version
         )
     }
 
     // MARK: - Import RFC 5545 .ics Calendar
 
-    fun importICS(inputStream: InputStream): ClassFlowImportResult {
+    private fun unfoldIcsLines(rawLines: List<String>): List<String> {
+        val unfolded = mutableListOf<String>()
+        for (line in rawLines) {
+            if ((line.startsWith(" ") || line.startsWith("\t")) && unfolded.isNotEmpty()) {
+                unfolded[unfolded.lastIndex] = unfolded.last() + line.drop(1)
+            } else {
+                unfolded.add(line)
+            }
+        }
+        return unfolded
+    }
+
+    private data class IcsProperty(val name: String, val params: Map<String, String>, val value: String)
+
+    private fun splitIcsProperty(line: String): IcsProperty? {
+        var inQuotes = false
+        var colon = -1
+        for (i in line.indices) {
+            val c = line[i]
+            if (c == '"') inQuotes = !inQuotes
+            else if (c == ':' && !inQuotes) { colon = i; break }
+        }
+        if (colon < 0) return null
+        val head = line.substring(0, colon)
+        val value = line.substring(colon + 1).trim()
+        val parts = head.split(';')
+        val name = parts.firstOrNull()?.trim()?.uppercase() ?: return null
+        val params = HashMap<String, String>()
+        for (part in parts.drop(1)) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) continue
+            params[part.substring(0, eq).trim().uppercase()] = part.substring(eq + 1).trim('"')
+        }
+        return IcsProperty(name, params, value)
+    }
+
+    internal fun unescapeIcsText(value: String): String {
+        if ('\\' !in value) return value
+        val sb = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '\\' && i + 1 < value.length) {
+                when (val next = value[i + 1]) {
+                    'n', 'N' -> sb.append('\n')
+                    ',' -> sb.append(',')
+                    ';' -> sb.append(';')
+                    '\\' -> sb.append('\\')
+                    else -> {
+                        sb.append('\\')
+                        sb.append(next)
+                    }
+                }
+                i += 2
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    internal fun escapeIcsText(value: String): String = buildString(value.length) {
+        for (c in value) {
+            when (c) {
+                '\\' -> append("\\\\")
+                ';' -> append("\\;")
+                ',' -> append("\\,")
+                '\n' -> append("\\n")
+                '\r' -> Unit
+                else -> append(c)
+            }
+        }
+    }
+
+    private fun parseIcsDateTime(value: String, tzid: String?, defaultZone: ZoneId): ZonedDateTime? {
+        var raw = value.trim()
+        val isUtc = raw.endsWith("Z", ignoreCase = true)
+        if (isUtc) raw = raw.dropLast(1)
+        val digits = raw.filter { it.isDigit() }
+        if (digits.length < 8) return null
+        return runCatching {
+            val year = digits.substring(0, 4).toInt()
+            val month = digits.substring(4, 6).toInt()
+            val day = digits.substring(6, 8).toInt()
+            val hour = if (digits.length >= 10) digits.substring(8, 10).toInt() else 0
+            val minute = if (digits.length >= 12) digits.substring(10, 12).toInt() else 0
+            val second = if (digits.length >= 14) digits.substring(12, 14).toInt() else 0
+            val local = java.time.LocalDateTime.of(year, month, day, hour, minute, second)
+            val zone = when {
+                isUtc -> ZoneOffset.UTC
+                !tzid.isNullOrBlank() -> runCatching { ZoneId.of(tzid) }.getOrNull() ?: defaultZone
+                else -> defaultZone
+            }
+            local.atZone(zone)
+        }.getOrNull()
+    }
+
+    private fun formatClock(value: ZonedDateTime): String =
+        String.format(Locale.US, "%02d:%02d", value.hour, value.minute)
+
+    private fun extractIcsTeacher(description: String?): String? {
+        if (description.isNullOrBlank()) return null
+        val match = Regex("(?:任课教师|教师)\\s*[:：]\\s*([^\\n]+)").find(description) ?: return null
+        return match.groupValues.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun importICS(inputStream: InputStream, targetZone: ZoneId = ZoneId.systemDefault()): ClassFlowImportResult {
         val reader = BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8))
-        val lines = reader.readLines()
+        val lines = unfoldIcsLines(reader.readLines())
         val schedules = CalendarEventICSMetadata.events(lines.joinToString("\n")).toMutableList()
         val courses = mutableListOf<Course>()
 
         var inVEvent = false
+        var inAlarm = false
         var nativeCalendarEvent = false
         var summary = ""
         var location: String? = null
         var description: String? = null
-        var dtStart = ""
-        var dtEnd = ""
+        var dtStartLine = ""
+        var dtEndLine = ""
         var uid = ""
 
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.equals("BEGIN:VEVENT", ignoreCase = true)) {
                 inVEvent = true
+                inAlarm = false
                 nativeCalendarEvent = false
                 summary = ""
                 location = null
                 description = null
-                dtStart = ""
-                dtEnd = ""
+                dtStartLine = ""
+                dtEndLine = ""
                 uid = UUID.randomUUID().toString()
-            } else if (line.equals("END:VEVENT", ignoreCase = true)) {
-                if (inVEvent && !nativeCalendarEvent && summary.isNotEmpty()) {
-                    // Extract start/end time
-                    var startTime = "08:00"
-                    var endTime = "09:35"
-                    var eventDate: String? = null
-
-                    if (dtStart.contains("T")) {
-                        val parts = dtStart.substringAfter("T").replace("Z", "")
-                        if (parts.length >= 4) {
-                            startTime = "${parts.substring(0, 2)}:${parts.substring(2, 4)}"
+                continue
+            }
+            if (line.equals("END:VEVENT", ignoreCase = true)) {
+                if (inVEvent && !nativeCalendarEvent && summary.isNotEmpty() && dtStartLine.isNotEmpty()) {
+                    val startProp = splitIcsProperty(dtStartLine)
+                    val endProp = dtEndLine.takeIf { it.isNotBlank() }?.let(::splitIcsProperty)
+                    val start = startProp?.let { parseIcsDateTime(it.value, it.params["TZID"], targetZone) }
+                    if (start != null) {
+                        val startLocal = start.withZoneSameInstant(targetZone)
+                        val isDateOnly = startProp.params["VALUE"]?.equals("DATE", true) == true ||
+                            startProp.value.trim().filter { it.isDigit() }.length <= 8
+                        val end = endProp?.let { parseIcsDateTime(it.value, it.params["TZID"], targetZone) }
+                        val endLocal = end?.withZoneSameInstant(targetZone)
+                        val eventDate = startLocal.toLocalDate().toString()
+                        val dayOfWeek = startLocal.toLocalDate().dayOfWeek.value
+                        val startTime = if (isDateOnly) "00:00" else formatClock(startLocal)
+                        val endTime = when {
+                            isDateOnly -> "23:59"
+                            endLocal != null -> formatClock(endLocal)
+                            else -> "09:35"
                         }
-                        val dPart = dtStart.substringBefore("T")
-                        if (dPart.length == 8) {
-                            eventDate = "${dPart.substring(0, 4)}-${dPart.substring(4, 6)}-${dPart.substring(6, 8)}"
-                        }
-                    }
-                    if (dtEnd.contains("T")) {
-                        val parts = dtEnd.substringAfter("T").replace("Z", "")
-                        if (parts.length >= 4) {
-                            endTime = "${parts.substring(0, 2)}:${parts.substring(2, 4)}"
-                        }
-                    }
 
-                    // Determine if course or calendar event
-                    if (description?.contains("任课教师") == true || summary.contains("课") || location != null) {
-                        val courseId = "c_ics_${UUID.randomUUID().toString().take(8)}"
-                        val schedId = "s_ics_${UUID.randomUUID().toString().take(8)}"
-                        val teacherName = description?.substringAfter("任课教师：")?.substringBefore("\n")?.trim()
-
-                        courses.add(
-                            Course(
-                                id = courseId,
-                                semesterId = "sem_1",
-                                name = summary,
-                                teacher = teacherName,
-                                color = "#4F46E5",
-                                notes = description,
-                                schedules = listOf(
-                                    CourseSchedule(
-                                        id = schedId,
-                                        courseId = courseId,
-                                        dayOfWeek = 1,
-                                        startSection = 1,
-                                        endSection = 2,
-                                        classroom = location,
-                                        teacher = teacherName,
-                                        customStartTime = startTime,
-                                        customEndTime = endTime
+                        // Determine if course or calendar event
+                        if (description?.contains("任课教师") == true || summary.contains("课") || location != null) {
+                            val courseId = "c_ics_${UUID.randomUUID().toString().take(8)}"
+                            val schedId = "s_ics_${UUID.randomUUID().toString().take(8)}"
+                            val teacherName = extractIcsTeacher(description)
+                            courses.add(
+                                Course(
+                                    id = courseId,
+                                    semesterId = "sem_1",
+                                    name = summary,
+                                    teacher = teacherName,
+                                    color = "#4F46E5",
+                                    notes = description,
+                                    schedules = listOf(
+                                        CourseSchedule(
+                                            id = schedId,
+                                            courseId = courseId,
+                                            dayOfWeek = dayOfWeek,
+                                            startSection = 1,
+                                            endSection = 2,
+                                            classroom = location,
+                                            teacher = teacherName,
+                                            customStartTime = startTime,
+                                            customEndTime = endTime
+                                        )
                                     )
                                 )
                             )
-                        )
-                    } else {
-                        schedules.add(
-                            CalendarEvent(
-                                id = uid,
-                                title = summary,
-                                startTime = startTime,
-                                endTime = endTime,
-                                location = location,
-                                description = description,
-                                startDate = eventDate,
-                                color = "#039BE5"
+                        } else {
+                            schedules.add(
+                                CalendarEvent(
+                                    id = uid,
+                                    title = summary,
+                                    startTime = startTime,
+                                    endTime = endTime,
+                                    location = location,
+                                    description = description,
+                                    startDate = eventDate,
+                                    color = "#039BE5"
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 inVEvent = false
-            } else if (inVEvent) {
-                when {
-                    line == "X-CLASSFLOW-SOURCE:CALENDAR_EVENT" -> nativeCalendarEvent = true
-                    line.startsWith("SUMMARY:", ignoreCase = true) -> {
-                        summary = line.substring(8).trim()
-                    }
-                    line.startsWith("LOCATION:", ignoreCase = true) -> {
-                        location = line.substring(9).trim().ifEmpty { null }
-                    }
-                    line.startsWith("DESCRIPTION:", ignoreCase = true) -> {
-                        description = line.substring(12).trim().ifEmpty { null }
-                    }
-                    line.startsWith("UID:", ignoreCase = true) -> {
-                        uid = line.substring(4).trim().substringBefore("@")
-                    }
-                    line.startsWith("DTSTART", ignoreCase = true) -> {
-                        dtStart = line.substringAfter(":").trim()
-                    }
-                    line.startsWith("DTEND", ignoreCase = true) -> {
-                        dtEnd = line.substringAfter(":").trim()
-                    }
-                }
+                inAlarm = false
+                continue
+            }
+            if (!inVEvent) continue
+            if (line.equals("BEGIN:VALARM", ignoreCase = true)) {
+                inAlarm = true
+                continue
+            }
+            if (line.equals("END:VALARM", ignoreCase = true)) {
+                inAlarm = false
+                continue
+            }
+            // VALARM has its own DESCRIPTION/TRIGGER lines; never let them overwrite VEVENT metadata.
+            if (inAlarm) continue
+            if (line.equals("X-CLASSFLOW-SOURCE:CALENDAR_EVENT", ignoreCase = true)) {
+                nativeCalendarEvent = true
+                continue
+            }
+            val prop = splitIcsProperty(line) ?: continue
+            when (prop.name) {
+                "UID" -> uid = prop.value.trim()
+                "SUMMARY" -> summary = unescapeIcsText(prop.value)
+                "LOCATION" -> location = unescapeIcsText(prop.value).ifEmpty { null }
+                "DESCRIPTION" -> description = unescapeIcsText(prop.value).ifEmpty { null }
+                "DTSTART" -> dtStartLine = line
+                "DTEND" -> dtEndLine = line
             }
         }
 
@@ -360,41 +473,65 @@ object ClassFlowBackupManager {
         return String.format(Locale.US, "%s%02d%02d", sign, abs / 3600, (abs % 3600) / 60)
     }
 
-    private fun vtimezoneLines(zoneId: String): List<String> {
+    private fun parseSemesterDate(date: String?): java.time.LocalDate? =
+        runCatching { java.time.LocalDate.parse(date?.take(10)) }.getOrNull()
+
+    private fun vtimezoneLines(
+        zoneId: String,
+        startDate: String? = null,
+        endDate: String? = null
+    ): List<String> {
         val zone = safeZone(zoneId)
-        val year = 2026
-        val winter = ZonedDateTime.of(year, 1, 1, 0, 0, 0, 0, zone)
-        val summer = ZonedDateTime.of(year, 7, 1, 0, 0, 0, 0, zone)
-        val winterName = winter.format(DateTimeFormatter.ofPattern("zzz", Locale.US))
-        val summerName = summer.format(DateTimeFormatter.ofPattern("zzz", Locale.US))
+        val rules = zone.rules
+        val startDay = parseSemesterDate(startDate) ?: java.time.LocalDate.of(2026, 1, 1)
+        val endDay = parseSemesterDate(endDate) ?: startDay.plusDays(1)
+        val startInstant = startDay.atStartOfDay(zone).toInstant().plusSeconds(12 * 3600)
+        val endInstant = endDay.atStartOfDay(zone).toInstant().plusSeconds(36 * 3600)
+        val transitions = mutableListOf<java.time.Instant>()
+        var cursor = startInstant.minusSeconds(86400)
+        for (i in 0 until 8) {
+            val transition = rules.nextTransition(cursor) ?: break
+            val instant = transition.instant
+            if (instant.isAfter(startInstant.minusSeconds(86400)) && instant.isBefore(endInstant)) {
+                transitions.add(instant)
+            }
+            cursor = instant.plusSeconds(1)
+            if (cursor.isAfter(endInstant)) break
+        }
+
         val lines = mutableListOf(
             "BEGIN:VTIMEZONE",
-            "TZID:${zone.id}"
+            "TZID:${zone.id}",
+            "X-LIC-LOCATION:${zone.id}"
         )
-        if (winter.offset == summer.offset) {
-            lines += listOf(
-                "BEGIN:STANDARD",
-                "DTSTART:19700101T000000",
-                "TZOFFSETFROM:${icsOffset(winter.offset)}",
-                "TZOFFSETTO:${icsOffset(winter.offset)}",
-                "TZNAME:$winterName",
-                "END:STANDARD"
-            )
-        } else {
-            lines += listOf(
-                "BEGIN:STANDARD",
-                "DTSTART:19701025T030000",
-                "TZOFFSETFROM:${icsOffset(summer.offset)}",
-                "TZOFFSETTO:${icsOffset(winter.offset)}",
-                "TZNAME:$winterName",
-                "END:STANDARD",
-                "BEGIN:DAYLIGHT",
-                "DTSTART:19700329T020000",
-                "TZOFFSETFROM:${icsOffset(winter.offset)}",
-                "TZOFFSETTO:${icsOffset(summer.offset)}",
-                "TZNAME:$summerName",
-                "END:DAYLIGHT"
-            )
+        val nameFormatter = DateTimeFormatter.ofPattern("zzz", Locale.US)
+        fun appendComponent(kind: String, from: ZoneOffset, to: ZoneOffset, name: String, dtstart: String) {
+            lines += "BEGIN:$kind"
+            lines += "TZOFFSETFROM:${icsOffset(from)}"
+            lines += "TZOFFSETTO:${icsOffset(to)}"
+            lines += "TZNAME:$name"
+            lines += "DTSTART:$dtstart"
+            lines += "END:$kind"
+        }
+
+        val initialOffset = rules.getOffset(startInstant)
+        val initialKind = if (rules.isDaylightSavings(startInstant)) "DAYLIGHT" else "STANDARD"
+        val initialName = startInstant.atZone(zone).format(nameFormatter).ifBlank { initialKind }
+        appendComponent(initialKind, initialOffset, initialOffset, initialName, "19700101T000000")
+
+        val stampFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss", Locale.US)
+        var previousOffset = initialOffset
+        for (instant in transitions) {
+            val after = instant.plusSeconds(120)
+            val nextOffset = rules.getOffset(after)
+            if (nextOffset == previousOffset) continue
+            val kind = if (rules.isDaylightSavings(after)) "DAYLIGHT" else "STANDARD"
+            val name = after.atZone(zone).format(nameFormatter).ifBlank { kind }
+            // DTSTART uses the local wall time at the transition (computed from the old offset).
+            val localTransition = java.time.LocalDateTime.ofInstant(instant, ZoneOffset.UTC)
+                .plusSeconds(previousOffset.totalSeconds.toLong())
+            appendComponent(kind, previousOffset, nextOffset, name, localTransition.format(stampFormatter))
+            previousOffset = nextOffset
         }
         lines += "END:VTIMEZONE"
         return lines
@@ -412,7 +549,7 @@ object ClassFlowBackupManager {
         sb.append("CALSCALE:GREGORIAN\r\n")
         val tzid = semester?.let { safeZone(it.timeZone).id }
         if (tzid != null) {
-            vtimezoneLines(tzid).forEach { sb.append(it).append("\r\n") }
+            vtimezoneLines(tzid, semester.startDate, semester.endDate).forEach { sb.append(it).append("\r\n") }
         }
         CalendarEventICSMetadata.lines(schedules).forEach { sb.append(it).append("\r\n") }
 
@@ -429,8 +566,8 @@ object ClassFlowBackupManager {
             if (item.calendarEventId != null) sb.append("X-CLASSFLOW-SOURCE:CALENDAR_EVENT\r\n")
             sb.append("UID:${item.id}@classflow.org\r\n")
             sb.append("DTSTAMP:$dtStamp\r\n")
-            sb.append("SUMMARY:${item.title}\r\n")
-            item.location?.let { sb.append("LOCATION:$it\r\n") }
+            sb.append("SUMMARY:${escapeIcsText(item.title)}\r\n")
+            item.location?.takeIf { it.isNotEmpty() }?.let { sb.append("LOCATION:${escapeIcsText(it)}\r\n") }
             val descParts = mutableListOf<String>()
             item.notes?.let { descParts.add(it) }
             item.teacher?.let { descParts.add("任课教师：$it") }
@@ -439,7 +576,7 @@ object ClassFlowBackupManager {
                 descParts.add("学分：$cr")
             }
             if (descParts.isNotEmpty()) {
-                sb.append("DESCRIPTION:${descParts.joinToString("\\n")}\r\n")
+                sb.append("DESCRIPTION:${escapeIcsText(descParts.joinToString("\n"))}\r\n")
             }
 
             val dateClean = (item.date ?: "2026-10-14").replace("-", "")

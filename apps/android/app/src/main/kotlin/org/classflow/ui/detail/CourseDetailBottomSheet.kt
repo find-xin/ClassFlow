@@ -1,8 +1,11 @@
 package org.classflow.ui.detail
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -11,26 +14,37 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import org.classflow.data.model.EditingScope
+import org.classflow.data.model.OccurrenceStatus
 import org.classflow.data.model.TimelineItem
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.LocalMacPopoverAnchor
+import org.classflow.ui.components.frostPopoverBorder
+import org.classflow.ui.components.frostPopoverColor
+import org.classflow.ui.components.glassSheenBrush
+import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.parseHexColor
+import org.classflow.ui.components.rememberMacPopoverPosition
+import org.classflow.ui.timetable.ScheduleFormLogic
 
 /**
- * 1:1 Pixel-level alignment with WakeUp course detail bottom sheet (Reference Image 2):
- * - Top: Course title, teacher name, right vertical color indicator pill
- * - Divider line
- * - Detail metadata rows: Time, Classroom, Date/Week, Notes
- * - Big Coral Pomodoro Action Button: "⏱️ 开启课程专注" [番茄钟]
- * - Bottom action bar:
- *   - Red trash can square button
- *   - "临时调课" pill
- *   - "本次停课" pill
- *   - Coral "✏️ 编辑" pill
+ * Course detail card aligned with the macOS course popover:
+ * - Wide windows: non-modal popover anchored near the tapped card/row (no scrim).
+ * - Compact windows: ModalBottomSheet preserving Android back/drag behavior.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,419 +54,122 @@ fun CourseDetailBottomSheet(
     onDismiss: () -> Unit,
     onEditCourse: () -> Unit = {},
     onStartFocus: (title: String, location: String?) -> Unit = { _, _ -> },
-    onApplyMutation: (scope: EditingScope, newRoom: String?) -> Unit = { _, _ -> },
+    onRescheduleCourse: () -> Unit = {},
     onCancelCourse: (scope: EditingScope) -> Unit = {},
-    onDeleteCourse: (scope: EditingScope) -> Unit = {}
+    onDeleteCourse: (scope: EditingScope) -> Unit = {},
+    enableStudyModule: Boolean = true,
+    showsSections: Boolean? = null,
+    anchorPoint: Offset? = null,
+    anchorRect: Rect? = null,
+    preferBelow: Boolean = false
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showCancelConfirm by remember { mutableStateOf(false) }
-    var showRescheduleDialog by remember { mutableStateOf(false) }
-    var newRoomInput by remember { mutableStateOf(item.location ?: "") }
 
     val isEvent = item.calendarEventId != null
+    val isCancelled = item.status == OccurrenceStatus.CANCELLED
     val adaptiveLayout = LocalAdaptiveLayout.current
-    val sheetMaxWidth = if (adaptiveLayout.supportsTwoPane) 560.dp else 720.dp
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val isWide = adaptiveLayout.supportsTwoPane || screenWidthDp >= 600
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = if (isDark) Color(0xFF1E202B) else Color.White,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = sheetMaxWidth)
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .navigationBarsPadding()
+    val sheetBg = frostPopoverColor(isDark)
+    val pillBg = if (isDark) Color(0xFF2C2C2E) else Color.White
+    val pillBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5EA)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5EA)
+
+    val content: @Composable (Modifier) -> Unit = { modifier ->
+        CourseDetailContent(
+            item = item,
+            isDark = isDark,
+            enableStudyModule = enableStudyModule,
+            showsSections = showsSections ?: (item.calendarEventId.isNullOrEmpty() && item.startSection > 0),
+            pillBg = pillBg,
+            pillBorder = pillBorder,
+            dividerColor = dividerColor,
+            onEdit = {
+                onEditCourse()
+                onDismiss()
+            },
+            onStartFocus = {
+                onStartFocus(item.title, item.location)
+                onDismiss()
+            },
+            onReschedule = {
+                onRescheduleCourse()
+                onDismiss()
+            },
+            onRestore = {
+                onCancelCourse(EditingScope.THIS_ONLY)
+                onDismiss()
+            },
+            onRequestCancel = { showCancelConfirm = true },
+            onRequestDelete = { showDeleteConfirm = true },
+            modifier = modifier
+        )
+    }
+
+    if (isWide) {
+        val popupWidth = minOf(348, (screenWidthDp - 24).coerceAtLeast(260)).dp
+        val anchorState = LocalMacPopoverAnchor.current
+        val resolvedRect = anchorRect ?: anchorState?.boundsById?.get(item.id)
+        val resolvedPoint = anchorPoint ?: anchorState?.point
+        val useBelow = (preferBelow || anchorState?.preferBelow == true) && resolvedRect != null
+        val useAbove = anchorState?.preferAbove == true && resolvedRect != null && !useBelow
+        val useSide = anchorState?.forceSide == true && resolvedRect != null && !useBelow && !useAbove
+        val placement = when {
+            useBelow -> MacPopoverPlacement.BELOW_RECT_CENTER
+            useAbove -> MacPopoverPlacement.ABOVE_RECT_CENTER
+            useSide -> MacPopoverPlacement.NEAR_RECT_SIDE
+            else -> MacPopoverPlacement.NEAR_POINT
+        }
+        val popoverPosition = rememberMacPopoverPosition(
+            placement = placement,
+            marginDp = 12.dp,
+            gapDp = 12.dp,
+            anchor = resolvedPoint,
+            anchorRect = resolvedRect
+        )
+        Popup(
+            popupPositionProvider = popoverPosition,
+            onDismissRequest = onDismiss,
+            properties = PopupProperties(
+                focusable = true,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true
+            )
         ) {
-            // 1. Top Row: Title + Teacher/Type, Right Color Indicator Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = sheetBg,
+                shadowElevation = 16.dp,
+                border = BorderStroke(0.5.dp, frostPopoverBorder(isDark)),
+                modifier = Modifier.width(popupWidth)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (isEvent) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF34C759).copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = "日程",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF34C759),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (isEvent) (item.notes ?: "自定义日程安排") else (item.teacher ?: "暂无任课教师"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.5.sp
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(8.dp)
-                        .height(30.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(parseHexColor(item.color))
+                content(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(glassSheenBrush(isDark))
+                        .padding(16.dp)
                 )
             }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                modifier = Modifier.padding(vertical = 14.dp)
+        }
+    } else {
+        val sheetMaxWidth = if (adaptiveLayout.supportsTwoPane) 560.dp else 720.dp
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = sheetBg,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            content(
+                Modifier
+                    .widthIn(max = sheetMaxWidth)
+                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 12.dp)
+                    .navigationBarsPadding()
             )
-
-            // 2. Info Rows: Time, Room, Date, Notes
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Time
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccessTime,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "时间",
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(36.dp)
-                    )
-                    val timeStr = if (item.startTime != null && item.endTime != null) {
-                        if (item.startSection > 0 && item.endSection > 0) {
-                            "第 ${item.startSection}-${item.endSection} 节 (${item.startTime} ~ ${item.endTime})"
-                        } else {
-                            "${item.startTime} ~ ${item.endTime}"
-                        }
-                    } else if (item.isAllDay) {
-                        "全天"
-                    } else {
-                        "第 ${item.startSection}-${item.endSection} 节"
-                    }
-                    Text(
-                        text = timeStr,
-                        fontSize = 14.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Classroom / Location
-                if (!item.location.isNullOrBlank() || !isEvent) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (isEvent) "地点" else "教室",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(36.dp)
-                        )
-                        Text(
-                            text = item.location ?: "未指定",
-                            fontSize = 14.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                // Credit
-                if (item.credit != null && item.credit > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.School,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "学分",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(36.dp)
-                        )
-                        val cr = item.credit
-                        val crStr = if (cr % 1.0 == 0.0) "${cr.toInt()} 学分" else "$cr 学分"
-                        Text(
-                            text = crStr,
-                            fontSize = 14.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                // Date & Week
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "日期",
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(36.dp)
-                    )
-                    Text(
-                        text = "${item.date} (第 ${item.weekNumber} 周)",
-                        fontSize = 14.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                // Notes
-                if (!item.notes.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Description,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "备注",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(36.dp)
-                        )
-                        Text(
-                            text = item.notes,
-                            fontSize = 14.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 3. Coral Pomodoro Focus Big Button (Only for courses, not for calendar schedules)
-            if (!isEvent) {
-                Surface(
-                    onClick = {
-                        onStartFocus(item.title, item.location)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "开启课程专注",
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.25f))
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "番茄钟",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                modifier = Modifier.padding(vertical = 14.dp)
-            )
-
-            // 4. Bottom Action Bar: [Trash Can] [临时调课] [本次停课] [✏️ 编辑]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Trash Button
-                Surface(
-                    onClick = { showDeleteConfirm = true },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(46.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = if (isEvent) "删除该日程" else "删除该课程",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                if (!isEvent) {
-                    // 临时调课 Pill
-                    Surface(
-                        onClick = { showRescheduleDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "临时调课",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    // 本次停课 / 恢复上课 Pill (Only for Courses, never for Events)
-                    val isCancelled = item.status == org.classflow.data.model.OccurrenceStatus.CANCELLED
-                    Surface(
-                        onClick = {
-                            if (isCancelled) {
-                                onCancelCourse(EditingScope.THIS_ONLY)
-                                onDismiss()
-                            } else {
-                                showCancelConfirm = true
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (isCancelled) "恢复上课" else "本次停课",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isCancelled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                // ✏️ 编辑 Pill (Both Courses and Events)
-                Surface(
-                    onClick = {
-                        onEditCourse()
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isEvent) "编辑日程" else "编辑",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 
@@ -553,8 +270,8 @@ fun CourseDetailBottomSheet(
     if (showCancelConfirm) {
         AlertDialog(
             onDismissRequest = { showCancelConfirm = false },
-            title = { Text("本次停课", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = { Text(if (isEvent) "确定要停掉「${item.title}」在 ${item.date} 的日程吗？" else "确定要停掉第 ${item.weekNumber} 周「${item.title}」这节课吗？后续其他周次不受影响。") },
+            title = { Text(if (isEvent) "确定停掉本次日程吗？" else "确定停掉本次课程吗？", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = { Text("停课仅影响本次课时，您可以在详情卡片中随时点击「恢复本次上课」改回。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -565,7 +282,7 @@ fun CourseDetailBottomSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("确定停课", color = Color.White)
+                    Text("确认停课 (可随时恢复)", color = Color.White)
                 }
             },
             dismissButton = {
@@ -575,42 +292,476 @@ fun CourseDetailBottomSheet(
             }
         )
     }
+}
 
-    // Reschedule Classroom Dialog
-    if (showRescheduleDialog) {
-        AlertDialog(
-            onDismissRequest = { showRescheduleDialog = false },
-            title = { Text("临时调课 / 更换教室", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("仅修改第 ${item.weekNumber} 周本次上课地点：", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
-                        value = newRoomInput,
-                        onValueChange = { newRoomInput = it },
-                        label = { Text("上课教室") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+@Composable
+private fun CourseDetailContent(
+    item: TimelineItem,
+    isDark: Boolean,
+    enableStudyModule: Boolean,
+    showsSections: Boolean,
+    pillBg: Color,
+    pillBorder: Color,
+    dividerColor: Color,
+    onEdit: () -> Unit,
+    onStartFocus: () -> Unit,
+    onReschedule: () -> Unit,
+    onRestore: () -> Unit,
+    onRequestCancel: () -> Unit,
+    onRequestDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isEvent = item.calendarEventId != null
+    val isCancelled = item.status == OccurrenceStatus.CANCELLED
+    val iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    val adaptiveGreen = if (isDark) Color(0xFF30D158) else Color(0xFF1E8E3E)
+    val warningOrange = Color(0xFFFF9500)
+
+    Column(modifier = modifier) {
+        // 1. Header: Title (+ event capsule) + Teacher/Type, right color indicator
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = item.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        color = onSurface
+                    )
+                    if (isEvent) {
+                        Surface(
+                            shape = CircleShape,
+                            color = adaptiveGreen.copy(alpha = 0.12f)
+                        ) {
+                            Text(
+                                text = "日程",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = adaptiveGreen,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                val teacherText = item.teacher?.takeIf { it.isNotBlank() }
+                if (teacherText != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = teacherText,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 17.sp,
+                        color = secondary
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showRescheduleDialog = false
-                        onApplyMutation(EditingScope.THIS_ONLY, newRoomInput.trim())
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("保存")
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(parseHexColor(item.color))
+            )
+        }
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(vertical = 10.dp)
+        )
+
+        // 2. Detail metadata rows
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val timeStr = when {
+                item.isAllDay -> "全天"
+                showsSections && item.startSection > 0 && item.endSection > 0 -> {
+                    val secLabel = ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection, spaced = true)
+                    if (!item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()) {
+                        "$secLabel (${item.startTime} ~ ${item.endTime})"
+                    } else {
+                        secLabel
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRescheduleDialog = false }) {
-                    Text("取消")
+                !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank() ->
+                    "${item.startTime} ~ ${item.endTime}"
+                !item.startTime.isNullOrBlank() -> item.startTime ?: "全天"
+                else -> if (isEvent) "全天" else ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection, spaced = true)
+            }
+            DetailInfoRow(
+                icon = Icons.Default.AccessTime,
+                label = "时间",
+                value = timeStr,
+                iconTint = iconTint,
+                secondary = secondary,
+                onSurface = onSurface
+            )
+
+            if (!item.location.isNullOrBlank()) {
+                DetailInfoRow(
+                    icon = Icons.Default.LocationOn,
+                    label = if (isEvent) "地点" else "教室",
+                    value = item.location ?: "",
+                    iconTint = iconTint,
+                    secondary = secondary,
+                    onSurface = onSurface
+                )
+            }
+
+            val credit = item.credit
+            if (credit != null && credit > 0) {
+                val creditText = if (credit % 1.0 == 0.0) "${credit.toInt()} 学分" else "$credit 学分"
+                DetailInfoRow(
+                    icon = Icons.Default.School,
+                    label = "学分",
+                    value = creditText,
+                    iconTint = iconTint,
+                    secondary = secondary,
+                    onSurface = onSurface
+                )
+            }
+
+            DetailInfoRow(
+                icon = Icons.Default.CalendarMonth,
+                label = "日期",
+                value = if (item.weekNumber >= 1) "${item.date} (第 ${item.weekNumber} 周)" else item.date,
+                iconTint = iconTint,
+                secondary = secondary,
+                onSurface = onSurface
+            )
+
+            if (!item.notes.isNullOrBlank()) {
+                DetailInfoRow(
+                    icon = Icons.Default.Description,
+                    label = "备注",
+                    value = item.notes,
+                    iconTint = iconTint,
+                    secondary = secondary,
+                    onSurface = onSurface,
+                    alignTop = true
+                )
+            }
+        }
+
+        // 3. Status banners
+        if (isCancelled) {
+            Spacer(modifier = Modifier.height(12.dp))
+            StatusBanner(
+                icon = Icons.Default.PauseCircle,
+                text = "本次课程已停课",
+                backgroundColor = warningOrange.copy(alpha = 0.12f),
+                iconColor = warningOrange,
+                textColor = onSurface,
+                bold = true
+            )
+        }
+        if (item.hasConflict) {
+            Spacer(modifier = Modifier.height(if (isCancelled) 8.dp else 12.dp))
+            StatusBanner(
+                icon = Icons.Default.Warning,
+                text = "该时间段与其他安排存在重叠",
+                backgroundColor = warningOrange.copy(alpha = 0.12f),
+                iconColor = warningOrange,
+                textColor = onSurface,
+                bold = false
+            )
+        }
+
+        // 4. Focus button (courses only, not cancelled, study module enabled)
+        if (!isEvent && !isCancelled && enableStudyModule) {
+            Spacer(modifier = Modifier.height(14.dp))
+            val focusShape = RoundedCornerShape(8.dp)
+            val focusGradient = listOf(primary, primary.copy(alpha = 0.82f))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .shadow(2.dp, focusShape, clip = false)
+                    .clip(focusShape)
+                    .background(Brush.linearGradient(colors = focusGradient))
+                    .clickable(onClick = onStartFocus)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "开启课程专注",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            text = "番茄钟",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        )
+                    }
                 }
             }
+        }
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(vertical = 10.dp)
+        )
+
+        // 5. Bottom action bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onRequestDelete,
+                shape = RoundedCornerShape(6.dp),
+                color = pillBg,
+                border = BorderStroke(0.75.dp, pillBorder),
+                shadowElevation = 1.dp,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = if (isEvent) "删除该日程" else "删除该课程",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!isEvent) {
+                    if (isCancelled) {
+                        Surface(
+                            onClick = onRestore,
+                            shape = RoundedCornerShape(6.dp),
+                            color = pillBg,
+                            border = BorderStroke(0.75.dp, pillBorder),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Restore,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "恢复本次上课",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            onClick = onReschedule,
+                            shape = RoundedCornerShape(6.dp),
+                            color = pillBg,
+                            border = BorderStroke(0.75.dp, pillBorder),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = onSurface,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "临时调课",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onRequestCancel,
+                            shape = RoundedCornerShape(6.dp),
+                            color = pillBg,
+                            border = BorderStroke(0.75.dp, pillBorder),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "本次停课",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onEdit,
+                    shape = RoundedCornerShape(6.dp),
+                    color = primary,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (isEvent) "编辑日程" else "编辑",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailInfoRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    iconTint: Color,
+    secondary: Color,
+    onSurface: Color,
+    alignTop: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = if (alignTop) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier
+                .padding(top = if (alignTop) 1.dp else 0.dp)
+                .size(14.dp),
+            tint = iconTint
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = secondary,
+            modifier = Modifier
+                .padding(top = if (alignTop) 1.dp else 0.dp)
+                .width(32.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = onSurface
+        )
+    }
+}
+
+@Composable
+private fun StatusBanner(
+    icon: ImageVector,
+    text: String,
+    backgroundColor: Color,
+    iconColor: Color,
+    textColor: Color,
+    bold: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(backgroundColor)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = text,
+            fontSize = 12.5.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = textColor
         )
     }
 }

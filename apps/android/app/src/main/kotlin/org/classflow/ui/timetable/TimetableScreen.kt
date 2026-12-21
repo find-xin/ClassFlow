@@ -24,8 +24,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import org.classflow.ui.components.LocalMacPopoverAnchor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 import androidx.compose.ui.graphics.Brush
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import org.classflow.data.model.AppSettings
@@ -53,6 +58,13 @@ private fun Color.deepShade(): Color {
     val factor = 0.45f
     return Color(red * factor, green * factor, blue * factor, 1f)
 }
+
+private fun Color.lighten(fraction: Float): Color = Color(
+    red = red + (1f - red) * fraction,
+    green = green + (1f - green) * fraction,
+    blue = blue + (1f - blue) * fraction,
+    alpha = alpha
+)
 
 private val timetableIsoDateFormat = ThreadLocal.withInitial {
     SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -115,6 +127,11 @@ fun TimetableScreen(
     val todayDateString = remember {
         timetableIsoDateFormat.get()!!.format(Date())
     }
+    val todayWeekday = remember {
+        val w = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        if (w == Calendar.SUNDAY) 7 else w - 1
+    }
+    var dayViewDayOfWeek by rememberSaveable { mutableIntStateOf(todayWeekday) }
 
     val effectiveShowSaturday = appSettings.showWeekends && appSettings.showSaturday
     val effectiveShowSunday = appSettings.showWeekends && appSettings.showSunday
@@ -153,6 +170,8 @@ fun TimetableScreen(
             activeSemesterId = activeSemesterId,
             semestersList = semestersList,
             displayMode = displayMode,
+            selectedDayOfWeek = if (displayMode == "day") dayViewDayOfWeek else null,
+            initialSections = sectionTimes,
             isDark = isDark,
             isWallpaperDark = isWallpaperDark,
             onWeekChange = onWeekChange,
@@ -166,19 +185,63 @@ fun TimetableScreen(
             onAddScheduleClick = onAddScheduleClick,
             onImportClick = onImportClick,
             onExportClick = onExportClick,
-            onOpenThreeDotsMenu = onOpenThreeDotsMenu
+            onOpenThreeDotsMenu = onOpenThreeDotsMenu,
+            onJumpToToday = {
+                if (selectedWeek != currentWeek) onWeekChange(currentWeek)
+                dayViewDayOfWeek = todayWeekday
+            }
         )
 
         if (displayMode == "day") {
-            // Day View (日视图时间轴)
-            DayViewTimeline(
-                occurrences = occurrences.filter { it.weekNumber == selectedWeek },
-                scheduleEvents = scheduleEvents,
+            val dayIdx = dayViewDayOfWeek.coerceIn(1, 7)
+            val dayOccurrences = occurrences.filter { it.weekNumber == selectedWeek && it.dayOfWeek == dayIdx }
+            WakeUpDayHeaderRow(
+                dateStrings = weekDates,
                 todayDateString = todayDateString,
+                highlightedDateString = weekDates.getOrNull(dayIdx - 1),
+                showSaturday = effectiveShowSaturday,
+                showSunday = effectiveShowSunday,
+                isWallpaperDark = isWallpaperDark,
+                isDark = isDark,
+                headerColorHex = appSettings.headerColorHex,
+                onDayClick = { dayViewDayOfWeek = it }
+            )
+            if (dayOccurrences.any { it.isAllDay }) {
+                AllDayEventsRow(
+                    items = dayOccurrences.filter { it.isAllDay },
+                    visibleDays = listOf(dayIdx),
+                    weekDates = weekDates,
+                    isWallpaperDark = isWallpaperDark,
+                    onCourseClick = onCourseClick
+                )
+            }
+            TimetableCanvas(
+                occurrences = dayOccurrences,
+                scheduleEvents = scheduleEvents,
+                sectionTimes = sectionTimes,
+                todayDateString = todayDateString,
+                weekDates = weekDates,
+                selectedWeek = selectedWeek,
+                appSettings = appSettings,
                 isDark = isDark,
                 isWallpaperDark = isWallpaperDark,
+                visibleDaysOverride = listOf(dayIdx),
+                activeSlotForAction = activeSlotForAction,
+                onDismissSlotAction = { activeSlotForAction = null },
                 onCourseClick = onCourseClick,
-                onScheduleClick = onScheduleClick
+                onScheduleClick = onScheduleClick,
+                onAddAtSlot = { day, sec -> activeSlotForAction = day to sec },
+                onAddCourseAtSlot = { d, s ->
+                    activeSlotForAction = null
+                    onAddCourseAtSlot(d, s)
+                },
+                onAddScheduleAtSlot = { d, s ->
+                    activeSlotForAction = null
+                    onAddScheduleAtSlot(d, s)
+                },
+                topCourseSelections = topCourseSelections,
+                onSelectTopCourse = onSelectTopCourse,
+                currentWeek = currentWeek
             )
         } else {
             // 2. Day Header Row (Month + visible days matching WakeUp Image 1)
@@ -187,8 +250,26 @@ fun TimetableScreen(
                 todayDateString = todayDateString,
                 showSaturday = effectiveShowSaturday,
                 showSunday = effectiveShowSunday,
-                isWallpaperDark = isWallpaperDark
+                isWallpaperDark = isWallpaperDark,
+                isDark = isDark,
+                headerColorHex = appSettings.headerColorHex
             )
+
+            // 2b. All-day events row (macOS 01 all-day strip)
+            if (occurrences.any { it.weekNumber == selectedWeek && it.isAllDay }) {
+                val visibleDayList = buildList {
+                    for (i in 1..5) add(i)
+                    if (effectiveShowSaturday) add(6)
+                    if (effectiveShowSunday) add(7)
+                }
+                AllDayEventsRow(
+                    items = occurrences.filter { it.weekNumber == selectedWeek && it.isAllDay },
+                    visibleDays = visibleDayList,
+                    weekDates = weekDates,
+                    isWallpaperDark = isWallpaperDark,
+                    onCourseClick = onCourseClick
+                )
+            }
 
             // 3. Timetable Canvas (Section Axis + Day Columns)
             TimetableCanvas(
@@ -215,7 +296,8 @@ fun TimetableScreen(
                     onAddScheduleAtSlot(d, s)
                 },
                 topCourseSelections = topCourseSelections,
-                onSelectTopCourse = onSelectTopCourse
+                onSelectTopCourse = onSelectTopCourse,
+                currentWeek = currentWeek
             )
         }
     }
@@ -229,19 +311,33 @@ fun TimetableScreen(
 fun WakeUpDayHeaderRow(
     dateStrings: List<String>,
     todayDateString: String,
+    highlightedDateString: String? = null,
     showSaturday: Boolean = true,
     showSunday: Boolean = true,
-    isWallpaperDark: Boolean = true
+    isWallpaperDark: Boolean = true,
+    isDark: Boolean = false,
+    headerColorHex: String = "#1F1F1F",
+    onDayClick: ((Int) -> Unit)? = null
 ) {
     val dayNames = listOf("一", "二", "三", "四", "五", "六", "日")
+    val dayMode = highlightedDateString != null
+    val layout = LocalAdaptiveLayout.current
+    val textPrimary = if (isWallpaperDark) Color.White else Color(0xFF1D1D1F)
+    val textSecondary = if (isWallpaperDark) Color.White.copy(alpha = 0.72f) else Color(0xFF6E6E73)
+    val headerAppearance = remember(headerColorHex) { parseHexColor(headerColorHex) }
+    val useDarkFallback = isDark && !headerAppearance.isLight()
+    val badgeFill = if (useDarkFallback) Color(0xFFE86C62) else headerAppearance
+    val badgeTextColor = if (useDarkFallback) Color.White else if (headerAppearance.isLight()) Color.Black.copy(alpha = 0.88f) else Color.White
 
-    // Extract current month from the first date
-    val monthNumber = remember(dateStrings) {
-        val first = dateStrings.firstOrNull() ?: ""
-        val parts = first.split("-")
+    // Day view shows the month of the selected day; week view uses the first visible date.
+    val monthNumber = remember(dateStrings, highlightedDateString) {
+        val source = if (dayMode) highlightedDateString else dateStrings.firstOrNull()
+        val parts = source?.split("-").orEmpty()
         if (parts.size >= 2) {
-            parts[1].toIntOrNull()?.toString() ?: "10"
-        } else "10"
+            parts[1].toIntOrNull()?.toString() ?: parts[1]
+        } else {
+            Calendar.getInstance().get(Calendar.MONTH).plus(1).toString()
+        }
     }
 
     val visibleDays = remember(showSaturday, showSunday) {
@@ -255,34 +351,43 @@ fun WakeUpDayHeaderRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = LocalAdaptiveLayout.current.gridPadding.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = layout.gridPadding.dp)
+            .padding(top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // 1. Month Column: Stacked "10" and "月" (width 44dp, matching WakeUp Image 1)
         Column(
-            modifier = Modifier.width(LocalAdaptiveLayout.current.axisWidth.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier
+                .width(layout.axisWidth.dp)
+                .heightIn(min = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Text(
                 text = monthNumber,
-                fontSize = 13.5.sp,
+                fontSize = 13.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isWallpaperDark) Color.White else Color(0xFF1F2937)
+                color = textPrimary
             )
             Text(
                 text = "月",
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (isWallpaperDark) Color.White.copy(alpha = 0.70f) else Color(0xFF6B7280)
+                color = textSecondary
             )
         }
 
-        // 2. Weekday & Day Number Columns
         for (dayIdx in visibleDays) {
             val index = dayIdx - 1
             val day = dayNames.getOrElse(index) { "" }
             val dateStr = if (index < dateStrings.size) dateStrings[index] else ""
-            val isToday = (dateStr == todayDateString)
+            val isToday = dateStr == todayDateString
+            val isSelectedDay = highlightedDateString != null && dateStr == highlightedDateString
+            val isFilled = if (dayMode) isSelectedDay else isToday
+            val isOutlinedToday = dayMode && isToday && !isSelectedDay
+            val isEmphasized = isFilled || isOutlinedToday
             val dayNumber = remember(dateStr) {
                 val parts = dateStr.split("-")
                 if (parts.size == 3) {
@@ -291,51 +396,80 @@ fun WakeUpDayHeaderRow(
             }
 
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .then(
+                        if (onDayClick != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { onDayClick(dayIdx) }
+                        } else Modifier
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = day,
                     fontSize = 12.5.sp,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isWallpaperDark) {
-                        if (isToday) Color.White else Color.White.copy(alpha = 0.65f)
-                    } else {
-                        if (isToday) Color(0xFF111827) else Color(0xFF9CA3AF)
-                    }
+                    lineHeight = 15.sp,
+                    fontWeight = if (isEmphasized) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isEmphasized) textPrimary else textSecondary.copy(alpha = 0.85f)
                 )
+                Spacer(modifier = Modifier.height(2.dp))
 
-                if (isToday) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isWallpaperDark) Color(0xFFE86C62) else Color(0xFF1F1F1F)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dayNumber,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                when {
+                    isFilled -> {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(badgeFill),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayNumber,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeTextColor
+                            )
+                        }
                     }
-                } else {
-                    Box(
-                        modifier = Modifier.size(22.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dayNumber,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isWallpaperDark) {
-                                Color.White.copy(alpha = 0.70f)
-                            } else {
-                                Color(0xFF6B7280)
-                            }
-                        )
+                    isOutlinedToday -> {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(
+                                    width = 1.2.dp,
+                                    color = if (isWallpaperDark) Color.White.copy(alpha = 0.65f) else Color(0xFF1F1F1F).copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayNumber,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textPrimary
+                            )
+                        }
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier.size(22.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayNumber,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = textSecondary.copy(alpha = 0.80f)
+                            )
+                        }
                     }
                 }
             }
@@ -346,13 +480,22 @@ fun WakeUpDayHeaderRow(
 /**
  * Represents an overlapping cluster of courses occupying overlapping sections or time in a single day.
  */
+data class CardLane(
+    val item: TimelineItem,
+    val laneIndex: Int,
+    val laneCount: Int,
+    val topOffset: Float,
+    val cardHeight: Float
+)
+
 data class OverlapCluster(
     val key: String,
     val items: List<TimelineItem>,
     val minStartSection: Int,
     val maxEndSection: Int,
     val topOffset: Float = 0f,
-    val cardHeight: Float = 0f
+    val cardHeight: Float = 0f,
+    val lanes: List<CardLane> = emptyList()
 )
 
 /**
@@ -451,37 +594,40 @@ private fun itemsOverlapRanges(
 fun yOffsetForMinutes(
     minutes: Int,
     sections: List<SectionTime>,
-    periodHeight: Float
+    periodHeight: Float,
+    periodSpacing: Float = 0f
 ): Float {
     val secTimes = sections.mapNotNull { s ->
         val sm = parseTimeToMinutes(s.startTime)
         val em = parseTimeToMinutes(s.endTime)
         if (sm != null && em != null) Triple(s.section, sm, em) else null
     }
-    return yOffsetForPrecomputedMinutes(minutes, secTimes, periodHeight)
+    return yOffsetForPrecomputedMinutes(minutes, secTimes, periodHeight, periodSpacing)
 }
 
 private fun yOffsetForPrecomputedMinutes(
     minutes: Int,
     secTimes: List<Triple<Int, Int, Int>>,
-    periodHeight: Float
+    periodHeight: Float,
+    periodSpacing: Float = 0f
 ): Float {
     if (secTimes.isEmpty()) return 0f
 
     val firstStart = secTimes.first().second
     val lastEnd = secTimes.last().third
     val totalSections = secTimes.size
+    val stride = periodHeight + periodSpacing
 
     if (minutes <= firstStart) {
         return 0f
     }
     if (minutes >= lastEnd) {
-        return totalSections * periodHeight
+        return (totalSections - 1) * stride + periodHeight
     }
 
     for (idx in secTimes.indices) {
-        val yTop = idx * periodHeight
-        val yBottom = (idx + 1) * periodHeight
+        val yTop = idx * stride
+        val yBottom = yTop + periodHeight
         val st = secTimes[idx]
 
         if (minutes in st.second..st.third) {
@@ -493,12 +639,14 @@ private fun yOffsetForPrecomputedMinutes(
         if (idx + 1 < secTimes.size) {
             val nextSt = secTimes[idx + 1]
             if (minutes > st.third && minutes < nextSt.second) {
-                return yBottom
+                val breakSpan = maxOf(1, nextSt.second - st.third)
+                val frac = (minutes - st.third).toFloat() / breakSpan
+                return yBottom + frac * periodSpacing
             }
         }
     }
 
-    return totalSections * periodHeight
+    return (totalSections - 1) * stride + periodHeight
 }
 
 /**
@@ -578,7 +726,8 @@ fun clusterDayCourses(
     courses: List<TimelineItem>,
     dayOfWeek: Int,
     sectionTimes: List<SectionTime> = emptyList(),
-    gridHeight: Float = 56f
+    gridHeight: Float = 56f,
+    periodSpacing: Float = 0f
 ): List<OverlapCluster> {
     if (courses.isEmpty()) return emptyList()
 
@@ -673,41 +822,64 @@ fun clusterDayCourses(
     }
 
     return clusters.map { list ->
-        val sortedList = if (list.size <= 1) list else list.sortedWith(
+        val sortedList = list.sortedWith(
             compareBy(
                 { cachedRange(it)?.first ?: (it.startSection * 60) },
-                { cachedRange(it)?.second ?: (it.endSection * 60) }
+                { cachedRange(it)?.second ?: (it.endSection * 60) },
+                { it.id }
             )
         )
         val minStart = sortedList.minOf { it.startSection }
         val maxEnd = sortedList.maxOf { it.endSection }
 
-        // Compute continuous vertical layout coordinates using precomputed ranges
-        var clusterStartMin: Int? = null
-        var clusterEndMin: Int? = null
-        for (it in sortedList) {
-            val r = cachedRange(it) ?: continue
-            if (clusterStartMin == null || r.first < clusterStartMin) clusterStartMin = r.first
-            if (clusterEndMin == null || r.second > clusterEndMin) clusterEndMin = r.second
-        }
-
-        val topOffset: Float
-        val cardHeight: Float
-
-        if (clusterStartMin != null && clusterEndMin != null && clusterEndMin > clusterStartMin) {
-            val yTop = yOffsetForPrecomputedMinutes(clusterStartMin, secTimes, gridHeight)
-            val yBottom = yOffsetForPrecomputedMinutes(clusterEndMin, secTimes, gridHeight)
-            topOffset = yTop
-            cardHeight = maxOf(24f, (yBottom - yTop) - 2f)
-        } else {
-            val sIdx = sectionIndexByNumber[minStart]
-                ?: maxOf(0, minOf(effectiveSections.size - 1, minStart - 1))
-            val eIdx = sectionIndexByNumber[maxEnd]
-                ?: maxOf(sIdx, minOf(effectiveSections.size - 1, maxEnd - 1))
-            topOffset = sIdx * gridHeight
+        fun itemVerticalRange(item: TimelineItem): Pair<Float, Float> {
+            val r = cachedRange(item)
+            if (r != null && r.second > r.first) {
+                val yTop = yOffsetForPrecomputedMinutes(r.first, secTimes, gridHeight, periodSpacing)
+                val yBottom = yOffsetForPrecomputedMinutes(r.second, secTimes, gridHeight, periodSpacing)
+                return yTop to maxOf(yTop + 24f, yBottom)
+            }
+            val sIdx = sectionIndexByNumber[item.startSection]
+                ?: maxOf(0, minOf(effectiveSections.size - 1, item.startSection - 1))
+            val eIdx = sectionIndexByNumber[item.endSection]
+                ?: maxOf(sIdx, minOf(effectiveSections.size - 1, item.endSection - 1))
+            val yTop = sIdx * (gridHeight + periodSpacing)
             val span = maxOf(1, eIdx - sIdx + 1)
-            cardHeight = maxOf(24f, span * gridHeight - 3f)
+            val h = span * gridHeight + (span - 1) * periodSpacing
+            return yTop to (yTop + maxOf(24f, h))
         }
+
+        // Greedy interval colouring: courses that overlap get distinct side-by-side lanes.
+        val laneEnds = mutableListOf<Int>()
+        val laneByItemId = HashMap<String, Int>(sortedList.size * 2)
+        for (item in sortedList) {
+            val r = cachedRange(item)
+            val startKey = r?.first ?: (item.startSection * 60)
+            val endKey = r?.second ?: (item.endSection * 60)
+            var lane = laneEnds.indexOfFirst { it <= startKey }
+            if (lane < 0) {
+                lane = laneEnds.size
+                laneEnds.add(endKey)
+            } else {
+                laneEnds[lane] = endKey
+            }
+            laneByItemId[item.id] = lane
+        }
+        val laneCount = maxOf(1, laneEnds.size)
+
+        val lanes = sortedList.map { item ->
+            val (yTop, yBottom) = itemVerticalRange(item)
+            CardLane(
+                item = item,
+                laneIndex = laneByItemId[item.id] ?: 0,
+                laneCount = laneCount,
+                topOffset = yTop,
+                cardHeight = maxOf(24f, yBottom - yTop)
+            )
+        }
+        val topOffset = lanes.minOfOrNull { it.topOffset } ?: 0f
+        val bottomOffset = lanes.maxOfOrNull { it.topOffset + it.cardHeight } ?: topOffset
+        val cardHeight = maxOf(24f, bottomOffset - topOffset)
 
         val stableKey = "day_${dayOfWeek}_sec_${minStart}_" + sortedList.map { it.courseId ?: it.id }.sorted().joinToString("_")
         OverlapCluster(
@@ -716,7 +888,8 @@ fun clusterDayCourses(
             minStartSection = minStart,
             maxEndSection = maxEnd,
             topOffset = topOffset,
-            cardHeight = cardHeight
+            cardHeight = cardHeight,
+            lanes = lanes
         )
     }
 }
@@ -743,16 +916,22 @@ fun TimetableCanvas(
     onAddAtSlot: (dayOfWeek: Int, section: Int) -> Unit,
     onAddCourseAtSlot: (dayOfWeek: Int, section: Int) -> Unit = { _, _ -> },
     onAddScheduleAtSlot: (dayOfWeek: Int, section: Int) -> Unit = { _, _ -> },
+    visibleDaysOverride: List<Int>? = null,
     topCourseSelections: Map<String, String> = emptyMap(),
-    onSelectTopCourse: (clusterKey: String, courseId: String) -> Unit = { _, _ -> }
+    onSelectTopCourse: (clusterKey: String, courseId: String) -> Unit = { _, _ -> },
+    currentWeek: Int = selectedWeek
 ) {
+    val layout = LocalAdaptiveLayout.current
+    val accent = MaterialTheme.colorScheme.primary
     val effectiveSectionTimes = remember(sectionTimes, occurrences) {
         buildEffectiveSectionTimes(sectionTimes, occurrences)
     }
     val totalSections = effectiveSectionTimes.size
     val sectionHeight = appSettings.gridHeight.dp
+    val rowSpacing = 4.dp
+    val totalGridHeight = sectionHeight * totalSections.toFloat() + rowSpacing * maxOf(0, totalSections - 1).toFloat()
 
-    val visibleDays = remember(appSettings.showWeekends, appSettings.showSaturday, appSettings.showSunday) {
+    val visibleDays = visibleDaysOverride ?: remember(appSettings.showWeekends, appSettings.showSaturday, appSettings.showSunday) {
         buildList {
             for (i in 1..5) add(i)
             if (appSettings.showWeekends && appSettings.showSaturday) add(6)
@@ -761,229 +940,237 @@ fun TimetableCanvas(
     }
 
     val coursesByDay = remember(occurrences) { occurrences.groupBy { it.dayOfWeek } }
-    var activePickerCluster by remember { mutableStateOf<OverlapCluster?>(null) }
+
+    val cardRadius = maxOf(6f, appSettings.cardCornerRadius).dp
+    val todaySlotTint = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.025f)
+    val gridGuideColor = if (isDark) {
+        Color.White.copy(alpha = 0.05f)
+    } else {
+        Color.Black.copy(alpha = if (appSettings.usePureColorBackground) 0.08f else 0.06f)
+    }
+
+    var nowMinutes by remember {
+        mutableIntStateOf(
+            Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+        )
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val cal = Calendar.getInstance()
+            nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+            val waitMs = 60_000L - (System.currentTimeMillis() % 60_000L)
+            delay(if (waitMs <= 0L) 60_000L else waitMs)
+        }
+    }
+    val firstSectionStart = remember(effectiveSectionTimes) {
+        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.startTime) }.minOrNull() ?: 480
+    }
+    val lastSectionEnd = remember(effectiveSectionTimes) {
+        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.endTime) }.maxOrNull() ?: 1290
+    }
+    val showNowLine = selectedWeek == currentWeek &&
+        nowMinutes in firstSectionStart..lastSectionEnd
+    val nowY = if (showNowLine) {
+        yOffsetForMinutes(nowMinutes, effectiveSectionTimes, appSettings.gridHeight, 4f)
+    } else 0f
 
     Row(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = LocalAdaptiveLayout.current.gridPadding.dp)
-            .padding(bottom = 24.dp)
+            .padding(horizontal = layout.gridPadding.dp)
+            .padding(top = 4.dp, bottom = if (layout.usesFloatingCapsule) 88.dp else 24.dp)
     ) {
-        // 1. Left Section Axis with section numbers and start/end times (width 44dp matching SectionAxisView.swift)
-        Column(modifier = Modifier.width(LocalAdaptiveLayout.current.axisWidth.dp)) {
+        // 1. Left Section Axis with section numbers and start/end times aligned to grid rows
+        Column(
+            modifier = Modifier.width(layout.axisWidth.dp),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+        ) {
             for (secTime in effectiveSectionTimes) {
                 Column(
                     modifier = Modifier
                         .height(sectionHeight)
                         .fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
                 ) {
+                    val numberColor = if (isWallpaperDark) Color.White.copy(alpha = 0.85f) else Color(0xFF1D1D1F).copy(alpha = 0.85f)
+                    val startColor = if (isWallpaperDark) Color.White.copy(alpha = 0.85f) else Color(0xFF6E6E73).copy(alpha = 0.85f)
+                    val endColor = if (isWallpaperDark) Color.White.copy(alpha = 0.65f) else Color(0xFF8E8E93).copy(alpha = 0.65f)
                     Text(
                         text = if (secTime.section <= 0) "早" else if (secTime.section >= 90) "晚" else secTime.section.toString(),
                         fontSize = 13.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isWallpaperDark) Color.White.copy(alpha = 0.85f) else Color(0xFF1F2937).copy(alpha = 0.85f)
+                        color = numberColor
                     )
                     if (appSettings.showSectionTimeInAxis) {
-                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = secTime.startTime,
                             fontSize = 8.5.sp,
-                            lineHeight = 9.sp,
+                            lineHeight = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
-                            color = if (isWallpaperDark) Color.White.copy(alpha = 0.70f) else Color(0xFF6B7280)
+                            color = startColor
                         )
                         Text(
                             text = secTime.endTime,
-                            fontSize = 8.sp,
-                            lineHeight = 8.5.sp,
+                            fontSize = 8.5.sp,
+                            lineHeight = 10.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = if (isWallpaperDark) Color.White.copy(alpha = 0.50f) else Color(0xFF9CA3AF)
+                            fontWeight = FontWeight.Normal,
+                            color = endColor
                         )
                     }
                 }
             }
         }
 
-        // 2. Day Columns
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(sectionHeight * totalSections)
-        ) {
-            for (dayIdx in visibleDays) {
-                val dateStr = if (dayIdx - 1 < weekDates.size) weekDates[dayIdx - 1] else ""
-                val isToday = (dateStr == todayDateString)
-                val dayCourses = coursesByDay[dayIdx] ?: emptyList()
+        Spacer(modifier = Modifier.width(4.dp))
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(horizontal = 1.dp)
-                ) {
-                    // Empty grid slot click targets & guidelines
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        for (secTime in effectiveSectionTimes) {
-                            val sec = secTime.section
-                            val isSlotActive = (activeSlotForAction == (dayIdx to sec))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(sectionHeight)
-                                    .clickable { onAddAtSlot(dayIdx, sec) }
-                            ) {
-                                if (appSettings.showGridGuideLines && secTime != effectiveSectionTimes.last()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(0.8.dp)
-                                            .align(Alignment.BottomCenter)
-                                            .background(
-                                                if (isWallpaperDark) Color.White.copy(alpha = 0.22f)
-                                                else Color.Black.copy(alpha = 0.12f)
-                                            )
-                                    )
-                                }
+        // 2. Day Columns (weighted full width, lanes computed from actual column width)
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val dayCount = visibleDays.size
+            val columnGap = 4.dp
+            val columnWidth = if (dayCount > 0) {
+                (maxWidth - columnGap * maxOf(0, dayCount - 1).toFloat()) / dayCount.toFloat()
+            } else {
+                maxWidth
+            }
+            Row(
+                modifier = Modifier.height(totalGridHeight),
+                horizontalArrangement = Arrangement.spacedBy(columnGap)
+            ) {
+                for (dayIdx in visibleDays) {
+                    val dateStr = if (dayIdx - 1 < weekDates.size) weekDates[dayIdx - 1] else ""
+                    val isToday = dateStr == todayDateString
+                    val dayCourses = coursesByDay[dayIdx] ?: emptyList()
 
-                                // Anchored popover mounted on-demand only for the clicked slot
-                                if (isSlotActive) {
-                                    SlotActionMenu(
-                                        expanded = true,
-                                        dayOfWeek = dayIdx,
-                                        section = sec,
-                                        isDark = isDark,
-                                        onDismiss = onDismissSlotAction,
-                                        onAddCourse = onAddCourseAtSlot,
-                                        onAddSchedule = onAddScheduleAtSlot
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Render Course Clusters (handling non-overlapping single courses and user-selectable overlapping courses)
-                    val clusters = remember(dayCourses, dayIdx, effectiveSectionTimes, appSettings.gridHeight) {
-                        clusterDayCourses(dayCourses, dayIdx, effectiveSectionTimes, appSettings.gridHeight)
-                    }
-                    for (cluster in clusters) {
-                        val topOffset = cluster.topOffset
-                        val cardHeight = cluster.cardHeight
-
-                        if (cluster.items.size == 1) {
-                            val item = cluster.items.first()
-                            val isActiveThisWeek = item.isCurrentWeek
-
-                            CourseCard(
-                                item = item,
-                                isActiveThisWeek = isActiveThisWeek,
-                                appSettings = appSettings,
-                                isDark = isDark,
-                                modifier = Modifier
-                                    .offset(y = topOffset.dp)
-                                    .height(cardHeight.dp)
-                                    .fillMaxWidth()
-                                    .clickable { onCourseClick(item) }
-                            )
-                        } else {
-                            val selectedId = topCourseSelections[cluster.key]
-                                ?: cluster.items.firstOrNull { it.isCurrentWeek }?.let { it.courseId ?: it.id }
-                                ?: cluster.items.first().let { it.courseId ?: it.id }
-                            val topItem = cluster.items.find { (it.courseId ?: it.id) == selectedId || it.id == selectedId }
-                                ?: cluster.items.first()
-                            val isActiveThisWeek = topItem.isCurrentWeek
-
-                            Box(
-                                modifier = Modifier
-                                    .offset(y = topOffset.dp)
-                                    .height(cardHeight.dp)
-                                    .fillMaxWidth()
-                            ) {
-                                // Stacked physical card deck shadow
+                    Box(
+                        modifier = Modifier
+                            .width(columnWidth)
+                            .height(totalGridHeight)
+                    ) {
+                        // Empty grid slot click targets, translucent slot base and guidelines
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(rowSpacing)
+                        ) {
+                            for (secTime in effectiveSectionTimes) {
+                                val sec = secTime.section
+                                val isSlotActive = (activeSlotForAction == (dayIdx to sec))
+                                val slotShape = RoundedCornerShape(cardRadius)
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .offset(x = 2.dp, y = 2.dp)
-                                        .clip(RoundedCornerShape(appSettings.cardCornerRadius.dp))
-                                        .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f))
-                                )
-
-                                CourseCard(
-                                    item = topItem,
-                                    isActiveThisWeek = isActiveThisWeek,
-                                    appSettings = appSettings,
-                                    isDark = isDark,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable { onCourseClick(topItem) }
-                                )
-
-                                // Compact Overlap Indicator (Red Dot Badge)
-                                // Replaces the large "2重叠▾" badge with a compact red dot badge
-                                // and an expanded touch target (26x26 dp) for easy tapping to switch top arrangement.
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(26.dp)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) { activePickerCluster = cluster },
-                                    contentAlignment = Alignment.TopEnd
+                                        .fillMaxWidth()
+                                        .height(sectionHeight)
+                                        .clip(slotShape)
+                                        .background(if (isToday) todaySlotTint else Color.Transparent)
+                                        .then(
+                                            if (appSettings.showGridGuideLines) {
+                                                Modifier.border(0.5.dp, gridGuideColor, slotShape)
+                                            } else Modifier
+                                        )
+                                        .clickable { onAddAtSlot(dayIdx, sec) }
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color(0xFFFF3B30),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.95f)),
-                                        shadowElevation = 2.dp,
-                                        modifier = Modifier
-                                            .padding(top = 2.5.dp, end = 2.5.dp)
-                                            .size(15.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "${cluster.items.size}",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White,
-                                                lineHeight = 10.sp,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
+                                    if (isSlotActive) {
+                                        SlotActionMenu(
+                                            expanded = true,
+                                            dayOfWeek = dayIdx,
+                                            section = sec,
+                                            isDark = isDark,
+                                            onDismiss = onDismissSlotAction,
+                                            onAddCourse = onAddCourseAtSlot,
+                                            onAddSchedule = onAddScheduleAtSlot
+                                        )
                                     }
                                 }
                             }
                         }
+
+                        // Render side-by-side overlap lanes (macOS-identical lane geometry)
+                        val clusters = remember(dayCourses, dayIdx, effectiveSectionTimes, appSettings.gridHeight) {
+                            clusterDayCourses(dayCourses, dayIdx, effectiveSectionTimes, appSettings.gridHeight, 4f)
+                        }
+                        for (cluster in clusters) {
+                            val lanes = if (cluster.lanes.isNotEmpty()) {
+                                cluster.lanes
+                            } else {
+                                listOf(
+                                    CardLane(
+                                        item = cluster.items.first(),
+                                        laneIndex = 0,
+                                        laneCount = 1,
+                                        topOffset = cluster.topOffset,
+                                        cardHeight = cluster.cardHeight
+                                    )
+                                )
+                            }
+                            val laneGap = 2.dp
+                            val anchorState = LocalMacPopoverAnchor.current
+                            for (lane in lanes) {
+                                val laneCount = maxOf(1, lane.laneCount)
+                                val cardWidth = (
+                                    (columnWidth - laneGap * (laneCount - 1).toFloat()) / laneCount.toFloat()
+                                ).coerceAtLeast(20.dp)
+                                val xOffset = (cardWidth + laneGap) * lane.laneIndex.toFloat()
+                                val itemKey = lane.item.id
+                                CourseCard(
+                                    item = lane.item,
+                                    isActiveThisWeek = lane.item.isCurrentWeek,
+                                    appSettings = appSettings,
+                                    isDark = isDark,
+                                    modifier = Modifier
+                                        .offset(x = xOffset, y = lane.topOffset.dp)
+                                        .width(cardWidth)
+                                        .height(lane.cardHeight.dp)
+                                        .onGloballyPositioned { coords ->
+                                            anchorState?.boundsById?.set(itemKey, coords.boundsInRoot())
+                                        }
+                                        .clickable {
+                                            anchorState?.let { st ->
+                                                st.boundsById[itemKey]?.let { st.bounds = it }
+                                                st.preferBelow = false
+                                            }
+                                            onCourseClick(lane.item)
+                                        }
+                                )
+                            }
+                        }
+
+                        // Current time indicator: 7dp dot + 1.5dp accent line
+                        if (isToday && showNowLine) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = (nowY - 3.5f).dp)
+                                    .height(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .offset(x = (-3.5).dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(start = 3.dp)
+                                        .fillMaxWidth()
+                                        .height(1.5.dp)
+                                        .background(accent.copy(alpha = 0.85f))
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    if (activePickerCluster != null) {
-        val cluster = activePickerCluster!!
-        val selectedId = topCourseSelections[cluster.key]
-            ?: cluster.items.firstOrNull { it.isCurrentWeek }?.let { it.courseId ?: it.id }
-            ?: cluster.items.first().let { it.courseId ?: it.id }
 
-        OverlapCoursePickerDialog(
-            cluster = cluster,
-            selectedCourseId = selectedId,
-            isDark = isDark,
-            onDismiss = { activePickerCluster = null },
-            onSelectTopCourse = { courseId ->
-                onSelectTopCourse(cluster.key, courseId)
-                activePickerCluster = null
-            },
-            onCourseClick = { item ->
-                activePickerCluster = null
-                onCourseClick(item)
-            }
-        )
-    }
 }
 
 /**
@@ -999,13 +1186,13 @@ fun OverlapCoursePickerDialog(
     onSelectTopCourse: (courseId: String) -> Unit,
     onCourseClick: (TimelineItem) -> Unit
 ) {
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1F2937)
-    val textSecondary = if (isDark) Color(0xFFA1A3AC) else Color(0xFF6B7280)
-    val cardBg = if (isDark) Color(0xFF262838) else Color(0xFFF3F4F8)
+    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val textSecondary = if (isDark) Color(0xFFA1A1A6) else Color(0xFF6E6E73)
+    val cardBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF1E202B) else Color.White,
+        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White,
         title = {
             Column {
                 Text(
@@ -1040,7 +1227,7 @@ fun OverlapCoursePickerDialog(
                             .clickable { onSelectTopCourse(itemId) }
                             .border(
                                 width = if (isTop) 1.5.dp else 0.5.dp,
-                                color = if (isTop) Color(0xFF4F46E5) else Color.Transparent,
+                                color = if (isTop) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 shape = RoundedCornerShape(12.dp)
                             ),
                         shape = RoundedCornerShape(12.dp),
@@ -1081,13 +1268,13 @@ fun OverlapCoursePickerDialog(
                                 if (item.isCurrentWeek) {
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
-                                        color = Color(0xFF10B981).copy(alpha = 0.15f)
+                                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
                                     ) {
                                         Text(
                                             text = "本周有课",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF059669),
+                                            color = MaterialTheme.colorScheme.tertiary,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -1116,7 +1303,7 @@ fun OverlapCoursePickerDialog(
                                 item.teacher?.let {
                                     Text(it, fontSize = 11.5.sp, color = textSecondary)
                                 }
-                                Text("第${item.startSection}-${item.endSection}节", fontSize = 11.5.sp, color = textSecondary)
+                                Text(ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection), fontSize = 11.5.sp, color = textSecondary)
                             }
 
                             Row(
@@ -1139,8 +1326,8 @@ fun OverlapCoursePickerDialog(
                                         enabled = false,
                                         shape = RoundedCornerShape(8.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            disabledContainerColor = Color(0xFF4F46E5).copy(alpha = 0.25f),
-                                            disabledContentColor = Color(0xFF4F46E5)
+                                            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                            disabledContentColor = MaterialTheme.colorScheme.primary
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
@@ -1150,7 +1337,7 @@ fun OverlapCoursePickerDialog(
                                     Button(
                                         onClick = { onSelectTopCourse(itemId) },
                                         shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text("置顶此项", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -1170,11 +1357,52 @@ fun OverlapCoursePickerDialog(
     )
 }
 
+@Composable
+private fun CourseCardStatusPill(text: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(color)
+            .padding(horizontal = 4.dp, vertical = 1.5.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 8.5.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.Black.copy(alpha = 0.88f),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CourseConflictBadge() {
+    Box(
+        modifier = Modifier
+            .size(13.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFFF9500).copy(alpha = 0.92f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "!",
+            fontSize = 7.5.sp,
+            lineHeight = 8.sp,
+            fontWeight = FontWeight.Black,
+            color = Color.White,
+            maxLines = 1
+        )
+    }
+}
+
 /**
- * WakeUp & macOS parity course card matching WakeUp Image 1:
- * - Centered vertical stack of [非本周], Title, @Classroom, Teacher
- * - Comfortable typography with compact lineHeight preventing premature ellipsis
- * - Full slot filling with subtle rounded corners
+ * macOS parity course card:
+ * - Flat card-color fill with a glass top highlight (no vertical card-color gradient).
+ * - Respects border mode (default "none" draws no border), text alignment/centering,
+ *   corner radius and font size settings.
+ * - Calendar events render as pastel surfaces with a saturated leading bar.
  */
 @Composable
 fun CourseCard(
@@ -1185,155 +1413,321 @@ fun CourseCard(
     modifier: Modifier = Modifier
 ) {
     val cardColor = remember(item.color) { parseHexColor(item.color) }
+    val isCalendarEvent = item.calendarEventId != null && !item.isTask
     val baseOpacity = if (isActiveThisWeek) appSettings.cardOpacity else appSettings.cardOpacity * appSettings.nonCurrentWeekOpacityRatio
+    val effectiveAlpha = if (isDark) minOf(baseOpacity, 0.82f) else baseOpacity
 
-    val radius = appSettings.cardCornerRadius.dp
-    val fontSize = maxOf(if (LocalAdaptiveLayout.current.desktopToolbar) 14f else 12f, appSettings.cardFontSize).sp
+    val radius = maxOf(6f, appSettings.cardCornerRadius).dp
+    val fontValue = appSettings.cardFontSize
+    val fontSize = fontValue.sp
+    val locationFontSize = maxOf(9f, fontValue - 2.5f).sp
+    val teacherFontSize = maxOf(8.5f, fontValue - 3.5f).sp
+
+    val horizontalCenter = appSettings.cardTextHorizontalCenter
+    val verticalCenter = appSettings.cardTextVerticalCenter
+    val textAlign = if (horizontalCenter) TextAlign.Center else TextAlign.Start
+    val columnAlignment = if (horizontalCenter) Alignment.CenterHorizontally else Alignment.Start
 
     val isLight = remember(cardColor) { cardColor.isLight() }
-    val effectiveTextColor = when {
+    val effectiveTextColor = if (isCalendarEvent) {
+        if (isDark) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+    } else when {
         appSettings.cardTextBlendCardColor -> {
-            if (isLight && !isDark) cardColor.deepShade() else cardColor
+            if (isLight || (!isDark && effectiveAlpha < 0.55f)) cardColor.deepShade() else Color.White.copy(alpha = 0.95f)
         }
         appSettings.cardTextColorMode == "light" -> Color.White
         appSettings.cardTextColorMode == "dark" -> Color.Black.copy(alpha = 0.85f)
         else -> {
-            // Auto contrast mode matching macOS & WakeUp
-            if (isDark) {
-                if (isActiveThisWeek) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.78f)
+            if (!isDark && (isLight || effectiveAlpha < 0.55f)) {
+                if (isActiveThisWeek) cardColor.deepShade() else cardColor.deepShade().copy(alpha = 0.80f)
+            } else if (isDark && isLight) {
+                if (effectiveAlpha < 0.55f || !isActiveThisWeek) Color.White.copy(alpha = 0.90f) else cardColor.deepShade()
             } else {
-                if (isLight) {
-                    if (isActiveThisWeek) cardColor.deepShade() else Color.Black.copy(alpha = 0.65f)
-                } else {
-                    if (isActiveThisWeek) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.80f)
+                if (isActiveThisWeek) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.80f)
+            }
+        }
+    }
+
+    val secondaryTextColor = if (isCalendarEvent) {
+        if (isDark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    } else {
+        effectiveTextColor.copy(alpha = 0.82f)
+    }
+
+    val borderColor = when (appSettings.cardBorderColorMode) {
+        "cardColor" -> if (isDark) cardColor.copy(alpha = 0.70f) else cardColor
+        "subtle" -> if (isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.35f)
+        else -> Color.Transparent
+    }
+    val eventBorderColor = cardColor.copy(alpha = if (isDark) 0.28f else 0.16f)
+    val shape = RoundedCornerShape(radius)
+    val cardFill = if (isCalendarEvent) {
+        cardColor.copy(alpha = if (isDark) 0.30f else 0.16f)
+    } else {
+        cardColor.copy(alpha = effectiveAlpha)
+    }
+    val borderWidth = when {
+        isCalendarEvent -> if (appSettings.cardUseDottedBorder) 1.2.dp else 0.5.dp
+        appSettings.cardBorderColorMode == "none" -> 0.dp
+        appSettings.cardUseDottedBorder -> 1.2.dp
+        else -> 0.5.dp
+    }
+    val effectiveBorderColor = if (isCalendarEvent) eventBorderColor else borderColor
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(cardFill)
+            .then(
+                if (borderWidth > 0.dp && (isCalendarEvent || appSettings.cardBorderColorMode != "none")) {
+                    Modifier.border(borderWidth, effectiveBorderColor, shape)
+                } else Modifier
+            )
+    ) {
+        if (isCalendarEvent) {
+            // Leading saturated color bar, inset by 1.5dp top/bottom
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(vertical = 1.5.dp)
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(cardColor)
+            )
+        } else {
+            // Soft glass top highlight spanning about half the card height
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.5f)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDark) 0.08f else 0.18f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = if (verticalCenter) Alignment.Center else Alignment.TopStart
+        ) {
+            val cardHeight = maxHeight
+            val titleMaxLines = if (cardHeight < 55.dp) 1 else 4
+            val paddingStart = if (isCalendarEvent) 10.dp else 7.dp
+            val paddingEnd = 7.dp
+            val verticalPadding = if (isCalendarEvent) 5.dp else 6.dp
+            val contentSpacing = if (isCalendarEvent) 2.dp else 3.dp
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = paddingStart,
+                        end = paddingEnd,
+                        top = verticalPadding,
+                        bottom = verticalPadding
+                    ),
+                horizontalAlignment = columnAlignment,
+                verticalArrangement = Arrangement.spacedBy(contentSpacing)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = if (horizontalCenter) {
+                        Arrangement.Center
+                    } else {
+                        Arrangement.Start
+                    }
+                ) {
+                    Text(
+                        text = item.title,
+                        fontSize = fontSize,
+                        lineHeight = (fontValue + 2.5f).sp,
+                        fontWeight = if (isCalendarEvent) FontWeight.SemiBold else FontWeight.Bold,
+                        color = effectiveTextColor,
+                        textAlign = textAlign,
+                        textDecoration = if (item.status == org.classflow.data.model.OccurrenceStatus.CANCELLED) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = titleMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (horizontalCenter) Modifier else Modifier.weight(1f)
+                    )
+                    if (item.hasConflict) {
+                        if (horizontalCenter) Spacer(modifier = Modifier.width(3.dp))
+                        CourseConflictBadge()
+                    }
+                    when (item.status) {
+                        org.classflow.data.model.OccurrenceStatus.CANCELLED ->
+                            CourseCardStatusPill("已停", MaterialTheme.colorScheme.error.copy(alpha = 0.92f))
+                        org.classflow.data.model.OccurrenceStatus.RESCHEDULED ->
+                            CourseCardStatusPill("调课", Color(0xFFF59E0B).copy(alpha = 0.92f))
+                        else -> Unit
+                    }
+                }
+
+                if (appSettings.showLocationInCard && !item.location.isNullOrBlank()) {
+                    val location = item.location ?: ""
+                    val locText = if (appSettings.showAtPrefixForRoom) "@$location" else location
+                    Text(
+                        text = locText,
+                        fontSize = locationFontSize,
+                        lineHeight = (locationFontSize.value + 1.5f).sp,
+                        fontWeight = FontWeight.Medium,
+                        color = secondaryTextColor,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (cardHeight >= 75.dp && appSettings.showTeacherInCard && !item.teacher.isNullOrBlank()) {
+                    Text(
+                        text = item.teacher ?: "",
+                        fontSize = teacherFontSize,
+                        lineHeight = (teacherFontSize.value + 1.5f).sp,
+                        fontWeight = FontWeight.Normal,
+                        color = secondaryTextColor.copy(alpha = 0.90f),
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (isCalendarEvent) {
+                    if (appSettings.showTimeInCard && cardHeight >= 44.dp &&
+                        !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
+                    ) {
+                        Text(
+                            text = "${item.startTime}-${item.endTime}",
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = secondaryTextColor,
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else if (appSettings.showTimeInCard && cardHeight >= 85.dp &&
+                    !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
+                ) {
+                    Text(
+                        text = "${item.startTime}-${item.endTime}",
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = secondaryTextColor.copy(alpha = 0.85f),
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (appSettings.showNotesInCard && cardHeight >= 95.dp && !item.notes.isNullOrBlank()) {
+                    Text(
+                        text = item.notes ?: "",
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.5.sp,
+                        color = secondaryTextColor.copy(alpha = 0.75f),
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
     }
+}
 
-    val effectiveSecondaryTextColor = effectiveTextColor.copy(alpha = 0.85f)
-
-    val borderStrokeColor = when (appSettings.cardBorderColorMode) {
-        "cardColor" -> if (isDark) cardColor.copy(alpha = 0.85f) else cardColor
-        "subtle" -> if (isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.35f)
-        else -> {
-            if (appSettings.cardBorderUseCardColor) {
-                if (isDark) cardColor.copy(alpha = 0.70f) else cardColor
-            } else {
-                if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.25f)
-            }
-        }
-    }
-
-    val glassBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colors = if (isDark) {
-                listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
-            } else {
-                listOf(Color.White.copy(alpha = 0.18f), Color.Transparent)
-            }
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(radius))
-            .background(cardColor.copy(alpha = if (isDark) minOf(baseOpacity, 0.82f) else baseOpacity))
-            .border(
-                width = if (appSettings.cardUseDottedBorder) 1.dp else 0.5.dp,
-                color = borderStrokeColor,
-                shape = RoundedCornerShape(radius)
-            ),
-        contentAlignment = Alignment.Center
+@Composable
+private fun AllDayEventsRow(
+    items: List<TimelineItem>,
+    visibleDays: List<Int>,
+    weekDates: List<String>,
+    isWallpaperDark: Boolean,
+    onCourseClick: (TimelineItem) -> Unit
+) {
+    if (items.isEmpty()) return
+    val layout = LocalAdaptiveLayout.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = layout.gridPadding.dp)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Glass top reflection gradient for depth
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(glassBrush)
-        )
-
-        // Card Content: exact WakeUp centered stack without distracting [非本周] text
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 3.dp, vertical = 2.dp),
+                .width(layout.axisWidth.dp)
+                .heightIn(min = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            val isCompact = maxHeight < 42.dp
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                // Course Title
-                Text(
-                    text = item.title,
-                    fontSize = if (isCompact) 10.5.sp else fontSize,
-                    lineHeight = if (isCompact) 12.sp else (fontSize.value + 2.5f).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = effectiveTextColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (isCompact) 1 else 4,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                if (!isCompact) {
-                    // Location
-                    if (appSettings.showLocationInCard && !item.location.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val locText = if (appSettings.showAtPrefixForRoom) "@${item.location}" else item.location ?: ""
-                        Text(
-                            text = locText,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = effectiveSecondaryTextColor,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            Text(
+                text = "全天",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else Color(0xFF6E6E73)
+            )
+        }
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (dayIdx in visibleDays) {
+                val dayItems = items.filter { it.dayOfWeek == dayIdx }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val anchorState = LocalMacPopoverAnchor.current
+                    dayItems.forEach { item ->
+                        val itemColor = remember(item.color) { parseHexColor(item.color) }
+                        val textColor = if (itemColor.isLight()) itemColor.deepShade() else Color.White
+                        val itemId = item.id
+                        Surface(
+                            onClick = {
+                                anchorState?.let { st ->
+                                    st.boundsById[itemId]?.let { st.bounds = it }
+                                    st.preferBelow = true
+                                }
+                                onCourseClick(item)
+                            },
+                            shape = RoundedCornerShape(5.dp),
+                            color = itemColor,
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    anchorState?.boundsById?.set(itemId, coords.boundsInRoot())
+                                }
+                        ) {
+                            Text(
+                                text = item.title,
+                                fontSize = 10.5.sp,
+                                lineHeight = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                            )
+                        }
                     }
-
-                    // Teacher
-                    if (appSettings.showTeacherInCard && !item.teacher.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(1.5.dp))
-                        Text(
-                            text = item.teacher ?: "",
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = effectiveSecondaryTextColor.copy(alpha = 0.90f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Time
-                    if (appSettings.showTimeInCard && !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(1.5.dp))
-                        Text(
-                            text = "${item.startTime}-${item.endTime}",
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = effectiveSecondaryTextColor.copy(alpha = 0.85f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Notes
-                    if (appSettings.showNotesInCard && !item.notes.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(1.5.dp))
-                        Text(
-                            text = item.notes ?: "",
-                            fontSize = 8.sp,
-                            color = effectiveSecondaryTextColor.copy(alpha = 0.75f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (dayItems.isEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
                     }
                 }
             }
@@ -1356,11 +1750,11 @@ fun DayViewTimeline(
 ) {
     val sortedItems = occurrences.sortedBy { it.startSection }
     val isHighContrastDark = isDark || isWallpaperDark
-    val cardBg = if (isHighContrastDark) Color(0xFF1E212B).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f)
+    val cardBg = if (isHighContrastDark) Color(0xFF1C1C1E).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.94f)
     val cardBorder = androidx.compose.foundation.BorderStroke(1.dp, if (isHighContrastDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f))
-    val titleColor = if (isHighContrastDark) Color(0xFFF9FAFB) else Color(0xFF111827)
-    val subtextColor = if (isHighContrastDark) Color(0xFFCBD5E1) else Color(0xFF4B5563)
-    val headerColor = if (isHighContrastDark) Color.White else Color(0xFF111827)
+    val titleColor = if (isHighContrastDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val subtextColor = if (isHighContrastDark) Color(0xFFA1A1A6) else Color(0xFF6E6E73)
+    val headerColor = if (isHighContrastDark) Color.White else Color(0xFF1D1D1F)
 
     if (sortedItems.isEmpty() && scheduleEvents.isEmpty()) {
         Box(
@@ -1386,7 +1780,12 @@ fun DayViewTimeline(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = if (LocalAdaptiveLayout.current.usesFloatingCapsule) 88.dp else 16.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -1445,7 +1844,7 @@ fun DayViewTimeline(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.AccessTime, contentDescription = null, modifier = Modifier.size(13.dp), tint = subtextColor)
                                     Spacer(modifier = Modifier.width(2.dp))
-                                    Text("第 ${item.startSection}-${item.endSection} 节 (${item.startTime})", fontSize = 12.sp, color = subtextColor)
+                                    Text("${ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection, spaced = true)} (${item.startTime})", fontSize = 12.sp, color = subtextColor)
                                 }
                             }
                         }

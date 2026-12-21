@@ -67,6 +67,27 @@ object TimelineProjection {
         }
     }
 
+    internal fun exceptionPriority(exception: ScheduleException): Int = when (exception.type) {
+        ExceptionType.CANCEL -> if (exception.reason == "单次删除") 5 else 4
+        ExceptionType.RESCHEDULE -> 3
+        ExceptionType.ROOM_CHANGE -> 2
+        ExceptionType.MAKEUP -> 1
+    }
+
+    /** Resolves all recognized exceptions for one schedule/date deterministically. */
+    internal fun resolveException(list: List<ScheduleException>?): ScheduleException? {
+        if (list.isNullOrEmpty()) return null
+        return list
+            .filter { it.unrecognizedType == null }
+            .maxWithOrNull(compareBy<ScheduleException> { exceptionPriority(it) }.thenBy { it.id })
+    }
+
+    internal fun resolveExceptionIndex(exceptions: List<ScheduleException>): Map<Pair<String, String>, ScheduleException> =
+        exceptions.filter { it.unrecognizedType == null }
+            .groupBy { it.scheduleId to it.originalDate }
+            .mapNotNull { (key, list) -> resolveException(list)?.let { key to it } }
+            .toMap()
+
     fun projectOccurrences(
         courses: List<Course>,
         schedules: List<CalendarEvent>,
@@ -81,6 +102,7 @@ object TimelineProjection {
         val safeCourses = CourseDataManager.consolidateCourses(courses)
         val safeSchedules = CourseDataManager.consolidateCalendarEvents(schedules)
         val results = mutableListOf<TimelineItem>()
+        val resolvedExceptions = resolveExceptionIndex(exceptions)
 
         // 1. Project Course Schedules
         for (course in safeCourses) {
@@ -141,9 +163,11 @@ object TimelineProjection {
                 var effectiveLocation = sched.classroom
                 var effectiveNotes = course.notes
 
-                // Apply matching schedule exceptions
+                // Apply matching schedule exceptions. Unknown/future types are ignored and multiple
+                // rows resolve deterministically (single delete > cancel > reschedule > room change > makeup)
+                // so sync order can never resurrect a cancelled class.
                 var shouldSkipCourse = false
-                val ex = exceptions.firstOrNull { it.scheduleId == sched.id && it.originalDate == dateStr }
+                val ex = resolvedExceptions[sched.id to dateStr]
                 if (ex != null) {
                     when (ex.type) {
                         ExceptionType.CANCEL -> {
@@ -164,6 +188,7 @@ object TimelineProjection {
                                 effectiveLocation = ex.targetClassroom
                             }
                         }
+                        ExceptionType.MAKEUP -> Unit
                     }
                 }
                 if (shouldSkipCourse) continue
@@ -194,14 +219,18 @@ object TimelineProjection {
             }
         }
 
-        // Project arrivals on the target date, including moves across teaching weeks.
-        val rescheduleExceptions = exceptions.filter { it.type == ExceptionType.RESCHEDULE && it.targetDate != null }
-        if (rescheduleExceptions.isNotEmpty()) {
+        // Project arrivals on the target date, including moves across teaching weeks and makeup sessions.
+        val arrivalExceptions = exceptions.filter {
+            it.unrecognizedType == null &&
+                (it.type == ExceptionType.RESCHEDULE || it.type == ExceptionType.MAKEUP) &&
+                it.targetDate != null
+        }
+        if (arrivalExceptions.isNotEmpty()) {
             val weekDateToDay = HashMap<String, Int>(14)
             for (d in 1..7) {
                 weekDateToDay[calculateDateString(semesterStartDate, selectedWeek, d)] = d
             }
-            for (exception in rescheduleExceptions) {
+            for (exception in arrivalExceptions) {
                 val course = safeCourses.firstOrNull { c -> c.schedules.any { it.id == exception.scheduleId } } ?: continue
                 val slot = course.schedules.first { it.id == exception.scheduleId }
                 val day = weekDateToDay[exception.targetDate] ?: continue
@@ -212,7 +241,8 @@ object TimelineProjection {
                     dayOfWeek = day, startSection = first, endSection = last,
                     startTime = sectionTimes.firstOrNull { it.section == first }?.startTime,
                     endTime = sectionTimes.firstOrNull { it.section == last }?.endTime,
-                    weekNumber = selectedWeek, isCurrentWeek = true, status = OccurrenceStatus.RESCHEDULED,
+                    weekNumber = selectedWeek, isCurrentWeek = true,
+                    status = if (exception.type == ExceptionType.MAKEUP) OccurrenceStatus.MAKEUP else OccurrenceStatus.RESCHEDULED,
                     color = course.color, teacher = slot.teacher ?: course.teacher, notes = exception.reason ?: course.notes, credit = course.credit))
             }
         }
@@ -228,16 +258,24 @@ object TimelineProjection {
             )
         )
 
-        // 3. Annotate conflicts across active occurrences on the same day
-        val activeItems = results.filter { it.status != OccurrenceStatus.CANCELLED && it.isCurrentWeek }
+        // 3. Annotate conflicts across active COURSE occurrences on the same date.
+        // Mirrors macOS: TimelineEngine runs ConflictDetector before CalendarEventProjector items are
+        // appended, so exact-time calendar events (whose section range is only an approximation)
+        // never receive conflict badges and never flag courses.
+        val courseActiveItems = results.filter {
+            it.calendarEventId == null && it.status != OccurrenceStatus.CANCELLED && it.isCurrentWeek
+        }
         val conflictedIds = mutableSetOf<String>()
-        for (i in 0 until activeItems.size) {
-            val a = activeItems[i]
-            for (j in i + 1 until activeItems.size) {
-                val b = activeItems[j]
-                if (a.dayOfWeek == b.dayOfWeek && maxOf(a.startSection, b.startSection) <= minOf(a.endSection, b.endSection)) {
-                    conflictedIds.add(a.id)
-                    conflictedIds.add(b.id)
+        for (dayItems in courseActiveItems.groupBy { it.date }.values) {
+            if (dayItems.size < 2) continue
+            for (i in dayItems.indices) {
+                val a = dayItems[i]
+                for (j in i + 1 until dayItems.size) {
+                    val b = dayItems[j]
+                    if (maxOf(a.startSection, b.startSection) <= minOf(a.endSection, b.endSection)) {
+                        conflictedIds.add(a.id)
+                        conflictedIds.add(b.id)
+                    }
                 }
             }
         }

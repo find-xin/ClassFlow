@@ -1,18 +1,17 @@
 package org.classflow.ui.agenda
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,31 +19,41 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import org.classflow.data.model.CalendarEvent
 import org.classflow.data.model.Course
+import org.classflow.data.model.OccurrenceStatus
 import org.classflow.data.model.ScheduleException
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.StudyTask
 import org.classflow.data.model.TimelineItem
 import org.classflow.data.local.TimelineProjection
-import org.classflow.ui.components.GoogleCalendarColorPicker
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.LocalMacPopoverAnchor
+import org.classflow.ui.components.frostPopoverBorder
+import org.classflow.ui.components.frostPopoverColor
+import org.classflow.ui.components.glassPill
+import org.classflow.ui.components.glassSheenBrush
+import org.classflow.ui.components.MacPopoverPlacement
+import org.classflow.ui.components.rememberMacPopoverPosition
+import org.classflow.ui.theme.ClassFlowTheme
 import org.classflow.ui.timetable.ScheduleAddDialog
+import org.classflow.ui.timetable.ScheduleFormLogic
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -52,6 +61,56 @@ enum class AgendaTaskFilter(val label: String) {
     IN_PROGRESS("待办中"),
     ALL("全部"),
     COMPLETED("已完成")
+}
+
+// -------------------------------------------------------------
+// macOS-aligned surface tokens for the Agenda screen
+// -------------------------------------------------------------
+private fun agendaColorIsLight(color: Color): Boolean {
+    val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+    return luminance > 0.62f
+}
+
+private fun agendaDeepShade(color: Color): Color {
+    val factor = 0.45f
+    return Color(color.red * factor, color.green * factor, color.blue * factor, 1f)
+}
+
+@Composable
+private fun agendaCardFill(): Color {
+    val isDark = ClassFlowTheme.colors.isDark
+    return if (isDark) Color(0xFF1E1E1E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.84f)
+}
+
+@Composable
+private fun agendaCardBorder(): BorderStroke = BorderStroke(
+    0.6.dp,
+    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+)
+
+@Composable
+private fun agendaInnerFill(): Color {
+    val isDark = ClassFlowTheme.colors.isDark
+    return if (isDark) Color(0xFF1E1E1E).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.56f)
+}
+
+@Composable
+private fun agendaInnerBorder(): BorderStroke = BorderStroke(
+    0.6.dp,
+    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+)
+
+@Composable
+private fun agendaHairline(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+
+@Composable
+private fun priorityColor(priority: String): Color {
+    val isDark = ClassFlowTheme.colors.isDark
+    return when (priority) {
+        "high" -> if (isDark) Color(0xFFFF6961) else Color(0xFFFF5A5F)
+        "medium" -> if (isDark) Color(0xFFE8A87C) else Color(0xFFC47A45)
+        else -> Color(0xFF56A3A6)
+    }
 }
 
 @Composable
@@ -72,12 +131,15 @@ fun AgendaScreen(
     tasks: List<StudyTask> = emptyList(),
     onToggleTask: (StudyTask) -> Unit = {},
     onDeleteTask: (StudyTask) -> Unit = {},
+    onEditTask: (StudyTask) -> Unit = {},
     onAddTask: (StudyTask) -> Unit = {},
     onAddSchedule: (CalendarEvent) -> Unit = {},
     onCourseClick: (TimelineItem) -> Unit = {},
     onScheduleClick: (CalendarEvent) -> Unit = {},
     onNavigateToTimetable: () -> Unit = {},
-    onStartFocus: (title: String, courseName: String?) -> Unit = { _, _ -> }
+    onStartFocus: (title: String, courseName: String?) -> Unit = { _, _ -> },
+    showFocusEstimation: Boolean = true,
+    precomputedWeekOccurrences: List<TimelineItem>? = null
 ) {
     val todayWeekday = remember {
         val cal = Calendar.getInstance()
@@ -89,6 +151,7 @@ fun AgendaScreen(
     var taskFilter by rememberSaveable { mutableStateOf(AgendaTaskFilter.IN_PROGRESS) }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var showWeekPicker by rememberSaveable { mutableStateOf(false) }
+    var weekPillRect by remember { mutableStateOf<Rect?>(null) }
 
     val availableCourses = remember(courses) {
         if (courses.isNotEmpty()) courses else listOf(
@@ -109,7 +172,8 @@ fun AgendaScreen(
 
     // Calculate dates for current view (Monday to Sunday)
     val agendaMonthDayFormat = remember { SimpleDateFormat("M/d", Locale.CHINESE) }
-    val agendaTitleDateFormat = remember { SimpleDateFormat("yyyy/M/d", Locale.getDefault()) }
+    val agendaTitleDateFormat = remember { SimpleDateFormat("M月d日", Locale.CHINESE) }
+    val dayNamesFull = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 
     val dayDates = remember(selectedWeek, currentWeek) {
         val cal = Calendar.getInstance()
@@ -122,24 +186,16 @@ fun AgendaScreen(
         }
     }
 
-    // Selected date title (compact "yyyy/M/d" including year)
+    // Selected date title ("M月d日 星期X")
     val formattedTitle = remember(selectedWeek, selectedDayOfWeek, currentWeek) {
         val cal = Calendar.getInstance()
         val diff = todayWeekday - selectedDayOfWeek
         cal.add(Calendar.DAY_OF_YEAR, -diff + (selectedWeek - currentWeek) * 7)
-        agendaTitleDateFormat.format(cal.time)
+        "${agendaTitleDateFormat.format(cal.time)} ${dayNamesFull[selectedDayOfWeek - 1]}"
     }
 
-    // Dynamically project occurrences for the selectedWeek
-    val weekOccurrences = remember(
-        courses,
-        scheduleEvents,
-        exceptions,
-        selectedWeek,
-        currentWeek,
-        sectionTimes,
-        semesterStartDate
-    ) {
+    // Dynamically project occurrences for the selectedWeek (reuse MainScreenHost projection when provided)
+    val projectWeek: () -> List<TimelineItem> = {
         TimelineProjection.projectOccurrences(
             courses = courses,
             schedules = scheduleEvents,
@@ -152,245 +208,293 @@ fun AgendaScreen(
             exceptions = exceptions
         )
     }
+    val weekOccurrences = precomputedWeekOccurrences ?: remember(
+        courses,
+        scheduleEvents,
+        exceptions,
+        selectedWeek,
+        currentWeek,
+        sectionTimes,
+        semesterStartDate
+    ) { projectWeek() }
 
-    // Courses & Schedules for selected day
+    // Courses & Schedules for selected day, ordered by concrete clocks like macOS AgendaTimelinePolicy.
     val selectedDayCourses = remember(weekOccurrences, selectedDayOfWeek) {
-        weekOccurrences.filter {
-            it.dayOfWeek == selectedDayOfWeek
-        }.sortedBy { it.startSection }
+        AgendaTimelinePolicy.sorted(weekOccurrences.filter { it.dayOfWeek == selectedDayOfWeek })
     }
 
-    // Next upcoming course hero logic
-    val nextUpcomingCourse = remember(todayOccurrences, todayWeekday, currentWeek) {
-        val todayCourses = todayOccurrences.filter {
-            it.dayOfWeek == todayWeekday && it.status != org.classflow.data.model.OccurrenceStatus.CANCELLED
-        }.sortedBy { it.startSection }
-
-        val cal = Calendar.getInstance()
-        val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-
-        todayCourses.firstOrNull { item ->
-            val start = item.startTime
-            if (start != null && start.contains(":")) {
-                val parts = start.split(":")
-                val h = parts[0].toIntOrNull() ?: 0
-                val m = parts[1].toIntOrNull() ?: 0
-                val itemMinutes = h * 60 + m
-                itemMinutes >= currentMinutes - 20
-            } else {
-                false
-            }
-        } ?: todayCourses.firstOrNull()
+    val sectionModeEventIds = remember(scheduleEvents) {
+        scheduleEvents.filter { it.timeMode == "sections" }.map { it.id }.toSet()
+    }
+    val showsSectionsFor: (TimelineItem) -> Boolean = { item ->
+        item.startSection > 0 && (item.calendarEventId == null || item.calendarEventId in sectionModeEventIds)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+    // Hero selection mirrors macOS menuBarSnapshot: ongoing item first, then next upcoming item.
+    val nowMinutes by produceState(
+        initialValue = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
     ) {
-        // 1. Top Header (Date Title, Week Navigation & Actions)
+        while (true) {
+            val delayMs = 60_000L - (System.currentTimeMillis() % 60_000L)
+            kotlinx.coroutines.delay(if (delayMs <= 0L) 60_000L else delayMs)
+            val cal = Calendar.getInstance()
+            value = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        }
+    }
+    val nextUpcomingCourse = remember(todayOccurrences, todayWeekday, currentWeek, nowMinutes) {
+        AgendaTimelinePolicy.heroItem(todayOccurrences, todayWeekday, nowMinutes)
+    }
+
+    val layout = LocalAdaptiveLayout.current
+    val isViewingToday = selectedDayOfWeek == todayWeekday && selectedWeek == currentWeek
+
+    val dateTitle: @Composable () -> Unit = {
+        Text(
+            text = formattedTitle,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+
+    val weekSwitcher: @Composable () -> Unit = {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            // Left: Date (M/d) + Return to Today Capsule (no "年", "月" or weekday, no subtitle)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val prevEnabled = selectedWeek > 1
+            val nextEnabled = selectedWeek < totalWeeks
+            val arrowColor = MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = prevEnabled) { if (prevEnabled) onWeekChange(selectedWeek - 1) },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = formattedTitle,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                Icon(
+                    Icons.Default.ChevronLeft,
+                    contentDescription = "上一周",
+                    tint = if (prevEnabled) arrowColor else arrowColor.copy(alpha = 0.4f),
+                    modifier = Modifier.size(10.dp)
                 )
-
-                if (selectedDayOfWeek != todayWeekday || selectedWeek != currentWeek) {
-                    Surface(
-                        onClick = {
-                            onWeekChange(currentWeek)
-                            onDayChange(todayWeekday)
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        border = androidx.compose.foundation.BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "今日",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
             }
-
-            // Right: Week Switcher Capsule + "+ 新建" Button
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            val pillShape = RoundedCornerShape(12.dp)
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 24.dp)
+                    .clip(pillShape)
+                    .glassPill(pillShape, ClassFlowTheme.colors.isDark)
+                    .onGloballyPositioned { weekPillRect = it.boundsInRoot() }
+                    .clickable { showWeekPicker = true }
+                    .padding(horizontal = 7.dp, vertical = 4.5.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // Week Switcher Capsule (Tapping opens WeekPickerDialog!)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = CircleShape
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    IconButton(
-                        onClick = { if (selectedWeek > 1) onWeekChange(selectedWeek - 1) },
-                        modifier = Modifier.size(48.dp),
-                        enabled = selectedWeek > 1
-                    ) {
-                        Icon(
-                            Icons.Default.ChevronLeft,
-                            contentDescription = "上一周",
-                            tint = if (selectedWeek > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-
                     Text(
                         text = "第 $selectedWeek 周",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable { showWeekPicker = true }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                        maxLines = 1
                     )
-
-                    IconButton(
-                        onClick = { if (selectedWeek < totalWeeks) onWeekChange(selectedWeek + 1) },
-                        modifier = Modifier.size(48.dp),
-                        enabled = selectedWeek < totalWeeks
-                    ) {
-                        Icon(
-                            Icons.Default.ChevronRight,
-                            contentDescription = "下一周",
-                            tint = if (selectedWeek < 25) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-
-                // "+ 新建" Button (Always pinned and visible!)
-                Surface(
-                    onClick = { showCreateDialog = true },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text("新建", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(9.dp)
+                    )
                 }
             }
-        }
-
-        // 2. Day Selector Horizontal Strip (周一 ~ 周日 with Date badge)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 3.dp)
-                .background(
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp)
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = nextEnabled) { if (nextEnabled) onWeekChange(selectedWeek + 1) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = "下一周",
+                    tint = if (nextEnabled) arrowColor else arrowColor.copy(alpha = 0.4f),
+                    modifier = Modifier.size(10.dp)
                 )
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            }
+        }
+    }
+
+    val backToToday: @Composable () -> Unit = {
+        val shape = CircleShape
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f), shape)
+                .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), shape)
+                .clickable {
+                    onWeekChange(currentWeek)
+                    onDayChange(todayWeekday)
+                }
+                .padding(horizontal = 7.dp, vertical = 4.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "回到今日",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+        }
+    }
+
+    val newButton: @Composable () -> Unit = {
+        val shape = CircleShape
+        Box(
+            modifier = Modifier
+                .clip(shape)
+                .glassPill(shape, ClassFlowTheme.colors.isDark)
+                .clickable { showCreateDialog = true }
+                .padding(horizontal = 9.dp, vertical = 5.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(11.dp)
+                )
+                Text(
+                    text = "新建",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    val dayStrip: @Composable (Modifier) -> Unit = { modifier ->
+        val containerShape = RoundedCornerShape(10.dp)
+        Row(
+            modifier = modifier
+                .height(34.dp)
+                .clip(containerShape)
+                .glassPill(containerShape, ClassFlowTheme.colors.isDark)
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             (1..7).forEach { day ->
                 val isSelected = (day == selectedDayOfWeek)
                 val isToday = (day == todayWeekday && selectedWeek == currentWeek)
                 val dateLabel = if (day - 1 in dayDates.indices) dayDates[day - 1] else ""
-
-                val bgModifier = if (isSelected) {
-                    Modifier
-                        .background(
-                            MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(9.dp)
-                        )
-                        .border(
-                            0.5.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(9.dp)
-                        )
-                } else if (isToday) {
-                    Modifier.background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(9.dp)
-                    )
-                } else {
-                    Modifier
+                val cellShape = RoundedCornerShape(7.dp)
+                val cellBg = when {
+                    isSelected -> MaterialTheme.colorScheme.primary
+                    isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    else -> Color.Transparent
                 }
-
+                val fg = when {
+                    isSelected -> Color.White
+                    isToday -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .then(bgModifier)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onDayChange(day) }
-                        .heightIn(min = 48.dp)
-                        .padding(vertical = 6.dp),
+                        .fillMaxHeight()
+                        .clip(cellShape)
+                        .background(cellBg, cellShape)
+                        .clickable { onDayChange(day) },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = dayNames[day - 1],
-                        fontSize = 11.5.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 11.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else (if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = fg,
+                        maxLines = 1
                     )
-                    Text(
-                        text = dateLabel,
-                        fontSize = 9.5.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
+                    if (dateLabel.isNotEmpty()) {
+                        Text(
+                            text = dateLabel,
+                            fontSize = 8.5.sp,
+                            lineHeight = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) Color.White.copy(alpha = 0.92f) else fg.copy(alpha = 0.65f),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 12.dp, bottom = 10.dp)
+        ) {
+            val containerWidth = maxWidth
+            if (layout.isExpanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    dateTitle()
+                    weekSwitcher()
+                    Spacer(Modifier.weight(1f))
+                    if (!isViewingToday) {
+                        backToToday()
+                    }
+                    dayStrip(Modifier.width(if (containerWidth >= 1100.dp) 352.dp else 300.dp))
+                    newButton()
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        dateTitle()
+                        weekSwitcher()
+                        Spacer(Modifier.weight(1f))
+                        if (!isViewingToday) {
+                            backToToday()
+                        }
+                        newButton()
+                    }
+                    dayStrip(Modifier.fillMaxWidth())
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 3. Adaptive content: single column on compact, agenda + tasks panes on wide windows
-        val layout = LocalAdaptiveLayout.current
         val heroSection: @Composable () -> Unit = {
-            if (nextUpcomingCourse != null && selectedWeek == currentWeek && selectedDayOfWeek == todayWeekday) {
+            if (nextUpcomingCourse != null) {
                 NextClassHeroCard(
                     item = nextUpcomingCourse,
-                    onStartFocus = { onStartFocus(nextUpcomingCourse.title, nextUpcomingCourse.title) },
+                    showsSections = showsSectionsFor(nextUpcomingCourse),
                     onClick = { onCourseClick(nextUpcomingCourse) }
                 )
             } else {
                 NoUpcomingHeroCard(
-                    dayName = dayNames[selectedDayOfWeek - 1],
-                    dateStr = if (selectedDayOfWeek - 1 in dayDates.indices) dayDates[selectedDayOfWeek - 1] else "",
                     onAddNew = { showCreateDialog = true }
                 )
             }
@@ -399,6 +503,7 @@ fun AgendaScreen(
             DayCourseScheduleCard(
                 dayName = dayNames[selectedDayOfWeek - 1],
                 selectedDayCourses = selectedDayCourses,
+                sectionModeEventIds = sectionModeEventIds,
                 onCourseClick = onCourseClick,
                 onNavigateToTimetable = onNavigateToTimetable
             )
@@ -410,39 +515,54 @@ fun AgendaScreen(
                 onFilterChange = { taskFilter = it },
                 onToggle = onToggleTask,
                 onDelete = onDeleteTask,
+                onEdit = onEditTask,
                 onStartFocus = { task ->
                     onStartFocus(task.title, task.courseName)
                 },
-                onNewTask = { showCreateDialog = true }
+                onNewTask = { showCreateDialog = true },
+                showFocusActions = showFocusEstimation
             )
         }
 
+        val bottomContentPadding = if (layout.usesFloatingCapsule) 88.dp else 76.dp
         if (layout.supportsTwoPane) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 4.dp)
             ) {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
+                heroSection()
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    item { heroSection() }
-                    item { coursesSection() }
-                }
-                LazyColumn(
-                    modifier = Modifier.width(380.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(bottom = 28.dp)
-                ) {
-                    item { tasksSection() }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding)
+                    ) {
+                        item { coursesSection() }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding)
+                    ) {
+                        item { tasksSection() }
+                    }
                 }
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 28.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding)
             ) {
                 item { heroSection() }
                 item { coursesSection() }
@@ -456,6 +576,7 @@ fun AgendaScreen(
             currentWeek = currentWeek,
             selectedWeek = selectedWeek,
             totalWeeks = totalWeeks,
+            anchorRect = weekPillRect,
             onWeekSelected = { onWeekChange(it) },
             onDismiss = { showWeekPicker = false }
         )
@@ -465,6 +586,7 @@ fun AgendaScreen(
         ScheduleAddDialog(
             courses = availableCourses,
             availableSections = availableSections,
+            showFocusEstimation = showFocusEstimation,
             isDark = isDark,
             onDismiss = { showCreateDialog = false },
             onSaveSchedule = { event ->
@@ -483,22 +605,19 @@ fun AgendaScreen(
 private fun DayCourseScheduleCard(
     dayName: String,
     selectedDayCourses: List<TimelineItem>,
+    sectionModeEventIds: Set<String> = emptySet(),
     onCourseClick: (TimelineItem) -> Unit,
     onNavigateToTimetable: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        ),
-        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = agendaCardFill(),
+        border = agendaCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
             Row(
@@ -515,6 +634,7 @@ private fun DayCourseScheduleCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable { onNavigateToTimetable() }
@@ -524,30 +644,34 @@ private fun DayCourseScheduleCard(
                         text = "全周课表",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                     )
                     Icon(
                         Icons.Default.ChevronRight,
                         contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                     )
                 }
             }
 
             if (selectedDayCourses.isEmpty()) {
+                val isDark = ClassFlowTheme.colors.isDark
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 200.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color.White.copy(alpha = 0.03f) else Color.White.copy(alpha = 0.45f))
                         .padding(vertical = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(
-                        Icons.Default.FreeBreakfast,
+                        Icons.Default.LocalCafe,
                         contentDescription = null,
                         modifier = Modifier.size(36.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                     )
                     Text(
                         text = "这一天没有课表课程安排",
@@ -556,20 +680,63 @@ private fun DayCourseScheduleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "享受自习与休息时光，或在下方安排待办",
+                        text = "享受自习与休息时光，或在右侧安排待办",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     selectedDayCourses.forEach { item ->
                         AgendaCourseCard(
                             item = item,
+                            showsSections = item.startSection > 0 &&
+                                (item.calendarEventId == null || item.calendarEventId in sectionModeEventIds),
                             onClick = { onCourseClick(item) }
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgendaSegmentedFilter(
+    taskFilter: AgendaTaskFilter,
+    onFilterChange: (AgendaTaskFilter) -> Unit
+) {
+    val isDark = ClassFlowTheme.colors.isDark
+    val trackColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+    val selectedFill = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier = Modifier
+            .width(170.dp)
+            .clip(shape)
+            .background(trackColor, shape)
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AgendaTaskFilter.values().forEach { filter ->
+            val isSelected = (taskFilter == filter)
+            val itemShape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(itemShape)
+                    .background(if (isSelected) selectedFill else Color.Transparent, itemShape)
+                    .clickable { onFilterChange(filter) }
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = filter.label,
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -582,22 +749,20 @@ private fun DayTasksCard(
     onFilterChange: (AgendaTaskFilter) -> Unit,
     onToggle: (StudyTask) -> Unit,
     onDelete: (StudyTask) -> Unit,
+    onEdit: (StudyTask) -> Unit = {},
     onStartFocus: (StudyTask) -> Unit,
-    onNewTask: () -> Unit
+    onNewTask: () -> Unit,
+    showFocusActions: Boolean = true
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        ),
-        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(16.dp),
+        color = agendaCardFill(),
+        border = agendaCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
             Row(
@@ -606,41 +771,15 @@ private fun DayTasksCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "今日待办",
+                    text = "学期待办",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-
-                // Segmented Filter [待办中 | 全部 | 已完成] matching macOS
-                Row(
-                    modifier = Modifier
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    AgendaTaskFilter.values().forEach { filter ->
-                        val isSelected = (taskFilter == filter)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                .clickable { onFilterChange(filter) }
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = filter.label,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                AgendaSegmentedFilter(
+                    taskFilter = taskFilter,
+                    onFilterChange = onFilterChange
+                )
             }
 
             val filteredTasks = remember(tasks, taskFilter) {
@@ -652,18 +791,22 @@ private fun DayTasksCard(
             }
 
             if (filteredTasks.isEmpty()) {
+                val isDark = ClassFlowTheme.colors.isDark
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 200.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isDark) Color.White.copy(alpha = 0.03f) else Color.White.copy(alpha = 0.45f))
                         .padding(vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(
                         Icons.Default.Checklist,
                         contentDescription = null,
                         modifier = Modifier.size(36.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                     )
                     Text(
                         text = if (taskFilter == AgendaTaskFilter.COMPLETED) "暂无已完成的任务" else "今日暂无待办任务",
@@ -671,29 +814,44 @@ private fun DayTasksCard(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Surface(
-                        onClick = onNewTask,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                    val pillShape = CircleShape
+                    Box(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .glassPill(pillShape, ClassFlowTheme.colors.isDark)
+                            .clickable { onNewTask() }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
-                            Text("新建待办目标", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "新建待办目标",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     filteredTasks.forEach { task ->
                         TaskChecklistItem(
                             task = task,
                             onToggle = { onToggle(task) },
                             onDelete = { onDelete(task) },
-                            onStartFocus = { onStartFocus(task) }
+                            onStartFocus = { onStartFocus(task) },
+                            onEdit = { onEdit(task) },
+                            showFocusActions = showFocusActions
                         )
                     }
                 }
@@ -705,140 +863,163 @@ private fun DayTasksCard(
 @Composable
 private fun NextClassHeroCard(
     item: TimelineItem,
-    onStartFocus: () -> Unit,
+    showsSections: Boolean,
     onClick: () -> Unit
 ) {
+    val isDark = ClassFlowTheme.colors.isDark
     val themeColor = try {
         Color(android.graphics.Color.parseColor(item.color))
     } catch (e: Throwable) {
-        Color(0xFF4F46E5)
+        Color(0xFF5B7FB5)
+    }
+    val isEvent = item.calendarEventId != null
+    val heroFg = if (agendaColorIsLight(themeColor)) agendaDeepShade(themeColor) else Color.White
+    val heroSubFg = heroFg.copy(alpha = 0.86f)
+    val heroShape = RoundedCornerShape(18.dp)
+    val buttonShape = CircleShape
+    val heroButtonBg = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.94f)
+    val heroButtonFg = if (isDark) Color.White else Color(0xFF1D1D1F)
+    val popoverAnchorState = LocalMacPopoverAnchor.current
+    val heroId = "hero:${item.id}"
+    val openHero: () -> Unit = {
+        popoverAnchorState?.let { st ->
+            st.boundsById[heroId]?.let { st.bounds = it }
+            st.preferBelow = true
+            st.preferAbove = false
+            st.forceSide = false
+        }
+        onClick()
     }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = themeColor,
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(themeColor, themeColor.copy(alpha = 0.85f))
-                    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 10.dp,
+                shape = heroShape,
+                ambientColor = themeColor.copy(alpha = 0.35f),
+                spotColor = themeColor.copy(alpha = 0.35f)
+            )
+            .clip(heroShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(themeColor, themeColor.copy(alpha = 0.85f))
                 )
-                .padding(18.dp)
+            )
+            .clickable { openHero() }
+            .padding(18.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(heroFg, CircleShape)
+                    )
+                    Text(
+                        text = "今日即将开始 / 正在进行",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = heroFg.copy(alpha = 0.92f)
+                    )
+                }
+                if (!item.startTime.isNullOrBlank()) {
+                    val timeLabel = if (isEvent) "开始时间" else "开课时间"
+                    Text(
+                        text = "$timeLabel: ${item.startTime}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                        color = heroSubFg,
+                        maxLines = 1
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = item.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = heroFg,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!item.location.isNullOrBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Default.LocationOn, contentDescription = null, tint = heroFg.copy(alpha = 0.92f), modifier = Modifier.size(13.dp))
+                                Text(item.location ?: "", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = heroFg.copy(alpha = 0.92f))
+                            }
+                        }
+                        if (!item.teacher.isNullOrBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = heroSubFg, modifier = Modifier.size(13.dp))
+                                Text(item.teacher ?: "", fontSize = 13.sp, color = heroSubFg)
+                            }
+                        }
+                        if (showsSections) {
+                            Text(
+                                text = ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace,
+                                color = heroSubFg
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            popoverAnchorState?.boundsById?.set(heroId, coords.boundsInRoot())
+                        }
+                        .shadow(2.dp, buttonShape)
+                        .clip(buttonShape)
+                        .background(heroButtonBg, buttonShape)
+                        .border(0.6.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f), buttonShape)
+                        .clickable { openHero() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(Color.White, CircleShape)
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = null,
+                            tint = heroButtonFg,
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "今日即将开始 / 正在进行",
-                            fontSize = 12.sp,
+                            text = "查看详情",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.95f)
+                            color = heroButtonFg,
+                            maxLines = 1
                         )
-                    }
-
-                    val timeSpan = if (!item.startTime.isNullOrBlank()) {
-                        "开课: ${item.startTime}"
-                    } else {
-                        "第${item.startSection}节"
-                    }
-                    Text(
-                        text = timeSpan,
-                        fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color.White.copy(alpha = 0.85f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!item.location.isNullOrBlank()) {
-                                Text(
-                                    text = "@${item.location}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
-                            if (!item.teacher.isNullOrBlank()) {
-                                Text(
-                                    text = item.teacher,
-                                    fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.85f)
-                                )
-                            }
-                            if (item.startSection > 0) {
-                                Text(
-                                    text = "第${item.startSection}-${item.endSection}节",
-                                    fontSize = 11.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = Color.White.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        onClick = onStartFocus,
-                        shape = CircleShape,
-                        color = Color.White,
-                        shadowElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = themeColor,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "专注",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = themeColor
-                            )
-                        }
                     }
                 }
             }
@@ -848,53 +1029,67 @@ private fun NextClassHeroCard(
 
 @Composable
 private fun NoUpcomingHeroCard(
-    dayName: String,
-    dateStr: String,
     onAddNew: () -> Unit = {}
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        ),
+        shape = RoundedCornerShape(16.dp),
+        color = agendaCardFill(),
+        border = agendaCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "$dayName · 今日无待上课程",
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "把握自习与课余时光，高效完成待办",
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(Color(0xFF56A3A6).copy(alpha = 0.15f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFF56A3A6),
+                    modifier = Modifier.size(22.dp)
                 )
             }
+            Text(
+                text = "今日暂无未结课表日程",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
 
-            Surface(
-                onClick = onAddNew,
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            val pillShape = CircleShape
+            Box(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .glassPill(pillShape, ClassFlowTheme.colors.isDark)
+                    .clickable { onAddNew() }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Text("加安排", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(11.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "添加今日安排",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
@@ -902,176 +1097,273 @@ private fun NoUpcomingHeroCard(
 }
 
 @Composable
+private fun TagCapsule(
+    text: String,
+    color: Color,
+    fill: Color = color.copy(alpha = 0.12f),
+    fontSize: Float = 9f,
+    padH: Dp = 5.dp,
+    padV: Dp = 1.dp
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill, CircleShape)
+            .padding(horizontal = padH, vertical = padV),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 fun TaskChecklistItem(
     task: StudyTask,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
-    onStartFocus: () -> Unit = {}
+    onStartFocus: () -> Unit = {},
+    onEdit: () -> Unit = onToggle,
+    showFocusActions: Boolean = true
 ) {
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
+    val accent = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val priorityLabel = when (task.priority) {
+        "high" -> "重要且紧急"
+        "medium" -> "日常重要"
+        "low" -> "普通备忘"
+        else -> null
+    }
+    val pColor = priorityColor(task.priority)
+    val dueText = task.dueDate?.takeIf { it.isNotBlank() }?.let {
+        if (it.length >= 16 && it[10] == ' ') it.take(16) else it
+    }
+    var menuExpanded by remember { mutableStateOf(false) }
+    val rowShape = RoundedCornerShape(10.dp)
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clip(rowShape)
+                .background(agendaInnerFill(), rowShape)
+                .border(agendaInnerBorder(), rowShape)
+                .combinedClickable(
+                    onClick = onEdit,
+                    onLongClick = { menuExpanded = true }
+                )
+                .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            // Circular toggle button matching macOS
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent
-                    )
-                    .border(
-                        width = if (task.isCompleted) 0.dp else 1.5.dp,
-                        color = if (task.isCompleted) Color.Transparent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        shape = CircleShape
-                    )
-                    .clickable { onToggle() },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (task.isCompleted) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(13.dp)
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable { onToggle() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent,
+                                CircleShape
+                            )
+                            .border(
+                                width = if (task.isCompleted) 0.dp else 1.5.dp,
+                                color = if (task.isCompleted) Color.Transparent else secondary.copy(alpha = 0.6f),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (task.isCompleted) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = task.title,
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                        color = if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface,
+                        color = if (task.isCompleted) secondary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    task.courseName?.let { cName ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                        ) {
-                            Text(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        task.courseName?.takeIf { it.isNotBlank() }?.let { cName ->
+                            TagCapsule(
                                 text = cName,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                color = accent,
+                                fill = accent.copy(alpha = 0.12f),
+                                fontSize = 9.5f,
+                                padH = 5.dp,
+                                padV = 1.dp
                             )
                         }
-                    }
-
-                    if (task.priority == "high") {
-                        Text(
-                            text = "紧急",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFFF5A5F)
-                        )
-                    } else if (task.priority == "medium") {
-                        Text(
-                            text = "重要",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFF59E0B)
-                        )
-                    }
-
-                    if (!task.dueDate.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFFFF5A5F).copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "截止 ${task.dueDate.takeLast(11)}",
-                                fontSize = 9.sp,
-                                color = Color(0xFFFF5A5F),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        priorityLabel?.let { label ->
+                            TagCapsule(
+                                text = label,
+                                color = pColor,
+                                fill = pColor.copy(alpha = 0.12f),
+                                fontSize = 8.5f,
+                                padH = 4.dp,
+                                padV = 1.dp
                             )
                         }
-                    }
-
-                    if (!task.frequency.isNullOrBlank() && task.frequency != "none") {
-                        val fLabel = when (task.frequency) {
-                            "daily" -> "每天"
-                            "workday" -> "工作日"
-                            "weekly" -> "每周"
-                            "monthly" -> "每月"
-                            else -> task.frequency
+                        dueText?.let { due ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), CircleShape)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.DateRange,
+                                        contentDescription = null,
+                                        tint = secondary,
+                                        modifier = Modifier.size(8.5.dp)
+                                    )
+                                    Text(
+                                        text = due,
+                                        fontSize = 8.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = secondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF2563EB).copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "↻ $fLabel",
-                                fontSize = 9.sp,
-                                color = Color(0xFF2563EB),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
                     }
-
                     if (!task.notes.isNullOrBlank()) {
                         Text(
-                            text = task.notes,
+                            text = task.notes ?: "",
                             fontSize = 10.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            color = secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
 
-            if (!task.isCompleted) {
-                TextButton(
-                    onClick = onStartFocus,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Text("专注", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                if (showFocusActions && task.completedMinutes > 0) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val capsuleShape = CircleShape
+                    Row(
+                        modifier = Modifier
+                            .clip(capsuleShape)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), capsuleShape)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = null,
+                            tint = secondary,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = "${task.completedMinutes}m",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                            color = secondary
+                        )
+                    }
                 }
             }
+        }
 
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "删除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier.size(14.dp)
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text("编辑待办", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                onClick = {
+                    menuExpanded = false
+                    onEdit()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(if (task.isCompleted) "标为待办" else "标为已完成", fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(
+                        if (task.isCompleted) Icons.Default.RadioButtonUnchecked else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggle()
+                }
+            )
+            if (!task.isCompleted && showFocusActions) {
+                DropdownMenuItem(
+                    text = { Text("开启专注", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    onClick = {
+                        menuExpanded = false
+                        onStartFocus()
+                    }
                 )
             }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        "删除待办",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onDelete()
+                }
+            )
         }
     }
 }
@@ -1087,43 +1379,63 @@ fun AgendaEventCard(
     } catch (e: Throwable) {
         Color(0xFF34C759)
     }
+    val isDark = ClassFlowTheme.colors.isDark
+    val green = if (isDark) Color(0xFF30D158) else Color(0xFF1E8E3E)
+    val rowShape = RoundedCornerShape(12.dp)
+    val popoverAnchorState = LocalMacPopoverAnchor.current
+    val cardId = "event_${event.id}"
 
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        ),
-        modifier = Modifier.fillMaxWidth()
+        onClick = {
+            popoverAnchorState?.let { st ->
+                st.boundsById[cardId]?.let { st.bounds = it }
+                st.preferBelow = false
+                st.preferAbove = false
+                st.forceSide = true
+            }
+            onClick()
+        },
+        shape = rowShape,
+        color = agendaInnerFill(),
+        border = agendaInnerBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                popoverAnchorState?.boundsById?.set(cardId, coords.boundsInRoot())
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Left Time range column
             Column(
-                modifier = Modifier.width(46.dp),
+                modifier = Modifier.width(48.dp),
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 val s = if (event.isAllDay) "全天" else (event.startTime ?: "--:--")
-                val e = if (event.isAllDay) "" else (event.endTime ?: "")
+                val e = if (event.isAllDay) "" else (event.endTime ?: "--:--")
                 Text(
                     text = s,
-                    fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontSize = if (event.isAllDay) 12.sp else 12.5.sp,
+                    fontFamily = if (event.isAllDay) FontFamily.Default else FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (event.isAllDay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                 )
-                if (e.isNotEmpty()) {
+                if (event.isAllDay) {
+                    Text(
+                        text = "日程",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = green
+                    )
+                } else if (e.isNotEmpty()) {
                     Text(
                         text = e,
-                        fontSize = 9.5.sp,
+                        fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1131,16 +1443,14 @@ fun AgendaEventCard(
                 }
             }
 
-            // Vertical indicator
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(2.5.dp))
                     .background(barColor)
             )
 
-            // Content
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1155,22 +1465,19 @@ fun AgendaEventCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (event.frequency != "none" && event.frequency.isNotBlank()) {
-                        Text(
-                            text = event.frequency,
-                            fontSize = 9.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
+                    TagCapsule(text = "日程", color = green, fontSize = 9.5f, padH = 5.dp, padV = 1.5.dp)
                 }
-
                 if (!event.location.isNullOrBlank()) {
                     Text(
                         text = "@${event.location}",
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1182,10 +1489,16 @@ fun AgendaEventCard(
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "删除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier.size(14.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(13.dp)
                 )
             }
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            )
         }
     }
 }
@@ -1193,66 +1506,92 @@ fun AgendaEventCard(
 @Composable
 fun AgendaCourseCard(
     item: TimelineItem,
+    showsSections: Boolean = item.startSection > 0,
     onClick: () -> Unit
 ) {
-    val isCancelled = item.status == org.classflow.data.model.OccurrenceStatus.CANCELLED
+    val isCancelled = item.status == OccurrenceStatus.CANCELLED
+    val isEvent = item.calendarEventId != null
+    val isDark = ClassFlowTheme.colors.isDark
+    val green = if (isDark) Color(0xFF30D158) else Color(0xFF1E8E3E)
+    val rescheduleColor = ClassFlowTheme.colors.amber
+    val errorColor = MaterialTheme.colorScheme.error
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val barColor = try {
         Color(android.graphics.Color.parseColor(item.color))
     } catch (e: Throwable) {
-        MaterialTheme.colorScheme.primary
+        Color(0xFF5B7FB5)
     }
+    val rowShape = RoundedCornerShape(12.dp)
+    val popoverAnchorState = LocalMacPopoverAnchor.current
+    val cardId = item.id
 
     Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (isCancelled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isCancelled) 0.15f else 0.3f)
-        ),
+        onClick = {
+            popoverAnchorState?.let { st ->
+                st.boundsById[cardId]?.let { st.bounds = it }
+                st.preferBelow = false
+                st.preferAbove = false
+                st.forceSide = true
+            }
+            onClick()
+        },
+        shape = rowShape,
+        color = agendaInnerFill(),
+        border = agendaInnerBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (isCancelled) Modifier.alpha(0.55f) else Modifier)
+            .onGloballyPositioned { coords ->
+                popoverAnchorState?.boundsById?.set(cardId, coords.boundsInRoot())
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Left Time range column matching macOS
             Column(
-                modifier = Modifier.width(46.dp),
+                modifier = Modifier.width(48.dp),
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = item.startTime ?: "--:--",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = item.endTime ?: "--:--",
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (item.isAllDay) {
+                    Text(
+                        text = "全天",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                } else {
+                    Text(
+                        text = item.startTime ?: "--:--",
+                        fontSize = 12.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = item.endTime ?: "--:--",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = secondary,
+                        maxLines = 1
+                    )
+                }
             }
 
-            // Vertical indicator
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(barColor)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(2.5.dp))
+                    .background(if (isCancelled) secondary.copy(alpha = 0.35f) else barColor)
             )
 
-            // Content
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1265,40 +1604,47 @@ fun AgendaCourseCard(
                         text = item.title,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isCancelled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (isCancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = if (isCancelled) secondary else MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (isCancelled) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = "已停课",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    } else if (item.startSection > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                        ) {
-                            Text(
-                                text = "第${item.startSection}-${item.endSection}节",
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
+                    when {
+                        isCancelled -> TagCapsule(
+                            text = "已停课",
+                            color = errorColor,
+                            fill = errorColor.copy(alpha = 0.12f),
+                            fontSize = 9.5f,
+                            padH = 5.dp,
+                            padV = 1.5.dp
+                        )
+                        item.status == OccurrenceStatus.RESCHEDULED -> TagCapsule(
+                            text = "调课",
+                            color = rescheduleColor,
+                            fill = rescheduleColor.copy(alpha = 0.12f),
+                            fontSize = 9.5f,
+                            padH = 5.dp,
+                            padV = 1.5.dp
+                        )
+                        isEvent -> TagCapsule(
+                            text = "日程",
+                            color = green,
+                            fill = green.copy(alpha = 0.12f),
+                            fontSize = 9.5f,
+                            padH = 5.dp,
+                            padV = 1.5.dp
+                        )
+                        !item.isCurrentWeek -> TagCapsule(
+                            text = "非本周",
+                            color = secondary,
+                            fill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            fontSize = 9f,
+                            padH = 4.dp,
+                            padV = 1.dp
+                        )
                     }
                 }
-
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1308,14 +1654,25 @@ fun AgendaCourseCard(
                             text = "@${item.location}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = secondary,
+                            maxLines = 1
                         )
                     }
                     if (!item.teacher.isNullOrBlank()) {
                         Text(
-                            text = item.teacher,
+                            text = item.teacher ?: "",
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            color = secondary.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                    }
+                    if (showsSections) {
+                        Text(
+                            text = ScheduleFormLogic.sectionRangeLabel(item.startSection, item.endSection),
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = secondary.copy(alpha = 0.7f),
+                            maxLines = 1
                         )
                     }
                 }
@@ -1324,115 +1681,119 @@ fun AgendaCourseCard(
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                modifier = Modifier.size(12.dp),
+                tint = secondary.copy(alpha = 0.45f)
             )
         }
     }
 }
 
-// -------------------------------------------------------------
-// Week Picker Modal Dialog (1..25 Weeks Matrix Jump)
-// -------------------------------------------------------------
 @Composable
 fun WeekPickerDialog(
     currentWeek: Int,
     selectedWeek: Int,
     totalWeeks: Int = 25,
+    anchorRect: Rect? = null,
     onWeekSelected: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = androidx.compose.foundation.BorderStroke(
-                0.5.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            ),
-            shadowElevation = 8.dp,
-            modifier = Modifier.width(320.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+    val popoverPosition = rememberMacPopoverPosition(
+        placement = MacPopoverPlacement.BELOW_RECT_CENTER,
+        marginDp = 12.dp,
+        gapDp = 8.dp,
+        anchorRect = anchorRect
+    )
+    val total = totalWeeks.coerceAtLeast(1)
+    Popup(
+        popupPositionProvider = popoverPosition,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        Box(modifier = Modifier.padding(10.dp)) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = frostPopoverColor(ClassFlowTheme.colors.isDark),
+                border = BorderStroke(0.5.dp, frostPopoverBorder(ClassFlowTheme.colors.isDark)),
+                shadowElevation = 14.dp,
+                modifier = Modifier.width(230.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .background(glassSheenBrush(ClassFlowTheme.colors.isDark))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "选择学期周次",
-                        fontSize = 16.sp,
+                        text = "跳转至周次",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(24.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "关闭",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                // 5 x 5 Grid for 1..25 weeks
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (row in 0 until 5) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (col in 0 until 5) {
-                                val week = row * 5 + col + 1
-                                if (week <= totalWeeks) {
-                                    val isSelected = (week == selectedWeek)
-                                    val isCurrent = (week == currentWeek)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .aspectRatio(1.1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                when {
-                                                    isSelected -> MaterialTheme.colorScheme.primary
-                                                    isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                                }
-                                            )
-                                            .clickable {
-                                                onWeekSelected(week)
-                                                onDismiss()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(
-                                                text = "$week",
-                                                fontSize = 13.sp,
-                                                fontWeight = if (isSelected || isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                color = when {
-                                                    isSelected -> Color.White
-                                                    isCurrent -> MaterialTheme.colorScheme.primary
-                                                    else -> MaterialTheme.colorScheme.onSurface
-                                                }
-                                            )
-                                            if (isCurrent && !isSelected) {
-                                                Text(
-                                                    text = "本周",
-                                                    fontSize = 8.sp,
-                                                    color = MaterialTheme.colorScheme.primary
+                        val rowCount = (total + 4) / 5
+                        for (row in 0 until rowCount) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                for (col in 0 until 5) {
+                                    val week = row * 5 + col + 1
+                                    if (week <= total) {
+                                        val isSelected = week == selectedWeek
+                                        val isCurrent = week == currentWeek
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(32.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                                                 )
+                                                .clickable {
+                                                    onWeekSelected(week)
+                                                    onDismiss()
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Text(
+                                                    text = "$week",
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 13.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (isCurrent) {
+                                                    Spacer(modifier = Modifier.height(1.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(3.5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (isSelected) Color.White else MaterialTheme.colorScheme.primary
+                                                            )
+                                                    )
+                                                }
                                             }
                                         }
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f).height(32.dp))
                                     }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }

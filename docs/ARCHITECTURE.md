@@ -215,22 +215,49 @@ filter, matching Android. Nonempty filters still constrain dates. MCP validation
 reject newly requested customDays/customWeeks modes without a nonempty corresponding selection;
 this read compatibility does not weaken write validation or rewrite existing records.
 
-### Android adaptive tablet layout (2026-12-20, build 29)
+### Android adaptive tablet layout (2026-12-20, build 53–68)
 
 `AdaptiveLayoutProvider` derives `WindowClass` (`Compact` / `Medium` / `Expanded`) from the Material 3
 `WindowWidthSizeClass` and the available Compose window, demoting for large system font scales and very
-short landscape windows. Compact windows keep a bottom `NavigationBar`; medium and expanded windows use
-a `NavigationRail` (with settings access) and expanded windows enable page-level two-pane layouts.
+short landscape windows. Compact windows keep a bottom `NavigationBar`; medium windows and expanded
+portrait windows use a `NavigationRail` (with settings access); expanded landscape windows follow the
+macOS full-width canvas with a floating bottom capsule (日程/课程/学习 + separate 48dp settings button)
+and enable page-level two-pane layouts. Floating-capsule pages reserve 88dp bottom content padding while
+the shell applies status/navigation bar insets.
 `ClassFlowViewModel` holds business data lists plus `SavedStateHandle` navigation/selection state
-(selected tab, semester, week, timetable mode, agenda week/day, study subtab, settings category), while
-`rememberSaveable` preserves focus-timer and transient UI state. Main window is edge-to-edge with
+(selected tab, semester, week, timetable mode, agenda week/day, study subtab, settings category) and
+the focus-timer state (`FocusTimerState`). The timer ticks in `viewModelScope` so switching tabs does
+not reset or stop an active session, and mode/duration/countdown/active-task fields survive rotation
+and process recreation; `rememberSaveable` keeps transient UI state. Main window is edge-to-edge with
 SystemBar insets, dark/light status-bar appearance, Android predictive-back manifest support and
 `BackHandler` tab/detail fallbacks. Agenda uses a two-pane timeline + tasks layout on expanded windows;
 Study splits focus clock and tasks/records on expanded windows; Settings is a full-screen adaptive
 page (category list -> detail on compact, sidebar + content on medium/expanded) instead of a fixed
 macOS-style dialog. The shared visual palette maps macOS system blue (#007AFF / #0A84FF) and
-surface/card tokens onto Material 3. Course/schedule/task editors remain bounded-width dialogs with
-IME/navigation-bar padding; course detail uses a width-constrained bottom sheet.
+surface/card tokens onto Material 3. Course/schedule/task editors use 760x720dp bounds on expanded
+windows (680x680dp elsewhere) with IME/navigation-bar padding; course detail uses a width-constrained
+bottom sheet. File imports (.classflow/.ics) open a preview dialog summarizing semesters, courses,
+events, exceptions and name conflicts before applying the existing import/merge rules.
+Task and schedule creation/editing share `ScheduleAddDialog` (build 59–60): the Study pomodoro entry,
+Agenda and entity-manager task creation and all edit flows render the same macOS-equivalent
+`ScheduleTaskFormView`/`ScheduleEventFormView` cards; pure frequency/alert/date/validation rules are
+isolated in `ScheduleFormLogic` and covered by JUnit tests. `ClassFlowImportPlanner` mirrors the
+macOS backup merge/replace commit semantics (merge preserves existing IDs and unions excluded dates;
+replace swaps data and reports removed IDs for sync tombstones; v1 packages keep existing calendar
+events), with JUnit regression coverage. BYOC sync credentials/device state use Android
+Keystore-backed `EncryptedSharedPreferences` (migrating and deleting legacy plaintext sync prefs).
+Conflict annotation runs only on course occurrences grouped by date (calendar events never carry
+conflict flags, matching macOS `TimelineEngine` + `ConflictDetector`), and the 1 Hz focus state is
+isolated to the clock leaf via `FocusTimerState.summary()` so lists/statistics do not recompose per
+second. Android module boundaries are documented in `docs/ANDROID_CODE_STRUCTURE.md`.
+Agenda ordering/hero selection mirrors macOS `AgendaTimelinePolicy` (concrete clocks, ongoing →
+next, refreshed per minute). The 1 Hz focus clock is isolated in `FocusClockLeaf`, and custom
+wallpaper decoding is sampled to bound memory.
+The build 35 APK was verified on a Lenovo Y900 11 (TB711FU, Android 17 / ZUXOS 2.5.11.118,
+2560x3840 @ 480dpi, logical 1280x853dp landscape) for the landscape timetable/capsule shell,
+course detail/editor, agenda and study two-pane layouts, cross-tab focus timer persistence,
+statistics/settings, dark mode and SAF ICS import preview; portrait/split/freeform remain
+unverified on device.
 
 Existing Android persistence and integrations remain the single execution path: CourseDataManager
 (SharedPreferences JSON, Room remains unused scaffolding), FullSyncManager (device-isolated
@@ -240,6 +267,73 @@ CalendarContract sync, and the isolated HyperOS adapter. Build 55 Kotlin parity 
 CRC/STORE/size/entry limits, recurrence aliases (`workday`, `untilDate` aliases) and task successor
 normalization, model decode clamps, semester-timezone ICS VTIMEZONE with active-week-only export,
 same-UUID schedule sync update before overlap heuristic, and a 15-minute NextClass widget fallback.
+
+Build 45–46 adds a pure Kotlin `ScheduleMutationCoordinator` mirroring the core three-scope schedule
+mutation semantics (this-only `RESCHEDULE`/`ROOM_CHANGE` exception with weekday-shifted target date,
+this-and-future week truncation plus successor schedule, whole-semester in-place update). The course
+editor exposes the macOS segmented modes (full course vs temporary single-occurrence adjustment),
+course cards and agenda rows render `已停`/`调课` status pills and strikethrough for cancelled
+occurrences, and `FullSyncManager` serializes/merges `timetableProfiles` snapshots including
+`timetableProfile` tombstones (same-id local profiles win). Glance weekly widgets honor the persisted
+`widgetWeekDisplayMode` (`smart` dual-pane today list + week grid above 320dp width, `coursesOnly`
+course-only grid, `focusedGrid` active-window grid); `WidgetsInfoDialog` exposes the mode selector.
+
+Build 47–49 is a full visual realignment against the 48 macOS reference images while keeping
+Android interaction: Preferences is a centered 530dp window with a horizontal capsule tab strip
+(6 macOS categories, old backup/maintenance ids mapped safely), `#ECECEC/#323232` surfaces,
+12dp cards and compact 26–28dp controls. The timetable uses 10dp padding, 44dp axis width,
+4dp column/row gaps, an all-day row, current-time indicator, side-by-side overlap lanes,
+calendar-event tinted cards + left stripe, conflict `!` and cancelled/rescheduled pills; the
+floating tab capsule uses a translucent bar with an accent-tinted selected pill, text and
+underline (no gear button). Agenda/Study revert to macOS single-column/pair layouts with 16dp
+cards, 0.6dp hairline borders, 14sp/20sp header scale, real daily focus counts and range-filtered
+donuts; a real ongoing notification backs the study “悬浮计时” pill. Dialogs share macOS form
+headers/cards/segmented controls (course add/edit, schedule/task, pomodoro task, appearance with
+restore-default and header color, profiles, section times, semester manage/create, paste JSON,
+import preview, widget settings with time-range mode and refresh status). Glance widgets mirror
+the macOS 2×2/4×2/week structures within Glance capabilities (no fake blur/shadow). Wallpaper
+presets now match macOS hex values (default/aurora/lavender/midnight + existing mint/warm/sky).
+Build 50 refines the reference match: default wallpaper migrates to the aurora gradient with no
+extra dimming overlay; agenda day-strip dates render with explicit line heights and task chips sit
+inline with titles; form-style preference pages (AI/calendar/notifications/sync) use `#F6F6F6`
+grouped surfaces with `#F2F2F2` cards and borderless right-aligned inputs, calendar sync actions
+disable without permission and a blank last-sync row stays hidden; sync defaults to WebDAV; the AI
+page adds a real auto-start switch persisted in EncryptedSharedPreferences and honored on launch;
+dialog pickers use white bordered fields with paired chevrons.
+Build 51–52 removes Material's inherited 24sp `bodyLarge` line height at the theme root so custom
+labels and rows use natural text height, matching SwiftUI density across all pages and dialogs. The
+preferences window is fixed at the macOS reference 530×530 size; dialogs are corrected to their
+reference point sizes (course add/edit 500×600, schedule/task 480×580, section times 520×480,
+profiles 480×560 / 480×600, entity manager 560×600, widgets 640×640, pasted JSON 480×420) with a
+14dp corner radius. Notifications exposes real Android reminder preferences (heads-up priority,
+time-sensitive category, ongoing status-bar countdown notification, focus persistent-notification
+preference, default ringtone audition) on a HIGH-importance v2 reminder channel. Timetable empty
+slot tint is reduced to match the reference subtlety.
+Build 53 fine-tunes reference proportions: the wide course-detail card narrows to 360dp with
+12–16sp typography and 36dp actions; the course-edit mode segmented control spans the full body
+width at 28dp; profile edit uses borderless white time fields and a full-width duration picker;
+profile list cards are tighter; the widget settings dialog drops the extra spec caption, uses the
+macOS blue/purple/orange preview gradient and shows the data-status card; the quick grid is 300dp
+with 44dp icon circles and 11sp labels; dialog corner radii converge on 14dp.
+Build 54 mirrors macOS `.popover` operation and placement on tablets: the week picker and quick
+action grid are non-modal focusable `Popup`s anchored under the header title / top-right overflow
+button (dismiss on outside tap or system back, no scrim), and the course/event detail card anchors
+near the tapped card or agenda row (`MacPopoverPositionProvider.NEAR_POINT`, trailing for taps in
+the left half, leading for the right half, clamped to safe insets; compact layouts keep
+`ModalBottomSheet` and popovers keep the Android back stack). The theme tile in the quick grid
+switches directly between dark and light. Section-time rows are 34dp with 26dp time fields,
+rounded alternating row backgrounds and outline icons so the dialog shows about nine to ten periods and scrolls for longer schedules.
+Build 55–56 continues the reference pass across the remaining screens. `LocalMacPopoverAnchor` records
+each timetable card, all-day pill, agenda hero/row bounds so detail popovers open beside the source
+card instead of over it; the agenda top-bar week picker and study goal selector become anchored
+`Popup` menus. Agenda task rows split title and metadata across two lines, toggle completion only
+through the checkbox, open the task editor on row tap and show a static focus-summary pill; the hero
+uses contrast-aware foreground colors and course-only section labels. `FocusTimerState` adds
+`PAUSED`, 5/15-minute short/long breaks on a four-pomodoro cadence, skip-break and break countdown,
+surfaced in the study card and ongoing notification. Dark agenda/study cards switch from translucent
+white to neutral `#1E1E20` fills. Settings, entity manager, course/schedule/profile/semester dialogs,
+import preview, paste JSON, widget settings and Glance typography receive the corresponding copy,
+measurement and control-density refinements; modal forms no longer dismiss on outside taps.
 
 ### macOS agenda presentation (2026-10-23)
 

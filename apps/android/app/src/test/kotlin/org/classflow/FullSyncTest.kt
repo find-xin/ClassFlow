@@ -59,7 +59,10 @@ class FullSyncTest {
             taskTitle = "阅读内核源码",
             courseName = "操作系统",
             durationMinutes = 30,
-            completedAt = "2026-10-16 10:30"
+            completedAt = "2026-10-16 10:30",
+            taskId = "st_1",
+            focusMode = "正向计时",
+            tag = "日常自习"
         )
 
         val settings = AppSettings(
@@ -107,6 +110,9 @@ class FullSyncTest {
 
         assertEquals(1, deserialized.focusRecords.size)
         assertEquals(30, deserialized.focusRecords[0].durationMinutes)
+        assertEquals("st_1", deserialized.focusRecords[0].taskId)
+        assertEquals("正向计时", deserialized.focusRecords[0].focusMode)
+        assertEquals("日常自习", deserialized.focusRecords[0].tag)
 
         assertEquals("dark", deserialized.settings.themeMode)
         assertEquals("anime_blue", deserialized.settings.wallpaperPreset)
@@ -164,7 +170,8 @@ class FullSyncTest {
             localSemesters = localSemesters,
             localFocusRecords = localFocusRecords,
             localStudyTasks = localStudyTasks,
-            localTombstones = localTombstones
+            localTombstones = localTombstones,
+            localTimetableProfiles = mutableListOf()
         )
 
         // Verifications:
@@ -210,7 +217,8 @@ class FullSyncTest {
             localSemesters = localSemesters,
             localFocusRecords = localFocusRecords,
             localStudyTasks = localStudyTasks,
-            localTombstones = localTombstones
+            localTombstones = localTombstones,
+            localTimetableProfiles = mutableListOf()
         )
 
         // Fresh install cleanly downloads peer courses
@@ -282,7 +290,8 @@ class FullSyncTest {
             localSemesters = mutableListOf(Semester(id = "sem_1", name = "大四上学期", startDate = "2026-09-01", endDate = "2027-01-20", totalWeeks = 25)),
             localFocusRecords = mutableListOf(),
             localStudyTasks = mutableListOf(),
-            localTombstones = localTombstones
+            localTombstones = localTombstones,
+            localTimetableProfiles = mutableListOf()
         )
 
         assertEquals(1, localCourses.size)
@@ -328,5 +337,169 @@ class FullSyncTest {
         )
 
         assertEquals(12, chosen?.optInt("sequence"))
+    }
+
+    @Test
+    fun testMergePeerAddsNewTimetableProfile() {
+        val localProfiles = mutableListOf(
+            TimetableProfile.standardDefault(),
+            TimetableProfile.earlyDefault()
+        )
+        val peerProfile = TimetableProfile(
+            id = "22222222-2222-4222-8222-222222222222",
+            name = "夏季作息",
+            sections = listOf(SectionTime(1, "08:00", "08:45"), SectionTime(2, "08:55", "09:40")),
+            fixedDuration = false,
+            sectionDurationMinutes = 50
+        )
+        val peerSnapJson = JSONObject().apply {
+            put("timetableProfiles", JSONArray(org.classflow.data.local.CourseDataManager.serializeTimetableProfiles(listOf(peerProfile))))
+        }
+
+        val downloaded = FullSyncManager.mergePeerSnapshot(
+            peerSnapJson = peerSnapJson,
+            localCourses = mutableListOf(),
+            localSchedules = mutableListOf(),
+            localExceptions = mutableListOf(),
+            localSemesters = mutableListOf(),
+            localFocusRecords = mutableListOf(),
+            localStudyTasks = mutableListOf(),
+            localTombstones = mutableListOf(),
+            localTimetableProfiles = localProfiles
+        )
+
+        assertEquals(1, downloaded)
+        assertEquals(3, localProfiles.size)
+        val added = localProfiles.first { it.id == peerProfile.id }
+        assertEquals("夏季作息", added.name)
+        assertEquals(2, added.sections.size)
+        assertFalse(added.fixedDuration)
+        assertEquals(50, added.sectionDurationMinutes)
+    }
+
+    @Test
+    fun testMergePeerKeepsLocalTimetableProfileOnSameId() {
+        val profileId = "33333333-3333-4333-8333-333333333333"
+        val localProfile = TimetableProfile(
+            id = profileId,
+            name = "本地作息",
+            sections = listOf(SectionTime(1, "08:10", "08:55")),
+            fixedDuration = true,
+            sectionDurationMinutes = 45
+        )
+        val peerProfile = TimetableProfile(
+            id = profileId,
+            name = "云端作息",
+            sections = listOf(SectionTime(1, "09:00", "09:45")),
+            fixedDuration = false,
+            sectionDurationMinutes = 40
+        )
+        val localProfiles = mutableListOf(localProfile)
+        val peerSnapJson = JSONObject().apply {
+            put("timetableProfiles", JSONArray(org.classflow.data.local.CourseDataManager.serializeTimetableProfiles(listOf(peerProfile))))
+        }
+
+        val downloaded = FullSyncManager.mergePeerSnapshot(
+            peerSnapJson = peerSnapJson,
+            localCourses = mutableListOf(),
+            localSchedules = mutableListOf(),
+            localExceptions = mutableListOf(),
+            localSemesters = mutableListOf(),
+            localFocusRecords = mutableListOf(),
+            localStudyTasks = mutableListOf(),
+            localTombstones = mutableListOf(),
+            localTimetableProfiles = localProfiles
+        )
+
+        assertEquals(0, downloaded)
+        assertEquals(1, localProfiles.size)
+        assertEquals("本地作息", localProfiles[0].name)
+        assertEquals("08:10", localProfiles[0].sections[0].startTime)
+        assertEquals(45, localProfiles[0].sectionDurationMinutes)
+    }
+
+    @Test
+    fun testTimetableProfileTombstoneRemovesLocalAndBlocksPeer() {
+        val profileId = "44444444-4444-4444-8444-444444444444"
+        val localProfile = TimetableProfile(
+            id = profileId,
+            name = "待删除作息",
+            sections = listOf(SectionTime(1, "07:30", "08:15"))
+        )
+        val peerProfile = localProfile.copy(name = "云端残留作息")
+        val localProfiles = mutableListOf(localProfile)
+        val peerTombstones = JSONArray().apply {
+            put(JSONObject().apply {
+                put("entityId", profileId)
+                put("entityType", "timetableProfile")
+                put("deletedAt", System.currentTimeMillis())
+            })
+        }
+        val peerSnapJson = JSONObject().apply {
+            put("timetableProfiles", JSONArray(org.classflow.data.local.CourseDataManager.serializeTimetableProfiles(listOf(peerProfile))))
+            put("tombstones", peerTombstones)
+        }
+        val localTombstones = mutableListOf<SyncTombstone>()
+
+        val downloaded = FullSyncManager.mergePeerSnapshot(
+            peerSnapJson = peerSnapJson,
+            localCourses = mutableListOf(),
+            localSchedules = mutableListOf(),
+            localExceptions = mutableListOf(),
+            localSemesters = mutableListOf(),
+            localFocusRecords = mutableListOf(),
+            localStudyTasks = mutableListOf(),
+            localTombstones = localTombstones,
+            localTimetableProfiles = localProfiles
+        )
+
+        assertEquals(0, downloaded)
+        assertTrue(localProfiles.isEmpty())
+        assertTrue(localTombstones.any { it.entityId == profileId && it.entityType == "timetableProfile" })
+    }
+
+    @Test
+    fun testMergePeerToleratesMalformedTimetableProfiles() {
+        val localProfiles = mutableListOf(TimetableProfile.standardDefault())
+        val peerSnapJson = JSONObject().apply {
+            put("timetableProfiles", "not-an-array")
+        }
+
+        val downloaded = FullSyncManager.mergePeerSnapshot(
+            peerSnapJson = peerSnapJson,
+            localCourses = mutableListOf(),
+            localSchedules = mutableListOf(),
+            localExceptions = mutableListOf(),
+            localSemesters = mutableListOf(),
+            localFocusRecords = mutableListOf(),
+            localStudyTasks = mutableListOf(),
+            localTombstones = mutableListOf(),
+            localTimetableProfiles = localProfiles
+        )
+
+        assertEquals(0, downloaded)
+        assertEquals(1, localProfiles.size)
+    }
+
+    @Test
+    fun testFullSyncBundleTimetableProfilesRoundTrip() {
+        val custom = TimetableProfile(
+            id = "55555555-5555-4555-8555-555555555555",
+            name = "夜间作息",
+            sections = listOf(SectionTime(1, "19:00", "19:45")),
+            fixedDuration = false,
+            sectionDurationMinutes = 45
+        )
+        val bundle = FullSyncBundle(timetableProfiles = listOf(TimetableProfile.standardDefault(), custom))
+        val json = FullSyncManager.serializeBundle(bundle)
+        assertTrue(json.contains("timetableProfiles"))
+        val parsed = FullSyncManager.deserializeBundle(json)
+        assertEquals(2, parsed.timetableProfiles.size)
+        assertEquals("夜间作息", parsed.timetableProfiles[1].name)
+        assertEquals("19:00", parsed.timetableProfiles[1].sections[0].startTime)
+
+        // Missing field defaults to empty list
+        val legacyParsed = FullSyncManager.deserializeBundle(JSONObject().toString())
+        assertTrue(legacyParsed.timetableProfiles.isEmpty())
     }
 }
