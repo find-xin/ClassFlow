@@ -6,5 +6,5 @@
 0ad34cea1484c77a05c9484c06276f3b8345f8f750fad3eb6905351f7b1a1e60  ClassFlow-1.2.0-macOS-arm64.zip
 cb169057d1154fd25d2822cc6a63d3fbfca9999338ca678ae6284735183eef99  ClassFlow-Android-1.2.0-build91-preview.apk
 9b9a874d4ea5b125ff1c2d5c08529441ac71f625c637565b8574cbda2c09787a  ClassFlow-ChatGPT-Setup.md
-75aad804799c2e092c430d9acb3ebc2f6ccd72fac94268fb71ae10b335c1b69f  ClassFlow-Local-Plugin-1.2.0.zip
+12691a852889cfb80ee7252617228cff2c33b2e9de4db05425b0b808abc7f5c1  ClassFlow-Local-Plugin-1.2.0.zip
 a2487e395e7d5fd63859929903c715224096a93e10e64c062359a7214fd5cf7d  classflow-1.2.0-133-x86_64.pkg.tar.zst
