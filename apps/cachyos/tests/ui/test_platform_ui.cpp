@@ -909,8 +909,10 @@ TEST(M4AppStateTest, TaskAndFocusMutationsKeepTimetableRevisionUnchanged) {
     ASSERT_TRUE(state.payload().pomodoroTasks[0].updatedAt.has_value());
     const auto addTaskTs = *state.payload().pomodoroTasks[0].updatedAt;
 
-    EXPECT_TRUE(state.updateTask(taskId, {{"title", "完成实验报告 v2"}}));
+    EXPECT_TRUE(state.updateTask(taskId, {{"title", "完成实验报告 v2"}, {"targetMinutes", 60}}));
     ASSERT_TRUE(state.payload().pomodoroTasks[0].updatedAt.has_value());
+    ASSERT_TRUE(state.payload().pomodoroTasks[0].targetMinutes.has_value());
+    EXPECT_EQ(*state.payload().pomodoroTasks[0].targetMinutes, 60);
     const auto updateTaskTs = *state.payload().pomodoroTasks[0].updatedAt;
     EXPECT_GE(updateTaskTs, addTaskTs);
 
@@ -1287,4 +1289,108 @@ TEST(M4ReminderHudTest, ActiveReminderShowsAndDismissesOffscreen) {
     QCoreApplication::processEvents();
     EXPECT_FALSE(hudWindow->isVisible());
     delete hudObj;
+}
+
+TEST(M4AppStateTest, SemesterDeletionCascadesAndIcsExportFiltersSemester) {
+    TempDir tmp("semester_cascade");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    auto payload = classflow::LocalDatabase::makeBootstrapData();
+    auto sem1 = payload.semesters.front();
+    sem1.id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    sem1.name = "旧学期";
+    sem1.isCurrent = false;
+    classflow::Semester sem2 = sem1;
+    sem2.id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    sem2.name = "当前学期";
+    sem2.isCurrent = true;
+    payload.semesters = {sem1, sem2};
+
+    classflow::Course c1;
+    c1.id = "11111111-1111-4111-8111-111111111111";
+    c1.semesterId = sem1.id;
+    c1.name = "旧学期课程";
+    classflow::CourseSchedule sc1;
+    sc1.id = "22222222-2222-4222-8222-222222222222";
+    sc1.courseId = c1.id;
+    sc1.dayOfWeek = 1;
+    sc1.startSection = 1;
+    sc1.endSection = 2;
+    c1.schedules = {sc1};
+    classflow::Course c2 = c1;
+    c2.id = "33333333-3333-4333-8333-333333333333";
+    c2.semesterId = sem2.id;
+    c2.name = "当前学期课程";
+    c2.schedules[0].id = "44444444-4444-4444-8444-444444444444";
+    c2.schedules[0].courseId = c2.id;
+    payload.courses = {c1, c2};
+
+    classflow::ScheduleException ex1;
+    ex1.id = "55555555-5555-4555-8555-555555555555";
+    ex1.scheduleId = sc1.id;
+    ex1.originalDate = "2026-10-05";
+    ex1.exceptionType = classflow::ScheduleException::ExceptionType::Cancel;
+    classflow::ScheduleException ex2 = ex1;
+    ex2.id = "66666666-6666-4666-8666-666666666666";
+    ex2.scheduleId = c2.schedules[0].id;
+    payload.exceptions = {ex1, ex2};
+
+    classflow::CalendarEvent ev1;
+    ev1.id = "77777777-7777-4777-8777-777777777777";
+    ev1.semesterId = sem1.id;
+    ev1.title = "旧学期日程";
+    ev1.startTime = "2026-10-05T09:00:00";
+    ev1.endTime = "2026-10-05T10:00:00";
+    ev1.startDate = "2026-10-05";
+    ev1.frequency = "none";
+    classflow::CalendarEvent ev2 = ev1;
+    ev2.id = "88888888-8888-4888-8888-888888888888";
+    ev2.semesterId = sem2.id;
+    ev2.title = "当前学期日程";
+    payload.calendarEvents = {ev1, ev2};
+
+    classflow::PomodoroTask t1;
+    t1.id = "99999999-9999-4999-8999-999999999999";
+    t1.semesterId = sem1.id;
+    t1.title = "旧学期任务";
+    classflow::PomodoroTask t2 = t1;
+    t2.id = "abababab-abab-4bab-8bab-abababababab";
+    t2.semesterId = sem2.id;
+    t2.title = "当前学期任务";
+    payload.pomodoroTasks = {t1, t2};
+    db.save(payload);
+
+    classflow::AppState state(nullptr, db, nullptr, nullptr, nullptr, false);
+    const QString icsPath = QString::fromStdString((tmp.dir / "export.ics").string());
+    ASSERT_TRUE(state.exportIcsFile(icsPath));
+    std::ifstream icsIn(tmp.dir / "export.ics");
+    std::stringstream icsBuf;
+    icsBuf << icsIn.rdbuf();
+    const std::string ics = icsBuf.str();
+    EXPECT_NE(ics.find("当前学期课程"), std::string::npos);
+    EXPECT_NE(ics.find("当前学期日程"), std::string::npos);
+    EXPECT_EQ(ics.find("旧学期课程"), std::string::npos);
+    EXPECT_EQ(ics.find("旧学期日程"), std::string::npos);
+
+    ASSERT_TRUE(state.deleteSemester(QString::fromStdString(sem1.id)));
+    const auto& after = state.payload();
+    ASSERT_EQ(after.courses.size(), 1u);
+    EXPECT_EQ(after.courses[0].id, c2.id);
+    ASSERT_EQ(after.calendarEvents.size(), 1u);
+    EXPECT_EQ(after.calendarEvents[0].id, ev2.id);
+    ASSERT_EQ(after.pomodoroTasks.size(), 1u);
+    EXPECT_EQ(after.pomodoroTasks[0].id, t2.id);
+    ASSERT_EQ(after.exceptions.size(), 1u);
+    EXPECT_EQ(after.exceptions[0].id, ex2.id);
+    auto hasTombstone = [&](const std::string& id, const std::string& type) {
+        return std::any_of(after.tombstones.begin(), after.tombstones.end(),
+                           [&](const classflow::SyncTombstone& t) {
+                               return t.entityId == id && t.entityType == type;
+                           });
+    };
+    EXPECT_TRUE(hasTombstone(sem1.id, "semester"));
+    EXPECT_TRUE(hasTombstone(c1.id, "course"));
+    EXPECT_TRUE(hasTombstone(sc1.id, "schedule"));
+    EXPECT_TRUE(hasTombstone(ex1.id, "exception"));
+    EXPECT_TRUE(hasTombstone(ev1.id, "calendarEvent"));
+    EXPECT_TRUE(hasTombstone(t1.id, "pomodoroTask"));
 }

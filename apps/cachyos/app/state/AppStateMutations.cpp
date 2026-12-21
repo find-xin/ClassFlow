@@ -237,10 +237,14 @@ bool AppState::deleteCourse(const QString& courseId) {
     }
     payload_.tombstones.push_back(SyncTombstone{cid, "course"});
     payload_.courses.erase(it);
-    payload_.exceptions.erase(
-        std::remove_if(payload_.exceptions.begin(), payload_.exceptions.end(),
-                       [&](const ScheduleException& ex) { return schedIds.contains(ex.scheduleId); }),
-        payload_.exceptions.end());
+    for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+        if (schedIds.count(exIt->scheduleId) > 0) {
+            payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+            exIt = payload_.exceptions.erase(exIt);
+        } else {
+            ++exIt;
+        }
+    }
     saveAndRefresh(true);
     setToast(QStringLiteral("已删除课程"));
     return true;
@@ -275,7 +279,18 @@ bool AppState::applyCourseMutation(const QString& courseId,
         *it, scheduleId.toStdString(), scope, selectedWeek_, cachedSemester_->totalWeeks,
         occurrenceDate.toStdString(), dayOfWeek, startSection, endSection, room);
     *it = res.updatedCourse;
-    payload_.exceptions.insert(payload_.exceptions.end(), res.newExceptions.begin(), res.newExceptions.end());
+    for (const auto& incoming : res.newExceptions) {
+        for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+            if (equalsIgnoreCase(exIt->scheduleId, incoming.scheduleId) &&
+                exIt->originalDate == incoming.originalDate) {
+                payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+                exIt = payload_.exceptions.erase(exIt);
+            } else {
+                ++exIt;
+            }
+        }
+        payload_.exceptions.push_back(incoming);
+    }
     saveAndRefresh(true);
     setToast(QStringLiteral("已保存调课变更"));
     return true;
@@ -295,11 +310,41 @@ bool AppState::cancelCourseOccurrence(const QString& courseId,
                              ? EditingScope::ThisAndFuture
                              : (scopeStr == QStringLiteral("all") ? EditingScope::All : EditingScope::ThisOnly);
     ScheduleMutationCoordinator coord;
+    std::set<std::string> beforeScheduleIds;
+    for (const auto& s : it->schedules) beforeScheduleIds.insert(s.id);
     auto res = coord.cancelSchedule(
         *it, scheduleId.toStdString(), scope, selectedWeek_, cachedSemester_->totalWeeks,
         occurrenceDate.toStdString());
     *it = res.updatedCourse;
-    payload_.exceptions.insert(payload_.exceptions.end(), res.newExceptions.begin(), res.newExceptions.end());
+    std::set<std::string> afterScheduleIds;
+    for (const auto& s : it->schedules) afterScheduleIds.insert(s.id);
+    std::set<std::string> removedScheduleIds;
+    for (const auto& sid : beforeScheduleIds) {
+        if (afterScheduleIds.count(sid) == 0) {
+            removedScheduleIds.insert(sid);
+            payload_.tombstones.push_back(SyncTombstone{sid, "schedule"});
+        }
+    }
+    for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+        if (removedScheduleIds.count(exIt->scheduleId) > 0) {
+            payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+            exIt = payload_.exceptions.erase(exIt);
+        } else {
+            ++exIt;
+        }
+    }
+    for (const auto& incoming : res.newExceptions) {
+        for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+            if (equalsIgnoreCase(exIt->scheduleId, incoming.scheduleId) &&
+                exIt->originalDate == incoming.originalDate) {
+                payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+                exIt = payload_.exceptions.erase(exIt);
+            } else {
+                ++exIt;
+            }
+        }
+        payload_.exceptions.push_back(incoming);
+    }
     if (it->schedules.empty()) {
         payload_.tombstones.push_back(SyncTombstone{it->id, "course"});
         payload_.courses.erase(it);
@@ -315,12 +360,14 @@ bool AppState::restoreCancelledOccurrence(const QString& /*courseId*/,
     const std::string sid = scheduleId.toStdString();
     const std::string date = occurrenceDate.toStdString();
     size_t before = payload_.exceptions.size();
-    payload_.exceptions.erase(
-        std::remove_if(payload_.exceptions.begin(), payload_.exceptions.end(),
-                       [&](const ScheduleException& ex) {
-                           return ex.scheduleId == sid && ex.originalDate == date;
-                       }),
-        payload_.exceptions.end());
+    for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+        if (equalsIgnoreCase(exIt->scheduleId, sid) && exIt->originalDate == date) {
+            payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+            exIt = payload_.exceptions.erase(exIt);
+        } else {
+            ++exIt;
+        }
+    }
     if (payload_.exceptions.size() == before) return false;
     saveAndRefresh(true);
     setToast(QStringLiteral("已恢复正常上课"));
@@ -553,6 +600,10 @@ bool AppState::updateTask(const QString& taskId, const QVariantMap& input) {
         }
         if (input.contains("estimatedPomodoros")) {
             t.estimatedPomodoros = std::max(1, intVal(input, "estimatedPomodoros", t.estimatedPomodoros));
+        }
+        if (input.contains("targetMinutes")) {
+            const int tm = intVal(input, "targetMinutes", 0);
+            t.targetMinutes = tm > 0 ? std::optional<int>(tm) : std::nullopt;
         }
         if (input.contains("priority")) {
             t.priority = taskPriorityFromString(strVal(input, "priority").toStdString());
@@ -802,16 +853,16 @@ void AppState::requestOpenTab(const QString& tab) {
 
 void AppState::pauseFocus() {
     if (!payload_.focusSession || payload_.focusSession->pausedAt.has_value()) return;
-    auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-    payload_.focusSession->accumulatedSeconds = payload_.focusSession->elapsedSeconds(now);
-    payload_.focusSession->pausedAt = now;
+    payload_.focusSession->pausedAt =
+        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
     saveFocusStateOnly(false);
 }
 
 void AppState::resumeFocus() {
     if (!payload_.focusSession || !payload_.focusSession->pausedAt.has_value()) return;
-    payload_.focusSession->startedAt =
-        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    payload_.focusSession->accumulatedSeconds = payload_.focusSession->elapsedSeconds(now);
+    payload_.focusSession->startedAt = now;
     payload_.focusSession->pausedAt.reset();
     saveFocusStateOnly(false);
 }

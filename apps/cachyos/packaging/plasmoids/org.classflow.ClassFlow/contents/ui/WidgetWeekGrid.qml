@@ -291,12 +291,13 @@ Item {
         anchors.fill: parent
         spacing: Math.max(2, Math.round(3 * scale))
 
-        Row {
+        Item {
             Layout.fillWidth: true
             Layout.preferredHeight: root.headerHeight
-            spacing: root.axisGap
+            clip: false
 
             Item {
+                x: 0
                 width: root.axisWidth
                 height: root.headerHeight
 
@@ -327,6 +328,8 @@ Item {
                 model: root.days
                 delegate: Item {
                     required property var modelData
+                    required property int index
+                    x: root.axisWidth + root.axisGap + index * (root.columnWidth + root.columnSpacing)
                     width: root.columnWidth
                     height: root.headerHeight
 

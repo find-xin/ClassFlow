@@ -40,7 +40,7 @@ Rectangle {
                 Rectangle {
                     anchors.fill: parent
                     radius: 14
-                    color: modeItem.selected ? Theme.alpha(Theme.accent, 0.14) : "transparent"
+                    color: modeItem.selected ? Theme.accent : "transparent"
                 }
 
                 Row {
@@ -50,7 +50,7 @@ Rectangle {
                     AppIcon {
                         name: modeItem.modelData.icon
                         iconSize: 11
-                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
+                        color: modeItem.selected ? "#FFFFFF" : Theme.textSecondary
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Text {
@@ -58,7 +58,7 @@ Rectangle {
                         font.family: Theme.fontFamily
                         font.pixelSize: 13
                         font.weight: modeItem.selected ? Font.DemiBold : Font.Medium
-                        color: modeItem.selected ? Theme.accent : Theme.textSecondary
+                        color: modeItem.selected ? "#FFFFFF" : Theme.textSecondary
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }

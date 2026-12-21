@@ -382,3 +382,38 @@ TEST(M1BackupAndICSTest, IcsImporterParametersUnescapeAndEmptyWeeks) {
     ASSERT_EQ(courses.size(), 1u);
     EXPECT_EQ(courses[0].name, "线性代数,强化;版");
 }
+
+TEST(M1BackupAndICSTest, IcsImporterConvertsUtcTzidAndDateOnlyValues) {
+    const std::string ics =
+        "BEGIN:VCALENDAR\n"
+        "BEGIN:VEVENT\n"
+        "UID:utc\n"
+        "SUMMARY:UTC 课程\n"
+        "DTSTART:20260907T000000Z\n"
+        "DTEND:20260907T013000Z\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:ny\n"
+        "SUMMARY:纽约课程\n"
+        "DTSTART;TZID=America/New_York:20260907T080000\n"
+        "DTEND;TZID=America/New_York:20260907T093000\n"
+        "END:VEVENT\n"
+        "BEGIN:VEVENT\n"
+        "UID:allday\n"
+        "SUMMARY:全天日程\n"
+        "DTSTART;VALUE=DATE:20260908\n"
+        "DTEND;VALUE=DATE:20260909\n"
+        "END:VEVENT\n"
+        "END:VCALENDAR\n";
+    classflow::ICSImporter importer("Asia/Shanghai");
+    auto events = importer.parseICS(ics);
+    ASSERT_EQ(events.size(), 3u);
+    EXPECT_EQ(events[0].dateString, "2026-09-07");
+    EXPECT_EQ(events[0].startTime, "08:00");
+    EXPECT_EQ(events[0].endTime, "09:30");
+    EXPECT_EQ(events[1].dateString, "2026-09-07");
+    EXPECT_EQ(events[1].startTime, "20:00");
+    EXPECT_EQ(events[1].endTime, "21:30");
+    EXPECT_EQ(events[2].dateString, "2026-09-08");
+    EXPECT_EQ(events[2].startTime, "00:00");
+}

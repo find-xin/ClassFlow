@@ -17,6 +17,7 @@
 #include <QSocketNotifier>
 #include <QString>
 #include <QTimer>
+#include <mutex>
 #include <QVariantList>
 #include <QVariantMap>
 #include <map>
@@ -25,6 +26,11 @@
 #include <vector>
 
 namespace classflow {
+
+struct CloudTaskLifetime {
+    std::mutex mu;
+    bool alive = true;
+};
 
 class CloudCredentialStore;
 class NotificationService;
@@ -58,7 +64,7 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantList tasksModel READ tasksModel NOTIFY dataChanged)
     Q_PROPERTY(QVariantList pomodoroRecordsModel READ pomodoroRecordsModel NOTIFY dataChanged)
     Q_PROPERTY(QVariantList agendaUpcomingHero READ agendaUpcomingHero NOTIFY liveClockChanged)
-    Q_PROPERTY(QVariantList agendaDayItemsModel READ agendaDayItemsModel NOTIFY liveClockChanged)
+    Q_PROPERTY(QVariantList agendaDayItemsModel READ agendaDayItemsModel NOTIFY agendaDayChanged)
     Q_PROPERTY(QVariantList allDayItemsModel READ allDayItemsModel NOTIFY dataChanged)
     Q_PROPERTY(QVariantMap companionSnapshot READ companionSnapshot NOTIFY liveClockChanged)
     Q_PROPERTY(QVariantMap settingsMap READ settingsMap NOTIFY settingsChanged)
@@ -298,6 +304,7 @@ public:
 signals:
     void dataChanged();
     void liveClockChanged();
+    void agendaDayChanged();
     void minuteTick();
     void settingsChanged();
     void focusTick();
@@ -328,6 +335,7 @@ private:
     bool enableBackgroundServices_ = false;
 
     int revision_ = 0;
+    int payloadGeneration_ = 0;
     int selectedWeek_ = 1;
     QString displayMode_ = QStringLiteral("week");
     int selectedDayOfWeek_ = 1;
@@ -394,6 +402,7 @@ private:
     enum class CloudAction { None, Sync, ForcePull, TestConnection };
     CloudAction pendingCloudAction_ = CloudAction::None;
     std::unique_ptr<CloudCredentialStore> cloudCredentials_;
+    std::shared_ptr<CloudTaskLifetime> cloudLifetime_ = std::make_shared<CloudTaskLifetime>();
 
     // Toast
     QString toastMessage_;
@@ -440,6 +449,7 @@ private:
                                 const std::string& stateFingerprint,
                                 const QString& message,
                                 int expectedRevision,
+                                int expectedGeneration,
                                 int generation);
     void finishCloudSyncFailure(const QString& message, int generation);
     void finishCloudConnectionTest(bool reachable, const QString& message, int generation);

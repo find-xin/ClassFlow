@@ -219,7 +219,7 @@ Rectangle {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8
-            visible: !root.isRunning && root.effectiveMode !== "count_up"
+            visible: !root.isRunning && !root.hasSession && root.effectiveMode !== "count_up"
 
             Repeater {
                 model: [15, 25, 45, 60]

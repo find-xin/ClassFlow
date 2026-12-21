@@ -287,3 +287,13 @@ TEST(M1ModelTest, PomodoroTaskUpdatedAtRoundTripsAndLegacyCompletedMinutesCompat
     auto nilEncoded = nlohmann::json(noTimestamp);
     EXPECT_FALSE(nilEncoded.contains("updatedAt"));
 }
+
+TEST(M1ModelTest, FocusSessionPausedElapsedDoesNotDoubleCount) {
+    using Clock = std::chrono::system_clock;
+    const auto start = Clock::time_point{std::chrono::seconds(1760000000)};
+    classflow::FocusSession session;
+    session.startedAt = start;
+    session.accumulatedSeconds = 10;
+    session.pausedAt = start + std::chrono::seconds(30);
+    EXPECT_EQ(session.elapsedSeconds(start + std::chrono::seconds(100)), 40);
+}

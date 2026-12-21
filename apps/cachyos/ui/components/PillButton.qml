@@ -98,7 +98,8 @@ Item {
             font.weight: (root.isCoral || root.isPrimary || root.isDark || root.isTinted) ? Font.DemiBold : Font.Medium
             color: {
                 if (root.colorOverride.length > 0) return root.colorOverride
-                if (root.isCoral || root.isPrimary || root.isDark) return "#FFFFFF"
+                if (root.isDark) return Theme.darkMode ? "#1C1C1E" : "#FFFFFF"
+                if (root.isCoral || root.isPrimary) return "#FFFFFF"
                 if (root.isDanger) return Theme.redAccent
                 if (root.isTinted || root.isSoftBlue) return root.tintColor
                 if (root.isSuccess) return Theme.tealAccent

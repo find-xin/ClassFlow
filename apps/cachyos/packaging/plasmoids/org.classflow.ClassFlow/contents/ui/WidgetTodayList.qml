@@ -78,9 +78,11 @@ Item {
 
     function statusColor(item) {
         if (!item) return root.secondaryColor
-        if (item.isOngoing) return "#248A3D"
+        if (item.isOngoing) return root.darkTheme ? "#30D158" : "#248A3D"
         var minutes = Number(item.startsInMinutes)
-        if (isFinite(minutes) && minutes > 0 && minutes <= 180) return "#D97706"
+        if (isFinite(minutes) && minutes > 0 && minutes <= 180) {
+            return root.darkTheme ? "#FFB340" : "#D97706"
+        }
         if (item.isEvent) return root.secondaryColor
         var base = colorFromHex(item.color)
         return root.darkTheme ? Qt.rgba(1, 1, 1, 0.92) : Qt.darker(base, 1.35)

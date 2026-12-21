@@ -83,6 +83,7 @@ Item {
         return appState.timetableTimeOffset(appState.currentMinutesOfDay(), periodHeight, columnSpacing)
     }
     readonly property bool showNowLine: appState.selectedWeek === appState.currentWeekOfSemester
+                                        && (!dayMode || (selectedDayObject && selectedDayObject.isToday))
 
     readonly property var layoutCards: {
         var rev = appState.revision

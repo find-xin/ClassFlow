@@ -128,6 +128,10 @@ AppState::AppState(QObject* parent,
 }
 
 AppState::~AppState() {
+    if (cloudLifetime_) {
+        std::lock_guard<std::mutex> lock(cloudLifetime_->mu);
+        cloudLifetime_->alive = false;
+    }
     flushPendingSettingsSave();
     stopDbWriter();
     if (mailboxNotifier_) mailboxNotifier_->setEnabled(false);
@@ -270,6 +274,7 @@ void AppState::saveAndRefresh(bool rebuildNotifs, bool recomputeAnalytics) {
     pendingSettingsSave_ = false;
     enqueueDbSave();
     ++revision_;
+    ++payloadGeneration_;
     recomputeAllCaches();
     recomputeLiveClockCaches(true);
     if (recomputeAnalytics) {
@@ -292,6 +297,7 @@ void AppState::saveFocusStateOnly(bool refreshTasksAndRecords) {
     enqueueDbSave();
     startOrStopFocusTimer();
     if (refreshTasksAndRecords) {
+        ++payloadGeneration_;
         recomputeTasksAndRecordsCaches();
         recomputeAnalyticsCache();
         emit dataChanged();
@@ -303,6 +309,7 @@ void AppState::saveTasksOnly() {
     saveSettingsDebounceTimer_.stop();
     pendingSettingsSave_ = false;
     enqueueDbSave();
+    ++payloadGeneration_;
     recomputeTasksAndRecordsCaches();
     recomputeAnalyticsCache();
     rebuildNotificationsIfAttached();
@@ -534,7 +541,8 @@ void AppState::updateSettings(const QVariantMap& patch) {
         patch.contains("taskAlertMinutes") || patch.contains("enableDailyBriefing") ||
         patch.contains("dailyBriefingHour") || patch.contains("dailyBriefingMinute") ||
         patch.contains("calendarName") || patch.contains("calendarReminderMinutes") ||
-        patch.contains("notificationSoundName");
+        patch.contains("notificationSoundName") || patch.contains("enableFloatingReminderHUD") ||
+        patch.contains("enableTimeSensitiveAlerts");
     const bool layoutTouched =
         patch.contains("showWeekends") || patch.contains("showSaturday") ||
         patch.contains("showSunday") || patch.contains("showNonCurrentWeekCourses");
@@ -693,18 +701,51 @@ bool AppState::deleteSemester(const QString& semesterId) {
     }
     const std::string id = semesterId.toStdString();
     auto it = std::find_if(payload_.semesters.begin(), payload_.semesters.end(),
-                           [&](const Semester& s) { return s.id == id; });
+                           [&](const Semester& s) { return equalsIgnoreCase(s.id, id); });
     if (it == payload_.semesters.end()) return false;
     bool wasCurrent = it->isCurrent;
+    const std::string removedSemesterId = it->id;
     payload_.semesters.erase(it);
-    payload_.tombstones.push_back(SyncTombstone{id, "semester"});
+    payload_.tombstones.push_back(SyncTombstone{removedSemesterId, "semester"});
 
+    std::set<std::string> removedScheduleIds;
     for (auto cit = payload_.courses.begin(); cit != payload_.courses.end();) {
-        if (cit->semesterId == id) {
+        if (equalsIgnoreCase(cit->semesterId, removedSemesterId)) {
+            for (const auto& sched : cit->schedules) {
+                removedScheduleIds.insert(toLowerAscii(sched.id));
+                payload_.tombstones.push_back(SyncTombstone{sched.id, "schedule"});
+            }
             payload_.tombstones.push_back(SyncTombstone{cit->id, "course"});
             cit = payload_.courses.erase(cit);
         } else {
             ++cit;
+        }
+    }
+    for (auto exIt = payload_.exceptions.begin(); exIt != payload_.exceptions.end();) {
+        if (removedScheduleIds.count(toLowerAscii(exIt->scheduleId)) > 0) {
+            payload_.tombstones.push_back(SyncTombstone{exIt->id, "exception"});
+            exIt = payload_.exceptions.erase(exIt);
+        } else {
+            ++exIt;
+        }
+    }
+    for (auto evIt = payload_.calendarEvents.begin(); evIt != payload_.calendarEvents.end();) {
+        if (evIt->semesterId.has_value() &&
+            equalsIgnoreCase(*evIt->semesterId, removedSemesterId)) {
+            payload_.tombstones.push_back(SyncTombstone{evIt->id, "calendarEvent"});
+            evIt = payload_.calendarEvents.erase(evIt);
+        } else {
+            ++evIt;
+        }
+    }
+    for (auto taskIt = payload_.pomodoroTasks.begin(); taskIt != payload_.pomodoroTasks.end();) {
+        if (taskIt->semesterId.has_value() &&
+            equalsIgnoreCase(*taskIt->semesterId, removedSemesterId)) {
+            payload_.tombstones.push_back(SyncTombstone{taskIt->id, "pomodoroTask"});
+            if (activeTaskId_ == QString::fromStdString(taskIt->id)) activeTaskId_.clear();
+            taskIt = payload_.pomodoroTasks.erase(taskIt);
+        } else {
+            ++taskIt;
         }
     }
     if (wasCurrent && !payload_.semesters.empty()) {
@@ -842,7 +883,7 @@ bool AppState::updateTimetableProfileSections(const QString& profileId, const QV
                 }
             }
         }
-        saveAndRefresh(false);
+        saveAndRefresh(true);
         setToast(QStringLiteral("已更新作息节次时间"));
         return true;
     }

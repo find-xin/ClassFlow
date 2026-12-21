@@ -401,3 +401,30 @@
   - `ICSImporter` 使用属性名/参数解析（支持 `UID;X=...`、`SUMMARY;LANGUAGE=...` 等）、单遍反转义（`\n`、`\\n`、`\,`、`\;` 与未知转义保留），跳过没有有效教学周的 ICS 事件。
 - **验证**：新增/扩展 C++ 回归覆盖 `WeekPattern` 规范化、`PomodoroTask.updatedAt` JSON、ICS 参数/反转义/空周、TaskRecurrence 前缀日期、ScheduleMutation 空 future、同步合并矩阵（任务时间戳/进度/课程绑定/重复规则/课表合并约束）、课程 UPDATE/pomodoroRecord DELETE、任务操作时间戳兜底、peer 修订失败重试、AppState 任务更新时间戳。GUI CTest **78/78**、Headless CTest **57/57**、`qmllint` 通过。
 - **交付**：`dist/classflow-1.2.0-133-x86_64.pkg.tar.zst`（SHA-256 `a2487e395e7d5fd63859929903c715224096a93e10e64c062359a7214fd5cf7d`）已本机安装为 `1.2.0-133`；未触碰 Android 平板端并行改动，未推送/未发布。
+
+### 13.21 CachyOS build 134：代码/UI 与功耗审计精修
+
+- **背景**：按用户要求对 CachyOS 端做一轮完整代码/UI 审计：查隐藏 Bug、优化性能/CPU/内存/耗电、对照 macOS 结构整理，并只读核对上游 macOS 修复是否同样影响 Android 平板端（Android 由并行 Agent 修改，本轮未改动 Android 文件）。
+- **核心 Bug 修复**：
+  - **专注暂停双重计时**：`pauseFocus` 只记录 `pausedAt`，`resumeFocus` 统一结算 `accumulatedSeconds` 并重置 `startedAt`（此前暂停时结算一次、进行中时间继续累计，恢复后会重复计算）。新增 `M1ModelTest.FocusSessionPausedElapsedDoesNotDoubleCount`。
+  - **任务目标时长**：`updateTask` 支持 `targetMinutes`（>0 设置，否则清除），补齐任务编辑路径。
+  - **通知/托盘刷新**：`updateSettings` 将 `enableFloatingReminderHUD`、`enableTimeSensitiveAlerts` 纳入通知重建条件；`updateTimetableProfileSections` 节次时间变更后重建通知；`applyCancellationCleanup` 递增 payload generation 并刷新通知与托盘摘要。
+  - **级联删除与同步墓碑**：`deleteSemester` 级联清理该学期的课程、课表、例外、日程事件与专注任务并写 tombstone（同时清除被删任务的 `activeTaskId`）；`deleteCourse` 为关联例外写 tombstone；`cancelCourseOccurrence` 为移除的课表写 `schedule` tombstone、清理并墓碑关联例外，新例外按 `scheduleId + originalDate` 去重覆盖；`restoreCancelledOccurrence` 删除例外时写 tombstone。
+  - **云同步并发安全**：新增 `CloudTaskLifetime` 共享生命周期，detached 云任务回调在 AppState 析构后不再投递（修复析构期 use-after-free）；新增 `payloadGeneration_` 并在 `saveAndRefresh` / `saveFocusStateOnly(true)` / `saveTasksOnly` / 清理应用时递增，同步完成时 revision 或 generation 变化即判定本地有修改并放弃旧快照覆盖。
+  - **ICS 导出/导入**：导出前按当前学期过滤课程、例外与日历事件；导入解析属性参数 `TZID`、`VALUE=DATE` 与 UTC `Z` 后缀并转换到学期时区，全天日期正确落为 date-only；清理日期/时间格式化截断警告与未用 helper。
+  - **S3 分页保护**：`listObjects` 对空/重复 continuation token 立即终止，避免异常响应导致无限分页。
+  - **日程模型通知**：`agendaDayItemsModel` 改由专用 `agendaDayChanged` 信号驱动，日程页隐藏时不再每分钟随 `liveClockChanged` 重建模型。
+- **UI/视觉精修**：
+  - 课表日视图仅当所选日为今天时显示当前时间红线。
+  - 专注模式切换器选中态改为 macOS 风格实心 accent 背景 + 白色图标/文字；暂停态隐藏时长预设按钮。
+  - 暗色主题 `PillButton` 文本改用深色，修复白底白字。
+  - 桌面小部件周表表头改用与网格列一致的绝对列坐标，修复 Smart/XL 日表头漂移与溢出；今日列表状态色按明暗主题分别取色（暗色 `#30D158`/`#FFB340`）。
+- **测试与验证**：新增 `M1BackupAndICSTest.IcsImporterConvertsUtcTzidAndDateOnlyValues`、`M1ModelTest.FocusSessionPausedElapsedDoesNotDoubleCount`、`M4AppStateTest.SemesterDeletionCascadesAndIcsExportFiltersSemester` 及任务/专注断言；GUI CTest **81/81**、Headless CTest **59/59**、`qmllint` 通过；离屏渲染核对 656×368 小部件；安装 `1.2.0-134`，重启 plasmashell 后 Applet-103 几何保持 656×368、无 QML 错误。
+- **交付**：`dist/classflow-1.2.0-134-x86_64.pkg.tar.zst`（SHA-256 `ba9146cc4ce67e8f3506426fdac63d364c4d3a1c23b3be2e8e0bfd3be07c502c`）已本机安装为 `1.2.0-134`；未推送 / 未发布 Release。
+- **Android 只读对照记录（供并行的 Android Agent 参考，本轮未改动 Android）**：
+  - `MainScreenHost.kt` 的 `THIS_AND_FUTURE` 删除忽略 Odd/Even 周模式；删除课程/课表遗留 exceptions 与 tombstones。
+  - `SyncMergeRules.kt` 将显式 `targetMinutes=45` 误判为未设置；`ClassFlowViewModel.kt` 创建专注学习任务未写 `updatedAt`。
+  - `S3StorageProvider.kt` XML 实体双重解码且不支持数字实体；`CalendarCancellationCleanup.kt` 未归一化 `frequency`。
+  - `WidgetsAndAppearanceDialogs.kt` / `WidgetDataManager.kt` 预览回退示例数据且组合期写快照；`FullSyncManager.kt` 旧 bundle 丢周次边界/自定义时间，pattern 大小写敏感。
+  - `TaskRecurrence.kt` 空白 due 返回空串而非 null 且继承旧时间戳；`ReminderPlan.kt` 课程重叠缺 section 回退。
+- **已知未修（后续可跟进）**：`SyncEngine` peer ingest 覆盖本地未同步编辑且应用 peer 后未重新发布合并结果、`LocalSyncRebase` 未接入云端同步；`ICSExporter` 的 VTIMEZONE 仍未生成 DST 规则、ICS RRULE 导入未展开；Agenda popover 仍居中定位、课表网格选卡重建与高度自适应、统计图表细节、Widget fullGridScale 上限等 UI 精修项。

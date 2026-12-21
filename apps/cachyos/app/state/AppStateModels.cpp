@@ -551,6 +551,7 @@ bool AppState::recomputeLiveClockCaches(bool force) {
             cachedAgendaDayItemsModel_.push_back(m);
         }
         cachedAgendaDayModelKey_ = agendaDayKey;
+        emit agendaDayChanged();
     }
 
     const QString companionKey = QStringLiteral("%1:%2:%3")

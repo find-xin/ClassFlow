@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <tuple>
@@ -44,15 +46,6 @@ std::vector<std::string> unfoldICSLines(const std::string& content) {
     return result;
 }
 
-std::string replaceAllStr(std::string s, std::string_view from, std::string_view to) {
-    size_t pos = 0;
-    while ((pos = s.find(from, pos)) != std::string::npos) {
-        s.replace(pos, from.size(), to);
-        pos += to.size();
-    }
-    return s;
-}
-
 std::string unescapeICS(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -84,6 +77,7 @@ std::string unescapeICS(const std::string& s) {
 struct ICSPropertyLine {
     std::string name;
     std::string value;
+    std::map<std::string, std::string> params;
 };
 
 std::optional<ICSPropertyLine> splitICSProperty(const std::string& line) {
@@ -95,8 +89,113 @@ std::optional<ICSPropertyLine> splitICSProperty(const std::string& line) {
     ICSPropertyLine prop;
     prop.name = toUpperAscii(trimAscii(namePart));
     prop.value = trimAscii(line.substr(colon + 1));
+    if (semicolon != std::string::npos) {
+        size_t pos = semicolon + 1;
+        while (pos <= head.size()) {
+            size_t next = head.find(';', pos);
+            std::string part = next == std::string::npos ? head.substr(pos) : head.substr(pos, next - pos);
+            const size_t eq = part.find('=');
+            if (eq != std::string::npos) {
+                std::string key = toUpperAscii(trimAscii(part.substr(0, eq)));
+                std::string value = trimAscii(part.substr(eq + 1));
+                if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+                    value = value.substr(1, value.size() - 2);
+                }
+                if (!key.empty()) prop.params[key] = value;
+            }
+            if (next == std::string::npos) break;
+            pos = next + 1;
+        }
+    }
     if (prop.name.empty()) return std::nullopt;
     return prop;
+}
+
+struct ParsedIcsDateTime {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    bool isDateOnly = false;
+    bool isUtc = false;
+};
+
+std::optional<ParsedIcsDateTime> parseIcsDateTimeValue(const std::string& raw) {
+    std::string value = trimAscii(raw);
+    ParsedIcsDateTime out;
+    if (!value.empty() && (value.back() == 'Z' || value.back() == 'z')) {
+        out.isUtc = true;
+        value.pop_back();
+    }
+    std::string digits;
+    for (char ch : value) {
+        if (ch >= '0' && ch <= '9') digits.push_back(ch);
+    }
+    if (digits.size() < 8) return std::nullopt;
+    auto num = [&](size_t pos, size_t len) {
+        return std::stoi(digits.substr(pos, len));
+    };
+    try {
+        out.year = num(0, 4);
+        out.month = num(4, 2);
+        out.day = num(6, 2);
+        if (digits.size() >= 12) {
+            out.hour = num(8, 2);
+            out.minute = num(10, 2);
+        }
+        if (digits.size() >= 14) out.second = num(12, 2);
+    } catch (...) {
+        return std::nullopt;
+    }
+    out.isDateOnly = digits.size() == 8;
+    return out;
+}
+
+std::optional<std::tuple<std::string, std::string>> convertIcsTimeToZone(
+    const ParsedIcsDateTime& p,
+    const std::string& tzid,
+    const std::string& targetZoneId) {
+    std::string dateString;
+    std::string timeString;
+    char dateBuf[32];
+    char timeBuf[24];
+    auto ymd = std::chrono::year{p.year} / std::chrono::month{static_cast<unsigned>(p.month)} /
+               std::chrono::day{static_cast<unsigned>(p.day)};
+    if (!ymd.ok()) return std::nullopt;
+    try {
+        std::chrono::sys_days day{ymd};
+        if (p.isUtc || !tzid.empty()) {
+            const std::string sourceId = p.isUtc ? std::string("UTC") : tzid;
+            const auto* sourceZone = std::chrono::locate_zone(sourceId);
+            const auto* targetZone = std::chrono::locate_zone(targetZoneId);
+            const std::chrono::local_days localBase{day.time_since_epoch()};
+            auto localTp = localBase + std::chrono::hours{p.hour} +
+                           std::chrono::minutes{p.minute} + std::chrono::seconds{p.second};
+            auto sysTp = std::chrono::zoned_time{sourceZone, localTp, std::chrono::choose::earliest}.get_sys_time();
+            auto converted = std::chrono::zoned_time{targetZone, sysTp}.get_local_time();
+            auto localDay = std::chrono::floor<std::chrono::days>(converted);
+            auto hms = std::chrono::hh_mm_ss{converted - localDay};
+            std::chrono::year_month_day localYmd{std::chrono::sys_days{localDay.time_since_epoch()}};
+            std::snprintf(dateBuf, sizeof(dateBuf), "%04d-%02d-%02d",
+                          static_cast<int>(localYmd.year()),
+                          static_cast<int>(static_cast<unsigned>(localYmd.month())),
+                          static_cast<int>(static_cast<unsigned>(localYmd.day())));
+            std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d",
+                          static_cast<int>(hms.hours().count()),
+                          static_cast<int>(hms.minutes().count()));
+            dateString = dateBuf;
+            timeString = timeBuf;
+            return std::make_tuple(dateString, timeString);
+        }
+        std::snprintf(dateBuf, sizeof(dateBuf), "%04d-%02d-%02d",
+                      p.year, p.month, p.day);
+        std::snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", p.hour, p.minute);
+        return std::make_tuple(std::string(dateBuf), std::string(timeBuf));
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 std::optional<std::string> extractTeacher(const std::optional<std::string>& desc) {
@@ -132,21 +231,31 @@ std::vector<ICSEvent> ICSImporter::parseICS(const std::string& content) const {
     std::optional<std::string> currentDescription;
     std::string currentDTStart;
     std::string currentDTEnd;
+    std::string currentDTStartTzid;
+    std::string currentDTEndTzid;
+    bool currentDTStartDateOnly = false;
+    bool currentDTEndDateOnly = false;
     std::optional<std::string> currentRRule;
     bool nativeCalendarEvent = false;
 
-    auto parseDateTimes = [&](const std::string& dtStart, const std::string& dtEnd)
+    auto parseDateTimes = [&](const std::string& dtStart, const std::string& dtEnd,
+                              const std::string& startTzid, const std::string& endTzid,
+                              bool startDateOnly, bool endDateOnly)
         -> std::optional<std::tuple<std::string, std::string, std::string, int>> {
-        std::string cleanStart = replaceAllStr(dtStart, "Z", "");
-        std::string cleanEnd = replaceAllStr(dtEnd, "Z", "");
-        if (cleanStart.size() < 15) return std::nullopt;
-
-        std::string dateString = cleanStart.substr(0, 4) + "-" + cleanStart.substr(4, 2) + "-" + cleanStart.substr(6, 2);
-        std::string startTime = cleanStart.substr(9, 2) + ":" + cleanStart.substr(11, 2);
-        std::string endTime = (cleanEnd.size() >= 15)
-                                  ? (cleanEnd.substr(9, 2) + ":" + cleanEnd.substr(11, 2))
-                                  : startTime;
-
+        auto parsedStart = parseIcsDateTimeValue(dtStart);
+        if (!parsedStart) return std::nullopt;
+        if (startDateOnly) parsedStart->isDateOnly = true;
+        auto startConverted = convertIcsTimeToZone(*parsedStart, startTzid, weekCalculator_.timeZoneId());
+        if (!startConverted) return std::nullopt;
+        const std::string& dateString = std::get<0>(*startConverted);
+        const std::string& startTime = std::get<1>(*startConverted);
+        std::string endTime = startTime;
+        if (auto parsedEnd = parseIcsDateTimeValue(dtEnd)) {
+            if (endDateOnly) parsedEnd->isDateOnly = true;
+            if (auto endConverted = convertIcsTimeToZone(*parsedEnd, endTzid, weekCalculator_.timeZoneId())) {
+                endTime = std::get<1>(*endConverted);
+            }
+        }
         auto parsed = weekCalculator_.parseDate(dateString);
         if (!parsed) return std::nullopt;
         int dow = weekCalculator_.dayOfWeek(*parsed);
@@ -163,11 +272,17 @@ std::vector<ICSEvent> ICSImporter::parseICS(const std::string& content) const {
             currentDescription.reset();
             currentDTStart.clear();
             currentDTEnd.clear();
+            currentDTStartTzid.clear();
+            currentDTEndTzid.clear();
+            currentDTStartDateOnly = false;
+            currentDTEndDateOnly = false;
             currentRRule.reset();
             nativeCalendarEvent = false;
         } else if (trimmed == "END:VEVENT") {
             if (inEvent && !nativeCalendarEvent && !currentSummary.empty() && !currentDTStart.empty()) {
-                if (auto parsed = parseDateTimes(currentDTStart, currentDTEnd)) {
+                if (auto parsed = parseDateTimes(currentDTStart, currentDTEnd,
+                                                 currentDTStartTzid, currentDTEndTzid,
+                                                 currentDTStartDateOnly, currentDTEndDateOnly)) {
                     ICSEvent ev;
                     ev.uid = currentUid;
                     ev.summary = currentSummary;
@@ -196,8 +311,14 @@ std::vector<ICSEvent> ICSImporter::parseICS(const std::string& content) const {
                     currentDescription = unescapeICS(prop->value);
                 } else if (prop->name == "DTSTART") {
                     currentDTStart = prop->value;
+                    currentDTStartTzid = prop->params.count("TZID") ? prop->params.at("TZID") : std::string();
+                    currentDTStartDateOnly = prop->params.count("VALUE") &&
+                                             toUpperAscii(prop->params.at("VALUE")) == "DATE";
                 } else if (prop->name == "DTEND") {
                     currentDTEnd = prop->value;
+                    currentDTEndTzid = prop->params.count("TZID") ? prop->params.at("TZID") : std::string();
+                    currentDTEndDateOnly = prop->params.count("VALUE") &&
+                                           toUpperAscii(prop->params.at("VALUE")) == "DATE";
                 } else if (prop->name == "RRULE") {
                     currentRRule = prop->value;
                 }

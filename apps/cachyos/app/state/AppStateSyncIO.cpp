@@ -36,6 +36,13 @@ namespace {
 using detail::boolVal;
 using detail::strVal;
 
+template <typename Fn>
+void invokeCloudCallback(const std::shared_ptr<CloudTaskLifetime>& lifetime, QObject* target, Fn&& fn) {
+    std::lock_guard<std::mutex> lock(lifetime->mu);
+    if (!lifetime->alive) return;
+    QMetaObject::invokeMethod(target, std::forward<Fn>(fn), Qt::QueuedConnection);
+}
+
 QString remoteIdentity(const QVariantMap& config) {
     if (strVal(config, "provider", "none") == QStringLiteral("none")) return {};
     return strVal(config, "provider", "none")
@@ -240,8 +247,34 @@ bool AppState::exportIcsFile(const QString& localPathOrUrl) {
     if (!payload_.settings.calendarName.empty()) {
         exportSemester.name = payload_.settings.calendarName;
     }
+    std::vector<Course> semCourses;
+    std::set<std::string> semScheduleIds;
+    for (const auto& course : payload_.courses) {
+        if (!equalsIgnoreCase(course.semesterId, exportSemester.id)) continue;
+        semCourses.push_back(course);
+        for (const auto& schedule : course.schedules) {
+            semScheduleIds.insert(toLowerAscii(schedule.id));
+        }
+    }
+    std::vector<ScheduleException> semExceptions;
+    for (const auto& ex : payload_.exceptions) {
+        if (semScheduleIds.count(toLowerAscii(ex.scheduleId)) > 0) {
+            semExceptions.push_back(ex);
+        }
+    }
+    const std::optional<std::string> defaultSemesterId =
+        payload_.semesters.empty() ? std::nullopt
+                                   : std::optional<std::string>(payload_.semesters.front().id);
+    std::vector<CalendarEvent> semEvents;
+    for (const auto& ev : payload_.calendarEvents) {
+        const bool matches = ev.semesterId.has_value()
+                                 ? equalsIgnoreCase(*ev.semesterId, exportSemester.id)
+                                 : (defaultSemesterId.has_value() &&
+                                    equalsIgnoreCase(*defaultSemesterId, exportSemester.id));
+        if (matches) semEvents.push_back(ev);
+    }
     ICSExporter exporter(exportSemester.timeZone);
-    std::string ics = exporter.exportToICS(exportSemester, payload_.courses, payload_.exceptions, payload_.calendarEvents);
+    std::string ics = exporter.exportToICS(exportSemester, semCourses, semExceptions, semEvents);
     try {
         LocalDatabase::atomicWriteFile(std::filesystem::path(path.toStdString()), ics, false);
         setToast(QStringLiteral("已导出 ICS 至 %1").arg(path));
@@ -323,8 +356,11 @@ bool AppState::applyCancellationCleanup() {
         cachedCleanupPreview_["backupPath"] = QString::fromStdString(backupPath.string());
         emit maintenanceChanged();
         ++revision_;
+        ++payloadGeneration_;
         recomputeAllCaches();
         recomputeLiveClockCaches(true);
+        rebuildNotificationsIfAttached();
+        updateTraySummary();
         emit dataChanged();
         emit liveClockChanged();
         setToast(QStringLiteral("清理完成，恢复备份已存至 %1").arg(QString::fromStdString(backupPath.filename().string())));
@@ -529,21 +565,22 @@ void AppState::startCloudAction(CloudAction action, int generation) {
         emit syncChanged();
         syncWatchdogTimer_.start(45000);
         try {
-            std::thread([this, config, generation]() {
+            auto lifetime = cloudLifetime_;
+            std::thread([this, lifetime, config, generation]() {
                 try {
                     const auto result = runCloudConnectionTask(config);
-                    QMetaObject::invokeMethod(this, [this, result, generation]() {
+                    invokeCloudCallback(lifetime, this, [this, result, generation]() {
                         finishCloudConnectionTest(result.reachable, result.message, generation);
-                    }, Qt::QueuedConnection);
+                    });
                 } catch (const std::exception& e) {
                     const QString message = QStringLiteral("连接测试失败：%1").arg(QString::fromUtf8(e.what()));
-                    QMetaObject::invokeMethod(this, [this, message, generation]() {
+                    invokeCloudCallback(lifetime, this, [this, message, generation]() {
                         finishCloudConnectionTest(false, message, generation);
-                    }, Qt::QueuedConnection);
+                    });
                 } catch (...) {
-                    QMetaObject::invokeMethod(this, [this, generation]() {
+                    invokeCloudCallback(lifetime, this, [this, generation]() {
                         finishCloudConnectionTest(false, QStringLiteral("连接测试发生未知错误"), generation);
-                    }, Qt::QueuedConnection);
+                    });
                 }
             }).detach();
         } catch (const std::exception& e) {
@@ -566,10 +603,13 @@ void AppState::startCloudAction(CloudAction action, int generation) {
     const auto peerSequences = syncPeerSequences_;
     const std::string lastPublishedFingerprint = syncLastPublishedFingerprint_;
     const int snapshotRevision = revision_;
+    const int snapshotGeneration = payloadGeneration_;
+    auto lifetime = cloudLifetime_;
 
     try {
-        std::thread([this, config, snapshot, deviceId, localSequence, peerSequences,
-                     lastPublishedFingerprint, snapshotRevision, generation, forcePull]() mutable {
+        std::thread([this, lifetime, config, snapshot, deviceId, localSequence, peerSequences,
+                     lastPublishedFingerprint, snapshotRevision, snapshotGeneration, generation,
+                     forcePull]() mutable {
             try {
                 auto result = forcePull
                                   ? runCloudForcePullTask(config, std::move(snapshot),
@@ -577,26 +617,28 @@ void AppState::startCloudAction(CloudAction action, int generation) {
                                   : runCloudSyncTask(config, std::move(snapshot),
                                                      deviceId, localSequence, peerSequences,
                                                      lastPublishedFingerprint);
-                QMetaObject::invokeMethod(this,
-                    [this, result = std::move(result), snapshotRevision, generation]() mutable {
+                invokeCloudCallback(lifetime, this,
+                    [this, result = std::move(result), snapshotRevision, snapshotGeneration,
+                     generation]() mutable {
                         if (result.success) {
                             finishCloudSyncSuccess(result.payload, result.localSequence,
                                                    result.peerSequences, result.stateFingerprint,
-                                                   result.message, snapshotRevision, generation);
+                                                   result.message, snapshotRevision,
+                                                   snapshotGeneration, generation);
                         } else {
                             finishCloudSyncFailure(result.message, generation);
                         }
-                    }, Qt::QueuedConnection);
+                    });
             } catch (const std::exception& e) {
                 const QString message = QStringLiteral("云同步失败：%1")
                                             .arg(QString::fromUtf8(e.what()));
-                QMetaObject::invokeMethod(this, [this, message, generation]() {
+                invokeCloudCallback(lifetime, this, [this, message, generation]() {
                     finishCloudSyncFailure(message, generation);
-                }, Qt::QueuedConnection);
+                });
             } catch (...) {
-                QMetaObject::invokeMethod(this, [this, generation]() {
+                invokeCloudCallback(lifetime, this, [this, generation]() {
                     finishCloudSyncFailure(QStringLiteral("云同步发生未知错误"), generation);
-                }, Qt::QueuedConnection);
+                });
             }
         }).detach();
     } catch (const std::exception& e) {
@@ -648,11 +690,12 @@ void AppState::finishCloudSyncSuccess(const DatabasePayload& syncedPayload,
                                       const std::string& stateFingerprint,
                                       const QString& message,
                                       int expectedRevision,
+                                      int expectedGeneration,
                                       int generation) {
     if (generation != syncGeneration_) return;
     syncWatchdogTimer_.stop();
     syncInProgress_ = false;
-    if (revision_ != expectedRevision) {
+    if (revision_ != expectedRevision || payloadGeneration_ != expectedGeneration) {
         // The user edited data while the network task was running. Keep the
         // newer local payload instead of replacing it with the stale snapshot.
         syncStateKey_ = QStringLiteral("error");
