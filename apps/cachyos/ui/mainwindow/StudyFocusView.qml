@@ -283,7 +283,7 @@ Item {
     ConfirmDialog {
         id: clearFocusHistoryDialog
         titleText: "清空专注历史"
-        messageText: "将清空全部 " + (appState.pomodoroRecordsModel || []).length + " 条专注记录并同步至云端，此操作无法撤销。"
+        messageText: "将清空全部 " + appState.totalPomodoroRecordCount + " 条专注记录并同步至云端，此操作无法撤销。"
         actions: [
             { text: "确认清空", value: "clear", destructive: true },
             { text: "取消", value: "cancel" }

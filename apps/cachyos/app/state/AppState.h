@@ -63,6 +63,8 @@ class AppState : public QObject {
     Q_PROPERTY(QVariantList calendarEventsModel READ calendarEventsModel NOTIFY dataChanged)
     Q_PROPERTY(QVariantList tasksModel READ tasksModel NOTIFY dataChanged)
     Q_PROPERTY(QVariantList pomodoroRecordsModel READ pomodoroRecordsModel NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList statisticsRecordsModel READ statisticsRecordsModel NOTIFY dataChanged)
+    Q_PROPERTY(int totalPomodoroRecordCount READ totalPomodoroRecordCount NOTIFY dataChanged)
     Q_PROPERTY(QVariantList agendaUpcomingHero READ agendaUpcomingHero NOTIFY liveClockChanged)
     Q_PROPERTY(QVariantList agendaDayItemsModel READ agendaDayItemsModel NOTIFY agendaDayChanged)
     Q_PROPERTY(QVariantList allDayItemsModel READ allDayItemsModel NOTIFY dataChanged)
@@ -141,6 +143,8 @@ public:
     QVariantList calendarEventsModel() const { return cachedCalendarEventsModel_; }
     QVariantList tasksModel() const { return cachedTasksModel_; }
     QVariantList pomodoroRecordsModel() const { return cachedPomodoroRecordsModel_; }
+    QVariantList statisticsRecordsModel() const { return cachedStatisticsRecordsModel_; }
+    int totalPomodoroRecordCount() const { return static_cast<int>(payload_.pomodoroRecords.size()); }
     QVariantList agendaUpcomingHero() const { return cachedAgendaUpcomingHero_; }
     QVariantList agendaDayItemsModel() const { return cachedAgendaDayItemsModel_; }
     QVariantList allDayItemsModel() const { return cachedAllDayItemsModel_; }
@@ -331,6 +335,8 @@ private:
     DatabasePayload payload_;
     NotificationService* notifications_ = nullptr;
     TrayCompanionController* tray_ = nullptr;
+    QString lastTrayTitle_;
+    QString lastTraySubtitle_;
     WallpaperCache* wallpaperCache_ = nullptr;
     bool enableBackgroundServices_ = false;
 
@@ -368,6 +374,7 @@ private:
     QVariantList cachedCalendarEventsModel_;
     QVariantList cachedTasksModel_;
     QVariantList cachedPomodoroRecordsModel_;
+    QVariantList cachedStatisticsRecordsModel_;
     QVariantList cachedAgendaUpcomingHero_;
     QVariantList cachedAgendaDayItemsModel_;
     QVariantList cachedAllDayItemsModel_;

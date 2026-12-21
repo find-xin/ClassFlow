@@ -65,11 +65,22 @@ Item {
     }
     readonly property real allDayHeight: hasAllDay ? Math.max(24, 6 + maxAllDayPerDay * 19) : 0
 
-    readonly property real periodHeight: {
-        // macOS fixes each section to the user's grid height and scrolls the
-        // canvas when the semester has more sections than fit on screen.
+    readonly property real configuredPeriodHeight: {
         var configured = settings.gridHeight !== undefined ? settings.gridHeight : 64
         return Math.max(44, Math.min(110, configured))
+    }
+    readonly property real periodHeight: {
+        // macOS stretches rows to fill the window height when there is room,
+        // while keeping the user's configured grid height as the minimum.
+        var configured = configuredPeriodHeight
+        var count = Math.max(1, sections.length)
+        if (height > 160) {
+            var spacingTotal = Math.max(0, count - 1) * columnSpacing
+            var available = height - headerHeight - allDayHeight - 64 - spacingTotal
+            var computed = Math.floor(available / count)
+            return Math.max(configured, computed)
+        }
+        return configured
     }
 
     readonly property real totalGridHeight: sections.length === 0
@@ -85,14 +96,28 @@ Item {
     readonly property bool showNowLine: appState.selectedWeek === appState.currentWeekOfSemester
                                         && (!dayMode || (selectedDayObject && selectedDayObject.isToday))
 
-    readonly property var layoutCards: {
+    readonly property var baseLayoutCards: {
         var rev = appState.revision
         var mode = dayMode
         var w = columnWidth
         var ph = periodHeight
-        var selected = selectedOccurrenceId
         if (w <= 0 || ph <= 0) return []
-        return appState.computeTimetableLayout(w, ph, columnSpacing, selected)
+        return appState.computeTimetableLayout(w, ph, columnSpacing, "")
+    }
+
+    readonly property var layoutCards: {
+        // Selecting an already-visible card must not rebuild every course card.
+        // Only a hidden overlapping calendar event changes the computed layout.
+        var base = baseLayoutCards
+        var selected = selectedOccurrenceId
+        if (!selected) return base
+        for (var i = 0; i < base.length; ++i) {
+            if (String(base[i].id || "") === selected) return base
+        }
+        for (var j = 0; j < allDayItems.length; ++j) {
+            if (String(allDayItems[j].id || "") === selected) return base
+        }
+        return appState.computeTimetableLayout(columnWidth, periodHeight, columnSpacing, selected)
     }
 
     function dayNumber(dateText) {

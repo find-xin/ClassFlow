@@ -12,6 +12,7 @@ Item {
     signal openAddTask()
     signal openEditTask(string taskId)
     signal inspectOccurrence(var item)
+    signal inspectOccurrenceAt(var item, real x, real y, real width, real height)
 
     property string taskFilter: "inProgress"
     property string selectedOccurrenceId: ""
@@ -347,9 +348,10 @@ Item {
                                     delegate: AgendaClassRow {
                                         width: parent.width
                                         selected: String(modelData.id || "") === agendaRoot.selectedOccurrenceId
-                                        onRowClicked: {
+                                        onRowClicked: function(sceneX, sceneY, sceneWidth, sceneHeight) {
                                             agendaRoot.selectedOccurrenceId = String(modelData.id || "")
-                                            agendaRoot.inspectOccurrence(modelData)
+                                            agendaRoot.inspectOccurrenceAt(modelData, sceneX, sceneY,
+                                                                           sceneWidth, sceneHeight)
                                         }
                                     }
                                 }

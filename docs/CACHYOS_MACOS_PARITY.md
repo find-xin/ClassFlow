@@ -428,3 +428,18 @@
   - `WidgetsAndAppearanceDialogs.kt` / `WidgetDataManager.kt` 预览回退示例数据且组合期写快照；`FullSyncManager.kt` 旧 bundle 丢周次边界/自定义时间，pattern 大小写敏感。
   - `TaskRecurrence.kt` 空白 due 返回空串而非 null 且继承旧时间戳；`ReminderPlan.kt` 课程重叠缺 section 回退。
 - **已知未修（后续可跟进）**：`SyncEngine` peer ingest 覆盖本地未同步编辑且应用 peer 后未重新发布合并结果、`LocalSyncRebase` 未接入云端同步；`ICSExporter` 的 VTIMEZONE 仍未生成 DST 规则、ICS RRULE 导入未展开；Agenda popover 仍居中定位、课表网格选卡重建与高度自适应、统计图表细节、Widget fullGridScale 上限等 UI 精修项。
+
+### 13.22 CachyOS build 135：性能/UI 细节续修与统计真值修复
+
+- **性能与功耗**：
+  - 课表选中卡片不再重建全部 `CourseCard` delegate：新增 `baseLayoutCards` 缓存无选中布局，仅当选中项是原本被课程遮挡的日历事件时才重新计算重叠布局；普通课程/日程选中只更新选中态绑定。
+  - 托盘 SNI 摘要缓存标题/副标题，文案未变化时不再每分钟写 D-Bus tooltip。
+- **UI/macOS 对齐**：
+  - 课表 `periodHeight` 按 macOS `dynamicPeriodHeight` 逻辑随窗口高度拉伸（`max(configuredPeriodHeight, floor(available / sectionCount))`），保留用户设置的 `gridHeight` 为最小值，空间足够时铺满而不产生多余滚动。
+  - 日程页课程行点击后的 popover 改为按行矩形锚定（左右自动翻转、上下回退），替代原先固定窗口中心 `(width/2, 180)` 的定位；英雄卡片保留原有回退路径。
+  - 统计页：热力图采用 15×14 单元格 / 5px 间距与 5 格图例（含 0 档），跳过未来日期；趋势图 `maxMinutes` 下限 60、橙色虚线（CustomDashLine 4/3）+ 数据点、图例圆环；学科环形图补上「+ 其余 N 项」汇总行，默认范围改为近 30 天以对齐 macOS。
+- **隐藏 Bug**：
+  - 统计页周/月趋势与学科分布（7/30/年）及「共记录 N 次专注」/清空确认此前读取仅保留最近 20 条的 `pomodoroRecordsModel`，超过 20 条记录会被截断；新增全量 `statisticsRecordsModel`（最小字段）与 `totalPomodoroRecordCount`，统计面板、最近记录卡和清空确认改用全量，`pomodoroRecordsModel` 保持 20 条上限。
+  - 热力图等级阈值对齐 macOS（>100=4，>50=3，>25=2，>0=1）。
+  - ICS 导出 `VTIMEZONE` 由固定 1970 单一 STANDARD 改为按学期日期窗口探测时区转换，输出初始 STANDARD/DAYLIGHT 及各 DST 切换组件（TZOFFSETFROM/TO、TZNAME、按旧偏移换算本地墙钟的 DTSTART）；无 DST 时区保持单组件。
+- **测试与交付**：新增 `M1BackupAndICSTest.IcsExporterWritesDaylightTransitionsInVTimezone`，扩展 `Top20FocusHistorySortedNewestFirstAndAnalyticsValid` 全量统计断言与 GUI 课表布局/统计卡数据实例化回归；GUI CTest **82/82**、Headless CTest **60/60**、`qmllint` 通过；`dist/classflow-1.2.0-135-x86_64.pkg.tar.zst`（SHA-256 `fbb9fc47c22de253550679081981b32b4a1da52ee9ca5c6d0679597e1da78ae2`）已本机安装为 `1.2.0-135`；未推送 / 未发布，未触碰 Android。

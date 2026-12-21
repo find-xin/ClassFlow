@@ -353,24 +353,27 @@ void AppState::rebuildNotificationsIfAttached() {
 
 void AppState::updateTraySummary() {
     if (!tray_) return;
+    QString title;
+    QString subtitle;
     if (!payload_.settings.showMenuBarCountdown) {
-        tray_->updateStatusSummary(QStringLiteral("ClassFlow 课表伴侣"),
-                                   QStringLiteral("点击托盘图标查看今日安排"));
-        return;
-    }
-    if (cachedCompanionSnapshot_.value("hasOngoing").toBool()) {
+        title = QStringLiteral("ClassFlow 课表伴侣");
+        subtitle = QStringLiteral("点击托盘图标查看今日安排");
+    } else if (cachedCompanionSnapshot_.value("hasOngoing").toBool()) {
         auto on = cachedCompanionSnapshot_.value("ongoing").toMap();
-        tray_->updateStatusSummary(
-            QStringLiteral("进行中：%1").arg(on.value("title").toString()),
-            QStringLiteral("剩余 %1 分钟 · %2").arg(on.value("remainingMinutes").toInt()).arg(on.value("location").toString()));
+        title = QStringLiteral("进行中：%1").arg(on.value("title").toString());
+        subtitle = QStringLiteral("剩余 %1 分钟 · %2").arg(on.value("remainingMinutes").toInt()).arg(on.value("location").toString());
     } else if (cachedCompanionSnapshot_.value("hasNext").toBool()) {
         auto nx = cachedCompanionSnapshot_.value("next").toMap();
-        tray_->updateStatusSummary(
-            QStringLiteral("下一项：%1").arg(nx.value("title").toString()),
-            QStringLiteral("%1后开始 · %2").arg(nx.value("startsInText").toString()).arg(nx.value("timeRangeText").toString()));
+        title = QStringLiteral("下一项：%1").arg(nx.value("title").toString());
+        subtitle = QStringLiteral("%1后开始 · %2").arg(nx.value("startsInText").toString()).arg(nx.value("timeRangeText").toString());
     } else {
-        tray_->updateStatusSummary(QStringLiteral("ClassFlow 课表伴侣"), QStringLiteral("今日无待上安排"));
+        title = QStringLiteral("ClassFlow 课表伴侣");
+        subtitle = QStringLiteral("今日无待上安排");
     }
+    if (title == lastTrayTitle_ && subtitle == lastTraySubtitle_) return;
+    lastTrayTitle_ = title;
+    lastTraySubtitle_ = subtitle;
+    tray_->updateStatusSummary(title, subtitle);
 }
 
 void AppState::refreshLiveSnapshots() {
@@ -526,6 +529,8 @@ void AppState::updateSettings(const QVariantMap& patch) {
 
     const bool trayTouched = patch.contains("enableMenuBarExtra") || patch.contains("showMenuBarCountdown");
     if (tray_ && trayTouched) {
+        lastTrayTitle_.clear();
+        lastTraySubtitle_.clear();
         if (s.enableMenuBarExtra) {
             tray_->initializeIfAvailable();
         } else {

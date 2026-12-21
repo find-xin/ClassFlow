@@ -74,7 +74,7 @@ Rectangle {
             readonly property int count: Math.max(1, root.points.length)
             readonly property real step: (width - padLeft * 2) / count
             readonly property real maxMinutes: {
-                var maxValue = 30
+                var maxValue = 60
                 for (var i = 0; i < root.points.length; ++i)
                     maxValue = Math.max(maxValue, root.points[i].minutes || 0)
                 return maxValue
@@ -134,7 +134,11 @@ Rectangle {
 
                 ShapePath {
                     strokeColor: Theme.darkMode ? "#E8A87C" : "#C47A45"
-                    strokeWidth: 1.8
+                    strokeWidth: 2.2
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    strokeStyle: ShapePath.CustomDashLine
+                    dashPattern: [4, 3]
                     fillColor: "transparent"
 
                     PathPolyline {
@@ -149,6 +153,21 @@ Rectangle {
                             return out
                         }
                     }
+                }
+            }
+
+            Repeater {
+                model: root.points.length > 1 ? root.points : 0
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: 5
+                    height: 5
+                    radius: 2.5
+                    color: Theme.darkMode ? "#E8A87C" : "#C47A45"
+                    x: plot.padLeft + plot.step * (index + 0.5) - width / 2
+                    y: plot.padTop + plot.chartH * (1 - (modelData.count || 0) / plot.maxCount) - height / 2
                 }
             }
         }
@@ -187,14 +206,29 @@ Rectangle {
 
         Row {
             spacing: 14
-            Rectangle { width: 8; height: 8; radius: 2; color: Theme.alpha(Theme.accent, 0.55) }
+            Rectangle {
+                width: 8
+                height: 8
+                radius: 2
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#5B7FB5" }
+                    GradientStop { position: 1.0; color: "#7A9FD3" }
+                }
+            }
             Text {
                 text: "专注时长 (柱状)"
                 font.family: Theme.fontFamily
                 font.pixelSize: 10
                 color: Theme.textSecondary
             }
-            Rectangle { width: 8; height: 2; color: Theme.amberAccent }
+            Rectangle {
+                width: 8
+                height: 8
+                radius: 4
+                color: "transparent"
+                border.width: 2
+                border.color: Theme.darkMode ? "#E8A87C" : "#C47A45"
+            }
             Text {
                 text: "专注频次 (趋势折线)"
                 font.family: Theme.fontFamily

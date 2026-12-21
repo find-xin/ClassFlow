@@ -350,6 +350,18 @@ void AppState::recomputeTasksAndRecordsCaches() {
             rm["timeText"] = QString::asprintf("%02d:%02d", minutes / 60, minutes % 60);
             cachedPomodoroRecordsModel_.push_back(rm);
         }
+
+        cachedStatisticsRecordsModel_.clear();
+        cachedStatisticsRecordsModel_.reserve(static_cast<qsizetype>(total));
+        for (const auto& rec : payload_.pomodoroRecords) {
+            const auto [date, _] = localDateAndMinutes(rec.completedAt, tz);
+            cachedStatisticsRecordsModel_.push_back(QVariantMap{
+                {"durationMinutes", rec.durationMinutes},
+                {"courseName", QString::fromStdString(rec.courseName.value_or(""))},
+                {"tag", QString::fromStdString(rec.tag)},
+                {"date", QString::fromStdString(date)},
+            });
+        }
     }
 }
 
@@ -673,9 +685,9 @@ void AppState::recomputeAnalyticsCache() {
                 int mins = findCount(dailyMinutes, key);
                 int cnt = findCount(dailyCounts, key);
                 int level = 0;
-                if (mins >= 120) level = 4;
-                else if (mins >= 60) level = 3;
-                else if (mins >= 25) level = 2;
+                if (mins > 100) level = 4;
+                else if (mins > 50) level = 3;
+                else if (mins > 25) level = 2;
                 else if (mins > 0) level = 1;
                 days.push_back(QVariantMap{
                     {"dateKey", QString::fromStdString(key)},

@@ -8,7 +8,7 @@ Rectangle {
     id: root
     signal clearHistoryRequested()
 
-    visible: (appState.pomodoroRecordsModel || []).length > 0
+    visible: appState.totalPomodoroRecordCount > 0
     width: parent.width
     height: Math.max(120, recentContent.implicitHeight + 36)
     radius: 16
@@ -41,7 +41,7 @@ Rectangle {
                 anchors.right: clearHistoryButton.visible ? clearHistoryButton.left : parent.right
                 anchors.rightMargin: clearHistoryButton.visible ? 8 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: "共记录 " + (appState.pomodoroRecordsModel || []).length + " 次专注"
+                text: "共记录 " + appState.totalPomodoroRecordCount + " 次专注"
                 font.family: Theme.fontFamily
                 font.pixelSize: 11
                 color: Theme.textSecondary
@@ -49,7 +49,7 @@ Rectangle {
 
             Item {
                 id: clearHistoryButton
-                visible: (appState.pomodoroRecordsModel || []).length > 0
+                visible: appState.totalPomodoroRecordCount > 0
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: clearHistoryLabel.implicitWidth + 8

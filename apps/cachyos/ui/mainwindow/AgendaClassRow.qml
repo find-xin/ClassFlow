@@ -9,7 +9,7 @@ Rectangle {
     required property var modelData
     property bool selected: false
 
-    signal rowClicked()
+    signal rowClicked(real sceneX, real sceneY, real sceneWidth, real sceneHeight)
 
 
     width: parent.width
@@ -160,6 +160,9 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.rowClicked()
+        onClicked: {
+            var p = root.mapToItem(null, 0, 0)
+            root.rowClicked(p.x, p.y, root.width, root.height)
+        }
     }
 }

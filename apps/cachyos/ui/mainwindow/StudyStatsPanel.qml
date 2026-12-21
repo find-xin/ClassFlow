@@ -12,7 +12,7 @@ Column {
     property int completionPercent: 0
     property string selectedHeatmapDate: ""
     property string trendMode: "7days"
-    property string subjectRange: "7days"
+    property string subjectRange: "30days"
 
     readonly property var heatmapWeeks: analytics.heatmapWeeks || []
     readonly property var trendDays: analytics.trend7Days || []
@@ -30,7 +30,7 @@ Column {
     }
 
     function aggregateTrend(mode) {
-        var records = appState.pomodoroRecordsModel || []
+        var records = appState.statisticsRecordsModel || []
         var buckets = []
         var lookup = ({})
         var now = new Date()
@@ -99,7 +99,7 @@ Column {
         var days = range === "30days" ? 30 : (range === "year" ? 365 : 7)
         var cutoff = new Date()
         cutoff = new Date(cutoff.getFullYear(), cutoff.getMonth(), cutoff.getDate() - (days - 1))
-        var records = appState.pomodoroRecordsModel || []
+        var records = appState.statisticsRecordsModel || []
         var totals = ({})
         var totalMinutes = 0
         for (var i = 0; i < records.length; ++i) {

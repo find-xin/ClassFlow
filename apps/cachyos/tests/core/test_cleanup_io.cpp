@@ -338,6 +338,46 @@ TEST(M1BackupAndICSTest, IcsExportUsesSemesterTimezoneAndSkipsInactiveWeeks) {
     EXPECT_EQ(ics.find("TZOFFSETTO:+0800"), std::string::npos);
 }
 
+TEST(M1BackupAndICSTest, IcsExporterWritesDaylightTransitionsInVTimezone) {
+    classflow::Semester spring;
+    spring.name = "Spring";
+    spring.startDate = "2026-03-01";
+    spring.endDate = "2026-06-30";
+    spring.totalWeeks = 1;
+    spring.isCurrent = true;
+    spring.timeZone = "America/New_York";
+
+    classflow::ICSExporter springExporter("America/New_York");
+    auto springIcs = springExporter.exportToICS(spring, {}, {}, {});
+    EXPECT_NE(springIcs.find("BEGIN:DAYLIGHT"), std::string::npos);
+    EXPECT_NE(springIcs.find("TZOFFSETFROM:-0500"), std::string::npos);
+    EXPECT_NE(springIcs.find("TZOFFSETTO:-0400"), std::string::npos);
+    EXPECT_NE(springIcs.find("DTSTART:20260308T020000"), std::string::npos);
+    EXPECT_NE(springIcs.find("TZNAME:EDT"), std::string::npos);
+
+    classflow::Semester fall = spring;
+    fall.name = "Fall";
+    fall.startDate = "2026-09-07";
+    fall.endDate = "2027-01-03";
+    auto fallIcs = springExporter.exportToICS(fall, {}, {}, {});
+    EXPECT_NE(fallIcs.find("BEGIN:DAYLIGHT"), std::string::npos);
+    EXPECT_NE(fallIcs.find("TZOFFSETTO:-0500"), std::string::npos);
+    EXPECT_NE(fallIcs.find("DTSTART:20261101T020000"), std::string::npos);
+    EXPECT_NE(fallIcs.find("TZNAME:EST"), std::string::npos);
+
+    classflow::Semester shanghai;
+    shanghai.name = "Shanghai";
+    shanghai.startDate = "2026-03-01";
+    shanghai.endDate = "2026-06-30";
+    shanghai.totalWeeks = 1;
+    shanghai.isCurrent = true;
+    shanghai.timeZone = "Asia/Shanghai";
+    classflow::ICSExporter shanghaiExporter("Asia/Shanghai");
+    auto shanghaiIcs = shanghaiExporter.exportToICS(shanghai, {}, {}, {});
+    EXPECT_EQ(shanghaiIcs.find("BEGIN:DAYLIGHT"), std::string::npos);
+    EXPECT_NE(shanghaiIcs.find("TZOFFSETTO:+0800"), std::string::npos);
+}
+
 TEST(M1BackupAndICSTest, IcsImporterParametersUnescapeAndEmptyWeeks) {
     classflow::Semester sem;
     sem.id = classflow::generateUuid();

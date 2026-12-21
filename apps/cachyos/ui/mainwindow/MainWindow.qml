@@ -110,9 +110,8 @@ ApplicationWindow {
         popover.open()
     }
 
-    function placePopoverForItem(item) {
-        var rect = timetableView.cardRectForItem(item)
-        var edge = timetableView.preferredPopoverEdge(item)
+    function placePopoverForRect(rect, preferredEdge, item) {
+        var edge = preferredEdge
         popover.item = item
         popover.arrowEdge = edge
         popover.open()
@@ -124,21 +123,31 @@ ApplicationWindow {
             var pw = popover.width
             var ph = popover.height
             var margin = 12
+            var bottomLimit = mainWin.height - 72
             var x = rect.x + rect.width / 2 - pw / 2
             var y = rect.y + rect.height / 2 - ph / 2
-            if (edge === "left") {
-                x = rect.x - pw - margin
-                y = rect.y + rect.height / 2 - ph / 2
-                if (x < margin) {
-                    edge = "right"
-                    x = rect.x + rect.width + margin
-                }
-            } else if (edge === "right") {
-                x = rect.x + rect.width + margin
-                y = rect.y + rect.height / 2 - ph / 2
-                if (x + pw > mainWin.width - margin) {
-                    edge = "left"
+            if (edge === "left" || edge === "right") {
+                if (edge === "left") {
                     x = rect.x - pw - margin
+                    if (x < margin) {
+                        edge = "right"
+                        x = rect.x + rect.width + margin
+                    }
+                } else {
+                    x = rect.x + rect.width + margin
+                    if (x + pw > mainWin.width - margin) {
+                        edge = "left"
+                        x = rect.x - pw - margin
+                    }
+                }
+                if (x < margin || x + pw > mainWin.width - margin) {
+                    x = rect.x + rect.width / 2 - pw / 2
+                    edge = "bottom"
+                    y = rect.y + rect.height + margin
+                    if (y + ph > bottomLimit) {
+                        edge = "top"
+                        y = rect.y - ph - margin
+                    }
                 }
             } else if (edge === "top") {
                 y = rect.y - ph - margin
@@ -148,15 +157,21 @@ ApplicationWindow {
                 }
             } else {
                 y = rect.y + rect.height + margin
-                if (y + ph > mainWin.height - 72) {
+                if (y + ph > bottomLimit) {
                     edge = "top"
                     y = rect.y - ph - margin
                 }
             }
             popover.arrowEdge = edge
             popover.x = Math.max(margin, Math.min(mainWin.width - pw - margin, x))
-            popover.y = Math.max(margin, Math.min(mainWin.height - ph - 72, y))
+            popover.y = Math.max(margin, Math.min(bottomLimit - ph, y))
         })
+    }
+
+    function placePopoverForItem(item) {
+        var rect = timetableView.cardRectForItem(item)
+        var edge = timetableView.preferredPopoverEdge(item)
+        placePopoverForRect(rect, edge, item)
     }
 
     function openLazyDialog(loader, callback) {
@@ -295,6 +310,7 @@ ApplicationWindow {
 
             TimetableGridView {
                 id: timetableView
+                objectName: "timetableView"
                 anchors.top: toolbar.visible ? toolbar.bottom : parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -332,6 +348,9 @@ ApplicationWindow {
                         popover.item = item
                         popover.arrowEdge = "bottom"
                         mainWin.placePopover(mainWin.width / 2, 180)
+                    }
+                    onInspectOccurrenceAt: function(item, x, y, w, h) {
+                        mainWin.placePopoverForRect({ x: x, y: y, width: w, height: h }, "right", item)
                     }
                 }
             }

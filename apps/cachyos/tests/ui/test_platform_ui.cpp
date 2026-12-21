@@ -449,6 +449,12 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         engine.loadFromModule(QStringLiteral("ClassFlow"), QStringLiteral("MainWindow"));
         ASSERT_FALSE(engine.rootObjects().isEmpty());
         QObject* rootObj = engine.rootObjects().first();
+        QObject* timetableObj = rootObj->findChild<QObject*>(QStringLiteral("timetableView"));
+        ASSERT_NE(timetableObj, nullptr);
+        EXPECT_GE(timetableObj->property("periodHeight").toDouble(),
+                  timetableObj->property("configuredPeriodHeight").toDouble());
+        EXPECT_EQ(timetableObj->property("layoutCards").toList().size(),
+                  timetableObj->property("baseLayoutCards").toList().size());
         auto* companion = rootObj->findChild<QWindow*>(QStringLiteral("companionWindow"));
         ASSERT_NE(companion, nullptr);
         EXPECT_FALSE(companion->isVisible());
@@ -520,6 +526,64 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         QObject* statsObj = statsComponent.create(engine.rootContext());
         ASSERT_NE(statsObj, nullptr) << statsComponent.errorString().toStdString();
         delete statsObj;
+
+        // Populated statistics cards: exercise the heatmap day delegates, the
+        // dashed trend polyline/dots and the donut overflow row.
+        QQmlComponent populatedStatsComponent(&engine);
+        populatedStatsComponent.setData(R"QML(
+import QtQuick
+import QtQuick.Window
+import ClassFlow
+Window {
+    width: 900; height: 300; visible: true
+    Row {
+        anchors.fill: parent
+        StudyHeatmapCard {
+            objectName: "populatedHeatmap"
+            width: 360; height: 242
+            selectedDate: "2026-12-21"
+            weeks: [{
+                weekOffset: 0,
+                days: [
+                    { dateKey: "2026-12-21", minutes: 30, count: 1, level: 2, isFuture: false },
+                    { dateKey: "2026-12-22", minutes: 120, count: 4, level: 4, isFuture: true }
+                ]
+            }]
+        }
+        StudyTrendChart {
+            objectName: "populatedTrend"
+            width: 240; height: 242
+            points: [
+                { label: "12-21", minutes: 45, count: 2, isCurrent: false },
+                { label: "12-22", minutes: 75, count: 3, isCurrent: true }
+            ]
+        }
+        StudySubjectDonut {
+            objectName: "populatedDonut"
+            width: 240; height: 242
+            totalMinutes: 100
+            points: [
+                { subject: "A", minutes: 30, ratio: 0.30 },
+                { subject: "B", minutes: 25, ratio: 0.25 },
+                { subject: "C", minutes: 20, ratio: 0.20 },
+                { subject: "D", minutes: 10, ratio: 0.10 },
+                { subject: "E", minutes: 8, ratio: 0.08 },
+                { subject: "F", minutes: 7, ratio: 0.07 }
+            ]
+        }
+    }
+}
+)QML", QUrl());
+        ASSERT_EQ(populatedStatsComponent.status(), QQmlComponent::Ready)
+            << populatedStatsComponent.errorString().toStdString();
+        QObject* populatedStatsWindow = populatedStatsComponent.create(engine.rootContext());
+        ASSERT_NE(populatedStatsWindow, nullptr) << populatedStatsComponent.errorString().toStdString();
+        QCoreApplication::processEvents();
+        EXPECT_NE(populatedStatsWindow->findChild<QObject*>(QStringLiteral("populatedHeatmap")), nullptr);
+        EXPECT_NE(populatedStatsWindow->findChild<QObject*>(QStringLiteral("populatedTrend")), nullptr);
+        EXPECT_NE(populatedStatsWindow->findChild<QObject*>(QStringLiteral("populatedDonut")), nullptr);
+        if (auto* statsWin = qobject_cast<QWindow*>(populatedStatsWindow)) statsWin->close();
+        delete populatedStatsWindow;
 
         // All-day strip and empty-state subviews accept their own data.
         QQmlComponent allDayComponent(&engine);
@@ -995,6 +1059,9 @@ TEST(M4AppStatePerfTest, Top20FocusHistorySortedNewestFirstAndAnalyticsValid) {
     ASSERT_EQ(state.pomodoroRecordsModel().size(), 20);
     EXPECT_EQ(state.pomodoroRecordsModel().first().toMap().value("id").toString(), QStringLiteral("rec-24"));
     EXPECT_EQ(state.pomodoroRecordsModel().last().toMap().value("id").toString(), QStringLiteral("rec-5"));
+    EXPECT_EQ(state.totalPomodoroRecordCount(), 25);
+    ASSERT_EQ(state.statisticsRecordsModel().size(), 25);
+    EXPECT_EQ(state.statisticsRecordsModel().first().toMap().value("durationMinutes").toInt(), 25);
     EXPECT_EQ(state.focusAnalytics().value("totalPomodoros").toInt(), 25);
     EXPECT_EQ(state.focusAnalytics().value("totalMinutes").toInt(), 625);
     EXPECT_GE(state.focusAnalytics().value("streakDays").toInt(), 1);

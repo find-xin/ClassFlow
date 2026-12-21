@@ -17,6 +17,10 @@ Rectangle {
     border.width: 0.6
     border.color: Theme.alpha(Theme.textPrimary, 0.09)
 
+    readonly property int cellWidth: 15
+    readonly property int cellHeight: 14
+    readonly property int cellSpacing: 5
+
     function selectedDay() {
         for (var w = 0; w < weeks.length; ++w) {
             var days = weeks[w].days || []
@@ -73,13 +77,13 @@ Rectangle {
                     color: Theme.textSecondary
                 }
                 Repeater {
-                    model: 4
+                    model: 5
                     delegate: Rectangle {
                         required property int index
-                        width: 12
-                        height: 12
-                        radius: 3
-                        color: root.heatmapColor(index + 1)
+                        width: 10
+                        height: 10
+                        radius: 2
+                        color: root.heatmapColor(index)
                     }
                 }
                 Text {
@@ -92,17 +96,18 @@ Rectangle {
         }
 
         Row {
-            spacing: 4
+            spacing: 8
 
             Column {
-                spacing: 4
+                spacing: root.cellSpacing
                 Repeater {
                     model: ["一", "二", "三", "四", "五", "六", "日"]
                     delegate: Text {
                         required property var modelData
                         width: 14
-                        height: 12
+                        height: root.cellHeight
                         text: modelData
+                        verticalAlignment: Text.AlignVCenter
                         font.family: Theme.fontFamily
                         font.pixelSize: 9
                         color: Theme.textSecondary
@@ -112,29 +117,31 @@ Rectangle {
             }
 
             Row {
-                spacing: 4
+                spacing: root.cellSpacing
 
                 Repeater {
                     model: root.weeks
 
                     delegate: Column {
                         required property var modelData
-                        spacing: 4
+                        spacing: root.cellSpacing
 
                         Repeater {
                             model: modelData.days
 
                             delegate: Rectangle {
                                 required property var modelData
-                                width: 12
-                                height: 12
-                                radius: 3
-                                color: root.heatmapColor(modelData.level || 0)
-                                border.width: root.selectedDate === modelData.dateKey ? 1.5 : 0
+                                width: root.cellWidth
+                                height: root.cellHeight
+                                radius: 3.5
+                                color: root.heatmapColor(modelData.isFuture ? 0 : (modelData.level || 0))
+                                opacity: modelData.isFuture ? 0 : 1
+                                border.width: (!modelData.isFuture && root.selectedDate === modelData.dateKey) ? 1.5 : 0
                                 border.color: Theme.accent
 
                                 MouseArea {
                                     anchors.fill: parent
+                                    enabled: !modelData.isFuture
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.dateSelected(modelData.dateKey || "")
                                 }
@@ -157,7 +164,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
                     var d = root.selectedDay()
-                    if (!d) return "暂无专注记录"
+                    if (!d) return "点击任意方格查看当日专注详情"
                     return (d.dateKey || "") + "  ·  专注 " + (d.minutes || 0) + " 分钟 ("
                            + (d.count || 0) + " 次番茄专注)"
                 }

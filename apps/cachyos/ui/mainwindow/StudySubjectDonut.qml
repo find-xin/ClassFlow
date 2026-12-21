@@ -38,6 +38,18 @@ Rectangle {
         return out
     }
 
+    readonly property int overflowCount: Math.max(0, points.length - 5)
+    readonly property real overflowRatio: {
+        var sum = 0
+        for (var i = 5; i < points.length; ++i) sum += points[i].ratio || 0
+        return sum
+    }
+    readonly property int overflowMinutes: {
+        var sum = 0
+        for (var i = 5; i < points.length; ++i) sum += points[i].minutes || 0
+        return sum
+    }
+
     implicitWidth: 320
     implicitHeight: 260
     height: 260
@@ -240,6 +252,59 @@ Rectangle {
                                 color: Theme.textPrimary
                                 elide: Text.ElideRight
                             }
+                        }
+                    }
+
+                    Item {
+                        visible: root.overflowCount > 0
+                        width: parent.width
+                        height: 24
+
+                        Rectangle {
+                            id: overflowDot
+                            width: 8
+                            height: 8
+                            radius: 4
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Qt.rgba(0.5, 0.5, 0.5, 0.45)
+                        }
+
+                        Text {
+                            id: overflowPercent
+                            anchors.right: overflowMinutes.left
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Math.round(root.overflowRatio * 100) + "%"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            color: Theme.textSecondary
+                        }
+
+                        Text {
+                            id: overflowMinutes
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.overflowMinutes + "m"
+                            font.family: Theme.monoFamily
+                            font.pixelSize: 9
+                            color: Theme.textSecondary
+                            opacity: 0.8
+                        }
+
+                        Text {
+                            anchors.left: overflowDot.right
+                            anchors.leftMargin: 7
+                            anchors.right: overflowPercent.left
+                            anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "+ 其余 " + root.overflowCount + " 项"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Theme.textSecondary
+                            elide: Text.ElideRight
                         }
                     }
                 }
