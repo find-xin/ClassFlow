@@ -72,7 +72,7 @@ public struct WeekMatrixPickerView: View {
                                 }) {
                                     Text("\(week)")
                                         .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                        .foregroundColor(isSelected ? (accentColor.isLight ? accentColor.deepShade : .white) : .primary)
+                                        .foregroundColor(isSelected ? (accentColor.isLight ? Color.black.opacity(0.88) : .white) : .primary)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 28)
                                         .background(

@@ -256,7 +256,7 @@ private struct FloatingReminderCardView: View {
     var body: some View {
         let appearance = Color.resolvedAppearance(hex: reminder.colorHex)
         let accent = appearance.color
-        let accentInk: Color = colorScheme == .dark ? accent : appearance.deepShade
+        let accentInk: Color = colorScheme == .dark ? (appearance.isLight ? accent : Color.white.opacity(0.92)) : appearance.deepShade
 
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: 2)

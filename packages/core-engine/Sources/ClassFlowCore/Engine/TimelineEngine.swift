@@ -100,9 +100,11 @@ public struct TimelineEngine: Sendable {
                     isRecurring: true
                 )
 
-                // Apply exceptions matching this original occurrence
+                // Apply exceptions matching this original occurrence. Ignore unknown/future
+                // exception types and resolve multiple rows deterministically (cancel wins
+                // over room changes) so sync order can never resurrect a cancelled class.
                 let lookupKey = "\(schedule.id)_\(dateStr)"
-                if let exList = exceptionByOrigDateAndSchedule[lookupKey], let ex = exList.first {
+                if let ex = Self.resolvedException(from: exceptionByOrigDateAndSchedule[lookupKey]) {
                     switch ex.exceptionType {
                     case .cancel:
                         if ex.reason == "单次删除" {
@@ -136,7 +138,8 @@ public struct TimelineEngine: Sendable {
         }
 
         for (targetDate, exList) in exceptionByTargetDate where datesInWeek.contains(targetDate) {
-            for ex in exList where ex.exceptionType == .reschedule || ex.exceptionType == .makeup {
+            for ex in exList where ex.unrecognizedType == nil &&
+                (ex.exceptionType == .reschedule || ex.exceptionType == .makeup) {
                 guard let (course, schedule) = scheduleMap[ex.scheduleId] else { continue }
                 guard let targetDayOfWeek = ex.targetDayOfWeek,
                       let targetStart = ex.targetStartSection,
@@ -181,5 +184,29 @@ public struct TimelineEngine: Sendable {
         }
 
         return items
+    }
+
+    /// Resolves all recognized exceptions for one schedule/date with deterministic precedence:
+    /// single-occurrence delete > cancel > reschedule > room change > makeup. Unknown exception
+    /// types from newer clients are ignored instead of being coerced into cancellations.
+    private static func resolvedException(from list: [ScheduleException]?) -> ScheduleException? {
+        guard let list else { return nil }
+        let recognized = list
+            .filter { $0.unrecognizedType == nil }
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+        guard !recognized.isEmpty else { return nil }
+        if let delete = recognized.last(where: { $0.exceptionType == .cancel && $0.reason == "单次删除" }) {
+            return delete
+        }
+        if let cancel = recognized.last(where: { $0.exceptionType == .cancel }) {
+            return cancel
+        }
+        if let reschedule = recognized.last(where: { $0.exceptionType == .reschedule }) {
+            return reschedule
+        }
+        if let roomChange = recognized.last(where: { $0.exceptionType == .room_change }) {
+            return roomChange
+        }
+        return recognized.last(where: { $0.exceptionType == .makeup })
     }
 }

@@ -29,7 +29,12 @@ public struct SyncSettingsTab: View {
     @State private var showForcePullConfirm: Bool = false
     @State private var syncStatusMessage: String? = nil
     @State private var hasLoadedCredentials: Bool = false
+    @State private var loadedWebdavPassword: String = ""
+    @State private var loadedAccessKey: String = ""
+    @State private var loadedSecretKey: String = ""
     @State private var credentialSaveTask: Task<Void, Never>? = nil
+    @State private var debouncedCredentialSaveTask: Task<Void, Never>? = nil
+    @State private var credentialStatusMessage: String? = nil
 
     public init(appState: AppState) {
         self.appState = appState
@@ -99,6 +104,22 @@ public struct SyncSettingsTab: View {
                 }
             }
 
+            Section("云同步凭据") {
+                HStack(spacing: 10) {
+                    Button("保存配置") {
+                        debouncedCredentialSaveTask?.cancel()
+                        saveCredentials()
+                    }
+                    .disabled(!hasLoadedCredentials)
+
+                    if let credentialStatusMessage {
+                        Text(credentialStatusMessage)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+
             Section("自动同步") {
                 Toggle("启动时自动同步", isOn: $appState.settings.syncOnStartup)
                     .onChange(of: appState.settings.syncOnStartup) { _, _ in
@@ -157,10 +178,22 @@ public struct SyncSettingsTab: View {
         } message: {
             Text("本地所有数据将被云端最新快照替代，此操作不可逆。")
         }
+        .onChange(of: providerType) { _, _ in scheduleCredentialSave() }
+        .onChange(of: webdavServerURL) { _, _ in scheduleCredentialSave() }
+        .onChange(of: webdavUsername) { _, _ in scheduleCredentialSave() }
+        .onChange(of: webdavPassword) { _, _ in scheduleCredentialSave() }
+        .onChange(of: webdavPathPrefix) { _, _ in scheduleCredentialSave() }
+        .onChange(of: endpoint) { _, _ in scheduleCredentialSave() }
+        .onChange(of: region) { _, _ in scheduleCredentialSave() }
+        .onChange(of: bucket) { _, _ in scheduleCredentialSave() }
+        .onChange(of: accessKey) { _, _ in scheduleCredentialSave() }
+        .onChange(of: secretKey) { _, _ in scheduleCredentialSave() }
+        .onChange(of: pathPrefix) { _, _ in scheduleCredentialSave() }
         .task {
             await loadCredentialsAsync()
         }
         .onDisappear {
+            debouncedCredentialSaveTask?.cancel()
             if hasLoadedCredentials {
                 saveCredentials()
             }
@@ -217,19 +250,39 @@ public struct SyncSettingsTab: View {
         }.value
 
         // Never clobber a secret the user typed while the off-main Keychain read was in flight.
-        if let savedPwd = secrets.webdavPwd, !savedPwd.isEmpty, webdavPassword.isEmpty {
-            webdavPassword = savedPwd
+        let storedPwd = secrets.webdavPwd ?? ""
+        let storedAK = secrets.s3AK ?? ""
+        let storedSK = secrets.s3SK ?? ""
+        loadedWebdavPassword = storedPwd
+        loadedAccessKey = storedAK
+        loadedSecretKey = storedSK
+        if !storedPwd.isEmpty, webdavPassword.isEmpty {
+            webdavPassword = storedPwd
         }
-        if let savedAK = secrets.s3AK, !savedAK.isEmpty, accessKey.isEmpty {
-            accessKey = savedAK
+        if !storedAK.isEmpty, accessKey.isEmpty {
+            accessKey = storedAK
         }
-        if let savedSK = secrets.s3SK, !savedSK.isEmpty, secretKey.isEmpty {
-            secretKey = savedSK
+        if !storedSK.isEmpty, secretKey.isEmpty {
+            secretKey = storedSK
         }
         hasLoadedCredentials = true
+        if !storedPwd.isEmpty || !storedAK.isEmpty || !storedSK.isEmpty {
+            credentialStatusMessage = "凭据已从系统钥匙串载入"
+        }
     }
 
-    private func saveCredentials() {
+    private func scheduleCredentialSave() {
+        guard hasLoadedCredentials else { return }
+        debouncedCredentialSaveTask?.cancel()
+        debouncedCredentialSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            saveCredentials(showStatus: false)
+        }
+    }
+
+    private func saveCredentials(showStatus: Bool = true) {
+        guard hasLoadedCredentials else { return }
         let pType = providerType
         let wUser = webdavUsername.trimmingCharacters(in: .whitespacesAndNewlines)
         let wPwd = webdavPassword
@@ -241,6 +294,9 @@ public struct SyncSettingsTab: View {
         let reg = region.trimmingCharacters(in: .whitespacesAndNewlines)
         let bkt = bucket.trimmingCharacters(in: .whitespacesAndNewlines)
         let pref = pathPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previousPwd = loadedWebdavPassword
+        let previousAK = loadedAccessKey
+        let previousSK = loadedSecretKey
 
         // Persist both provider forms so edits made before switching the driver are not lost on close.
         CloudSettings.defaults.set(pType, forKey: "sync_provider_type")
@@ -252,13 +308,34 @@ public struct SyncSettingsTab: View {
         CloudSettings.defaults.set(bkt, forKey: "s3_bucket")
         CloudSettings.defaults.set(pref, forKey: "s3_path_prefix")
 
-        // Chain Keychain writes so rapid close/edit cycles apply in order and the last edit wins.
+        let pwdChanged = wPwd != previousPwd
+        let akChanged = ak != previousAK
+        let skChanged = sk != previousSK
+        loadedWebdavPassword = wPwd
+        loadedAccessKey = ak
+        loadedSecretKey = sk
+        let anySecretChanged = pwdChanged || akChanged || skChanged
+        if showStatus || anySecretChanged {
+            credentialStatusMessage = "配置已保存"
+        }
+        if !anySecretChanged { return }
+
+        // Chain Keychain writes/deletes so rapid edit cycles apply in order and the last edit wins.
         let previousTask = credentialSaveTask
         credentialSaveTask = Task.detached(priority: .utility) {
             _ = await previousTask?.value
-            if !wPwd.isEmpty { try? CloudSettings.saveSecret(wPwd, key: "webdav_pwd") }
-            if !ak.isEmpty { try? CloudSettings.saveSecret(ak, key: "s3_access_key") }
-            if !sk.isEmpty { try? CloudSettings.saveSecret(sk, key: "s3_secret_key") }
+            if pwdChanged {
+                if wPwd.isEmpty { try? CloudSettings.deleteSecret("webdav_pwd") }
+                else { try? CloudSettings.saveSecret(wPwd, key: "webdav_pwd") }
+            }
+            if akChanged {
+                if ak.isEmpty { try? CloudSettings.deleteSecret("s3_access_key") }
+                else { try? CloudSettings.saveSecret(ak, key: "s3_access_key") }
+            }
+            if skChanged {
+                if sk.isEmpty { try? CloudSettings.deleteSecret("s3_secret_key") }
+                else { try? CloudSettings.saveSecret(sk, key: "s3_secret_key") }
+            }
         }
     }
 

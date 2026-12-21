@@ -15,15 +15,25 @@ public struct WidgetSettingsTab: View {
         self.appState = appState
     }
 
-    private func buildResolvedPayload() -> WidgetTimelinePayload {
-        var payload = appState.widgetDataStore.load()
-        if payload.todayDateString.isEmpty {
-            payload = ClassFlowTimelineProvider.makePreviewPayload()
+    func buildResolvedPayload(now: Date = Date()) -> WidgetTimelinePayload {
+        var payload: WidgetTimelinePayload
+        if let livePayload = appState.makeWidgetTimelinePayload(now: now) {
+            // Always preview from the live in-memory schedule. Reading widget_data.json here
+            // raced with background writes and could surface a stale sample snapshot after
+            // toggling Large/ExtraLarge display settings.
+            payload = WidgetWeekLayoutEngine.recomputeLivePayload(livePayload, at: now)
         } else {
-            payload = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: Date())
+            let stored = appState.widgetDataStore.load()
+            if stored.todayDateString.isEmpty {
+                payload = ClassFlowTimelineProvider.makePreviewPayload()
+            } else {
+                payload = WidgetWeekLayoutEngine.recomputeLivePayload(stored, at: now)
+            }
         }
         payload.weekDisplayMode = WidgetTimelinePayload.normalizedWeekDisplayMode(appState.settings.widgetWeekDisplayMode)
         payload.weekTimeRangeMode = appState.settings.widgetWeekTimeRangeMode
+        payload.extraLargeDisplayMode = WidgetTimelinePayload.normalizedWeekDisplayMode(appState.settings.widgetExtraLargeDisplayMode)
+        payload.extraLargeTimeRangeMode = appState.settings.widgetExtraLargeTimeRangeMode
         payload.headerColorHex = appState.settings.headerColorHex
         payload.cardOpacity = appState.settings.cardOpacity
         payload.cardCornerRadius = appState.settings.cardCornerRadius
@@ -96,49 +106,20 @@ public struct WidgetSettingsTab: View {
                 }
                 .classFlowCard(cornerRadius: 12, padding: 14)
 
-                // 2. Weekly Widget Display Settings
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("周课表小组件显示设置")
-                        .font(.headline)
+                // 2. Independent Display Settings for Large (L) and ExtraLarge (XL)
+                widgetDisplaySettingsCard(
+                    title: "周课表 (L) 显示设置",
+                    subtitle: "仅控制「周课表 (L)」小组件，与巨幕周表互不影响。",
+                    displayMode: $appState.settings.widgetWeekDisplayMode,
+                    timeRangeMode: $appState.settings.widgetWeekTimeRangeMode
+                )
 
-                    HStack {
-                        Text("显示模式")
-                            .font(.subheadline)
-                        Spacer()
-                        Picker("显示模式", selection: $appState.settings.widgetWeekDisplayMode) {
-                            Text("智能双视图").tag("smart")
-                            Text("仅课程").tag("coursesOnly")
-                            Text("聚焦周表").tag("focusedGrid")
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 280)
-                    }
-                    .onChange(of: appState.settings.widgetWeekDisplayMode) { _, _ in
-                        applyWidgetDisplayPreferences()
-                    }
-
-                    HStack {
-                        Text("时间轴范围")
-                            .font(.subheadline)
-                        Spacer()
-                        Picker("时间轴范围", selection: $appState.settings.widgetWeekTimeRangeMode) {
-                            Text("智能适配").tag("auto")
-                            Text("全天 08:00-23:00").tag("fullDay")
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 280)
-                    }
-                    .onChange(of: appState.settings.widgetWeekTimeRangeMode) { _, _ in
-                        applyWidgetDisplayPreferences()
-                    }
-
-                    Text("「智能双视图」将今日实时日程与周课表有机结合（推荐）；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .classFlowCard(cornerRadius: 12, padding: 14)
+                widgetDisplaySettingsCard(
+                    title: "巨幕周表 (XL) 显示设置",
+                    subtitle: "仅控制「巨幕周表 (XL)」小组件，可单独选择智能双视图 / 仅课程 / 聚焦周表。",
+                    displayMode: $appState.settings.widgetExtraLargeDisplayMode,
+                    timeRangeMode: $appState.settings.widgetExtraLargeTimeRangeMode
+                )
 
                 // 3. Refresh & Data Status
                 VStack(alignment: .leading, spacing: 10) {
@@ -215,18 +196,93 @@ public struct WidgetSettingsTab: View {
                 cachedPayload = buildResolvedPayload()
             }
         }
+        .onChange(of: appState.dataVersion) { _, _ in
+            // Keep the live preview in sync if cloud sync, MCP, calendar edits or a day rollover
+            // mutate the schedule while this sheet stays open.
+            cachedPayload = buildResolvedPayload()
+        }
+        .onChange(of: appState.settings.cardOpacity) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.cardCornerRadius) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.showAtPrefixForRoom) { _, _ in refreshCachedPreview() }
+        .onChange(of: appState.settings.headerColorHex) { _, _ in refreshCachedPreview() }
+    }
+
+    private func refreshCachedPreview() {
+        guard cachedPayload != nil else { return }
+        cachedPayload = buildResolvedPayload()
     }
 
     private func applyWidgetDisplayPreferences() {
+        // `save()` already triggers a single widget snapshot write/timeline reload when the widget
+        // fingerprint changes; rebuilding the preview from live state avoids duplicate disk writes.
         appState.save()
         cachedPayload = buildResolvedPayload()
         statusMessage = "已更新小组件显示配置并刷新时间线"
     }
 
+    @ViewBuilder
+    private func widgetDisplaySettingsCard(
+        title: String,
+        subtitle: String,
+        displayMode: Binding<String>,
+        timeRangeMode: Binding<String>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Text("显示模式")
+                    .font(.subheadline)
+                Spacer()
+                Picker("显示模式", selection: displayMode) {
+                    Text("智能双视图").tag("smart")
+                    Text("仅课程").tag("coursesOnly")
+                    Text("聚焦周表").tag("focusedGrid")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 280)
+            }
+            .onChange(of: displayMode.wrappedValue) { _, _ in
+                applyWidgetDisplayPreferences()
+            }
+
+            HStack {
+                Text("时间轴范围")
+                    .font(.subheadline)
+                Spacer()
+                Picker("时间轴范围", selection: timeRangeMode) {
+                    Text("智能适配").tag("auto")
+                    Text("全天 08:00-23:00").tag("fullDay")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 280)
+            }
+            .onChange(of: timeRangeMode.wrappedValue) { _, _ in
+                applyWidgetDisplayPreferences()
+            }
+
+            Text("「智能双视图」将今日实时日程与周课表有机结合（推荐）；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .classFlowCard(cornerRadius: 12, padding: 14)
+    }
+
     private func refreshWidgets() {
         isRefreshing = true
-        appState.updateWidgetData(force: true)
-        cachedPayload = buildResolvedPayload()
+        if let refreshed = appState.updateWidgetData(force: true) {
+            cachedPayload = refreshed
+        } else {
+            cachedPayload = buildResolvedPayload()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             isRefreshing = false
             statusMessage = "小组件数据已成功刷新并写入共享存储！"

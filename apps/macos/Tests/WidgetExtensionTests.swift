@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ClassFlowCore
 @testable import ClassFlow
 
 @Suite("WidgetExtensionTests")
@@ -16,7 +17,11 @@ struct WidgetExtensionTests {
         var expected = ClassFlowTimelineProvider.makePreviewPayload()
         expected.weekDisplayMode = "focusedGrid"
         expected.weekTimeRangeMode = "fullDay"
+        expected.extraLargeDisplayMode = "coursesOnly"
+        expected.extraLargeTimeRangeMode = "auto"
         try store.save(expected)
+        let attrs = try FileManager.default.attributesOfItem(atPath: customURL.path)
+        #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
 
         let loaded = store.load()
         #expect(loaded.semesterName == expected.semesterName)
@@ -27,6 +32,166 @@ struct WidgetExtensionTests {
         #expect(loaded.weekSchedule == expected.weekSchedule)
         #expect(loaded.weekDisplayMode == "focusedGrid")
         #expect(loaded.weekTimeRangeMode == "fullDay")
+        #expect(loaded.extraLargeDisplayMode == "coursesOnly")
+        #expect(loaded.extraLargeTimeRangeMode == "auto")
+    }
+
+    @Test
+    func widgetDataStoreCandidatesExcludeTmpAndDeduplicateContainer() {
+        let home = URL(fileURLWithPath: "/Users/classflow-test", isDirectory: true)
+        let appSupportFile = home.appendingPathComponent("Library/Application Support/ClassFlow/widget_data.json")
+        let containerFile = home.appendingPathComponent(
+            "Library/Containers/org.classflow.ClassFlow.ClassFlowWidgets/Data/Library/Application Support/ClassFlow/widget_data.json"
+        )
+        let appURLs = WidgetDataStore.resolvedCandidateURLs(
+            fileURL: appSupportFile,
+            isCustomURL: false,
+            homeDirectory: home
+        )
+        #expect(appURLs.count == 2)
+        #expect(appURLs.allSatisfy { !$0.path.hasPrefix("/tmp/") && !$0.path.contains("classflow_widget_data") })
+        let containerURLs = WidgetDataStore.resolvedCandidateURLs(
+            fileURL: containerFile,
+            isCustomURL: false,
+            homeDirectory: home
+        )
+        #expect(containerURLs.count == 1)
+        #expect(containerURLs.first?.standardizedFileURL == containerFile.standardizedFileURL)
+    }
+
+    @Test("Widget payload builder uses the injected date for week calculation")
+    @MainActor
+    func makeWidgetTimelinePayloadUsesInjectedNowForWeek() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClassFlowWidgetNowTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = LocalDatabase(customURL: root.appendingPathComponent("database.json"))
+        let semester = Semester(
+            name: "测试学期",
+            startDate: "2026-09-01",
+            endDate: "2027-02-28",
+            totalWeeks: 25,
+            isCurrent: true
+        )
+        try database.save(LocalDatabase.DatabasePayload(semesters: [semester]))
+        let state = AppState(
+            database: database,
+            notificationService: MockNotificationService(),
+            widgetDataStore: WidgetDataStore(customURL: root.appendingPathComponent("widget.json"))
+        )
+        let fixedDate = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 8, hour: 9, minute: 0)))
+        let payload = try #require(state.makeWidgetTimelinePayload(now: fixedDate))
+        #expect(payload.todayDateString == "2026-09-08")
+        #expect(payload.currentWeek == state.calculatedCurrentWeek(at: fixedDate))
+        #expect(payload.currentWeek == 2)
+        #expect(payload.weekSchedule.contains(where: { $0.dateString == payload.todayDateString }))
+    }
+
+    @Test
+    func largeAndExtraLargeWidgetDisplayModesAreIndependent() throws {
+        // Legacy payloads without XL-specific keys inherit the old shared setting for both sizes.
+        let legacyJSON = #"{"semesterName":"2026秋","currentWeek":16,"todayDateString":"2026-12-21","weekDisplayMode":"focusedGrid","weekTimeRangeMode":"fullDay"}"#.data(using: .utf8)!
+        let legacy = try JSONDecoder().decode(WidgetTimelinePayload.self, from: legacyJSON)
+        #expect(legacy.resolvedDisplayMode(forExtraLarge: false) == "focusedGrid")
+        #expect(legacy.resolvedDisplayMode(forExtraLarge: true) == "focusedGrid")
+        #expect(legacy.resolvedTimeRangeMode(forExtraLarge: false) == "fullDay")
+        #expect(legacy.resolvedTimeRangeMode(forExtraLarge: true) == "fullDay")
+
+        // New payloads carry separate Large and ExtraLarge settings.
+        let custom = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-21",
+            weekDisplayMode: "smart",
+            weekTimeRangeMode: "auto",
+            extraLargeDisplayMode: "focusedGrid",
+            extraLargeTimeRangeMode: "fullDay"
+        )
+        #expect(custom.resolvedDisplayMode(forExtraLarge: false) == "smart")
+        #expect(custom.resolvedTimeRangeMode(forExtraLarge: false) == "auto")
+        #expect(custom.resolvedDisplayMode(forExtraLarge: true) == "focusedGrid")
+        #expect(custom.resolvedTimeRangeMode(forExtraLarge: true) == "fullDay")
+        let roundTripped = try JSONDecoder().decode(WidgetTimelinePayload.self, from: JSONEncoder().encode(custom))
+        #expect(roundTripped == custom)
+
+        // Legacy AppSettings inherit the old shared widget mode for XL; new settings keep both.
+        let legacySettingsJSON = #"{"widgetWeekDisplayMode":"focusedGrid","widgetWeekTimeRangeMode":"fullDay"}"#.data(using: .utf8)!
+        let legacySettings = try JSONDecoder().decode(AppSettings.self, from: legacySettingsJSON)
+        #expect(legacySettings.widgetWeekDisplayMode == "focusedGrid")
+        #expect(legacySettings.widgetExtraLargeDisplayMode == "focusedGrid")
+        #expect(legacySettings.widgetExtraLargeTimeRangeMode == "fullDay")
+
+        var independent = AppSettings()
+        independent.widgetWeekDisplayMode = "coursesOnly"
+        independent.widgetWeekTimeRangeMode = "auto"
+        independent.widgetExtraLargeDisplayMode = "focusedGrid"
+        independent.widgetExtraLargeTimeRangeMode = "fullDay"
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(independent))
+        #expect(decoded.widgetWeekDisplayMode == "coursesOnly")
+        #expect(decoded.widgetWeekTimeRangeMode == "auto")
+        #expect(decoded.widgetExtraLargeDisplayMode == "focusedGrid")
+        #expect(decoded.widgetExtraLargeTimeRangeMode == "fullDay")
+    }
+
+    @Test("Widget settings preview uses live schedule instead of a stale stored snapshot")
+    @MainActor
+    func widgetSettingsPreviewPrefersLiveScheduleOverStaleStoredSnapshot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClassFlowWidgetPreviewTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let database = LocalDatabase(customURL: root.appendingPathComponent("database.json"))
+        let widgetStore = WidgetDataStore(customURL: root.appendingPathComponent("widget_data.json"))
+        let semester = Semester(
+            name: "真实学期",
+            startDate: "2026-09-01",
+            endDate: "2027-01-24",
+            totalWeeks: 25,
+            isCurrent: true
+        )
+        let courseId = UUID()
+        let course = Course(
+            id: courseId,
+            semesterId: semester.id,
+            name: "真实课程",
+            teacher: "王老师",
+            color: "#5B7FB5",
+            schedules: [
+                CourseSchedule(
+                    id: UUID(),
+                    courseId: courseId,
+                    dayOfWeek: 1,
+                    startSection: 1,
+                    endSection: 2,
+                    classroom: "A101",
+                    weekPattern: .all
+                )
+            ]
+        )
+        try database.save(LocalDatabase.DatabasePayload(semesters: [semester], courses: [course]))
+        let state = AppState(
+            database: database,
+            notificationService: MockNotificationService(),
+            widgetDataStore: widgetStore
+        )
+        state.settings.widgetWeekDisplayMode = "focusedGrid"
+        state.settings.widgetWeekTimeRangeMode = "fullDay"
+        state.settings.widgetExtraLargeDisplayMode = "coursesOnly"
+        state.settings.widgetExtraLargeTimeRangeMode = "auto"
+
+        // Simulate a stale sample/demo snapshot on disk while the app already holds real data.
+        try widgetStore.save(ClassFlowTimelineProvider.makePreviewPayload())
+
+        let preview = WidgetSettingsTab(appState: state).buildResolvedPayload()
+        #expect(preview.semesterName == "真实学期")
+        #expect(preview.semesterName != ClassFlowTimelineProvider.makePreviewPayload().semesterName)
+        #expect(!preview.weekSchedule.flatMap(\.courses).contains(where: { $0.title == "高等数学" }))
+        #expect(preview.weekDisplayMode == "focusedGrid")
+        #expect(preview.weekTimeRangeMode == "fullDay")
+        #expect(preview.extraLargeDisplayMode == "coursesOnly")
+        #expect(preview.extraLargeTimeRangeMode == "auto")
     }
 
     @Test
@@ -299,7 +464,7 @@ struct WidgetExtensionTests {
         #expect(recomputed.todayClasses.map(\.id) == ["course_now", "event_dinner"])
         #expect(recomputed.nextClass?.id == "course_now")
 
-        let prioritized = WidgetWeekLayoutEngine.prioritizeTodayItems(payload.todayClasses, limit: 3)
+        let prioritized = WidgetWeekLayoutEngine.prioritizeTodayItems(recomputed.todayClasses, limit: 3)
         #expect(prioritized.visible.map(\.id) == ["course_now", "event_dinner"])
     }
 
@@ -541,6 +706,9 @@ struct WidgetExtensionTests {
         #expect(staleCleared.todayDateString == "2027-01-10")
         #expect(staleCleared.todayClasses.isEmpty)
         #expect(staleCleared.nextClass == nil)
+        #expect(staleCleared.weekSchedule.isEmpty)
+        #expect(staleCleared.nextWeekSchedule == nil)
+        #expect(staleCleared.nextWeekNumber == nil)
 
         // 4. upcomingTransitionDates always includes midnight (next day 00:00)
         let localCal = Calendar.current
@@ -779,6 +947,124 @@ struct WidgetExtensionTests {
         let live = WidgetWeekLayoutEngine.recomputeLivePayload(payload, at: tomorrowStart)
         #expect(live.todayDateString == "2026-12-17")
         #expect(live.todayClasses.first?.isOngoing == true)
+
+        // Production provider uses a short lookahead so only near transitions are archived; the
+        // 15-minute fallback reload rebuilds the window and midnight stays as a rollover anchor.
+        let morningCourse2 = WidgetCourseItem(
+            id: "late_morning", title: "后一节", location: "A102", teacher: nil,
+            startTime: "10:15", endTime: "11:50", startSection: 3, endSection: 4,
+            colorHex: "#56A3A6", isCourse: true
+        )
+        let nearPayload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-16",
+            todayClasses: [morningCourse, morningCourse2]
+        )
+        let nearNow = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 15)))
+        let nearDates = WidgetWeekLayoutEngine.upcomingTransitionDates(
+            for: nearPayload, from: nearNow, maxCount: 4, lookaheadMinutes: 20
+        )
+        #expect(nearDates.count <= 4)
+        #expect(nearDates.contains(tomorrowStart) == false)
+        let nextStart = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 8, minute: 30)))
+        #expect(nearDates.contains(nextStart))
+        #expect(nearDates.last == cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 0, minute: 0)))
+    }
+
+    @Test
+    func prioritizeTodayItemsReturnsEmptyWhenEveryItemHasFinished() {
+        let finished = (0..<5).map { index in
+            WidgetCourseItem(
+                id: "done_\(index)",
+                title: "已完成\(index)",
+                location: nil,
+                teacher: nil,
+                startTime: String(format: "%02d:00", 8 + index),
+                endTime: String(format: "%02d:45", 8 + index),
+                startSection: 1,
+                endSection: 1,
+                colorHex: "#8E8E93",
+                isOngoing: false,
+                minutesUntilStart: nil,
+                isCourse: false
+            )
+        }
+        let two = WidgetWeekLayoutEngine.prioritizeTodayItems(Array(finished.prefix(2)), limit: 3)
+        #expect(two.visible.isEmpty)
+        #expect(two.remainingCount == 0)
+        let five = WidgetWeekLayoutEngine.prioritizeTodayItems(finished, limit: 3)
+        #expect(five.visible.isEmpty)
+        #expect(five.remainingCount == 0)
+    }
+
+    @Test
+    func todayWidgetNowMinuteUsesReferenceDateAndDenseTransitionsStayWithinBudget() throws {
+        let cal = Calendar.current
+        let afternoon = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 14, minute: 30)))
+        #expect(WidgetWeekLayoutEngine.minutesFromMidnight(for: afternoon, calendar: cal) == 870)
+
+        // Multiple transitions inside the 20-minute refresh window must not be crowded out by
+        // the midnight anchor; the 15-minute fallback still schedules midnight refresh.
+        let first = WidgetCourseItem(
+            id: "near_1", title: "短课一", location: nil, teacher: nil,
+            startTime: "08:05", endTime: "08:07", startSection: 1, endSection: 1, colorHex: "#5B7FB5"
+        )
+        let second = WidgetCourseItem(
+            id: "near_2", title: "短课二", location: nil, teacher: nil,
+            startTime: "08:07", endTime: "08:09", startSection: 1, endSection: 1, colorHex: "#56A3A6"
+        )
+        let payload = WidgetTimelinePayload(
+            semesterName: "2026秋",
+            currentWeek: 16,
+            todayDateString: "2026-12-21",
+            todayClasses: [first, second]
+        )
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 8, minute: 0)))
+        let dates = WidgetWeekLayoutEngine.upcomingTransitionDates(
+            for: payload, from: now, maxCount: 4, lookaheadMinutes: 20
+        )
+        let transition = { (hour: Int, minute: Int) in
+            cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: hour, minute: minute))
+        }
+        #expect(dates.count == 4)
+        #expect(dates.contains(try #require(transition(8, 5))))
+        #expect(dates.contains(try #require(transition(8, 7))))
+        #expect(dates.contains(try #require(transition(8, 9))))
+        #expect(dates.last == transition(8, 9))
+    }
+
+    @Test
+    func gridLinkBudgetCapsDenseCoursesAndKeepsRoutineEventsStatic() {
+        func block(id: String, isCourse: Bool) -> WidgetPositionedBlock {
+            WidgetPositionedBlock(
+                item: WidgetCourseItem(
+                    id: id, title: id, location: nil, teacher: nil,
+                    startTime: "08:00", endTime: "09:00", startSection: 1, endSection: 2,
+                    colorHex: "#5B7FB5", isCourse: isCourse
+                ),
+                startFraction: 0, endFraction: 0.2, laneIndex: 0, laneCount: 1
+            )
+        }
+        let courses = (0..<42).map { block(id: "course_\($0)", isCourse: true) }
+        let denseCourseDays = [Array(courses.prefix(21)), Array(courses.dropFirst(21))]
+        let linkedCourses = WidgetWeekLayoutEngine.gridLinkableItemIDs(blocksByDay: denseCourseDays)
+        #expect(linkedCourses.count == 36)
+        #expect(linkedCourses.contains("course_0"))
+        #expect(linkedCourses.contains("course_35"))
+        #expect(!linkedCourses.contains("course_36"))
+
+        // Routine-heavy dense grids preserve the existing Build 56 behavior: only courses stay linked.
+        let events = (0..<40).map { block(id: "event_\($0)", isCourse: false) }
+        let mixed = WidgetWeekLayoutEngine.gridLinkableItemIDs(
+            blocksByDay: [[block(id: "course_a", isCourse: true), block(id: "course_b", isCourse: true)] + events]
+        )
+        #expect(mixed == ["course_a", "course_b"])
+
+        let normal = WidgetWeekLayoutEngine.gridLinkableItemIDs(
+            blocksByDay: [[block(id: "course_x", isCourse: true), block(id: "event_x", isCourse: false)]]
+        )
+        #expect(normal == ["course_x", "event_x"])
     }
 
     @Test

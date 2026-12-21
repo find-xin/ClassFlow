@@ -93,8 +93,10 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
     public var nextWeekNumber: Int?
     public var nextWeekSchedule: [WidgetDaySchedule]?
     public var lastUpdated: String
-    public var weekDisplayMode: String // "smart", "coursesOnly", "focusedGrid"
-    public var weekTimeRangeMode: String // "auto" or "fullDay"
+    public var weekDisplayMode: String // Large: "smart", "coursesOnly", "focusedGrid"
+    public var weekTimeRangeMode: String // Large: "auto" or "fullDay"
+    public var extraLargeDisplayMode: String // ExtraLarge: "smart", "coursesOnly", "focusedGrid"
+    public var extraLargeTimeRangeMode: String // ExtraLarge: "auto" or "fullDay"
     public var headerColorHex: String
     public var cardOpacity: Double
     public var cardCornerRadius: Double
@@ -109,6 +111,19 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         default:
             return "smart"
         }
+    }
+
+    public static func normalizedWeekTimeRangeMode(_ raw: String) -> String {
+        raw == "fullDay" ? "fullDay" : "auto"
+    }
+
+    /// Resolves the per-family display mode (Large and ExtraLarge can be configured independently).
+    public func resolvedDisplayMode(forExtraLarge isExtraLarge: Bool) -> String {
+        Self.normalizedWeekDisplayMode(isExtraLarge ? extraLargeDisplayMode : weekDisplayMode)
+    }
+
+    public func resolvedTimeRangeMode(forExtraLarge isExtraLarge: Bool) -> String {
+        Self.normalizedWeekTimeRangeMode(isExtraLarge ? extraLargeTimeRangeMode : weekTimeRangeMode)
     }
 
     private static let isoLock = NSLock()
@@ -132,6 +147,8 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         lastUpdated: String = WidgetTimelinePayload.iso8601Timestamp(),
         weekDisplayMode: String = "smart",
         weekTimeRangeMode: String = "auto",
+        extraLargeDisplayMode: String? = nil,
+        extraLargeTimeRangeMode: String? = nil,
         headerColorHex: String = "#1F1F1F",
         cardOpacity: Double = 0.88,
         cardCornerRadius: Double = 6.0,
@@ -147,7 +164,9 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         self.nextWeekSchedule = nextWeekSchedule
         self.lastUpdated = lastUpdated
         self.weekDisplayMode = Self.normalizedWeekDisplayMode(weekDisplayMode)
-        self.weekTimeRangeMode = (weekTimeRangeMode == "fullDay") ? "fullDay" : "auto"
+        self.weekTimeRangeMode = Self.normalizedWeekTimeRangeMode(weekTimeRangeMode)
+        self.extraLargeDisplayMode = Self.normalizedWeekDisplayMode(extraLargeDisplayMode ?? weekDisplayMode)
+        self.extraLargeTimeRangeMode = Self.normalizedWeekTimeRangeMode(extraLargeTimeRangeMode ?? weekTimeRangeMode)
         self.headerColorHex = headerColorHex
         self.cardOpacity = cardOpacity
         self.cardCornerRadius = cardCornerRadius
@@ -157,6 +176,7 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case semesterName, currentWeek, todayDateString, nextClass, todayClasses
         case weekSchedule, nextWeekNumber, nextWeekSchedule, lastUpdated, weekDisplayMode, weekTimeRangeMode
+        case extraLargeDisplayMode, extraLargeTimeRangeMode
         case headerColorHex, cardOpacity, cardCornerRadius, showAtPrefixForRoom
     }
 
@@ -174,7 +194,12 @@ public struct WidgetTimelinePayload: Codable, Sendable, Equatable {
         let rawDisplay = try container.decodeIfPresent(String.self, forKey: .weekDisplayMode) ?? "smart"
         self.weekDisplayMode = Self.normalizedWeekDisplayMode(rawDisplay)
         let rawRange = try container.decodeIfPresent(String.self, forKey: .weekTimeRangeMode) ?? "auto"
-        self.weekTimeRangeMode = (rawRange == "fullDay") ? "fullDay" : "auto"
+        self.weekTimeRangeMode = Self.normalizedWeekTimeRangeMode(rawRange)
+        // Legacy snapshots stored one shared mode for both L and XL; inherit it for ExtraLarge.
+        let rawExtraDisplay = try container.decodeIfPresent(String.self, forKey: .extraLargeDisplayMode) ?? self.weekDisplayMode
+        self.extraLargeDisplayMode = Self.normalizedWeekDisplayMode(rawExtraDisplay)
+        let rawExtraRange = try container.decodeIfPresent(String.self, forKey: .extraLargeTimeRangeMode) ?? self.weekTimeRangeMode
+        self.extraLargeTimeRangeMode = Self.normalizedWeekTimeRangeMode(rawExtraRange)
         self.headerColorHex = try container.decodeIfPresent(String.self, forKey: .headerColorHex) ?? "#1F1F1F"
         self.cardOpacity = try container.decodeIfPresent(Double.self, forKey: .cardOpacity) ?? 0.88
         self.cardCornerRadius = try container.decodeIfPresent(Double.self, forKey: .cardCornerRadius) ?? 6.0

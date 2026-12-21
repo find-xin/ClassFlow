@@ -8,6 +8,17 @@ private struct HexRGBA: Sendable {
     let isLight: Bool
 }
 
+private func hexRelativeLuminance(_ p: HexRGBA) -> Double {
+    func linear(_ channel: Double) -> Double {
+        channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(p.r) + 0.7152 * linear(p.g) + 0.0722 * linear(p.b)
+}
+
+private func hexPreferredForeground(_ p: HexRGBA) -> Color {
+    hexRelativeLuminance(p) > 0.179 ? Color.black.opacity(0.88) : .white
+}
+
 private final class HexColorCache: @unchecked Sendable {
     static let shared = HexColorCache()
     private let lock = NSLock()
@@ -97,29 +108,33 @@ extension Color {
     }
 
     /// Cached hex color resolution avoiding per-frame NSColor space conversions in grid cards.
-    static func resolvedAppearance(hex: String, defaultHex: String = "#5B7FB5") -> (color: Color, isLight: Bool, deepShade: Color) {
+    static func resolvedAppearance(
+        hex: String,
+        defaultHex: String = "#5B7FB5"
+    ) -> (color: Color, isLight: Bool, deepShade: Color, foreground: Color) {
         let parsed = HexColorCache.shared.rgba(for: hex) ?? HexColorCache.shared.rgba(for: defaultHex)
         guard let p = parsed else {
             let fallback = Color(hex: defaultHex)
-            return (fallback, fallback.isLight, fallback.deepShade)
+            return (
+                fallback,
+                fallback.isLight,
+                fallback.deepShade,
+                preferredForeground(onHex: defaultHex)
+            )
         }
         let base = p.a < 1.0
             ? Color(red: p.r, green: p.g, blue: p.b, opacity: p.a)
             : Color(red: p.r, green: p.g, blue: p.b)
         let factor = 0.45
         let deep = Color(red: p.r * factor, green: p.g * factor, blue: p.b * factor)
-        return (base, p.isLight, deep)
+        return (base, p.isLight, deep, hexPreferredForeground(p))
     }
 
     /// Picks black-ish or white foreground using WCAG relative luminance so pastel preset colors remain readable.
     static func preferredForeground(onHex hex: String, defaultHex: String = "#5B7FB5") -> Color {
         let parsed = HexColorCache.shared.rgba(for: hex) ?? HexColorCache.shared.rgba(for: defaultHex)
         guard let p = parsed else { return .white }
-        func linear(_ channel: Double) -> Double {
-            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * linear(p.r) + 0.7152 * linear(p.g) + 0.0722 * linear(p.b)
-        return luminance > 0.179 ? Color.black.opacity(0.88) : .white
+        return hexPreferredForeground(p)
     }
 
     public func toHex() -> String? {

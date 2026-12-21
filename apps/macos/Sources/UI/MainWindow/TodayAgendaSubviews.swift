@@ -18,7 +18,7 @@ struct AgendaHeroCard: View, @preconcurrency Equatable {
     var body: some View {
         let appearance = Color.resolvedAppearance(hex: item.color)
         let themeColor = appearance.color
-        let heroFg: Color = appearance.isLight ? appearance.deepShade : .white
+        let heroFg: Color = appearance.foreground
         let heroSubFg: Color = heroFg.opacity(0.86)
         let sectionLabel = ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection)
 

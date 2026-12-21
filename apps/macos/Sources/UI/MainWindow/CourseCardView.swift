@@ -80,10 +80,16 @@ public struct CourseCardView: View, Equatable {
         self.onTap = onTap
     }
 
-    private func effectiveTextColor(themeColor: Color, isLight: Bool, deepShade: Color, effectiveOpacity: Double) -> Color {
+    private func effectiveTextColor(
+        themeColor: Color,
+        isLight: Bool,
+        deepShade: Color,
+        preferredForeground: Color,
+        effectiveOpacity: Double
+    ) -> Color {
         if style.cardTextBlendCardColor {
             if isLight || (!isDarkMode && effectiveOpacity < 0.55) {
-                return deepShade
+                return preferredForeground
             }
             return Color.white.opacity(0.95)
         }
@@ -95,13 +101,13 @@ public struct CourseCardView: View, Equatable {
         default:
             // Account for translucent card opacity on light/dark wallpapers before picking text contrast.
             if !isDarkMode && (isLight || effectiveOpacity < 0.55) {
-                return item.isCurrentWeek ? deepShade : deepShade.opacity(0.80)
+                return item.isCurrentWeek ? preferredForeground : preferredForeground.opacity(0.84)
             }
             if isDarkMode && isLight {
                 if effectiveOpacity < 0.55 || (!item.isCurrentWeek && style.dimNonCurrentWeekCourses) {
                     return Color.white.opacity(0.90)
                 }
-                return deepShade
+                return preferredForeground
             }
             return item.isCurrentWeek ? Color.white.opacity(0.96) : Color.white.opacity(0.80)
         }
@@ -133,6 +139,7 @@ public struct CourseCardView: View, Equatable {
                 themeColor: themeColor,
                 isLight: appearance.isLight,
                 deepShade: appearance.deepShade,
+                preferredForeground: appearance.foreground,
                 effectiveOpacity: effectiveCardOpacity
             )
         let secondaryTextColor = isCalendarEvent
@@ -307,7 +314,7 @@ public struct CourseCardView: View, Equatable {
     private func statusPill(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 8.5, weight: .bold))
-            .foregroundColor(.white)
+            .foregroundColor(Color.black.opacity(0.88))
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)
             .background(color)

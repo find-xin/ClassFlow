@@ -259,9 +259,9 @@ private struct CourseScheduleSlotCard: View {
 
     var body: some View {
         let appearance = Color.resolvedAppearance(hex: colorHex)
-        let badgeFg: Color = appearance.isLight
-            ? (colorScheme == .dark ? appearance.color : appearance.deepShade)
-            : appearance.color
+        let badgeFg: Color = colorScheme == .dark
+            ? (appearance.isLight ? appearance.color : Color.white.opacity(0.92))
+            : (appearance.isLight ? appearance.foreground : appearance.color)
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {

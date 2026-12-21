@@ -8,6 +8,7 @@ public struct MenuBarCompanionView: View {
     @Bindable public var appState: AppState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
 
     @State private var showCompleted: Bool = false
@@ -208,7 +209,11 @@ public struct MenuBarCompanionView: View {
         concurrentCount: Int,
         nowMinutes: Int
     ) -> some View {
-        let accent = Color(hex: entry.item.color)
+        let appearance = Color.resolvedAppearance(hex: entry.item.color)
+        let accent = appearance.color
+        let accentInk: Color = colorScheme == .dark
+            ? (appearance.isLight ? accent : Color.white.opacity(0.92))
+            : appearance.deepShade
         let remaining = entry.remainingMinutes(at: nowMinutes)
         let progress = entry.progress(at: nowMinutes)
         let detailLine: String = {
@@ -229,7 +234,7 @@ public struct MenuBarCompanionView: View {
                 Text("进行中 · 还剩 \(MenuBarTimelinePolicy.formatDuration(remaining))")
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundColor(accent)
+                    .foregroundColor(accentInk)
 
                 Spacer()
 
@@ -245,7 +250,7 @@ public struct MenuBarCompanionView: View {
                             Text("专注")
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
-                        .foregroundColor(accent)
+                        .foregroundColor(accentInk)
                         .padding(.horizontal, 7.5)
                         .padding(.vertical, 2.5)
                         .background(
@@ -319,6 +324,7 @@ public struct MenuBarCompanionView: View {
         let minsUntil = entry.startsInMinutes(at: nowMinutes)
         let isSoon = minsUntil <= 20
         let statusPrefix = isSoon ? "即将开始" : "下一项"
+        let soonInk = colorScheme == .dark ? Color(hex: "#FFB340") : Color(hex: "#9A5B00")
 
         return Button {
             jumpToOccurrence(entry.item)
@@ -332,7 +338,7 @@ public struct MenuBarCompanionView: View {
                     Text("\(statusPrefix) · \(MenuBarTimelinePolicy.formatDuration(minsUntil))后")
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundColor(isSoon ? .orange : .secondary)
+                        .foregroundColor(isSoon ? soonInk : .secondary)
 
                     Spacer()
 

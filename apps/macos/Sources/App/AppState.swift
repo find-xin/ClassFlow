@@ -196,6 +196,7 @@ public final class AppState {
     @ObservationIgnored var lastScheduleDomainFingerprint: Int? = nil
     @ObservationIgnored var lastWidgetScheduleFingerprint: Int? = nil
     @ObservationIgnored var lastScheduledNotificationFingerprint: Int? = nil
+    @ObservationIgnored var lastAppliedNotificationPlanSignature: Int? = nil
     @ObservationIgnored var notifiedFocusSessionIds: Set<UUID> = []
     @ObservationIgnored var lastKnownCalendarDay: String = ""
     @ObservationIgnored var lastKnownCurrentWeek: Int = 1
@@ -400,6 +401,8 @@ public final class AppState {
         hasher.combine(domainFP)
         hasher.combine(settings.widgetWeekDisplayMode)
         hasher.combine(settings.widgetWeekTimeRangeMode)
+        hasher.combine(settings.widgetExtraLargeDisplayMode)
+        hasher.combine(settings.widgetExtraLargeTimeRangeMode)
         hasher.combine(settings.headerColorHex)
         hasher.combine(settings.cardOpacity)
         hasher.combine(settings.cardCornerRadius)

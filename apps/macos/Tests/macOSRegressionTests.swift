@@ -154,28 +154,46 @@ struct macOSRegressionTests {
         #expect(message([(start: "08:00", end: "08:45"), (start: "08:50", end: "09:35")]) == nil)
     }
 
-    @Test("Reminder preset colors meet WCAG contrast for preferred foreground")
+    @Test("Reminder and course preset colors meet WCAG contrast for preferred foreground")
     @MainActor
     func preferredForegroundContrast() {
-        let presets = ["#FF5A5F", "#5B7FB5", "#56A3A6", "#E37B75", "#8E7DBE", "#E8A87C", "#7BB38E", "#457B9D"]
+        let presets = [
+            "#FF5A5F", "#4F46E5", "#0EA5E9", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899", "#64748B",
+            "#5B7FB5", "#56A3A6", "#E37B75", "#8E7DBE", "#E8A87C", "#7BB38E", "#C38D9E", "#457B9D", "#E86C62"
+        ]
         func linear(_ c: CGFloat) -> CGFloat {
             c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
         }
         func luminance(_ color: NSColor) -> CGFloat {
             0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent) + 0.0722 * linear(color.blueComponent)
         }
-        for hex in presets {
-            let background = NSColor(Color(hex: hex)).usingColorSpace(.sRGB)!
-            let rawForeground = NSColor(Color.preferredForeground(onHex: hex)).usingColorSpace(.sRGB)!
+        func contrast(_ foreground: Color, backgroundHex: String) -> CGFloat {
+            let background = NSColor(Color(hex: backgroundHex)).usingColorSpace(.sRGB)!
+            let rawForeground = NSColor(foreground).usingColorSpace(.sRGB)!
             let alpha = rawForeground.alphaComponent
             let red = rawForeground.redComponent * alpha + background.redComponent * (1 - alpha)
             let green = rawForeground.greenComponent * alpha + background.greenComponent * (1 - alpha)
             let blue = rawForeground.blueComponent * alpha + background.blueComponent * (1 - alpha)
             let l1 = luminance(background)
             let l2 = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-            let ratio = (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
-            #expect(ratio >= 4.5, "Low contrast for \(hex): \(ratio)")
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
         }
+        for hex in presets {
+            let preferred = contrast(Color.preferredForeground(onHex: hex), backgroundHex: hex)
+            #expect(preferred >= 4.5, "Low preferred foreground contrast for \(hex): \(preferred)")
+            let resolved = contrast(Color.resolvedAppearance(hex: hex).foreground, backgroundHex: hex)
+            #expect(resolved >= 4.5, "Low resolved foreground contrast for \(hex): \(resolved)")
+        }
+    }
+
+    @Test("Immediate focus completion request ID cannot collide with the fallback cancel ID")
+    func immediateFocusNotificationIdentifierIsDistinct() {
+        let base = "classflow_focus_complete_ABC"
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let immediate = NotificationService.immediateDeliveryIdentifier(for: base, now: now)
+        #expect(immediate != base)
+        #expect(immediate.hasPrefix(base))
+        #expect(NotificationService.immediateDeliveryIdentifier(for: base, now: now.addingTimeInterval(0.01)) != immediate)
     }
 
     @Test("MCP date validation accepts strict ISO dates and rejects malformed ones")

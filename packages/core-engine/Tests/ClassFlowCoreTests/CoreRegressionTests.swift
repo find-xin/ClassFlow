@@ -55,6 +55,7 @@ struct CoreRegressionTests {
         let eventCount = ics.components(separatedBy: "BEGIN:VEVENT").count - 1
         #expect(eventCount == 8)
         #expect(!ics.contains("20261102T080000")) // week 9 Monday must not appear
+        #expect(ics.contains("TZOFFSETTO:-0400"))
         #expect(ics.contains("TZOFFSETTO:-0500"))
         #expect(!ics.contains("TZOFFSETTO:+0800"))
     }

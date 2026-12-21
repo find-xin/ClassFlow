@@ -134,7 +134,7 @@ enum CourseNotificationPlan {
                 now: now,
                 calendar: calendar
             ),
-            courseOccurrences: courseOccurrences,
+            activeCourses: CourseEventConflictResolver.activeCourses(from: courseOccurrences),
             sections: sections
         )
         let pendingTasks = tasks.filter { !$0.isCompleted }

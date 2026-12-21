@@ -1,3 +1,77 @@
+## 2026-12-21 修订（macOS build 60，潜藏 Bug 修复、通知/小组件性能功耗优化、WCAG UI 精修与 Core 同步加固）
+
+- [macOS build 60 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **通知与专注（降功耗 + 可靠性）**：
+  - `AppState.rebuildNotifications` 依据实际提醒 ID/时间/内容/选项计算计划签名；唤醒、4 小时周期、跨日刷新在计划未变化时跳过“清空全部待发通知再重新添加”，仍刷新应用内 HUD 调度；`scheduleReminders` 返回是否实际完成调度，未授权时不误标已应用。
+  - `upsertFocusCompletionNotification` 等待异步移除完成后再添加；HUD 关闭时的即时完成通知使用独立请求标识，避免被并发 fallback cancel 误删；`CalendarAlertPlan.make` 预计算活跃课程一次，移除逐事件重复过滤分配。
+- **小组件正确性、归档性能、能耗与隐私**：
+  - 周课表当前时间线改用真实 entry 时间（不再被 `yyyy-MM-dd` 午夜日期固定为 00:00），L/XL 与设置预览恢复红色当前时刻线。
+  - `upcomingTransitionDates` 在 4 条上限内优先保留最近 transitions，不再被午夜锚点挤掉密集刷新窗口内切换；`prioritizeTodayItems` 对全部已结束 schedule 返回空态而非回显旧课；过期 >14 天快照同时清空旧 `weekSchedule`/`nextWeekSchedule`。
+  - 密集网格链接总数硬上限 36（课程优先，超限课程也降级静态卡），保留 Build 56 的归档稳定策略；区块车道布局移出 `GeometryReader`，next-start 改为按列二分查找替代 O(n²) 扫描；Smart XL 不再无条件构建未使用分支的布局数据。
+  - `WidgetDataStore` 移除世界可读的 `/tmp/classflow_widget_data.json` 回退，App Support/容器候选去重、文件权限 `0600`、写入全失败时上报错误、读取多候选时选择修改时间最新的有效快照。
+  - `WidgetSettingsTab` 在数据版本/外观变化时刷新缓存预览，显示设置变更不再重复生成/写盘两次；`makeWidgetTimelinePayload(now:)` 使用注入时间计算周次。
+- **macOS 交互、UI 对比度与结构**：
+  - 修复学习页休息阶段点击任务“开始”会误启动休息计时的问题；任务行“开始”现在跳过休息态直接进入专注，并在专注完成时轮换引语。
+  - 快捷网格/空白槽位弹窗转 sheet/设置窗口统一通过 `ClassFlowPresentation.afterPopoverDismissal` 延迟 180ms，避免首次点击被 popover 关闭吞掉。
+  - `Color.resolvedAppearance` 新增基于 WCAG 相对亮度（阈值 0.179）的 `foreground`，统一修复课程卡片、Agenda Hero、周表表头/全天胶囊、小组件课程卡、提醒 HUD 的粉彩预设低对比度；暗色表头珊瑚 fallback 徽章改用深色墨、状态徽章/菜单栏“进行中”与“即将开始”、浅色模式默认粉彩壁纸的网格指导线与槽位 hover 同步精修；新增完整预设色对比度回归。
+  - 统计缓存签名改为完整记录/任务内容指纹（同数量同分钟但分布变化时趋势/环形图也会刷新）。
+  - 同步设置凭据支持 500ms 防抖自动保存、新增显式“保存配置”按钮与状态提示，清空密码/AK/SK 后会从钥匙串删除（新增 `CloudSettings.deleteSecret`）。
+- **潜藏 Bug、深链与性能**：
+  - MCP `calculateCurrentWeek` 改用与 App 一致的周一 `WeekCalculator` 并采用当前时区，修复非周一开学日期周次相差一周；组件深链按 occurrence ID 末尾日期只生成目标教学周，不再主线程遍历整个学期。
+  - 隧道健康文件读取移至后台 utility 任务；自动化取消清理过期预览在下次确认时释放；`AppState.updateWidgetData` 返回生成 payload 供刷新按钮复用。
+- **Core Engine 与同步**：
+  - 多异常按“单次删除 > cancel > reschedule > room_change > makeup”确定性优先级合并（与输入顺序无关），未知/未来异常类型不再被误当作停课；`TimelineEngine` 与 `CalendarEventProjector` 同步忽略无法识别的异常。
+  - ICS 导入解析完整属性参数，支持 UTC `Z` 与 `TZID=` 转换到目标时区并正确计算跨日/星期，嵌套 `VALARM` 的 `DESCRIPTION` 不再覆盖 VEVENT 描述；ICS 导出按学期时间窗生成含 DST 转换（如 America/New_York 同时含 -0400 与 -0500）的 VTIMEZONE，并修复描述换行被二次转义。
+  - `SyncEngine` 发布 snapshot/manifest 时使用实际上传批次最后序号（上传期间新增操作不再被提前广播）；peer 游标仅应用到实际成功读取的数据，瞬时 snapshot/list 读取失败会在下次同步重试；重启后若持久化本地序号领先自身 manifest，会发布最新本地快照而非被旧云端覆盖。
+- **验证与打包**：`ClassFlowCore` **98 项**、macOS **198 项**测试通过；Build 60 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **98 项**、macOS **198 项**测试通过；Build 60 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 真实 EventKit 大量映射清理耗时、长期后台功耗曲线、真实 tunnel-client 子进程清理与 CachyOS 端 Build 60 对应同步变更。
+
+---
+
+## 2026-12-21 修订（macOS build 59，修复切换 L/XL 显示设置时小组件预览回退旧/示例数据）
+
+- [macOS build 59 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **显示设置预览回退旧/示例数据修复（build 59，本轮核心）**：
+  - 根因：设置页 `WidgetSettingsTab.buildResolvedPayload()` 每次切换 L/XL 显示模式都会从磁盘读取 `widget_data.json`；配置保存触发 `updateWidgetData` 后台异步写盘，立即回读存在竞态，可能读到旧/示例课表快照，导致下节 (S)、今日 (M)、周课表 (L)、巨幕周表 (XL) 四个预览全部显示成与真实课表不符的数据。
+  - 修复：新增 `AppState.makeWidgetTimelinePayload(now:)` 统一从内存实时课表生成 payload，`updateWidgetData(force:)` 与设置页预览共用同一真源；`WidgetSettingsTab` 预览直接使用实时数据并叠加当前 L/XL 显示配置，配置变更后同步强制刷新快照写入与本地预览缓存，彻底消除对共享 JSON 写盘时序的依赖。
+  - 今日课程 (M) 恢复原有「左侧大号日期 + 单列优先列表」布局；撤回未发布的 Build 58 今日 M 双列紧凑实验设置，旧数据中的未知字段会被安全忽略，无需手动清理。
+  - 新增回归测试 `widgetSettingsPreviewPrefersLiveScheduleOverStaleStoredSnapshot`：在隔离测试库中创建真实学期/课程，并故意向 `widget_data.json` 写入示例预览快照，断言设置页预览仍展示真实学期、无示例课程且 L/XL 独立配置生效。
+- **验证与打包**：`ClassFlowCore` **93 项**、macOS **190 项**测试通过；Build 59 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **190 项**测试通过；Build 59 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 实机桌面小组件切换 L/XL 显示模式后的系统刷新时延（预览与写盘路径已通过回归测试）。
+
+---
+
+## 2026-12-21 修订（macOS build 57，周课表 L 与巨幕周表 XL 显示设置独立）
+
+- [macOS build 57 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **L / XL 显示设置拆分（build 57）**：
+  - `AppSettings` 新增 `widgetExtraLargeDisplayMode` / `widgetExtraLargeTimeRangeMode`；原 `widgetWeek*` 字段专用于周课表 (L)，XL 使用独立字段。旧版设置 JSON 未包含 XL 字段时自动继承原共享值（避免升级后外观突变），保存后写入独立字段。
+  - `WidgetTimelinePayload` 新增 `extraLargeDisplayMode` / `extraLargeTimeRangeMode` 与 `resolvedDisplayMode(forExtraLarge:)` / `resolvedTimeRangeMode(forExtraLarge:)`；`WeekOverviewWidgetView` 根据当前 WidgetFamily（L 或 XL）分别选择显示模式与时间轴范围，互相不再污染。旧 `widget_data.json` 同样继承旧共享值。
+  - 设置页「小组件」拆成「周课表 (L) 显示设置」与「巨幕周表 (XL) 显示设置」两张独立卡片，各自选择智能双视图 / 仅课程 / 聚焦周表与智能适配 / 全天 08:00-23:00；实时预览按所选尺寸显示对应配置；切换任一配置只更新对应尺寸。
+  - `AppState` 小组件内容指纹与 payload 构建同步纳入 XL 字段，配置变更会触发快照写盘与时间线刷新。
+- **验证与打包**：新增 `largeAndExtraLargeWidgetDisplayModesAreIndependent` 覆盖旧 payload/旧设置继承与 L/XL 独立序列化；`ClassFlowCore` **93 项**、macOS **188 项**测试通过；Build 57 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **188 项**测试通过；Build 57 App/Widget 签名、DMG、MCP 与 48 屏导出通过。`[UNVERIFIED]` 实机小组件注册后的切换交互、CachyOS 端对应设置拆分（尚未同步）。
+
+---
+
+## 2026-12-21 修订（macOS build 56，修复聚焦周表 WidgetKit 占位骨架卡死与归档 CPU/能耗）
+
+- [macOS build 56 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）
+- **聚焦周表（focusedGrid）卡在系统占位骨架修复（build 56，本轮核心）**：
+  - 根因：Build 54 为修复时间线陈旧把 WidgetKit timeline 扩展到最多 48 条 entry，而 WidgetKit 在每次 reload 时会归档全部 entry；聚焦周表同时渲染当天全部课程 + 日程（含每日作息日程可达 90+ 张卡），每张卡又包裹 `Link`，48 份重型视图归档触发 `ClassFlowWidgets` 100% CPU / 超过 WidgetKit CPU 限额，扩展被超时降级，系统持续显示系统占位骨架（diag 报告 90s CPU，栈在 `_ArchivedViewHost.archiveStates`）。
+  - 修复：`upcomingTransitionDates` 新增 `lookaheadMinutes`；provider 改为短视界时间线——最多 **4 条** entry（覆盖当前刷新间隔 +5 分钟内的起止切换）并始终保留零点锚点，依靠 15 分钟回退刷新持续重建，不再一次归档全天/次日几十份视图。
+  - 高密度网格自适应降载：`WidgetWeekGridView` 卡片数 ≤36 时所有卡片保留深链；>36 张时仅课程卡片保留 `Link`，日程以静态卡片绘制，避免 90+ Link 的归档开销（用户当前 2 门课程 + 93 个日程的聚焦周表仅保留 2 个 Link）。
+  - 实测（真实 focusedGrid widget_data，95+ 卡片）：修复前扩展 100% CPU 持续至超限并显示骨架；修复后 XL 时间线 2 条 entry 归档 ~1.0s、Large ~0.9s，`chronod` 记录 `reload: succeeded` 且 `NotificationCenter` 进入 `LIVE` 视图，下一次刷新按 15 分钟排程。
+  - 保留 Build 52–55 的紧凑头部、高卡片字号、XL Smart 去重与课程优先通知/数据完整性修复；正常卡片数（≤36）的周表仍全部可点击深链。
+- **验证与打包**：`ClassFlowCore` **93 项**、macOS **188 项**测试通过；Build 56 `ClassFlowWidgets.appex` 单源编译、Mach-O `_NSExtensionMain`、`codesign --verify --deep --strict`、DMG `hdiutil verify`、30 项 MCP stdio 工具与 **48/48 屏**视觉导出通过。
+
+`[VERIFIED]` 核心引擎 **93 项**、macOS **188 项**测试通过；Build 56 App/Widget 签名、DMG、MCP、48 屏导出以及真实 focusedGrid 数据的 WidgetKit LIVE 视图/归档耗时验证通过。`[UNVERIFIED]` 其他桌面尺寸/长期 WidgetKit 调度与真实 Keychain 场景。
+
+---
+
 ## 2026-12-17 修订（macOS build 55，Core/macOS 深度 Bug 修复、性能与对比度精修）
 
 - [macOS build 55 DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [macOS 48 屏截图包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)（CachyOS build 129 安装包与 Android build 28 预览 APK 保留，校验见 `SHA256SUMS.txt`）

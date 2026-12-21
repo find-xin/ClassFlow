@@ -35,21 +35,23 @@ public struct WeekOverviewWidgetView: View {
     }
 
     private var currentMinutesFromMidnight: Int {
-        let cal = Calendar.current
-        return cal.component(.hour, from: referenceDate) * 60 + cal.component(.minute, from: referenceDate)
+        WidgetWeekLayoutEngine.minutesFromMidnight(for: referenceDate)
     }
 
     private var headerAppearance: (color: Color, badgeTextColor: Color) {
         let resolved = Color.resolvedAppearance(hex: payload.headerColorHex, defaultHex: "#1F1F1F")
         if colorScheme == .dark && !resolved.isLight {
-            return (widgetColor("#E86C62"), .white)
+            return (widgetColor("#E86C62"), Color.preferredForeground(onHex: "#E86C62"))
         }
-        return (resolved.color, resolved.isLight ? Color.black.opacity(0.88) : .white)
+        return (
+            resolved.color,
+            Color.preferredForeground(onHex: payload.headerColorHex, defaultHex: "#1F1F1F")
+        )
     }
 
     public var body: some View {
-        let mode = WidgetTimelinePayload.normalizedWeekDisplayMode(payload.weekDisplayMode)
         let isExtraLarge = (activeFamily == .systemExtraLarge)
+        let mode = WidgetTimelinePayload.normalizedWeekDisplayMode(payload.resolvedDisplayMode(forExtraLarge: isExtraLarge))
 
         Group {
             switch mode {
@@ -269,7 +271,7 @@ public struct WeekOverviewWidgetView: View {
 
             Group {
                 if courseCount > 0 {
-                    let courseRange = WidgetWeekLayoutEngine.computeTimeRange(days: courseDays, mode: payload.weekTimeRangeMode)
+                    let courseRange = WidgetWeekLayoutEngine.computeTimeRange(days: courseDays, mode: payload.resolvedTimeRangeMode(forExtraLarge: true))
                     WidgetWeekGridView(
                         payload: payload,
                         days: courseDays,
@@ -281,6 +283,7 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
+                        nowReferenceDate: referenceDate,
                         headerAppearance: headerAppearance,
                         showsHeaderBar: false
                     )
@@ -297,6 +300,7 @@ public struct WeekOverviewWidgetView: View {
                         isDenseWidth: true,
                         todayDateString: todayDateString,
                         referenceDate: effectiveReferenceDate,
+                        nowReferenceDate: referenceDate,
                         headerAppearance: headerAppearance,
                         showsHeaderBar: false
                     )
@@ -315,7 +319,7 @@ public struct WeekOverviewWidgetView: View {
         let days = WidgetWeekLayoutEngine.filteredDays(from: payload, coursesOnlyOverride: coursesOnly)
         let range = focusedWindow
             ? WidgetWeekLayoutEngine.focusedWindowRange(forMinutes: currentMinutesFromMidnight)
-            : WidgetWeekLayoutEngine.computeTimeRange(days: days, mode: payload.weekTimeRangeMode)
+            : WidgetWeekLayoutEngine.computeTimeRange(days: days, mode: payload.resolvedTimeRangeMode(forExtraLarge: isExtraLarge))
         let totalCount = days.reduce(0) { $0 + $1.courses.count }
         let rawEventsCount = payload.weekSchedule.reduce(0) { $0 + $1.courses.filter { !$0.isCourse }.count }
         let badge = focusedWindow
@@ -339,6 +343,7 @@ public struct WeekOverviewWidgetView: View {
             isDenseWidth: !isExtraLarge,
             todayDateString: todayDateString,
             referenceDate: effectiveReferenceDate,
+            nowReferenceDate: referenceDate,
             headerAppearance: headerAppearance
         )
         .padding(12)

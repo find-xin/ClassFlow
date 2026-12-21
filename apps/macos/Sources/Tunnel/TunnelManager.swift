@@ -226,12 +226,21 @@ final class TunnelManager {
         monitorTask = Task { [weak self] in await self?.monitor(token: token) }
     }
 
+    /// Reads the tunnel health file off the main actor so disk I/O never blocks UI updates.
+    nonisolated static func readHealthBaseURL(from file: URL) async -> URL? {
+        await Task.detached(priority: .utility) {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+            return TunnelLaunchPlan.healthBaseURL(text)
+        }.value
+    }
+
     private func monitor(token: UUID) async {
         let readyMessage = "客户端已通过就绪检查，可以在 ChatGPT 中调用 ClassFlow。"
         while !Task.isCancelled && generation == token && runtime?.isRunning == true && isDisplayAwake {
             var ready = false
-            if let healthFile, let text = try? String(contentsOf: healthFile, encoding: .utf8),
-               let url = TunnelLaunchPlan.healthBaseURL(text) { ready = await readiness(url) }
+            if let healthFile, let url = await Self.readHealthBaseURL(from: healthFile) {
+                ready = await readiness(url)
+            }
             guard !Task.isCancelled, generation == token else { return }
             if ready {
                 consecutiveNotReadyCount = 0

@@ -37,6 +37,22 @@ public enum ClassFlowDesign {
     }
 }
 
+@MainActor
+public enum ClassFlowPresentation {
+    /// Presents a sheet slightly after dismissing a transient popover so SwiftUI/AppKit can finish
+    /// tearing down the popover before the new presentation begins (avoids swallowed first clicks).
+    public static func afterPopoverDismissal(
+        delayMilliseconds: UInt64 = 180,
+        _ action: @escaping @MainActor () -> Void
+    ) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+}
+
 public enum ClassFlowPillTone {
     case primary
     case tinted

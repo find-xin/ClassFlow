@@ -404,6 +404,10 @@ struct NotificationExperienceTests {
         let baselineCalls = mockService.scheduleRemindersCallCount
         #expect(baselineCalls == 1)
 
+        // A wake/periodic refresh producing the exact same plan skips redundant remove+re-add IPC.
+        await app.scheduleNotifications()
+        #expect(mockService.scheduleRemindersCallCount == baselineCalls)
+
         // Pure visual toggle must not reschedule notifications
         app.settings.themeMode = "dark"
         app.settings.cardOpacity = 0.75

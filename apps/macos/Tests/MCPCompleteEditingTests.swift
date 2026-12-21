@@ -99,6 +99,35 @@ struct MCPCompleteEditingTests {
 }
 
 extension MCPCompleteEditingTests {
+    @Test("MCP current week matches WeekCalculator for non-Monday semester start dates")
+    func currentWeekMatchesWeekCalculator() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = LocalDatabase(customURL: root.appendingPathComponent("db.json"))
+        let now = Date()
+        let startDate = SharedFormatters.formatYYYYMMDD(now.addingTimeInterval(-6 * 86_400))
+        let endDate = SharedFormatters.formatYYYYMMDD(now.addingTimeInterval(100 * 86_400))
+        let semester = Semester(name: "Offset Start", startDate: startDate, endDate: endDate, totalWeeks: 20, isCurrent: true)
+        var payload = db.load()
+        payload.semesters = [semester]
+        payload.courses = []
+        payload.calendarEvents = []
+        payload.pomodoroTasks = []
+        payload.exceptions = []
+        try db.save(payload)
+        let engine = TimelineEngine(timeZoneId: TimeZone.current.identifier)
+        let expected = engine.weekCalculator.weekIndex(
+            for: engine.weekCalculator.formatDate(now),
+            semesterStartDate: startDate
+        ) ?? 1
+        #expect(expected == 2)
+        let server = MCPServer(handlers: MCPToolHandlers(database: db, enablesAppIntegration: false))
+        let raw = try server.invokeTool(name: "query_timetable", arguments: [:])
+        let response = try #require(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        #expect(response["week"] as? Int == expected)
+        #expect(response["is_current_week"] as? Bool == true)
+    }
+
     @Test("Deleting future odd-week classes preserves parity; slot replacement cleans exceptions")
     func scopedDeletion() throws {
         let (server, db, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }

@@ -154,7 +154,9 @@ struct DayEmptySlotTrackView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Button {
                             isShowingPopover = false
-                            onAddCourse(secNumber)
+                            ClassFlowPresentation.afterPopoverDismissal {
+                                onAddCourse(secNumber)
+                            }
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "book.pages")
@@ -178,7 +180,9 @@ struct DayEmptySlotTrackView: View {
 
                         Button {
                             isShowingPopover = false
-                            onAddCalendarEvent(secNumber)
+                            ClassFlowPresentation.afterPopoverDismissal {
+                                onAddCalendarEvent(secNumber)
+                            }
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "calendar.badge.plus")

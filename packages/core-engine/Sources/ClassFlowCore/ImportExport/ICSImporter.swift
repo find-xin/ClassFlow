@@ -50,12 +50,13 @@ public struct ICSImporter: Sendable {
         var events: [ICSEvent] = []
 
         var inEvent = false
+        var inAlarm = false
         var currentUid = ""
         var currentSummary = ""
         var currentLocation: String? = nil
         var currentDescription: String? = nil
-        var currentDTStart = ""
-        var currentDTEnd = ""
+        var currentDTStartLine = ""
+        var currentDTEndLine = ""
         var currentRRule: String? = nil
         var nativeCalendarEvent = false
 
@@ -63,18 +64,24 @@ public struct ICSImporter: Sendable {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed == "BEGIN:VEVENT" {
                 inEvent = true
+                inAlarm = false
                 currentUid = UUID().uuidString
                 currentSummary = ""
                 currentLocation = nil
                 currentDescription = nil
-                currentDTStart = ""
-                currentDTEnd = ""
+                currentDTStartLine = ""
+                currentDTEndLine = ""
                 currentRRule = nil
                 nativeCalendarEvent = false
-            } else if trimmed == "END:VEVENT" {
-                if inEvent && !nativeCalendarEvent && !currentSummary.isEmpty && !currentDTStart.isEmpty {
-                    if let (dStr, sTime, eTime, dOfWeek) = parseDateTimes(dtStart: currentDTStart, dtEnd: currentDTEnd) {
-                        let event = ICSEvent(
+                continue
+            }
+            if trimmed == "END:VEVENT" {
+                if inEvent && !nativeCalendarEvent && !currentSummary.isEmpty && !currentDTStartLine.isEmpty {
+                    if let (dStr, sTime, eTime, dOfWeek) = parseDateTimes(
+                        dtStartLine: currentDTStartLine,
+                        dtEndLine: currentDTEndLine
+                    ) {
+                        events.append(ICSEvent(
                             uid: currentUid,
                             summary: currentSummary,
                             location: currentLocation,
@@ -84,33 +91,41 @@ public struct ICSImporter: Sendable {
                             endTime: eTime,
                             dayOfWeek: dOfWeek,
                             recurrenceRule: currentRRule
-                        )
-                        events.append(event)
+                        ))
                     }
                 }
                 inEvent = false
-            } else if inEvent {
-                if trimmed == "X-CLASSFLOW-SOURCE:CALENDAR_EVENT" {
-                    nativeCalendarEvent = true
-                } else if trimmed.hasPrefix("UID:") {
-                    currentUid = String(trimmed.dropFirst(4))
-                } else if trimmed.hasPrefix("SUMMARY:") {
-                    currentSummary = unescapeICS(String(trimmed.dropFirst(8)))
-                } else if trimmed.hasPrefix("LOCATION:") {
-                    currentLocation = unescapeICS(String(trimmed.dropFirst(9)))
-                } else if trimmed.hasPrefix("DESCRIPTION:") {
-                    currentDescription = unescapeICS(String(trimmed.dropFirst(12)))
-                } else if trimmed.contains("DTSTART") {
-                    if let value = trimmed.split(separator: ":").last {
-                        currentDTStart = String(value)
-                    }
-                } else if trimmed.contains("DTEND") {
-                    if let value = trimmed.split(separator: ":").last {
-                        currentDTEnd = String(value)
-                    }
-                } else if trimmed.hasPrefix("RRULE:") {
-                    currentRRule = String(trimmed.dropFirst(6))
-                }
+                inAlarm = false
+                continue
+            }
+            guard inEvent else { continue }
+            if trimmed == "BEGIN:VALARM" {
+                inAlarm = true
+                continue
+            }
+            if trimmed == "END:VALARM" {
+                inAlarm = false
+                continue
+            }
+            // VALARM has its own DESCRIPTION/TRIGGER lines; never let them overwrite VEVENT metadata.
+            if inAlarm { continue }
+
+            if trimmed == "X-CLASSFLOW-SOURCE:CALENDAR_EVENT" {
+                nativeCalendarEvent = true
+            } else if trimmed.hasPrefix("UID:") {
+                currentUid = String(trimmed.dropFirst(4))
+            } else if trimmed.hasPrefix("SUMMARY:") {
+                currentSummary = unescapeICS(String(trimmed.dropFirst(8)))
+            } else if trimmed.hasPrefix("LOCATION:") {
+                currentLocation = unescapeICS(String(trimmed.dropFirst(9)))
+            } else if trimmed.hasPrefix("DESCRIPTION:") {
+                currentDescription = unescapeICS(String(trimmed.dropFirst(12)))
+            } else if trimmed.hasPrefix("DTSTART") {
+                currentDTStartLine = trimmed
+            } else if trimmed.hasPrefix("DTEND") {
+                currentDTEndLine = trimmed
+            } else if trimmed.hasPrefix("RRULE:") {
+                currentRRule = String(trimmed.dropFirst(6))
             }
         }
 
@@ -196,31 +211,85 @@ public struct ICSImporter: Sendable {
         return result
     }
 
-    private func parseDateTimes(dtStart: String, dtEnd: String) -> (String, String, String, Int)? {
-        // e.g. "20261019T080000" or "20261019T080000Z"
-        let cleanStart = dtStart.replacingOccurrences(of: "Z", with: "")
-        let cleanEnd = dtEnd.replacingOccurrences(of: "Z", with: "")
+    private struct ICSProperty {
+        let name: String
+        let params: [String: String]
+        let value: String
+    }
 
-        guard cleanStart.count >= 15 else { return nil }
+    private func splitICSProperty(_ line: String) -> ICSProperty? {
+        guard let colonIdx = line.firstIndex(of: ":") else { return nil }
+        let head = String(line[..<colonIdx])
+        let value = String(line[line.index(after: colonIdx)...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = head.split(separator: ";").map(String.init)
+        guard let name = parts.first?.uppercased() else { return nil }
+        var params: [String: String] = [:]
+        for part in parts.dropFirst() {
+            guard let eq = part.firstIndex(of: "=") else { continue }
+            let key = String(part[..<eq]).uppercased()
+            let raw = String(part[part.index(after: eq)...])
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            params[key] = raw
+        }
+        return ICSProperty(name: name, params: params, value: value)
+    }
 
-        let datePart = String(cleanStart.prefix(8)) // "20261019"
-        let year = datePart.prefix(4)
-        let month = datePart.dropFirst(4).prefix(2)
-        let day = datePart.dropFirst(6).prefix(2)
-        let dateString = "\(year)-\(month)-\(day)"
+    private func parseDateTimeValue(_ value: String, tzid: String?, defaultZone: TimeZone) -> Date? {
+        var raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isUTC = raw.hasSuffix("Z") || raw.hasSuffix("z")
+        if isUTC { raw.removeLast() }
+        let digits = raw.filter { $0.isNumber }
+        guard digits.count >= 8 else { return nil }
+        let chars = Array(digits)
+        func int(_ range: Range<Int>) -> Int? {
+            Int(String(chars[range]))
+        }
+        guard let year = int(0..<4), let month = int(4..<6), let day = int(6..<8) else { return nil }
+        let hour = digits.count >= 10 ? int(8..<10) ?? 0 : 0
+        let minute = digits.count >= 12 ? int(10..<12) ?? 0 : 0
+        let second = digits.count >= 14 ? int(12..<14) ?? 0 : 0
 
-        let startHour = cleanStart.dropFirst(9).prefix(2)
-        let startMin = cleanStart.dropFirst(11).prefix(2)
-        let startTime = "\(startHour):\(startMin)"
+        let zone: TimeZone
+        if isUTC {
+            zone = TimeZone(secondsFromGMT: 0) ?? defaultZone
+        } else if let tzid, !tzid.isEmpty, let resolved = TimeZone(identifier: tzid) {
+            zone = resolved
+        } else {
+            zone = defaultZone
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second))
+    }
 
-        let endHour = cleanEnd.count >= 15 ? cleanEnd.dropFirst(9).prefix(2) : startHour
-        let endMin = cleanEnd.count >= 15 ? cleanEnd.dropFirst(11).prefix(2) : startMin
-        let endTime = "\(endHour):\(endMin)"
+    private func parseDateTimes(dtStartLine: String, dtEndLine: String) -> (String, String, String, Int)? {
+        guard let startProp = splitICSProperty(dtStartLine),
+              let startDate = parseDateTimeValue(
+                startProp.value,
+                tzid: startProp.params["TZID"],
+                defaultZone: weekCalculator.timeZone
+              ) else { return nil }
+        var endDate = startDate
+        if let endProp = splitICSProperty(dtEndLine),
+           let parsedEnd = parseDateTimeValue(
+               endProp.value,
+               tzid: endProp.params["TZID"],
+               defaultZone: weekCalculator.timeZone
+           ) {
+            endDate = parsedEnd
+        }
 
-        guard let parsedDate = weekCalculator.parseDate(dateString) else { return nil }
-        let dOfWeek = weekCalculator.dayOfWeek(for: parsedDate)
-
-        return (dateString, startTime, endTime, dOfWeek)
+        var targetCalendar = Calendar(identifier: .gregorian)
+        targetCalendar.timeZone = weekCalculator.timeZone
+        let startComps = targetCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: startDate)
+        let endComps = targetCalendar.dateComponents([.hour, .minute], from: endDate)
+        let dateString = String(format: "%04d-%02d-%02d", startComps.year ?? 1970, startComps.month ?? 1, startComps.day ?? 1)
+        let startTime = String(format: "%02d:%02d", startComps.hour ?? 0, startComps.minute ?? 0)
+        let endTime = String(format: "%02d:%02d", endComps.hour ?? 0, endComps.minute ?? 0)
+        let weekday = targetCalendar.component(.weekday, from: startDate)
+        let dayOfWeek = weekday == 1 ? 7 : weekday - 1
+        return (dateString, startTime, endTime, dayOfWeek)
     }
 
     private func extractTeacher(from description: String?) -> String? {
