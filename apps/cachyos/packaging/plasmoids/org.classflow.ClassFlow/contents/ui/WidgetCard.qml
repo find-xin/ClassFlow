@@ -250,6 +250,11 @@ Item {
         working.allDay = []
         working.completedCount = 0
         working.laterCount = 0
+        // Clear the expired timetable too, so the grid never keeps rendering
+        // a stale week after the bundled 14-day window has elapsed.
+        working.weekSchedule = []
+        working.nextWeekNumber = null
+        working.nextWeekSchedule = null
         return working
     }
 
@@ -299,25 +304,27 @@ Item {
         return !!item && (!!item.isOngoing || Number(item.startsInMinutes) >= 0)
     }
 
-    function prioritizedToday(limit) {
+    /// Active (ongoing or upcoming) entries only; finished classes never pad
+    /// or reappear in the widget list once the whole day has concluded.
+    readonly property var activeToday: {
         var source = orderedToday
-        if (source.length <= limit) return source
-        var nextIndex = -1
+        var out = []
         for (var i = 0; i < source.length; ++i) {
-            if (isActive(source[i])) {
-                nextIndex = i
-                break
-            }
+            if (isActive(source[i])) out.push(source[i])
         }
-        if (nextIndex >= 0) {
-            var start = Math.min(nextIndex, Math.max(0, source.length - limit))
-            return source.slice(start, start + limit)
-        }
-        return source.slice(source.length - limit)
+        return out
+    }
+
+    function prioritizedToday(limit) {
+        if (limit <= 0) return []
+        var source = activeToday
+        if (source.length <= limit) return source
+        return source.slice(0, limit)
     }
 
     function remainingToday(limit) {
-        return Math.max(0, orderedToday.length - prioritizedToday(limit).length)
+        if (limit <= 0) return activeToday.length
+        return Math.max(0, activeToday.length - Math.min(limit, activeToday.length))
     }
 
     readonly property var firstEntry: effectiveData.ongoing || effectiveData.next
@@ -332,8 +339,31 @@ Item {
         return total + (day.courses || []).length
     }, 0)
 
-    readonly property string displayMode: effectiveData.weekDisplayMode || "focusedGrid"
-    readonly property string timeRangeMode: effectiveData.weekTimeRangeMode || "auto"
+    function normalizeDisplayMode(value) {
+        return (value === "smart" || value === "coursesOnly") ? value : "focusedGrid"
+    }
+
+    function normalizeTimeRangeMode(value) {
+        return value === "fullDay" ? "fullDay" : "auto"
+    }
+
+    function resolvedDisplayMode(isExtraLarge) {
+        var extra = effectiveData.extraLargeDisplayMode
+        var raw = isExtraLarge && extra !== undefined && extra !== null && extra !== ""
+                  ? extra : effectiveData.weekDisplayMode
+        return normalizeDisplayMode(raw)
+    }
+
+    function resolvedTimeRangeMode(isExtraLarge) {
+        var extra = effectiveData.extraLargeTimeRangeMode
+        var raw = isExtraLarge && extra !== undefined && extra !== null && extra !== ""
+                  ? extra : effectiveData.weekTimeRangeMode
+        return normalizeTimeRangeMode(raw)
+    }
+
+    readonly property bool isExtraLargeLayout: layoutMode === "xl"
+    readonly property string displayMode: resolvedDisplayMode(isExtraLargeLayout)
+    readonly property string timeRangeMode: resolvedTimeRangeMode(isExtraLargeLayout)
     readonly property bool fullGridMode: displayMode === "coursesOnly" || displayMode === "focusedGrid"
     // A 7-column time grid is only legible above the macOS XL footprint.
     // Below that, keep the timetable idea but show Monday–Friday at a readable

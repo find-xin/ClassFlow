@@ -213,6 +213,7 @@ if(CLASSFLOW_BUILD_GUI)
             ui/settings/AppearanceDialog.qml
             ui/sectiontime/TimetableProfilesDialog.qml
             ui/widgets/WidgetDialog.qml
+            ui/widgets/WidgetDisplaySettingsCard.qml
     )
     target_link_libraries(classflow_qml_ui PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::DBus KF6::WindowSystem)
     target_include_directories(classflow_qml_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/platform/integrations)

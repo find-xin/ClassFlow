@@ -19,7 +19,7 @@
 | `UI/CourseDetail/` | `ui/coursedetail/` | 课程/日程/待办/学期/导入弹层与详情 Popover |
 | `UI/SectionTime/` | `ui/sectiontime/` | 作息方案与节次时间编辑 |
 | `UI/Settings/` | `ui/settings/` | 偏好设置、外观、同步、通知、AI/MCP |
-| `Widgets/` | `ui/widgets/`、`platform/integrations/WidgetDataFormatter`、`packaging/plasmoids/org.classflow.ClassFlow/contents/ui/Widget*.qml` | Plasma 小组件与 Waybar/Widget 数据；`WidgetCard` = Large/XL 组合，`WidgetHeaderBar/TodayList/WeekGrid` = 子模块 |
+| `Widgets/` | `ui/widgets/`、`platform/integrations/WidgetDataFormatter`、`packaging/plasmoids/org.classflow.ClassFlow/contents/ui/Widget*.qml` | Plasma 小组件与 Waybar/Widget 数据；`WidgetCard` = Large/XL 组合（按尺寸解析独立 L/XL 显示设置），`WidgetHeaderBar/TodayList/WeekGrid` = 子模块 |
 | `Tests/` | `tests/core/`、`tests/sync/`、`tests/integrations/`、`tests/ui/` | 按域拆分测试 |
 
 ## 2. C++ 目录
@@ -76,7 +76,7 @@ ui/
   sectiontime/    TimetableProfilesDialog, SemesterSectionsDialog
   notifications/  ReminderHudWindow, FocusPillWindow, TrayCompanionPopup
   settings/       SettingsDialog, SettingsSyncTab, SyncStatusCard, AppearanceDialog
-  widgets/        WidgetDialog（应用内配置）
+  widgets/        WidgetDialog、WidgetDisplaySettingsCard（L/XL 独立显示设置）
   fonts/          Inter
 
 packaging/plasmoids/org.classflow.ClassFlow/contents/ui/

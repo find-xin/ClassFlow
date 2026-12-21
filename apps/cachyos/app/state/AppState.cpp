@@ -488,11 +488,23 @@ void AppState::updateSettings(const QVariantMap& patch) {
     if (patch.contains("showMenuBarCountdown")) s.showMenuBarCountdown = patch.value("showMenuBarCountdown").toBool();
     if (patch.contains("widgetWeekDisplayMode")) {
         const QString mode = patch.value("widgetWeekDisplayMode").toString();
-        s.widgetWeekDisplayMode = (mode == "coursesOnly" || mode == "smart") ? mode.toStdString() : "focusedGrid";
+        s.widgetWeekDisplayMode = normalizeWidgetDisplayMode(
+            (mode == "coursesOnly" || mode == "smart") ? mode.toStdString() : "focusedGrid");
     }
     if (patch.contains("widgetWeekTimeRangeMode")) {
         const QString range = patch.value("widgetWeekTimeRangeMode").toString();
-        s.widgetWeekTimeRangeMode = (range == "fullDay") ? "fullDay" : "auto";
+        s.widgetWeekTimeRangeMode = normalizeWidgetTimeRangeMode(
+            (range == "fullDay") ? "fullDay" : "auto");
+    }
+    if (patch.contains("widgetExtraLargeDisplayMode")) {
+        const QString mode = patch.value("widgetExtraLargeDisplayMode").toString();
+        s.widgetExtraLargeDisplayMode = normalizeWidgetDisplayMode(
+            (mode == "coursesOnly" || mode == "smart") ? mode.toStdString() : "focusedGrid");
+    }
+    if (patch.contains("widgetExtraLargeTimeRangeMode")) {
+        const QString range = patch.value("widgetExtraLargeTimeRangeMode").toString();
+        s.widgetExtraLargeTimeRangeMode = normalizeWidgetTimeRangeMode(
+            (range == "fullDay") ? "fullDay" : "auto");
     }
     if (patch.contains("enableFloatingFocusPill")) s.enableFloatingFocusPill = patch.value("enableFloatingFocusPill").toBool();
     if (patch.contains("preferredFocusMode")) s.preferredFocusMode = patch.value("preferredFocusMode").toString().toStdString();

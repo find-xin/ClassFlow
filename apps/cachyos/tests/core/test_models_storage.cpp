@@ -196,3 +196,38 @@ TEST(M1SettingsTest, CalendarReminderNullRoundTripsAndNewNotificationDefaults) {
     EXPECT_FALSE(restored.enableFloatingReminderHUD);
     EXPECT_EQ(restored.preferredFocusMinutes, 45);
 }
+
+TEST(M1SettingsTest, WidgetDisplaySettingsSplitAcrossLargeAndExtraLarge) {
+    // Legacy payloads only stored the shared Large settings; XL inherits them.
+    auto legacy = nlohmann::json::parse(R"({
+        "widgetWeekDisplayMode": "smart",
+        "widgetWeekTimeRangeMode": "fullDay"
+    })");
+    auto inherited = legacy.get<classflow::AppSettings>();
+    EXPECT_EQ(inherited.widgetWeekDisplayMode, "smart");
+    EXPECT_EQ(inherited.widgetWeekTimeRangeMode, "fullDay");
+    EXPECT_EQ(inherited.widgetExtraLargeDisplayMode, "smart");
+    EXPECT_EQ(inherited.widgetExtraLargeTimeRangeMode, "fullDay");
+
+    classflow::AppSettings settings;
+    settings.widgetWeekDisplayMode = "focusedGrid";
+    settings.widgetWeekTimeRangeMode = "auto";
+    settings.widgetExtraLargeDisplayMode = "coursesOnly";
+    settings.widgetExtraLargeTimeRangeMode = "fullDay";
+    nlohmann::json j = settings;
+    auto restored = j.get<classflow::AppSettings>();
+    EXPECT_EQ(restored.widgetWeekDisplayMode, "focusedGrid");
+    EXPECT_EQ(restored.widgetWeekTimeRangeMode, "auto");
+    EXPECT_EQ(restored.widgetExtraLargeDisplayMode, "coursesOnly");
+    EXPECT_EQ(restored.widgetExtraLargeTimeRangeMode, "fullDay");
+
+    auto invalid = nlohmann::json::parse(R"({
+        "widgetWeekDisplayMode": "bogus",
+        "widgetExtraLargeDisplayMode": "bogus",
+        "widgetExtraLargeTimeRangeMode": "night"
+    })");
+    auto normalized = invalid.get<classflow::AppSettings>();
+    EXPECT_EQ(normalized.widgetWeekDisplayMode, "focusedGrid");
+    EXPECT_EQ(normalized.widgetExtraLargeDisplayMode, "focusedGrid");
+    EXPECT_EQ(normalized.widgetExtraLargeTimeRangeMode, "auto");
+}

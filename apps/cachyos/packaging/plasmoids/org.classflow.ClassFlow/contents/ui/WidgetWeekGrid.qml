@@ -563,9 +563,13 @@ Item {
                                 color: blockCard.baseColor
                             }
 
+                            // Mirror macOS Build 56/60: on very dense grids
+                            // (90+ routine cards) keep only courses clickable
+                            // so event handlers stay bounded on focusedGrid.
                             MouseArea {
                                 anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
+                                enabled: root.totalBlocks <= 36 || !blockCard.eventItem
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: root.courseActivated(blockItem.id || "")
                             }
 

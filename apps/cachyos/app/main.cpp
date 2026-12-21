@@ -91,6 +91,8 @@ int main(int argc, char* argv[]) {
     bool hasHelpFlag = false;
     bool hasSetWidgetDisplayModeFlag = false;
     bool hasSetWidgetTimeRangeFlag = false;
+    bool hasSetWidgetExtraLargeDisplayModeFlag = false;
+    bool hasSetWidgetExtraLargeTimeRangeFlag = false;
     for (int i = 0; i < argc; ++i) {
         std::string a = argv[i] ? argv[i] : "";
         if (a == "--mcp" || a == "-mcp") hasMcpFlag = true;
@@ -101,6 +103,8 @@ int main(int argc, char* argv[]) {
         if (a == "--help" || a == "-h") hasHelpFlag = true;
         if (a == "--set-widget-display-mode") hasSetWidgetDisplayModeFlag = true;
         if (a == "--set-widget-time-range") hasSetWidgetTimeRangeFlag = true;
+        if (a == "--set-widget-extra-large-display-mode") hasSetWidgetExtraLargeDisplayModeFlag = true;
+        if (a == "--set-widget-extra-large-time-range") hasSetWidgetExtraLargeTimeRangeFlag = true;
         args.push_back(std::move(a));
     }
 
@@ -116,60 +120,70 @@ int main(int argc, char* argv[]) {
                   << "  --waybar-status   Print single-line Waybar JSON status\n"
                   << "  --widget-data     Print Plasma widget JSON snapshot\n"
                   << "  --set-widget-display-mode <smart|coursesOnly|focusedGrid>\n"
-                  << "                    Update the desktop widget display mode\n"
+                  << "                    Update the Large (L) widget display mode\n"
                   << "  --set-widget-time-range <auto|fullDay>\n"
-                  << "                    Update the desktop widget timeline range\n"
+                  << "                    Update the Large (L) widget timeline range\n"
+                  << "  --set-widget-extra-large-display-mode <smart|coursesOnly|focusedGrid>\n"
+                  << "                    Update the ExtraLarge (XL) widget display mode\n"
+                  << "  --set-widget-extra-large-time-range <auto|fullDay>\n"
+                  << "                    Update the ExtraLarge (XL) widget timeline range\n"
                   << "  --notify-daemon   Run background D-Bus notification scheduler\n"
                   << "  -v, --version     Show version and exit\n"
                   << "  -h, --help        Show this help and exit\n";
         return 0;
     }
 
-    if (hasSetWidgetDisplayModeFlag || hasSetWidgetTimeRangeFlag) {
+    if (hasSetWidgetDisplayModeFlag || hasSetWidgetTimeRangeFlag ||
+        hasSetWidgetExtraLargeDisplayModeFlag || hasSetWidgetExtraLargeTimeRangeFlag) {
         QCoreApplication core(argc, argv);
         core.setApplicationName(QStringLiteral("ClassFlow"));
-        QString mode;
-        QString range;
-        for (int i = 1; i < argc; ++i) {
-            const QString value = (i + 1 < argc) ? QString::fromLocal8Bit(argv[i + 1]) : QString();
-            if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--set-widget-display-mode")) {
-                if (value.isEmpty()) {
-                    std::cerr << "Missing value for --set-widget-display-mode\n";
-                    return 2;
-                }
-                mode = value;
-                ++i;
-            } else if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--set-widget-time-range")) {
-                if (value.isEmpty()) {
-                    std::cerr << "Missing value for --set-widget-time-range\n";
-                    return 2;
-                }
-                range = value;
-                ++i;
-            }
-        }
         QJsonObject patch;
-        if (hasSetWidgetDisplayModeFlag) {
-            if (mode != QStringLiteral("smart") && mode != QStringLiteral("coursesOnly") &&
-                mode != QStringLiteral("focusedGrid")) {
-                std::cerr << "Invalid widget display mode: " << mode.toStdString() << "\n";
+        for (int i = 1; i < argc; ++i) {
+            const QString arg = QString::fromLocal8Bit(argv[i]);
+            QString key;
+            bool isDisplayMode = false;
+            if (arg == QStringLiteral("--set-widget-display-mode")) {
+                key = QStringLiteral("widgetWeekDisplayMode");
+                isDisplayMode = true;
+            } else if (arg == QStringLiteral("--set-widget-time-range")) {
+                key = QStringLiteral("widgetWeekTimeRangeMode");
+            } else if (arg == QStringLiteral("--set-widget-extra-large-display-mode")) {
+                key = QStringLiteral("widgetExtraLargeDisplayMode");
+                isDisplayMode = true;
+            } else if (arg == QStringLiteral("--set-widget-extra-large-time-range")) {
+                key = QStringLiteral("widgetExtraLargeTimeRangeMode");
+            } else {
+                continue;
+            }
+            if (i + 1 >= argc) {
+                std::cerr << "Missing value for " << arg.toStdString() << "\n";
                 return 2;
             }
-            patch.insert(QStringLiteral("widgetWeekDisplayMode"), mode);
+            const QString value = QString::fromLocal8Bit(argv[++i]);
+            if (isDisplayMode) {
+                if (value != QStringLiteral("smart") && value != QStringLiteral("coursesOnly") &&
+                    value != QStringLiteral("focusedGrid")) {
+                    std::cerr << "Invalid widget display mode: " << value.toStdString() << "\n";
+                    return 2;
+                }
+            } else {
+                if (value != QStringLiteral("auto") && value != QStringLiteral("fullDay")) {
+                    std::cerr << "Invalid widget time range: " << value.toStdString() << "\n";
+                    return 2;
+                }
+            }
+            patch.insert(key, value);
         }
-        if (hasSetWidgetTimeRangeFlag) {
-            if (range != QStringLiteral("auto") && range != QStringLiteral("fullDay")) {
-                std::cerr << "Invalid widget time range: " << range.toStdString() << "\n";
-                return 2;
-            }
-            patch.insert(QStringLiteral("widgetWeekTimeRangeMode"), range);
+        if (patch.isEmpty()) {
+            std::cerr << "No widget setting values supplied\n";
+            return 2;
         }
 
-        // Dedicated settings socket so a running pre-126 instance (which only
-        // knows the deep-link protocol on classflow-gui.sock) is never sent an
-        // unknown request; fall back to a direct database update when absent.
+        // Dedicated settings socket (v2) so older running instances that only
+        // know the legacy grade/tab keys or the v1 settings socket are never
+        // sent unknown requests; fall back to a direct database update.
         const QString ipcPath = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
-            + QStringLiteral("/classflow-widget-settings.sock");
+            + QStringLiteral("/classflow-widget-settings-v2.sock");
         QLocalSocket probe;
         probe.connectToServer(ipcPath);
         if (probe.waitForConnected(200)) {
@@ -193,10 +207,16 @@ int main(int argc, char* argv[]) {
             }
             auto payload = db.load();
             if (patch.contains(QStringLiteral("widgetWeekDisplayMode"))) {
-                payload.settings.widgetWeekDisplayMode = mode.toStdString();
+                payload.settings.widgetWeekDisplayMode = patch.value(QStringLiteral("widgetWeekDisplayMode")).toString().toStdString();
             }
             if (patch.contains(QStringLiteral("widgetWeekTimeRangeMode"))) {
-                payload.settings.widgetWeekTimeRangeMode = range.toStdString();
+                payload.settings.widgetWeekTimeRangeMode = patch.value(QStringLiteral("widgetWeekTimeRangeMode")).toString().toStdString();
+            }
+            if (patch.contains(QStringLiteral("widgetExtraLargeDisplayMode"))) {
+                payload.settings.widgetExtraLargeDisplayMode = patch.value(QStringLiteral("widgetExtraLargeDisplayMode")).toString().toStdString();
+            }
+            if (patch.contains(QStringLiteral("widgetExtraLargeTimeRangeMode"))) {
+                payload.settings.widgetExtraLargeTimeRangeMode = patch.value(QStringLiteral("widgetExtraLargeTimeRangeMode")).toString().toStdString();
             }
             db.save(payload);
             return 0;
@@ -331,7 +351,7 @@ int main(int argc, char* argv[]) {
                   << ipcServer.errorString().toStdString() << "\n";
     }
 
-    const QString settingsIpcPath = runtimeDir + QStringLiteral("/classflow-widget-settings.sock");
+    const QString settingsIpcPath = runtimeDir + QStringLiteral("/classflow-widget-settings-v2.sock");
     QLocalServer settingsIpcServer;
     QLocalServer::removeServer(settingsIpcPath);
     if (!settingsIpcServer.listen(settingsIpcPath)) {

@@ -21,8 +21,10 @@ Dialog {
 
     readonly property var snap: appState.companionSnapshot
     readonly property var settings: appState.settingsMap
-    readonly property string displayMode: settings.widgetWeekDisplayMode || "focusedGrid"
-    readonly property string timeRangeMode: settings.widgetWeekTimeRangeMode || "auto"
+    readonly property string largeDisplayMode: settings.widgetWeekDisplayMode || "focusedGrid"
+    readonly property string largeTimeRangeMode: settings.widgetWeekTimeRangeMode || "auto"
+    readonly property string extraLargeDisplayMode: settings.widgetExtraLargeDisplayMode || largeDisplayMode
+    readonly property string extraLargeTimeRangeMode: settings.widgetExtraLargeTimeRangeMode || largeTimeRangeMode
     readonly property var hero: snap.ongoing || snap.next || ({})
     readonly property var dayItems: appState.agendaDayItemsModel
 
@@ -109,7 +111,7 @@ Dialog {
                             Text {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "桌面小部件效果预览（示意图）"
+                                text: "桌面小部件实时效果预览（示意图）"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
@@ -480,90 +482,31 @@ Dialog {
                             }
                         }
 
-                        Rectangle {
+                        WidgetDisplaySettingsCard {
                             width: parent.width
-                            height: widgetSettingsColumn.implicitHeight + 28
-                            radius: 12
-                            color: Theme.groupBg
+                            title: "周课表 (L) 显示设置"
+                            subtitle: "仅控制「周课表 (L)」小部件，与巨幕周表互不影响。"
+                            displayMode: dlg.largeDisplayMode
+                            timeRangeMode: dlg.largeTimeRangeMode
+                            onDisplayModeRequested: function(mode) {
+                                appState.updateSettings({ widgetWeekDisplayMode: mode })
+                            }
+                            onTimeRangeModeRequested: function(range) {
+                                appState.updateSettings({ widgetWeekTimeRangeMode: range })
+                            }
+                        }
 
-                            Column {
-                                id: widgetSettingsColumn
-                                x: 14
-                                y: 14
-                                width: parent.width - 28
-                                spacing: 10
-
-                                Text {
-                                    text: "周课表小组件显示设置"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    color: Theme.textPrimary
-                                }
-
-                                Row {
-                                    width: parent.width
-                                    spacing: 10
-
-                                    Text {
-                                        width: 120
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: "显示模式"
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        color: Theme.textPrimary
-                                    }
-
-                                    SegmentedControl {
-                                        options: ["智能双视图", "仅课程", "聚焦周表"]
-                                        currentIndex: dlg.displayMode === "coursesOnly" ? 1
-                                                      : (dlg.displayMode === "focusedGrid" ? 2 : 0)
-                                        segmentWidth: 98
-                                        segmentHeight: 26
-                                        fontSize: 10
-                                        onActivated: function(index) {
-                                            appState.updateSettings({
-                                                widgetWeekDisplayMode: ["smart", "coursesOnly", "focusedGrid"][index]
-                                            })
-                                        }
-                                    }
-                                }
-
-                                Row {
-                                    width: parent.width
-                                    spacing: 10
-
-                                    Text {
-                                        width: 120
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: "时间轴范围"
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        color: Theme.textPrimary
-                                    }
-
-                                    SegmentedControl {
-                                        options: ["智能适配", "全天 08:00-23:00"]
-                                        currentIndex: dlg.timeRangeMode === "fullDay" ? 1 : 0
-                                        segmentWidth: 128
-                                        segmentHeight: 26
-                                        fontSize: 10
-                                        onActivated: function(index) {
-                                            appState.updateSettings({
-                                                widgetWeekTimeRangeMode: index === 1 ? "fullDay" : "auto"
-                                            })
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    width: parent.width
-                                    text: "「智能双视图」将今日实时日程与周课表结合；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段。也可在桌面小部件上右键直接切换并立即生效。"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 10
-                                    color: Theme.textSecondary
-                                    wrapMode: Text.Wrap
-                                }
+                        WidgetDisplaySettingsCard {
+                            width: parent.width
+                            title: "巨幕周表 (XL) 显示设置"
+                            subtitle: "仅控制「巨幕周表 (XL)」小部件，可单独选择智能双视图 / 仅课程 / 聚焦周表。"
+                            displayMode: dlg.extraLargeDisplayMode
+                            timeRangeMode: dlg.extraLargeTimeRangeMode
+                            onDisplayModeRequested: function(mode) {
+                                appState.updateSettings({ widgetExtraLargeDisplayMode: mode })
+                            }
+                            onTimeRangeModeRequested: function(range) {
+                                appState.updateSettings({ widgetExtraLargeTimeRangeMode: range })
                             }
                         }
 
@@ -608,7 +551,7 @@ Dialog {
                                 }
                                 Text {
                                     width: parent.width
-                                    text: "小部件每 5 分钟读取一次 classflow --widget-data，显示进行中课程、下一项与今日剩余安排；右键小部件可快速切换显示模式与时间轴；点击卡片可打开主程序。"
+                                    text: "小部件每 5 分钟读取一次 classflow --widget-data，显示进行中课程、下一项与今日剩余安排；周课表 (L) 与巨幕周表 (XL) 的显示模式/时间轴可分别设置，也可在桌面小部件上右键快速切换当前尺寸并立即生效；点击卡片可打开主程序。"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     color: Theme.textSecondary

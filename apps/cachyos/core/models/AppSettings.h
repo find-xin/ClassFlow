@@ -7,6 +7,14 @@
 
 namespace classflow {
 
+inline std::string normalizeWidgetDisplayMode(const std::string& value) {
+    return (value == "smart" || value == "coursesOnly") ? value : "focusedGrid";
+}
+
+inline std::string normalizeWidgetTimeRangeMode(const std::string& value) {
+    return value == "fullDay" ? "fullDay" : "auto";
+}
+
 struct AppSettings {
     bool showWeekends = true;
     bool showNonCurrentWeekCourses = true;
@@ -65,8 +73,12 @@ struct AppSettings {
     bool enableTimeSensitiveAlerts = true;
     bool enableFloatingReminderHUD = true;
     bool showMenuBarCountdown = true;
+    // Large (L) widget display settings
     std::string widgetWeekDisplayMode = "focusedGrid"; // smart | coursesOnly | focusedGrid
     std::string widgetWeekTimeRangeMode = "auto"; // auto | fullDay
+    // ExtraLarge (XL) widget display settings (independent; legacy JSON inherits Large)
+    std::string widgetExtraLargeDisplayMode = "focusedGrid"; // smart | coursesOnly | focusedGrid
+    std::string widgetExtraLargeTimeRangeMode = "auto"; // auto | fullDay
     bool enableFloatingFocusPill = true;
     std::string preferredFocusMode = "pomodoro";
     int preferredFocusMinutes = 25;
@@ -131,6 +143,8 @@ inline void to_json(nlohmann::json& j, const AppSettings& s) {
         {"showMenuBarCountdown", s.showMenuBarCountdown},
         {"widgetWeekDisplayMode", s.widgetWeekDisplayMode},
         {"widgetWeekTimeRangeMode", s.widgetWeekTimeRangeMode},
+        {"widgetExtraLargeDisplayMode", s.widgetExtraLargeDisplayMode},
+        {"widgetExtraLargeTimeRangeMode", s.widgetExtraLargeTimeRangeMode},
         {"enableFloatingFocusPill", s.enableFloatingFocusPill},
         {"preferredFocusMode", s.preferredFocusMode},
         {"preferredFocusMinutes", s.preferredFocusMinutes},
@@ -210,8 +224,18 @@ inline void from_json(const nlohmann::json& j, AppSettings& s) {
     s.enableTimeSensitiveAlerts = json_util::getBool(j, "enableTimeSensitiveAlerts", true);
     s.enableFloatingReminderHUD = json_util::getBool(j, "enableFloatingReminderHUD", true);
     s.showMenuBarCountdown = json_util::getBool(j, "showMenuBarCountdown", true);
-    s.widgetWeekDisplayMode = json_util::getString(j, "widgetWeekDisplayMode", "focusedGrid");
-    s.widgetWeekTimeRangeMode = json_util::getString(j, "widgetWeekTimeRangeMode", "auto");
+    s.widgetWeekDisplayMode = normalizeWidgetDisplayMode(
+        json_util::getString(j, "widgetWeekDisplayMode", "focusedGrid"));
+    s.widgetWeekTimeRangeMode = normalizeWidgetTimeRangeMode(
+        json_util::getString(j, "widgetWeekTimeRangeMode", "auto"));
+    // Older payloads only had one shared display mode: inherit it for XL so
+    // upgrading never changes the widget's appearance unexpectedly.
+    const auto extraDisplay = json_util::optString(j, "widgetExtraLargeDisplayMode");
+    s.widgetExtraLargeDisplayMode = normalizeWidgetDisplayMode(
+        extraDisplay.value_or(s.widgetWeekDisplayMode));
+    const auto extraRange = json_util::optString(j, "widgetExtraLargeTimeRangeMode");
+    s.widgetExtraLargeTimeRangeMode = normalizeWidgetTimeRangeMode(
+        extraRange.value_or(s.widgetWeekTimeRangeMode));
     s.enableFloatingFocusPill = json_util::getBool(j, "enableFloatingFocusPill", true);
     s.preferredFocusMode = json_util::getString(j, "preferredFocusMode", "pomodoro");
     s.preferredFocusMinutes = json_util::getInt(j, "preferredFocusMinutes", 25);

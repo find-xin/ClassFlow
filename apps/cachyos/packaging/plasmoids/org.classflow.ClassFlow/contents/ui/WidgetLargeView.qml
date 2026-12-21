@@ -8,7 +8,7 @@ import "."
 Item {
     property Item host: null
     readonly property var visibleToday: host ? host.prioritizedToday(6) : []
-    readonly property int hiddenToday: host ? Math.max(0, host.orderedToday.length - visibleToday.length) : 0
+    readonly property int hiddenToday: host ? Math.max(0, host.activeToday.length - visibleToday.length) : 0
     anchors.fill: parent
     anchors.margins: 10
     visible: (host.layoutMode === "large"

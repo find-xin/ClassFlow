@@ -362,3 +362,19 @@
 - **不适用项**：Build 54 小组件时间线视界修复不适用于 CachyOS（5 分钟轮询 + 本地墙钟分钟/午夜重算）；macOS 专属提醒/凭据/节次校验 UI 未移植。
 - **验证**：GUI CTest **65/65**、Headless **44/44**；`build 130` 包内 MCP 校验通过；安装 `1.2.0-130` 并重启 plasmashell；Applet-103 保持 656×368。
 - **交付包**：`dist/classflow-1.2.0-130-x86_64.pkg.tar.zst`（SHA-256 `33dc8dd04c0e700d4bedd5a14790952c5e6b41afdd77f11c834481d20cdf0131`），本地已安装，未 push/未发布。
+
+### 13.18 上游 macOS build 56–60 对照：L/XL 小部件显示设置独立与同类 Bug 修复（CachyOS build 131）
+
+- **macOS build 57（L/XL 独立显示设置，已移植）**：
+  - `AppSettings` 新增 `widgetExtraLargeDisplayMode` / `widgetExtraLargeTimeRangeMode`，旧版 JSON 缺失时继承 `widgetWeek*`，并对非法模式/时间轴做归一化；`AppState::updateSettings`、`settingsMap` 与新增的设置卡片均支持四套配置独立编辑。
+  - `WidgetDataFormatter` 输出 `extraLargeDisplayMode` / `extraLargeTimeRangeMode`（保留 `weekDisplayMode` / `weekTimeRangeMode` 兼容旧载荷）。plasmoid `WidgetCard` 在 `layoutMode === "xl"` 时解析 XL 字段，Large/Medium/Small 使用 L 字段，旧 payload 缺 XL 字段时回退继承 L 配置。
+  - `WidgetDialog` 拆为「周课表 (L) 显示设置」与「巨幕周表 (XL) 显示设置」两张独立卡片（新组件 `ui/widgets/WidgetDisplaySettingsCard.qml`），说明文案与 macOS 参考一致；预览标题更新为实时效果预览（数据继续直接来自 `AppState` 内存模型）。
+  - 新增 `classflow --set-widget-extra-large-display-mode` / `--set-widget-extra-large-time-range`，并升级独立设置 IPC socket 为 `classflow-widget-settings-v2.sock`；plasmoid 右键菜单按当前小部件尺寸写入对应 L/XL 配置并立即刷新；旧主程序或未运行时回退直接更新数据库。
+- **macOS build 59（切换设置预览回退旧/示例快照）**：CachyOS `WidgetDialog` 预览始终读取 `appState.companionSnapshot`、`agendaDayItemsModel` 与 `computeTimetableLayout()` 内存实时数据，不读取共享 JSON 快照，不存在同款竞态；未移植不需要的 macOS `widget_data.json` 路径。
+- **macOS build 60 / 56 同类 Widget Bug 排查与修复**：
+  - **过期 >14 天快照**：CachyOS `WidgetCard.recomputeLiveData` 此前只清空今日列表，仍保留旧 `weekSchedule`/`nextWeekSchedule`；现与 macOS 一致同步清空，过期后网格不再显示旧课表。
+  - **全部结束时列表**：`prioritizedToday()` 此前在条目 ≤ limit 时仍回显已完成项；现新增 `activeToday`（仅进行中/未开始），`prioritizedToday`/`remainingToday` 与各视图 `hiddenToday` 基于活跃条目，全部结束后展示「今日安排已结束」空态。
+  - **高密度网格交互**：镜像 macOS build 56/60 的 36 卡片上限，`WidgetWeekGrid` 卡片数 >36 时仅课程保留点击深链，作息日程降级静态卡片，减少 focusedGrid 大量 MouseArea 的事件处理开销（Plasma 无 WidgetKit 归档卡死问题，但同款降载仍有益）。
+  - **已确认无同款问题**：当前时刻红线使用本地墙钟 `nowMinutes`（非午夜日期）；`--widget-data` 每次直接读取数据库，无 `/tmp` 世界可读快照；Smart XL 仅构建实际使用的课程网格分支。
+- **测试**：新增 `M1SettingsTest.WidgetDisplaySettingsSplitAcrossLargeAndExtraLarge`、`M3WaybarTest.WidgetPayloadCarriesIndependentLargeAndExtraLargeDisplaySettings`；`WidgetRolloverQmlTest` 覆盖 L/XL 独立解析、旧 payload 继承、全部结束清空活跃列表、过期快照清空周表与 XL 布局实际解析。GUI CTest **67/67**、Headless CTest **46/46**、`qmllint` 通过；隔离环境验证 CLI 直写数据库与 v2 IPC 双家族独立设置。
+- **交付**：`dist/classflow-1.2.0-131-x86_64.pkg.tar.zst`（SHA-256 `5c8e7e3586effc182a0609cc55bb01cd00ab4e25e575caaca74222cc207a04ee`）已本机安装为 `1.2.0-131`，重启 plasmashell 验证 Applet-103 几何保持 656×368、无 QML 错误；旧 schema 数据库自动继承 L 配置（当前 smart / auto）。未推送 GitHub / 未发布 Release（另有 Android 平板端并行改动）。

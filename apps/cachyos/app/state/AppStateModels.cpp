@@ -406,6 +406,8 @@ void AppState::rebuildSettingsCache() {
         {"showMenuBarCountdown", s.showMenuBarCountdown},
         {"widgetWeekDisplayMode", QString::fromStdString(s.widgetWeekDisplayMode)},
         {"widgetWeekTimeRangeMode", QString::fromStdString(s.widgetWeekTimeRangeMode)},
+        {"widgetExtraLargeDisplayMode", QString::fromStdString(s.widgetExtraLargeDisplayMode)},
+        {"widgetExtraLargeTimeRangeMode", QString::fromStdString(s.widgetExtraLargeTimeRangeMode)},
         {"enableFloatingFocusPill", s.enableFloatingFocusPill},
         {"preferredFocusMode", QString::fromStdString(s.preferredFocusMode)},
         {"preferredFocusMinutes", s.preferredFocusMinutes},

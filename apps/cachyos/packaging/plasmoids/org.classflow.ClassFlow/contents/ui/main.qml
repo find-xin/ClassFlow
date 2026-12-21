@@ -56,9 +56,25 @@ PlasmoidItem {
     property var liveSnapshot: ({})
     property bool loading: true
     property string loadError: ""
+    property string widgetLayoutMode: "large"
 
-    readonly property string widgetDisplayMode: activeData().weekDisplayMode || "focusedGrid"
-    readonly property string widgetTimeRangeMode: activeData().weekTimeRangeMode || "auto"
+    readonly property bool extraLargeLayout: widgetLayoutMode === "xl"
+
+    readonly property string widgetDisplayMode: {
+        var data = activeData()
+        var extra = data.extraLargeDisplayMode
+        var raw = extraLargeLayout && extra !== undefined && extra !== null && extra !== ""
+                  ? extra : data.weekDisplayMode
+        return (raw === "smart" || raw === "coursesOnly") ? raw : "focusedGrid"
+    }
+
+    readonly property string widgetTimeRangeMode: {
+        var data = activeData()
+        var extra = data.extraLargeTimeRangeMode
+        var raw = extraLargeLayout && extra !== undefined && extra !== null && extra !== ""
+                  ? extra : data.weekTimeRangeMode
+        return raw === "fullDay" ? "fullDay" : "auto"
+    }
 
     function activeData() {
         return (liveSnapshot && liveSnapshot.date) ? liveSnapshot : widgetData
@@ -106,11 +122,15 @@ PlasmoidItem {
     }
 
     function setWidgetDisplayMode(mode) {
-        runWidgetCommand("classflow --set-widget-display-mode " + mode)
+        var flag = extraLargeLayout ? "--set-widget-extra-large-display-mode"
+                                    : "--set-widget-display-mode"
+        runWidgetCommand("classflow " + flag + " " + mode)
     }
 
     function setWidgetTimeRangeMode(range) {
-        runWidgetCommand("classflow --set-widget-time-range " + range)
+        var flag = extraLargeLayout ? "--set-widget-extra-large-time-range"
+                                    : "--set-widget-time-range"
+        runWidgetCommand("classflow " + flag + " " + range)
     }
 
     function openApp() {
@@ -245,7 +265,11 @@ PlasmoidItem {
             anchors.fill: parent
             widgetData: root.widgetData
             onEffectiveDataChanged: root.liveSnapshot = effectiveData
-            Component.onCompleted: root.liveSnapshot = effectiveData
+            onLayoutModeChanged: root.widgetLayoutMode = layoutMode
+            Component.onCompleted: {
+                root.liveSnapshot = effectiveData
+                root.widgetLayoutMode = layoutMode
+            }
             onOpenRequested: root.openApp()
             onItemRequested: function(itemId) { root.openItem(itemId) }
         }

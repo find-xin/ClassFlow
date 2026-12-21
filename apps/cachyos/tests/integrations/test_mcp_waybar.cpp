@@ -366,3 +366,17 @@ TEST(M3WaybarTest, WidgetPayloadPreloadsNextWeekForLocalMidnightRollover) {
     EXPECT_TRUE(finalWeek.at("nextWeekNumber").is_null());
     EXPECT_TRUE(finalWeek.at("nextWeekSchedule").is_null());
 }
+
+TEST(M3WaybarTest, WidgetPayloadCarriesIndependentLargeAndExtraLargeDisplaySettings) {
+    auto payload = classflow::LocalDatabase::makeBootstrapData();
+    payload.settings.widgetWeekDisplayMode = "focusedGrid";
+    payload.settings.widgetWeekTimeRangeMode = "fullDay";
+    payload.settings.widgetExtraLargeDisplayMode = "coursesOnly";
+    payload.settings.widgetExtraLargeTimeRangeMode = "auto";
+    auto monday = classflow::localDateTimeToTimePoint("2026-09-07", 7 * 60 + 30, "Asia/Shanghai");
+    auto widget = classflow::WidgetDataFormatter::format(payload, monday);
+    EXPECT_EQ(widget.at("weekDisplayMode"), "focusedGrid");
+    EXPECT_EQ(widget.at("weekTimeRangeMode"), "fullDay");
+    EXPECT_EQ(widget.at("extraLargeDisplayMode"), "coursesOnly");
+    EXPECT_EQ(widget.at("extraLargeTimeRangeMode"), "auto");
+}
