@@ -443,3 +443,9 @@
   - 热力图等级阈值对齐 macOS（>100=4，>50=3，>25=2，>0=1）。
   - ICS 导出 `VTIMEZONE` 由固定 1970 单一 STANDARD 改为按学期日期窗口探测时区转换，输出初始 STANDARD/DAYLIGHT 及各 DST 切换组件（TZOFFSETFROM/TO、TZNAME、按旧偏移换算本地墙钟的 DTSTART）；无 DST 时区保持单组件。
 - **测试与交付**：新增 `M1BackupAndICSTest.IcsExporterWritesDaylightTransitionsInVTimezone`，扩展 `Top20FocusHistorySortedNewestFirstAndAnalyticsValid` 全量统计断言与 GUI 课表布局/统计卡数据实例化回归；GUI CTest **82/82**、Headless CTest **60/60**、`qmllint` 通过；`dist/classflow-1.2.0-135-x86_64.pkg.tar.zst`（SHA-256 `fbb9fc47c22de253550679081981b32b4a1da52ee9ca5c6d0679597e1da78ae2`）已本机安装为 `1.2.0-135`；未推送 / 未发布，未触碰 Android。
+
+### 13.23 CachyOS build 136：SyncEngine 持久化序列恢复与同步策略核对
+
+- **上游 build 61 遗漏项移植**：`SyncEngine::executeSync` 在首次发布前读取自身 `device_manifest.json` 时，新增 `restoredLocalSequenceAhead` 判断——若持久化 `localSequence` 领先于云端 manifest 的最新序列（离线编辑跨进程重启保留），直接按未入队本地修改处理并重新发布快照，不再因缺少 fingerprint 或把旧快照当权威而丢失本地编辑；判断复用已有发布分支，不会额外递增序列。
+- **合并策略核对**：build 133 已移植 build 61 的同步合并矩阵（任务时间戳/进度、课程 UPDATE 合并课表、重叠课表约束、`WeekPattern` 规范化与去重、修订单/删除墓碑、PomodoroTask 更新合并等），本轮复核 `SyncEngine` 与 macOS 逐段差异后确认主路径一致；CachyOS 在应用层用 `payloadGeneration_` 整包丢弃同步期间的本地并发编辑（保留本地数据并提示重试），因此不接入 macOS 的 `LocalSyncRebase` 合并路径；peer snapshot 覆盖策略与 macOS 当前实现保持一致。
+- **测试与交付**：新增 `M2SyncEngineTest.PersistedLocalSequenceAheadOfManifestRepublishesSnapshot` 覆盖序列领先重启场景的 manifest/snapshot 重新发布；GUI/combined CTest **83/83**、Headless CTest **61/61**、`qmllint` 通过；`dist/classflow-1.2.0-136-x86_64.pkg.tar.zst`（SHA-256 `38ada8eaa5161f315cc1267f19e6254688292b7e67c8dbab3737364eae3ed151`）已本机安装为 `1.2.0-136`；未推送 / 未发布，未触碰 Android。

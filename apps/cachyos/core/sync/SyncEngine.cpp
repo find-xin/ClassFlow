@@ -515,11 +515,19 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
     const std::string preSyncFingerprint = stateFingerprint();
     bool hasPublishedToStorage = !lastPublishedStateFingerprint_.empty();
     bool needsBootstrapPublish = false;
+    bool restoredLocalSequenceAhead = false;
     if (!uploadedLocalOps && !hasPublishedToStorage) {
         bool ownManifestExists = false;
         try {
-            (void)storage.readObject("devices/" + deviceId_ + "/device_manifest.json");
+            auto manifestData = storage.readObject("devices/" + deviceId_ + "/device_manifest.json");
             ownManifestExists = true;
+            try {
+                auto ownManifest = nlohmann::json::parse(manifestData).get<DeviceSyncManifest>();
+                // A persisted sequence ahead of our own manifest means offline edits
+                // survived a restart and must be published instead of being overwritten.
+                restoredLocalSequenceAhead = localSequence_ > ownManifest.latestSequence;
+            } catch (...) {
+            }
         } catch (...) {
         }
         if (!ownManifestExists) {
@@ -533,8 +541,9 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
     // Direct array/tombstone mutations made without recordOperation (legacy
     // peers and tests) still publish once; a normal idle sync does not bump
     // the sequence or rewrite its snapshot/manifest.
-    bool hasUnqueuedLocalMutations = false;
+    bool hasUnqueuedLocalMutations = restoredLocalSequenceAhead;
     if (!uploadedLocalOps && !needsBootstrapPublish && hasPublishedToStorage
+        && !hasUnqueuedLocalMutations
         && !lastPublishedStateFingerprint_.empty()
         && preSyncFingerprint != lastPublishedStateFingerprint_) {
         hasUnqueuedLocalMutations = true;

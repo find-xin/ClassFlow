@@ -496,6 +496,33 @@ TEST(M2SyncEngineTest, IdleSyncKeepsSequenceAndSnapshotStable) {
     EXPECT_NE(storage.readObject("devices/dev_idle/device_manifest.json"), manifest);
 }
 
+TEST(M2SyncEngineTest, PersistedLocalSequenceAheadOfManifestRepublishesSnapshot) {
+    classflow::MockStorageProvider storage;
+    classflow::SyncEngine publisher("dev_ahead", "Ahead Desk");
+    classflow::Course course;
+    course.semesterId = classflow::generateUuid();
+    course.name = "操作系统";
+    std::vector<classflow::Course> courses{course};
+    std::vector<classflow::ScheduleException> exceptions;
+    publisher.recordOperation("INSERT", "course", course.id, nlohmann::json(course).dump());
+    auto first = publisher.executeSync(storage, courses, exceptions);
+    ASSERT_TRUE(first.snapshotPublished);
+    ASSERT_EQ(publisher.latestSequence(), 1);
+
+    // A new process restored a persisted sequence ahead of its own published
+    // manifest without a stored fingerprint: it must republish the snapshot.
+    classflow::SyncEngine restored("dev_ahead", "Ahead Desk", 3, {}, "");
+    auto second = restored.executeSync(storage, courses, exceptions);
+    EXPECT_TRUE(second.snapshotPublished);
+    EXPECT_EQ(restored.latestSequence(), 3);
+    auto manifest = nlohmann::json::parse(
+        storage.readObject("devices/dev_ahead/device_manifest.json")).get<classflow::DeviceSyncManifest>();
+    EXPECT_EQ(manifest.latestSequence, 3);
+    auto snapshot = nlohmann::json::parse(
+        storage.readObject("devices/dev_ahead/snapshots/snapshot.json")).get<classflow::DeviceSnapshot>();
+    EXPECT_EQ(snapshot.sequence, 3);
+}
+
 TEST(M2LocalSyncRebaseTest, ConcurrentFieldMergeAndExcludedDatesUnion) {
     classflow::CalendarEvent base;
     base.id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
