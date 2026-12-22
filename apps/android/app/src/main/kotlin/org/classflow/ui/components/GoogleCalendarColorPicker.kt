@@ -276,7 +276,6 @@ fun CustomColorPopoverContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(glassSheenBrush(palette.isDark))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

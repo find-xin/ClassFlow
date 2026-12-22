@@ -141,7 +141,31 @@ internal fun NotificationsSettingsView() {
         channelImportance = channel?.importance
         channelHasSound = channel?.sound != null
     }
-    var pendingCount by remember { mutableStateOf(ReminderScheduler.pendingAlerts(context).size) }
+    var pendingRefreshKey by remember { mutableStateOf(0) }
+    // Settings toggles re-arm alarms asynchronously; refresh the queue snapshot periodically
+    // only while the app is in the foreground so a backgrounded settings page does not rebuild plans.
+    val queueRefreshTick by produceState(
+        initialValue = 0,
+        key1 = pendingRefreshKey,
+        key2 = org.classflow.ui.AppForeground.isForeground
+    ) {
+        value = pendingRefreshKey
+        if (!org.classflow.ui.AppForeground.isForeground) return@produceState
+        while (true) {
+            kotlinx.coroutines.delay(3_000L)
+            value++
+        }
+    }
+    val allPending by produceState(
+        initialValue = emptyList<ReminderScheduler.PendingAlert>(),
+        key1 = pendingRefreshKey,
+        key2 = queueRefreshTick
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ReminderScheduler.pendingAlerts(context)
+        }
+    }
+    val pendingCount = allPending.size
     var queueNotice by remember { mutableStateOf<String?>(null) }
 
     val notificationPermission = rememberLauncherForActivityResult(
@@ -537,7 +561,6 @@ internal fun NotificationsSettingsView() {
                     tone = if (pendingCount > 0) SettingsStatusTone.Positive else SettingsStatusTone.Neutral,
                     showIcon = false
                 )
-                val allPending = remember(pendingCount) { ReminderScheduler.pendingAlerts(context) }
                 val pending = allPending.take(4)
                 val courseCount = allPending.count { it.category == ReminderCategory.COURSE || it.category == ReminderCategory.COURSE_START }
                 val eventCount = allPending.count { it.category == ReminderCategory.CALENDAR_EVENT }
@@ -614,7 +637,7 @@ internal fun NotificationsSettingsView() {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     ReminderScheduler.requestRebuild(context, rearm = true)
-                                    pendingCount = ReminderScheduler.pendingAlerts(context).size
+                                    pendingRefreshKey++
                                     queueNotice = "已重新排期（含日程/待办/早间摘要）"
                                 }
                             )
@@ -625,7 +648,7 @@ internal fun NotificationsSettingsView() {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     ReminderScheduler.cancelAllKnown(context)
-                                    pendingCount = 0
+                                    pendingRefreshKey++
                                     queueNotice = "已取消全部提醒"
                                 }
                             )
@@ -639,9 +662,7 @@ internal fun NotificationsSettingsView() {
                             color = palette.textSecondary
                         )
                     }
-                    LaunchedEffect(pendingCount) {
-                        pendingCount = ReminderScheduler.pendingAlerts(context).size
-                    }
+
                 }
             }
         }

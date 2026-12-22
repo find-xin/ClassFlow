@@ -50,32 +50,24 @@ private fun applyCrossWindowBlur(view: View, radiusPx: Int) {
 fun frostPopoverColor(isDark: Boolean): Color =
     // Compose Popup cannot request cross-window blur, so keep the glass nearly opaque to stop
     // underlying timetable rows/cards bleeding through (macOS popovers are blurred).
-    if (isDark) Color(0xFF202022).copy(alpha = 0.97f) else Color(0xFFF7F7F7).copy(alpha = 0.985f)
+    if (isDark) Color(0xFF1F2022).copy(alpha = 0.97f) else Color(0xFFF7F7F8).copy(alpha = 0.985f)
 
+/** macOS hairline border (`Color.primary.opacity(0.09)` / white 12% in dark). */
 fun frostPopoverBorder(isDark: Boolean): Color =
-    if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+    if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.09f)
 
-fun glassPillBrush(isDark: Boolean): Brush =
-    if (isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.06f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.60f)))
-    }
+/**
+ * Flat material fill approximating macOS `.ultraThinMaterial` / `.regularMaterial` without a
+ * vertical white highlight band; Android cannot blur arbitrary backgrounds behind controls.
+ */
+fun glassPillBrush(isDark: Boolean): Brush = androidx.compose.ui.graphics.SolidColor(
+    if (isDark) Color(0xFF1E1F21).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.86f)
+)
 
 fun glassPillBorder(isDark: Boolean): Color =
-    if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+    if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.09f)
 
 /** macOS `.classFlowPill(.material)` / `.ultraThinMaterial` capsule fill. */
 fun Modifier.glassPill(shape: Shape, isDark: Boolean): Modifier = this
     .background(glassPillBrush(isDark), shape)
     .border(0.6.dp, glassPillBorder(isDark), shape)
-
-fun glassSheenBrush(isDark: Boolean): Brush = Brush.verticalGradient(
-    listOf(
-        if (isDark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.30f),
-        Color.Transparent
-    )
-)
-
-fun Modifier.glassSheen(shape: Shape, isDark: Boolean): Modifier = this
-    .background(glassSheenBrush(isDark), shape)

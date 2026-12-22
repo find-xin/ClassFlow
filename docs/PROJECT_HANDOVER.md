@@ -178,7 +178,7 @@ ls -1 ClassFlow-*.{apk,dmg,zip,rpk} | xargs shasum -a 256 > SHA256SUMS.txt
 4. `git log -1 --oneline`、`git status --short`：当前应为三端发布提交（CachyOS build 133 + Android build 91，已合入上游 macOS build 61）；若有未提交改动先阅读再动
 
 当前状态（2026-12-21）：
-- 三端最新：macOS 为上游 **build 61**（Core 119/119、macOS 211/211，DMG/ZIP/Showcase 已更新 Release）；CachyOS build **133** 已移植上游 Build 54–61 Core 修复并推送发布（GUI 78/78 + Headless 57/57）；Android build **91** 已完成平板 48 屏逐项对齐、四类 Glance 小组件、通知分区、Keystore 凭据与 Core 语义对齐并推送发布（app 182 + adapter 2 单元测试通过，Y900 11 横屏真机安装核对）。历史迭代见 `docs/ANDROID_MACOS_PARITY.md`、`docs/CACHYOS_MACOS_PARITY.md` 与文末记录。
+- 三端最新：macOS 为上游 **build 61**（Core 119/119、macOS 211/211，DMG/ZIP/Showcase 已更新 Release）；CachyOS build **133** 已移植上游 Build 54–61 Core 修复并推送发布（GUI 78/78 + Headless 57/57）；Android build **91** 已完成平板 48 屏逐项对齐、四类 Glance 小组件、通知分区、Keystore 凭据与 Core 语义对齐并推送发布（app 182 + adapter 2 单元测试通过，Y900 11 横屏真机安装核对）。历史迭代见 `docs/ANDROID_MACOS_PARITY.md`、`docs/CACHYOS_MACOS_PARITY.md` 与文末记录。 本地工作区另有 Android build 92–96 预览（build 92 窄窗周课表横向滚动；build 93 第一轮深度审计；build 94 第二轮审计 + R8 精简；build 95–96 落地 CachyOS build 134 跨端审计指出的 9 项 Android 问题并完成逐页真机验收，修复偏好设置标签滚动残留；app 222 + adapter 2 单测通过，Y900 已安装 build 96），尚未 commit/push/发布 Release。 随后 build 97 第三轮深度审计与平板精修、build 98 时区统一/局部刷新/触控与自由窗口键盘复验见文末（app 229 + adapter 2 单测通过，Y900 已装 build 98），仍未 commit/push/发布。
 - 当前已安装 classflow **1.2.0-133**；最新包 `dist/classflow-1.2.0-133-x86_64.pkg.tar.zst`，SHA-256 `a2487e395e7d5fd63859929903c715224096a93e10e64c062359a7214fd5cf7d`（5,212,818 字节）。本机已推送 `main` 并更新 GitHub Release `v1.2.0`。
 - GUI CTest 78/78、headless CTest 57/57 通过（build 133）；qmllint、qml6 离屏（656×336 / 656×368 / 656×320 / 648×308 / 648×648 / 656×432 smart / 560×274 / 715×354 / 364×382 / 364×170 / 170×170）、包内 --widget-data / MCP 校验通过。build 89 起另用隔离实例真机截图验证主窗口弹出层/伴侣/学习记录/设置/日程/课表。build 90 增加 KWin `ScreenShot2` 窗口抓取流程（可绕过活动窗口限制并按窗口 UUID 抓取，不含标题栏）。build 91–125 起 `FrostedMaterial` 负责应用内背景模糊，`WindowEffects`（KWindowEffects）负责独立窗口的 KWin 背景模糊。
 - 桌面 Plasma applet（Applet-103）当前 656×368 逻辑像素（屏幕逻辑 2048×1152、scale 1.25，物理 820×460），显示模式值由数据库 `widgetWeekDisplayMode` 决定（当前 smart）；build 128–129 精修 Smart XL 排版、网格卡片行高与卡片圆角安全区（contentLayer）；横向宽高比 ≥1.25 使用完整 08:00 时刻轴与起止时间，方形 648×648 才走 dense Large。build 88/89 未改动该几何；build 127 重启 plasmashell 后保持 656×368。
@@ -1933,3 +1933,84 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **CachyOS build 133**：移植 macOS build 61 Core 修复（`PomodoroTask.updatedAt` 与字段级任务合并、完成/专注统计单调保护与课程绑定补全；WeekPattern 规范化、`canMergeOverlappingSchedules` 双重约束、课程 UPDATE 字段合并、pomodoroRecord DELETE 墓碑；ScheduleMutation 空 futureWeeks、TaskRecurrence 前缀日期、ICS 参数解析/单遍反转义；peer 修订读取失败保留游标重试、S3 分页保护）。GUI CTest **78/78**、Headless **57/57**、`qmllint` 通过；本机已安装 `1.2.0-133`。
 - **Android build 30–91**：按 macOS 48 屏逐个对齐平板 UI/弹层/表单/设置/小组件/学习统计并重构为自适应壳 + 领域分页结构；四类 Glance 小组件（S/M/L/XL）、通知全部分区与专注常驻通知/顶部条、Keystore 凭据、导入预览与 Core 语义 Kotlin 对齐。最终 **app 182 + hyperos-adapter 2** 单元测试通过，`:app:assembleRelease` 构建并在联想 Y900 11（TB711FU，Android 17/SDK 37，ZUXOS 2.5.11.118）真机安装截图核对（横屏主界面/偏好设置七页/编辑弹层/学习统计/通知布局/四类组件预览与桌面组件/导入预览浅深色）；`dist/ClassFlow-Android-1.2.0-build91-preview.apk`（SHA-256 `cb169057d1154fd25d2822cc6a63d3fbfca9999338ca678ae6284735183eef99`）与 `docs/showcase/android-2026-12-20/` 随仓库归档。
 - **发布**：合并上游 macOS build 61 后推送 `main` 并更新 GitHub Release `v1.2.0`，上传 Android build 91、CachyOS build 133 与对应校验文件，保留 macOS build 61 与历史附件；限制项见 `RELEASE_NOTES_v1.2.0.md` 与 `docs/ANDROID_MACOS_PARITY.md` 的 `[UNVERIFIED]` 标注。
+
+### 2026-12-21 第二十四轮 窄窗周课表横向滚动（build 92 本地预览）
+
+- **问题**：Compact 430×700dp 自由窗口中周课表 7 日等分导致每列约 47dp，课程标题被压成每行 2 字并截断。
+- **修复**：新增 `ui/timetable/WeekGridColumns.kt`（`computeWeekGridColumns` 最少列宽 88dp×字体缩放；宽度充足保持满铺）；`WakeUpDayHeaderRow` / `AllDayEventsRow` / `TimetableCanvas` 共享 `ScrollState` 与列宽，横向滚动时表头与网格同步、节次轴固定；网格可滚动时关闭整周左右滑动手势，顶部箭头仍可切周。
+- **真机验证（Y900 `HA2KJP88`，build 92，直接安装覆盖）**：430×700dp 与 653×780dp 自由窗口（`am task resize`，未改系统设置）下卡片可读、横向滚动只滚动网格且周次不变；恢复 1280×853dp 全屏正常；课程/日程详情 Popover 锚定正常；新建课程弹窗标题聚焦候选弹层正常、未保存退出；截图见 `docs/showcase/android-build92/`。
+- **测试/产物**：新增 `WeekGridColumnsTest` 5 项通过（仅定向运行，未重跑全量）；`:app:assembleRelease` 成功；`dist/ClassFlow-Android-1.2.0-build92-preview.apk`（14,754,699 字节，SHA-256 `0e42dbf486195714900d3b7b240c252eb7ed88b437417e7f2f4b05e4c026f53e`）及 `.sha256`，保留 build 91 及更早产物；本地未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 系统大字体 font_scale、真实竖屏 853×1280dp、软键盘（设备未渲染软键盘）、Android 手机真机与手机端小组件重做。
+
+### 2026-12-21 第二十五轮 深度代码/UI 审计、隐藏 Bug 修复与性能优化（build 93 本地预览）
+
+- **数据与 Core 对齐**：新增 `WeekPatternRules`/`SyncMergeRules`；移除 `deserializeCourses` 伪造 1..16 周的回退并让 ALL/ODD/EVEN 按 Swift 语义只受起止周约束、CUSTOM 使用显式周次；`calculateCurrentWeek/calculateDateString` 改 LocalDate 民用日计算（跨 DST 安全，支持学期时区）；`TaskRecurrence` 重写为起止锚点优先、customDays/customWeeks 生效、终止次数递减、稳定 SHA-256 后继 UUID、due 时间后缀保留；异常查找/调课大小写不敏感并替换同一 occurrence 旧异常；`StudyTask` 增加 `updatedAt` 并在新增/编辑/完成/专注进度写入，FocusRecord 兼容 Swift 参考日期数值；优先级中文/英文互认；`Semester` 删除时为课程/课表/日程/待办/例外写墓碑并清理活动专注目标。
+- **备份/导入导出**：`.classflow` 导入 strict 解码并校验 manifest 各计数；ICS 导入按课程分组推导周次、识别全天/跨天/RRULE、按学期时区转换、保留日程并修复日程 semesterId；ICS 导出补 VALARM；新增 `OpenFormatCourseImporter`（AISchedule/WakeUp/数组）替换粘贴 JSON 旧解析；导入清除被恢复 ID 墓碑；导出/导入文件 IO 移至协程。
+- **同步**：`FullSyncManager` 持久化 peer manifest 游标、仅读取推进的快照、同步/强制拉取 mutex 串行、合并前重载本地编辑、强制拉取验证快照后再提交且不提前清空墓碑、检查云端发布结果；同 UUID 课表原位更新、字段级课程/日程合并（保留本地 legacy 提醒意图与排除日期）、重叠合并对齐 Build 61 `canMergeOverlappingSchedules`；任务字段级合并与进度单调；WebDAV 逐级 MKCOL + PUT 重试；S3 RFC3986 canonical URI + list pagination；Settings 安全存储失败不再回退明文、迁移 commit 成功才删旧明文、设备 ID 同步创建。
+- **通知/日历/专注/小组件**：`ReminderPlan` 动态窗口与多日事件首日去重；`ReminderScheduler` 倒计时状态在上下课边界/午夜动态刷新并在 deliver 后 rearm；通知设置 pendingAlerts 移出主线程；ReminderSounds cursor 关闭；`CalendarSyncRules` + 稳定映射键/按学期隔离/时区 epoch/内容哈希/提醒更新/null 插入保护；FocusTimer 默认 0 番茄、完成状态外部去重、1Hz 不写盘/不重复设闹钟、墙钟补 tick、恢复不复活过期状态；WidgetData 增加数据指纹缓存失效、过滤已停/幽灵实例、fullDay 06:00–24:00 动态起点、Glance 子项 ≤10 分块、活跃学期过滤。
+- **UI/状态**：Manifest `singleTop` + `configChanges` 防通知/小组件点击重复 Activity 与旋转丢弹层；`handleIntent` 无 tab extra 不重置页面；`LocalMacPopoverAnchor` 包住全部弹层/菜单；`MacSettingsDialog` 返回键备份子页先回通用；日程页按来源区分新建日程/待办并移除假课程；课程编辑保留周次模式/起止周，表单时间模式按 `time`/`sections` 识别，槽位节次钳制到真实节次；`DateTicker` 跨午夜刷新今天/周次，课表/日程/统计接入；导入预览概览行可换行、时间表弹窗高度按屏幕限制、课程详情 Popover 限高滚动；壁纸文件唯一命名/旧文件清理/亮度缓存/IO 解码；设置持久化 250ms 防抖并在 onCleared flush；同步凭据 350ms 防抖+销毁 flush。
+- **验证/产物**：`:app:testDebugUnitTest :hyperos-adapter:testDebugUnitTest` app **202** + adapter **2** 全部通过（新增 CoreAuditRegressionTest 6、ImportAuditRegressionTest 4、SyncAuditRegressionTest 5 等）；`:app:assembleRelease` 成功并安装 Y900（versionCode 93）；真机核对主课表/日程/学习/设置/快捷菜单锚定/桌面小组件正常、无 crash；`dist/ClassFlow-Android-1.2.0-build93-preview.apk`（14,803,871 字节，SHA-256 `e65be42c8c06e76f71efa16f4fd0e9db3d7f66c465e8967bf293365d3272bd7f`）及 `.sha256`；截图 `docs/showcase/android-build93/`。本地未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实系统日历写入/提醒、真实 BYOC 云同步往返/多设备游标、ChatGPT 隧道云端、锁屏/Doze 通知送达与倒计时边界、系统大字体/真实竖屏、手机端小组件；重写后的 `ChatGPTService` 前台通知重复请求场景未做真机重复触发验收。
+
+### 2026-12-21 第二十六轮 第二轮深度审计与优化（build 94 本地预览）
+
+- **核心/同步**：新增 `JsonExtensions.kt` 消除 Android `org.json` 将显式 null 读成 `"null"`；`CourseDataManager` 各列表解码改为逐元素跳过坏条目（非严格）且 strict 仍抛错；同步 UUID 比较忽略大小写并去重学期/例外/专注记录；强制拉取保留本地 `excludedDates`；sync/force-pull 发布 re-publish 写入逐项检查、发布失败或同步期间本地数据变化时不覆盖本地编辑并推进序列防同序号滞留；任务 `targetMinutes` 缺省 45、`createdAt` 持久化并参与合并（min）与重复锚点；`TaskRecurrence` count 缺省终止；频率别名兼容 weekdays/workdays 且未知值保留。
+- **导入导出**：`.classflow` ZIP 累计解压上限计入当前条目并跳过未使用条目；ICS 导入识别 macOS 导出 `教师/周次` 描述、展开课程 RRULE、普通事件使用稳定 UUID（`ensureValidUuid`）。
+- **系统日历/通知/专注/组件**：CalendarContract 全天事件使用 UTC 零点→次日零点；映射与内容哈希加入 `calendarId`，目标日历改名时迁移旧事件；倒计时边界改用独立 Alarm 只更新倒计时并精确调度，不再触发全量 rearm；提醒预览 snooze 不写真实队列；提醒点击解析 `reminder_key/source_id/event_date` 定位周次并打开对应实例详情；专注会话持久化 `savedAtEpochMs/sessionId` 恢复时按墙钟校正，完成闹钟与常驻通知开关解耦，外部完成结果持久化并按 taskId/sessionId 幂等消费，`startForTask` 沿用当前模式/时长且休息中跳过休息；小组件 ISO 日期改用 `LocalDate`。
+- **UI/性能/构建**：顶栏备份导出补传 schedules；设置页导出/导入移出主线程；导出临时文件 + `rememberSaveable` 路径防 Activity 重建丢文件；节次编辑同步 ViewModel；日视图表头横向滚动；学习统计指标按快照刷新；关闭学习模块隐藏详情专注入口；壁纸亮度异步/缓存；弹层锚点坐标改 ConcurrentHashMap 并限长；学期管理统计/节次维护预览异步；release 启用 R8 + 资源裁剪（`isMinifyEnabled/isShrinkResources`，APK 约 3.8MB）。
+- **验证/产物**：app **215** + adapter **2** 单元测试通过；`:app:assembleRelease` 成功（versionCode 94）；Y900 安装 build 94 主界面/桌面小组件显示正常、crash buffer 为空；`dist/ClassFlow-Android-1.2.0-build94-preview.apk`（3,779,421 字节，SHA-256 `29e12a6a47db99810d117d3d3edb1a3fac18a14d4b4ff190fdb1f9e3b45a3d58`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；本地未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实 BYOC 云同步/系统日历写入、锁屏/Doze 完成闹钟与倒计时边界、提醒深链各类型、系统大字体/竖屏/分屏、手机端小组件；跨多日全天日程仍按每日实例写入系统日历；触摸目标 48dp 与紧凑固定高度控件仍需逐页真机回归。
+
+### 2026-12-22 第二十七轮 CachyOS 跨端审计落地与逐页验收（build 95–96 本地预览）
+
+- **跨端审计 9 项**：`THIS_AND_FUTURE` 删除改走 `ScheduleMutationCoordinator.truncateBefore` 并规范化 ALL/ODD/EVEN/CUSTOM 周模式；课程/课表/日程删除与截断清理关联 exceptions 并写墓碑，新增例外去重覆盖；`StudyTask.targetMinutes` 改可空以保留显式 45 的同步优先级；专注新建任务写 `updatedAt`；S3 XML 实体单遍解码支持数字实体；历史取消清理频次归一化；小组件设置预览改读 `peekWidgetData` 只读缓存并在 IO 协程构建、移除示例数据回退及组合期快照写入；旧 `FullSyncBundle` 保留周次边界/自定义时间且 pattern 大小写不敏感；`TaskRecurrence` 空白 due 返回 null 且后继使用新时间戳；`ReminderPlan` 重叠判定补节次时间/节次范围回退。
+- **逐页验收**：Y900 真机逐页检查主课表周/日、日程、学习（专注/统计/最近记录）、偏好设置六标签（含通知滚动）、快捷菜单、课表外观、时间表、事项管理三 Tab、周次 Popover、添加课程/日程、课程详情 Popover、导出菜单、小组件设置四类实时预览；发现并修复偏好设置切换标签滚动位置残留（`MacSettingsDialog` 的 `contentScrollState` 在 category/backup 变化时 `scrollTo(0)`），build 96 复验通过。
+- **验证/产物**：app **222** + adapter **2** 单元测试通过；`:app:assembleRelease` 成功（versionCode 96）；Y900 安装 build 96 无 crash；`dist/ClassFlow-Android-1.2.0-build96-preview.apk`（3,779,421 字节，SHA-256 `5b14b3163f36befa70fd363b9a4ece1ed796eca0aa2f62f2ec5a0b28e2887907`）及 `.sha256`，build 94/95 保留，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实云同步/系统日历/锁屏 Doze/竖屏分屏/大字体/手机端小组件；跨多日全天系统日历仍按每日实例；触控 48dp 与紧凑固定高度控件待逐项调整。
+
+### 2026-12-22 第二十八轮 第三轮深度审计、后台通知/组件修复与平板自适应精修（build 97 本地预览）
+
+- **后台通知/专注/日历/组件**：修复 `ReminderReceiver` 未转发 `ACTION_COUNTDOWN_BOUNDARY`、倒计时绝对时间/DST、专注完成 Alarm 重启/改时区重排与早到重定、无 ViewModel 结算丢失分钟数（`settle()` + 待消费完成）、完成/冷启动残留常驻通知、日历同步中断丢映射（`partialFailure` + 部分映射保存 + 提醒失败不阻断）、长历史重复日程按周 O(天数) 遍历（窗口化起始/终止）、Glance 密集 band 超 10 子节点（二层分块，最多 1000 band）、小组件深链自动切回课表、ChatGPT 失败态隐藏停止连接/新凭据不热生效（`ChatGPTConnection.running`）、MCP `untilDate` schema/归一化、通知深链多时段定位错实例（`occurrenceId/scheduleId`）、通知设置队列快照陈旧（可见期定时刷新）。
+- **数据/备份/同步/耗电**：`StudyTask` 补齐 Swift 番茄字段与默认 50 分钟语义、合并单调与重复后继墓碑处理；`.classflow` 可选扩展四条目独立 checksum（仅调用方提供时写入，核心六条目保持兼容）、导入校验声明一致；清空历史写墓碑；ICS 周次描述/课程默认 VALARM/解折叠元数据；同步 profile 同 ID peer 替换；legacy bundle 补 courseId；导入合并保留本地排除日期；移除明文 HTTP 并强制 https（回环例外）；dailyMinutes 由记录派生；widget 例外纳入日程 ID；导入大小上限；凭据 prefs 缓存+IO；`AppForeground` 门控全部前台 ticker 与专注 1Hz；多日全天日程合并写入 CalendarContract。
+- **平板 UI**：课程详情 BottomSheet 滚动；日程/学习顶栏响应式两行与大字体收缩；时长预设横向滚动、自定义输入 48×36；时钟字号上限避免溢出 220dp 圆环；周次 Popover 72% 高度上限、快捷周格限 25 周并增至 36dp；编辑课表弹窗自适应高度、日期行可随字体增长；课表周滑动/滚动改用实测宽度。
+- **验证/产物**：app **227** + adapter **2** 单元测试通过（新增 4 项回归）；`:app:assembleRelease` 成功（versionCode 97，R8，3,795,801 字节）；Y900 `HA2KJP88` 安装 build 97 冒烟主界面正常、无崩溃（未重拍 48 屏）；`dist/ClassFlow-Android-1.2.0-build97-preview.apk`（SHA-256 `101480f6e9c28aa0f5e7702001d18022e8de0b5dbf73c34d3dd5baa5d707b9a1`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；本地未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实 BYOC/系统日历/ChatGPT 隧道/锁屏 Doze/大字体/竖屏分屏/软键盘；学期时区与设备时区混合语义保持现状；48dp 触控目标与部分紧凑固定高度未全量调整；日程/课表每分钟 ticker 整屏重组与列表 Lazy 化留待后续。
+
+### 2026-12-22 第二十九轮 时区统一、局部刷新、触控目标与自由窗口/键盘复验（build 98 本地预览）
+
+- **时区统一**：新增 `TimelineProjection.deviceTimeZoneId()`；周次计算（ViewModel/主界面/提醒倒计时/小组件/MCP/系统日历同步）统一设备本地时区，对齐 macOS `TimelineEngine(TimeZone.current)` 与 `Calendar.current`；`Semester.timeZone` 仅用于 ICS 导入导出与 `.classflow` 交换；修复设备时区与学期字段不一致时的周一/午夜偏差，新增 `schedulingUsesDeviceTimeZoneNotSemesterField`、`calendarSyncAllDaySpanMergesAcrossYearBoundary` 测试。
+- **性能/重组**：课表当前时间线提取为 `CurrentTimeIndicator` 独立叶子；日程 Hero 分钟 ticker/选段移入 `heroSection` item；事项管理三 Tab 与学习目标下拉改 `LazyColumn` + 稳定 key；后台仍由 `AppForeground` 门控。
+- **触控目标**：悬浮底部导航 48dp；FocusTopBar 按钮 48dp；日程/学习/课表/事项管理关键按钮与勾选 36–48dp 并按原 macOS 形态保留；七日条 44dp、学习自定义输入 48×40、事项操作 44dp、搜索 40dp、周数步进器 28×44dp。
+- **真机复验（Y900 `HA2KJP88`）**：深色主课表/日程/学习正常；自由窗口 667×767dp 显示 NavigationRail、430×700dp 显示底部导航与两行顶栏，课表横向滚动；430dp 添加课程弹窗 + Sogou 软键盘弹出布局正常；移除自由窗口任务恢复全屏浅色，无 crash/ANR；未改系统设置/未保存测试数据；截图 `docs/showcase/android-build98/`（7 张）。
+- **验证/产物**：app **229** + adapter **2** 单元测试通过；`:app:assembleRelease` 成功（versionCode 98，R8，3,795,801 字节）；`dist/ClassFlow-Android-1.2.0-build98-preview.apk`（SHA-256 `0360b42dbfa733678063efdffef15ce756f77b2254a8e66636257348b933483e`）及 `.sha256`，保留 build 97 等旧产物，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+- **环境限制**：系统字体缩放/真实物理旋转竖屏（未修改系统全局设置）；真实 BYOC/系统日历写入/ChatGPT 隧道/锁屏 Doze；48 屏图库未全量重拍（沿用既有 48 屏 + 新 7 张）；密集设置表单与详情小胶囊保持 macOS 参考尺寸。
+
+### 2026-12-22 第三十轮 竖屏导航改为底部胶囊（build 99 本地预览）
+
+- **导航**：`AdaptiveLayout.usesNavigationRail = false`、`usesFloatingCapsule = windowClass != Compact`；删除 `AdaptiveRailShell` 与 NavigationRail 引用。平板竖屏/横屏/大竖屏统一使用横屏底部悬浮胶囊，仅 Compact 保留 Material 底栏。
+- **表头**：`WakeUpHeaderView` 对 Medium 也使用两行表头（标题行 + 工具行右对齐），修复 667dp 竖屏自由窗口在 40dp 触控按钮下挤掉“设置与快捷功能”的问题。
+- **真机复验（Y900 `HA2KJP88`，build 99 / versionCode 99）**：竖屏全屏与 667×890dp 自由窗口均无左侧栏、底部胶囊完整、周末 7 日在全屏竖屏完整显示、窄窗按 88dp 最小列宽横向滚动；移除自由窗口恢复全屏，无 crash/ANR；未改系统设置/数据；截图 `docs/showcase/android-build99/`。
+- **验证/产物**：app **229** + adapter **2** 单元测试通过（AdaptiveLayoutTest 更新）；`:app:assembleRelease` 成功（versionCode 99，3,795,801 字节）；`dist/ClassFlow-Android-1.2.0-build99-preview.apk`（SHA-256 `38afef4cf93fee72df9d68ef8ea698453f4bdd8a6d639ca708f03aa0b1abd4fe`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+
+### 2026-12-22 第三十一轮 双代理深度审计：数据/同步/通知/组件与 UI/状态恢复修复（build 100 本地预览）
+
+- **专注/通知**：`FocusNotificationController` + `ClassFlowViewModel` 后台通知动作按墙钟补算后再 pause/settle（仅 `CMD_TOGGLE/CMD_SETTLE`，完成 alarm 不重复推进）；`FocusPendingCompletion.kind` 区分自动完成与手动 `settle`，修复通知结算后冷启动误进休息/多计番茄；`FocusNotificationController` 休息结束 alarm 清理常驻通知并通知 ViewModel `skipBreak`；`scheduleNotifications` 等价的提醒队列快照改用 `ReminderScheduler` rebuild 缓存的 `scheduled_alert_meta`（同时保留无缓存回退）；`NotificationsSettingsPage` 轮询与 `MainScreenHost` 周期自动同步加入 `AppForeground` 门控并保留上次同步间隔。四类 Glance Receiver 统一调用 `NextClassWidgetRefresh.request()`（合并进行中/排队刷新，移除 `super.onUpdate` 重复渲染）。
+- **日程/导入/数据**：`ScheduleAddDialog` 兼容 `HH:mm`/ISO/日期时间统一解析（不重置 MCP/ICS 事件时间）、保留 `intervalWeeks`、全天结束日期联动/钳制、从所选周/日推导新建日期；Agenda 新建使用 `totalWeeks`；ICS 课程判定移除宽松“标题含课”规则；`StudyTask` 时间戳整秒 UTC；`.classflow` REPLACE 为保留课程内被替换 schedule 补墓碑，MERGE 保留旧 `dailyMinutes`；`readSnapshot` 合并 stored/derived 分钟；`FullSyncManager` 强制拉取空学期不覆盖本地/云端；`parseImportedSettings` 兼容 macOS 扁平设置并与当前设置合并；`reloadAllAsync()` 在 IO 读取快照并保留恢复周次；删除/切换/导入后同步 active 学期节次时间；`TimelineProjection` 非 CUSTOM 超起止周的 ghost 课程对齐 mac；系统日历同步哈希未变仍检查外部事件存在性并刷新提醒。
+- **UI/性能/状态**：新增共享 `ui/theme/ContrastColors.kt`（WCAG gamma 2.4）并修正课表/日程前景色；状态栏图标与底部胶囊跟随 `isWallpaperDark`；Compact 底栏窗口去掉页面重复底部留白；StudyStatistics 热力图初始滚动当前周；PasteJSONImportDialog IO 解析 + 输入上限；MainActivity 通过 `onSaveInstanceState` 保留深链目标。
+- **验证/产物**：`:app:testDebugUnitTest :hyperos-adapter:testDebugUnitTest` app **238** + adapter **2** 全部通过（新增 `Build100AuditRegressionTest` 6 项、WCAG 测试 1 项）；`:app:assembleRelease` 成功（versionCode 100 / versionName 1.2.0，R8，3,812,185 字节）；Y900 `HA2KJP88` `adb install -r` 安装 build 100，竖屏全屏主课表/日程/学习切换无崩溃、无 ANR，截图核对主课表与日程 Hero 配色；`dist/ClassFlow-Android-1.2.0-build100-preview.apk`（SHA-256 `ac36116d48dbf6c66a6b609dd4708c9959d0ee6031252e97a8d81b146c8adce7`）及 `.sha256`，保留 build 99 及更早产物，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实 BYOC 云同步往返/系统日历写入/ChatGPT 隧道/锁屏 Doze/系统大字体/真实旋转/分屏/软键盘/手机端小组件；编辑弹窗表单草稿进程重建级恢复、Study/Agenda 任务列表彻底 LazyColumn 化、自定义壁纸下 Agenda/Study 页头文字对比度及全部小触控控件 48dp 化留待后续。
+
+### 2026-12-22 第三十二轮 材质/日程页对齐 macOS 与第二轮双代理审计（build 101 本地预览）
+
+- **材质/UI**：按 `WakeUpTabBar.swift`/`ClassFlowDesignSystem.swift` 重做底部胶囊（无白色 sheen 条；`regularMaterial` 近似色、发丝边、accent 14% 选中胶囊与 16×2.5 下划线，外 48dp/内 40dp 全胶囊圆角），清除 12 处 `glassSheenBrush` 叠层并把 `.material` 胶囊改平铺半透明 + 9%/12% 发丝边；`AgendaScreen` 顶栏统一 mac 顺序（日期 → 周选择 → 弹性空白 → 回到今日 → 七日条 → 新建），≥720dp 有效宽度单行，新增 `supportsWideTwoPane`（有效宽 ≥760dp）让 Y900 竖屏也显示课程/待办双栏；空态文案改“当前学期暂无待办任务”；壁纸采样改整图+scrim，header ink/胶囊/分段控件/系统栏图标按壁纸/容器亮度双向切换。
+- **状态/性能/耗电/安全**：Manifest `configChanges` 加 `fontScale|locale|layoutDirection`；`SaveableStateHolder` 保留 Tab 筛选/滚动；Study/Agenda 任务 keyed rows；Study 统计热力图/环形/趋势/连续天数改民用日历步进修复 DST；JSON 导入支持至 16M 字符、大文本不进 `BasicTextField`、解析/落盘在 IO；`FocusTopBar` 改为 Shell 内容流顶部不遮挡页头；自动化 Store 与 `CourseDataManager` 共享锁+基线冲突检测；Glance Receiver `goAsync()`+统一合并刷新队列（含时钟广播），`saveAndUpdate` 不再递归触发；ChatGPTService 退避/快速 204 让步/保留启动失败状态；Keystore fail-closed 捕获与加密存储恢复、同步凭据内存镜像与 ChatGPT 草稿跨分类、设备迁移备份排除规则。
+- **验证/产物**：app **238** + adapter **2**（240 项）JUnit 通过；`:app:assembleRelease` 成功（versionCode 101，R8，3,813,125 字节）；Y900 `HA2KJP88` 安装 build 101：横屏主课表/日程/学习 + 806×813dp 自由窗口竖屏日程（双栏/单行顶栏）截图核对，底部胶囊无白条/重影，FocusTopBar 顶部占用布局不拦截，无 FATAL/ANR；截图 `docs/showcase/android-build101/`；`dist/ClassFlow-Android-1.2.0-build101-preview.apk`（SHA-256 `66f2a9d33a99b25386e3a7c91432ee91727184b28099ea6059dc0005830ec294`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+- **限制**：`[UNVERIFIED]` 真实 BYOC/系统日历/ChatGPT 隧道/锁屏 Doze/系统字体缩放与语言切换/物理旋转/软键盘/手机端小组件；编辑表单进程级草稿与任务全量 LazyColumn 虚拟化、<48dp 紧凑控件热区扩展仍待后续。
+
+### 2026-12-22 第三十三轮 工程项收尾：表单进程恢复、完整 LazyColumn 与 48dp 热区（build 102）
+
+- **编辑表单**：新增 `ui/state/DraftSavers.kt` 与 `ScheduleDraftListSaver`；MainScreenHost 编辑弹窗开关/槽位/编辑对象/临时调课 occurrence 全部 `rememberSaveable`；`ScheduleAddDialog`/`CourseAddDialog`/`CourseEditDialog` 所有字段与 `ScheduleDraft` 行跨进程保存，进程重建后可继续编辑。
+- **虚拟化**：新增 `SectionCardSegment` 分段卡片绘制；Study 外层改 `LazyColumn`（`FocusTaskListHeader`+`StudyTaskRowItem` 逐任务项），Agenda 课程/待办卡片改为逐项 `LazyColumn`（`DayCourseHeader`/`DayTasksHeader`+`AgendaCourseCard`/`TaskChecklistItem`），空态保持原整卡，卡片圆角/发丝边无接缝。
+- **触控热区**：课程详情专注按钮/底部操作条、学习任务勾选/开始/删除/筛选分段、日程顶栏周箭头/周胶囊/回到今日/新建、待办勾选/筛选分段均保持 macOS 视觉尺寸并提供 48dp 命中区。
+- **验证/产物**：240 项 JUnit 测试通过；R8 release 构建成功（versionCode 102，3,829,509 字节）；Y900 安装 build 102 冒烟横屏主课表/日程/学习/课程详情正常、无 FATAL/ANR；截图 `docs/showcase/android-build102/`；`dist/ClassFlow-Android-1.2.0-build102-preview.apk`（SHA-256 `e13ad6b945f40d35905af8911fc9f9eb30b1793171c917556375b8f2e09267d4`）；`dist/SHA256SUMS.txt` 补充 CachyOS 134–136、Android 92–102。本轮已按用户要求提交并推送 GitHub、更新 Release（详见下条说明）。
+- **限制**：`[UNVERIFIED]` 外部网络/系统日历/Doze/系统字体与语言切换/物理旋转/软键盘/手机端小组件；偏好设置/外观/小组件/同步页的输入草稿不跨进程保存（课程/日程/待办核心编辑已保存）。

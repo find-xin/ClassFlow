@@ -155,4 +155,23 @@ class ReminderPlanTest {
             options, now, zone, listOf(done))
         assertTrue(plans.isEmpty())
     }
+
+    @Test fun plannedRemindersCarryOccurrenceAndScheduleIdentity() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = LocalDateTime.parse("2026-10-27T07:00:00").atZone(zone).toInstant().toEpochMilli()
+        val sem = Semester(id = "term", name = "Term", startDate = "2026-09-01", endDate = "2027-02-01", totalWeeks = 20)
+        val course = Course(id = "c", semesterId = "term", name = "操作系统", schedules = listOf(
+            CourseSchedule(id = "s", dayOfWeek = 2, startSection = 1, endSection = 1, startWeek = 1, endWeek = 20)))
+        val sections = listOf(SectionTime(1, "08:30", "09:15"))
+        val event = CalendarEvent(id = "e_free", semesterId = "term", title = "小组会",
+            startDate = "2026-10-27", startTime = "10:30", endTime = "11:00", alertMinutes = 10)
+
+        val plans = ReminderPlan.build(sem, listOf(course), listOf(event), sections, emptyList(), true, 15, now, zone)
+        val coursePlan = plans.first { it.key.startsWith("classflow_alert_") }
+        assertNotNull(coursePlan.occurrenceId)
+        assertEquals("s", coursePlan.scheduleId)
+        val eventPlan = plans.single { it.key == "classflow_event_e_free_2026-10-27" }
+        assertEquals("event_occ_e_free_2026-10-27", eventPlan.occurrenceId)
+        assertEquals("e_free", eventPlan.scheduleId)
+    }
 }

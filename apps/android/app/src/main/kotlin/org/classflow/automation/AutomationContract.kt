@@ -3,6 +3,7 @@ package org.classflow.automation
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** Strict subset of JSON Schema used by the checked-in Android tool contract. */
@@ -57,7 +58,15 @@ class AutomationContract(source: String) {
                 try {
                     when (schema.optString("format")) {
                         "date" -> { require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(value)); LocalDate.parse(value) }
-                        "time" -> { require(Regex("\\d{2}:\\d{2}").matches(value)); LocalTime.parse(value) }
+                        "time" -> {
+                            // Model rows store either "HH:mm" or legacy "yyyy-MM-dd HH:mm"/ISO datetime.
+                            when {
+                                Regex("\\d{2}:\\d{2}").matches(value) -> LocalTime.parse(value)
+                                Regex("\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(:\\d{2})?").matches(value) ->
+                                    LocalDateTime.parse(value.replace(' ', 'T'))
+                                else -> throw IllegalArgumentException("$path 时间格式错误")
+                            }
+                        }
                     }
                 } catch (_: Exception) { throw IllegalArgumentException("$path 日期或时间无效") }
             }

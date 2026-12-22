@@ -36,9 +36,12 @@ object ReminderScheduler {
     private const val COUNTDOWN_NOTIFICATION_ID = 7401
     private const val SCHEDULED = "scheduled_alarms"
     private const val SNOOZES = "snoozed_reminders"
+    private const val ALERT_META = "scheduled_alert_meta"
 
     const val ACTION_REMINDER = "org.classflow.REMINDER"
     const val ACTION_SNOOZE = "org.classflow.REMINDER_SNOOZE"
+    const val ACTION_COUNTDOWN_BOUNDARY = "org.classflow.COUNTDOWN_BOUNDARY"
+    private const val COUNTDOWN_BOUNDARY_KEY = "countdown_boundary"
     const val EXTRA_KEY = "reminder_key"
     const val EXTRA_MINUTES = "snooze_minutes"
     const val EXTRA_PAYLOAD = "reminder_payload"
@@ -46,6 +49,11 @@ object ReminderScheduler {
     private fun alarm(context: Context, key: String): PendingIntent = PendingIntent.getBroadcast(context, 0,
         Intent(context, ReminderReceiver::class.java).setAction(ACTION_REMINDER)
             .setData(Uri.Builder().scheme("classflow").authority("reminder").appendPath(key).build()),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun boundaryAlarm(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 1,
+        Intent(context, ReminderReceiver::class.java).setAction(ACTION_COUNTDOWN_BOUNDARY)
+            .setData(Uri.Builder().scheme("classflow").authority("countdown").appendPath(COUNTDOWN_BOUNDARY_KEY).build()),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -140,10 +148,52 @@ object ReminderScheduler {
         )
     }
 
+    private fun encodeAlertMeta(plans: List<PlannedReminder>): String =
+        JSONObject().apply {
+            plans.forEach { plan ->
+                put(plan.key, JSONObject().apply {
+                    put("title", plan.title)
+                    put("category", plan.category.name)
+                })
+            }
+        }.toString()
+
+    private fun readAlertMeta(prefs: android.content.SharedPreferences): Map<String, Pair<String, ReminderCategory>> =
+        runCatching {
+            val root = JSONObject(prefs.getString(ALERT_META, "{}") ?: "{}")
+            buildMap {
+                root.keys().asSequence().forEach { key ->
+                    val obj = root.optJSONObject(key) ?: return@forEach
+                    val title = obj.optString("title", "提醒")
+                    val category = runCatching { ReminderCategory.valueOf(obj.optString("category", "COURSE")) }
+                        .getOrDefault(ReminderCategory.COURSE)
+                    put(key, title to category)
+                }
+            }
+        }.getOrDefault(emptyMap())
+
     fun pendingAlerts(context: Context): List<PendingAlert> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val scheduled = readScheduled(prefs).filterKeys { it != ReminderAlarmChanges.REFRESH_KEY }
         if (scheduled.isEmpty()) return emptyList()
+        val snoozes = readSnoozes(prefs)
+        val meta = readAlertMeta(prefs)
+        if (meta.isNotEmpty()) {
+            // Cached plan metadata written by rebuild(); avoids re-reading every collection and
+            // re-projecting the whole semester every poll tick on the settings page.
+            return scheduled.entries
+                .map { (key, fireAt) ->
+                    val entry = meta[key]
+                    val snooze = snoozes[key]?.second
+                    PendingAlert(
+                        key = key,
+                        title = entry?.first ?: snooze?.title ?: "提醒",
+                        fireAt = fireAt,
+                        category = entry?.second ?: snooze?.category ?: ReminderCategory.COURSE
+                    )
+                }
+                .sortedBy { it.fireAt }
+        }
         val snapshot = ReminderPreferences.read(prefs)
         val semesters = CourseDataManager.loadSemesters(context)
         val semester = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
@@ -151,7 +201,6 @@ object ReminderScheduler {
             loadPlans(context, semester, semesters, snapshot, System.currentTimeMillis() - 60 * 60_000L)
         }.getOrDefault(emptyList()) else emptyList()
         val plannedMap = plans.associateBy { it.key }
-        val snoozes = readSnoozes(prefs)
         return scheduled.entries
             .map { (key, fireAt) ->
                 val planned = plannedMap[key] ?: snoozes[key]?.second
@@ -204,7 +253,7 @@ object ReminderScheduler {
                     fireAt = now + 15 * 60_000L,
                     category = ReminderCategory.CALENDAR_EVENT,
                     subtitle = "还有 15 分钟开始 · 创新工场 402",
-                    body = "开始时间：15:00 | 地点：创新工场 402 | 预览提醒，包含稍后 5/10 分钟与查看动作",
+                    body = "开始时间：15:00 | 地点：创新工场 402 | 预览提醒，仅用于样式预览",
                     targetTab = "timetable",
                     sourceId = "preview",
                     eventDate = null,
@@ -227,6 +276,7 @@ object ReminderScheduler {
         (scheduled.keys + snoozes.keys + prefs.getStringSet("keys", emptySet()).orEmpty()).forEach { key ->
             manager.cancel(alarm(app, key))
         }
+        manager.cancel(boundaryAlarm(app))
         prefs.edit().remove(SCHEDULED).remove("keys").remove(SNOOZES).apply()
         runCatching { app.getSystemService(NotificationManager::class.java).cancel(COUNTDOWN_NOTIFICATION_ID) }
     }
@@ -249,8 +299,11 @@ object ReminderScheduler {
         scope.launch {
             try {
                 runSafely {
-                    if (action == ACTION_REMINDER) key?.let { deliver(app, it) }
-                    else rebuild(app, rearm = true)
+                    when (action) {
+                        ACTION_REMINDER -> key?.let { deliver(app, it) }
+                        ACTION_COUNTDOWN_BOUNDARY -> refreshCountdownBoundary(app)
+                        else -> rebuild(app, rearm = true)
+                    }
                 }
             } finally { pending.finish() }
         }
@@ -266,11 +319,13 @@ object ReminderScheduler {
         val now = System.currentTimeMillis()
         val snapshot = ReminderPreferences.read(prefs)
         val snoozes = readSnoozes(prefs).filterValues { it.first > now }
+        val planned = if (semester == null) emptyList() else loadPlans(context, semester, semesters, snapshot, now)
         val baseDesired = if (semester == null) emptyMap() else {
-            loadPlans(context, semester, semesters, snapshot, now)
-                .associate { it.key to it.fireAt } +
-                (ReminderAlarmChanges.REFRESH_KEY to ReminderAlarmChanges.nextRefresh(
-                    if (rearm) null else previous[ReminderAlarmChanges.REFRESH_KEY], now))
+            val refreshAt = ReminderAlarmChanges.nextRefresh(
+                if (rearm) null else previous[ReminderAlarmChanges.REFRESH_KEY], now
+            )
+            planned.associate { it.key to it.fireAt } +
+                (ReminderAlarmChanges.REFRESH_KEY to refreshAt)
         }
         val desired = baseDesired + snoozes.mapValues { it.value.first }
         val exact = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
@@ -280,7 +335,7 @@ object ReminderScheduler {
         }
         for ((key, time) in changes.schedule) {
             val pending = alarm(context, key)
-            if (exact && key != ReminderAlarmChanges.REFRESH_KEY) {
+            if (exact) {
                 try {
                     manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
                     continue
@@ -288,17 +343,111 @@ object ReminderScheduler {
             }
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
         }
-        if (legacyKeys.isNotEmpty() || previous != desired || prefs.getBoolean("exact", false) != exact) {
+        val metaJson = encodeAlertMeta(planned)
+        if (legacyKeys.isNotEmpty() || previous != desired ||
+            prefs.getBoolean("exact", false) != exact || prefs.getString(ALERT_META, null) != metaJson
+        ) {
             prefs.edit()
                 .remove("keys")
                 .putString(SCHEDULED, JSONObject(desired).toString())
                 .putBoolean("exact", exact)
+                .putString(ALERT_META, metaJson)
                 .apply()
         }
         if (snoozes.size != readSnoozes(prefs).size) {
             writeSnoozes(prefs, snoozes)
         }
         updateCountdownNotification(context, prefs, snapshot, semester, semesters, now)
+        scheduleCountdownBoundary(context, semester, semesters, snapshot, now)
+    }
+
+    private fun refreshCountdownBoundary(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val snapshot = ReminderPreferences.read(prefs)
+        val semesters = CourseDataManager.loadSemesters(context)
+        val semester = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
+        val now = System.currentTimeMillis()
+        updateCountdownNotification(context, prefs, snapshot, semester, semesters, now)
+        scheduleCountdownBoundary(context, semester, semesters, snapshot, now)
+    }
+
+    private fun scheduleCountdownBoundary(
+        context: Context,
+        semester: Semester?,
+        semesters: List<Semester>,
+        snapshot: ReminderSettingsSnapshot,
+        now: Long
+    ) {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val pending = boundaryAlarm(context)
+        manager.cancel(pending)
+        if (semester == null || !snapshot.countdown || !canPostNotifications(context)) return
+        val boundary = nextCountdownBoundary(context, semester, semesters, snapshot, now) ?: return
+        val exact = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
+        try {
+            if (exact) {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundary, pending)
+            } else {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundary, pending)
+            }
+        } catch (_: SecurityException) {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundary, pending)
+        }
+    }
+
+    private fun countdownPick(
+        context: Context,
+        semester: Semester,
+        semesters: List<Semester>,
+        now: Long
+    ): NextSchedulePick? {
+        val isDefaultSemester = semesters.firstOrNull()?.id == semester.id
+        val courses = CourseDataManager.loadCourses(context).filter {
+            it.semesterId == semester.id || (it.semesterId.isNullOrBlank() && isDefaultSemester)
+        }
+        val events = CourseDataManager.loadSchedules(context).filter {
+            !it.isTask && (it.semesterId == semester.id || (it.semesterId.isNullOrBlank() && isDefaultSemester))
+        }
+        val currentWeek = org.classflow.data.local.TimelineProjection.calculateCurrentWeek(
+            semester.startDate, semester.totalWeeks, java.util.Date(now),
+            org.classflow.data.local.TimelineProjection.deviceTimeZoneId()
+        )
+        val occurrences = org.classflow.data.local.TimelineProjection.projectOccurrences(
+            courses = courses,
+            schedules = events,
+            selectedWeek = currentWeek,
+            currentWeek = currentWeek,
+            sectionTimes = CourseDataManager.loadSectionTimes(context),
+            totalWeeks = semester.totalWeeks,
+            showNonCurrentWeekCourses = false,
+            semesterStartDate = semester.startDate,
+            exceptions = CourseDataManager.loadExceptions(context)
+        )
+        val zonedNow = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+        return NextScheduleItem.pick(occurrences, zonedNow.toLocalDate(), zonedNow.hour * 60 + zonedNow.minute)
+    }
+
+    /** Next class start/end transition (or midnight) so the countdown label never stays stale. */
+    private fun nextCountdownBoundary(
+        context: Context,
+        semester: Semester,
+        semesters: List<Semester>,
+        snapshot: ReminderSettingsSnapshot,
+        now: Long
+    ): Long? {
+        if (!snapshot.countdown) return null
+        val zone = ZoneId.systemDefault()
+        val local = java.time.Instant.ofEpochMilli(now).atZone(zone)
+        val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() + 1000L
+        val pick = countdownPick(context, semester, semesters, now) ?: return midnight
+        val targetMinute = if (pick.isOngoing) pick.endMinutes else pick.startMinutes
+        val targetDate = runCatching { java.time.LocalDate.parse(pick.item.date.take(10)) }.getOrNull()
+        if (targetDate != null) {
+            val target = targetDate.atTime(targetMinute / 60, targetMinute % 60)
+                .atZone(zone).toInstant().toEpochMilli() + 1000L
+            if (target > now) return minOf(target, midnight)
+        }
+        return minOf(now + 60_000L, midnight)
     }
 
     private fun updateCountdownNotification(
@@ -315,31 +464,7 @@ object ReminderScheduler {
                 manager.cancel(COUNTDOWN_NOTIFICATION_ID)
                 return@runCatching
             }
-            val isDefaultSemester = semesters.firstOrNull()?.id == semester.id
-            val courses = CourseDataManager.loadCourses(context).filter {
-                it.semesterId == semester.id || (it.semesterId.isBlank() && isDefaultSemester)
-            }
-            val events = CourseDataManager.loadSchedules(context).filter {
-                !it.isTask && (it.semesterId == semester.id || (it.semesterId == null && isDefaultSemester))
-            }
-            val currentWeek = org.classflow.data.local.TimelineProjection.calculateCurrentWeek(
-                semester.startDate, semester.totalWeeks, java.util.Date(now)
-            )
-            val occurrences = org.classflow.data.local.TimelineProjection.projectOccurrences(
-                courses = courses,
-                schedules = events,
-                selectedWeek = currentWeek,
-                currentWeek = currentWeek,
-                sectionTimes = CourseDataManager.loadSectionTimes(context),
-                totalWeeks = semester.totalWeeks,
-                showNonCurrentWeekCourses = false,
-                semesterStartDate = semester.startDate,
-                exceptions = CourseDataManager.loadExceptions(context)
-            )
-            val zonedNow = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-            val pick = NextScheduleItem.pick(
-                occurrences, zonedNow.toLocalDate(), zonedNow.hour * 60 + zonedNow.minute
-            )
+            val pick = countdownPick(context, semester, semesters, now)
             if (pick == null) {
                 manager.cancel(COUNTDOWN_NOTIFICATION_ID)
                 return@runCatching
@@ -350,7 +475,10 @@ object ReminderScheduler {
                     manager.createNotificationChannel(it)
                 }
             val open = PendingIntent.getActivity(
-                context, 1, Intent(context, MainActivity::class.java).putExtra("open_tab", "timetable"),
+                context, 1,
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra("open_tab", "timetable"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val prefix = when {
@@ -373,11 +501,18 @@ object ReminderScheduler {
                     append(location ?: "还有 ${pick.startsInMinutes} 分钟")
                 }
             }
-            val whenMillis = now + if (pick.isOngoing) {
+            val targetMinute = if (pick.isOngoing) pick.endMinutes else pick.startMinutes
+            val targetMillis = runCatching {
+                java.time.LocalDate.parse(pick.item.date.take(10))
+                    .atTime(targetMinute / 60, targetMinute % 60)
+                    .atZone(ZoneId.systemDefault())
+                    .toInstant().toEpochMilli()
+            }.getOrNull()
+            val whenMillis = targetMillis ?: (now + if (pick.isOngoing) {
                 pick.remainingMinutes * 60_000L
             } else {
                 pick.startsInMinutes * 60_000L
-            }
+            })
             val notification = NotificationCompat.Builder(context, COUNTDOWN_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
                 .setContentTitle("$prefix · ${pick.item.title}")
@@ -408,7 +543,7 @@ object ReminderScheduler {
         val expected = scheduled[key] ?: return
         if (expected > now) return
         prefs.edit().putString(SCHEDULED, JSONObject(scheduled - key).toString()).apply()
-        if (key == ReminderAlarmChanges.REFRESH_KEY) { rebuild(context); return }
+        if (key == ReminderAlarmChanges.REFRESH_KEY) { rebuild(context, rearm = false); return }
         if (!canPostNotifications(context)) return
 
         val snoozes = readSnoozes(prefs)
@@ -433,11 +568,14 @@ object ReminderScheduler {
         val manager = context.getSystemService(NotificationManager::class.java)
         val openIntent = Intent(context, MainActivity::class.java)
             .setAction("org.classflow.REMINDER_OPEN")
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .setData(Uri.parse("classflow://open/${Uri.encode(reminder.key)}"))
             .putExtra("open_tab", reminder.targetTab)
             .putExtra("reminder_key", reminder.key)
             .putExtra("reminder_source_id", reminder.sourceId)
             .putExtra("reminder_event_date", reminder.eventDate)
+            .putExtra("reminder_occurrence_id", reminder.occurrenceId)
+            .putExtra("reminder_schedule_id", reminder.scheduleId)
         val open = PendingIntent.getActivity(
             context,
             reminder.key.hashCode(),
@@ -532,6 +670,7 @@ object ReminderScheduler {
 
     @Synchronized
     fun scheduleSnooze(context: Context, reminder: PlannedReminder, minutes: Int) {
+        if (reminder.key == "preview_reminder" || reminder.sourceId == "preview") return
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -569,6 +708,8 @@ object ReminderScheduler {
         if (reminder.colorHex != null) put("colorHex", reminder.colorHex)
         put("startTimeText", reminder.startTimeText)
         if (reminder.eventStartAt != null) put("eventStartAt", reminder.eventStartAt)
+        if (reminder.occurrenceId != null) put("occurrenceId", reminder.occurrenceId)
+        if (reminder.scheduleId != null) put("scheduleId", reminder.scheduleId)
         put("allowsSnooze", reminder.allowsSnooze)
     }
 
@@ -588,7 +729,13 @@ object ReminderScheduler {
             colorHex = json.optString("colorHex").takeIf { json.has("colorHex") && !json.isNull("colorHex") },
             startTimeText = json.optString("startTimeText"),
             eventStartAt = if (json.has("eventStartAt") && !json.isNull("eventStartAt")) json.getLong("eventStartAt") else null,
-            allowsSnooze = json.optBoolean("allowsSnooze", true)
+            allowsSnooze = json.optBoolean("allowsSnooze", true),
+            occurrenceId = json.optString("occurrenceId").takeIf {
+                json.has("occurrenceId") && !json.isNull("occurrenceId") && it.isNotBlank()
+            },
+            scheduleId = json.optString("scheduleId").takeIf {
+                json.has("scheduleId") && !json.isNull("scheduleId") && it.isNotBlank()
+            }
         )
     }.getOrNull()
 
@@ -616,7 +763,9 @@ object ReminderScheduler {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ReminderScheduler.ACTION_REMINDER) ReminderScheduler.receive(context, intent, goAsync())
+        if (intent.action == ReminderScheduler.ACTION_REMINDER ||
+            intent.action == ReminderScheduler.ACTION_COUNTDOWN_BOUNDARY
+        ) ReminderScheduler.receive(context, intent, goAsync())
     }
 }
 
@@ -628,6 +777,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val payload = intent.getStringExtra(ReminderScheduler.EXTRA_PAYLOAD)
             ?.let { runCatching { ReminderScheduler.decodeReminder(JSONObject(it)) }.getOrNull() } ?: return
         runCatching { NotificationManagerCompat.from(context).cancel(key, 0) }
+        if (key == "preview_reminder" || payload.sourceId == "preview") return
         ReminderScheduler.scheduleSnooze(context, payload, minutes)
     }
 }
@@ -637,6 +787,7 @@ class ReminderSystemReceiver : BroadcastReceiver() {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
                 Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
                 AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) return
+        runCatching { FocusNotificationController.rescheduleAfterClockChange(context) }
         ReminderScheduler.receive(context, intent, goAsync())
     }
 }

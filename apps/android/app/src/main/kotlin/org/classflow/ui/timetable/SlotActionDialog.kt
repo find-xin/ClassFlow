@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.frostPopoverColor
-import org.classflow.ui.components.glassSheenBrush
 
 /**
  * Anchored DropdownMenu matching macOS popover:
@@ -62,7 +61,6 @@ fun SlotActionMenu(
             modifier = Modifier
                 .width(menuWidth)
                 .background(bg, RoundedCornerShape(14.dp))
-                .background(glassSheenBrush(isDark), RoundedCornerShape(14.dp))
                 .border(0.5.dp, frostPopoverBorder(isDark), RoundedCornerShape(14.dp))
         ) {
             // 1. 添加课程 (Blue icon matching macOS)

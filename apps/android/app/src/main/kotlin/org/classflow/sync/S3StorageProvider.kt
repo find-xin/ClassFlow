@@ -42,6 +42,16 @@ class S3StorageProvider(
         if (p.isEmpty()) "classflow-sync/" else p
     }
 
+    private fun requireSecureEndpoint(): Result<Unit> {
+        val lower = normalizedEndpoint.lowercase()
+        if (lower.startsWith("https://")) return Result.success(Unit)
+        if (lower.startsWith("http://")) {
+            val host = runCatching { URL(normalizedEndpoint).host.lowercase() }.getOrDefault("")
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1") return Result.success(Unit)
+        }
+        return Result.failure(IllegalArgumentException("S3 Endpoint 必须使用 HTTPS（避免明文传输签名与密钥）"))
+    }
+
     private fun sha256(bytes: ByteArray): ByteArray {
         return MessageDigest.getInstance("SHA-256").digest(bytes)
     }
@@ -76,6 +86,62 @@ class S3StorageProvider(
             .replace("+", "%20")
             .replace("*", "%2A")
             .replace("%7E", "~")
+    }
+
+    private fun encodeKeyPath(key: String): String =
+        key.split('/').joinToString("/") { rfc3986Encode(it) }
+
+    private fun percentDecode(value: String): String {
+        if ('%' !in value) return value
+        val out = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c == '%' && i + 2 < value.length) {
+                val hex = value.substring(i + 1, i + 3)
+                val byte = hex.toIntOrNull(16)
+                if (byte != null) {
+                    out.write(byte)
+                    i += 3
+                    continue
+                }
+            }
+            out.write(c.toString().toByteArray(StandardCharsets.UTF_8))
+            i++
+        }
+        return String(out.toByteArray(), StandardCharsets.UTF_8)
+    }
+
+    private fun canonicalUriFromPath(rawPath: String): String {
+        val path = if (rawPath.isNullOrEmpty()) "/" else rawPath
+        return "/" + path.trimStart('/').split('/').joinToString("/") { part ->
+            rfc3986Encode(percentDecode(part))
+        }
+    }
+
+    internal fun decodeXmlEntities(value: String): String {
+        // Single pass avoids double-decoding "&amp;lt;" into "<" and supports numeric entities.
+        val entity = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);")
+        return entity.replace(value) { match ->
+            val token = match.groupValues[1]
+            when (token) {
+                "amp" -> "&"
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                "apos" -> "'"
+                else -> {
+                    val codePoint = when {
+                        token.startsWith("#x") -> token.substring(2).toIntOrNull(16)
+                        token.startsWith("#") -> token.substring(1).toIntOrNull(10)
+                        else -> null
+                    }
+                    if (codePoint == null || !Character.isValidCodePoint(codePoint) ||
+                        codePoint in 0xD800..0xDFFF
+                    ) match.value else String(Character.toChars(codePoint))
+                }
+            }
+        }
     }
 
     private data class SigV4Result(
@@ -118,7 +184,7 @@ class S3StorageProvider(
         }
         val signedHeaders = sortedKeys.joinToString(";")
 
-        val canonicalUri = if (url.path.isNullOrEmpty()) "/" else url.path
+        val canonicalUri = canonicalUriFromPath(url.path)
         val canonicalQuery = if (url.query.isNullOrEmpty()) {
             ""
         } else {
@@ -173,13 +239,14 @@ class S3StorageProvider(
     private fun resolveObjectUrl(relativePath: String): URL {
         val cleanKey = relativePath.trimStart('/')
         val fullKey = if (cleanKey.startsWith(normalizedPrefix)) cleanKey else "$normalizedPrefix$cleanKey"
-        return URL("$normalizedEndpoint/$bucket/$fullKey")
+        return URL("$normalizedEndpoint/$bucket/${encodeKeyPath(fullKey)}")
     }
 
     /**
      * Tests connectivity to the configured S3 / Qiniu Kodo endpoint.
      */
     suspend fun testConnection(): Result<Boolean> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             if (bucket.isBlank()) return@withContext Result.failure(Exception("存储桶 Bucket 不能为空"))
             if (accessKey.isBlank() || secretKey.isBlank()) return@withContext Result.failure(Exception("AK/SK 不能为空"))
@@ -199,6 +266,7 @@ class S3StorageProvider(
      * Reads object bytes from the S3 bucket.
      */
     suspend fun readObject(path: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveObjectUrl(path)
             val sig = signRequest("GET", url, mapOf("host" to url.host), null)
@@ -230,6 +298,7 @@ class S3StorageProvider(
      * Writes object bytes to the S3 bucket.
      */
     suspend fun writeObject(path: String, data: ByteArray, contentType: String = "application/json"): Result<Boolean> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveObjectUrl(path)
             val headers = mapOf(
@@ -267,55 +336,66 @@ class S3StorageProvider(
         }
     }
 
-    /**
-     * Lists object keys under a given prefix.
-     */
+    /** Lists object keys under a given prefix, following S3 continuation tokens. */
     suspend fun listObjects(prefix: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val cleanPrefix = prefix.trimStart('/')
             val fullPrefix = "$normalizedPrefix$cleanPrefix"
             val encodedPrefix = rfc3986Encode(fullPrefix)
-            val url = URL("$normalizedEndpoint/$bucket?list-type=2&prefix=$encodedPrefix")
+            val allKeys = mutableListOf<String>()
+            var continuationToken: String? = null
+            val seenTokens = mutableSetOf<String>()
+            while (true) {
+                var query = "list-type=2&prefix=$encodedPrefix"
+                if (continuationToken != null) {
+                    query += "&continuation-token=${rfc3986Encode(continuationToken!!)}"
+                }
+                val url = URL("$normalizedEndpoint/$bucket?$query")
+                val sig = signRequest("GET", url, mapOf("host" to url.host), null)
 
-            val sig = signRequest("GET", url, mapOf("host" to url.host), null)
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Host", url.host)
+                conn.setRequestProperty("x-amz-date", sig.amzDate)
+                conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
+                conn.setRequestProperty("Authorization", sig.authorizationHeader)
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
 
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Host", url.host)
-            conn.setRequestProperty("x-amz-date", sig.amzDate)
-            conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
-            conn.setRequestProperty("Authorization", sig.authorizationHeader)
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-
-            val code = conn.responseCode
-            if (code in 200..299) {
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val errorBody = try {
+                        conn.errorStream?.use { String(it.readBytes(), StandardCharsets.UTF_8) }
+                    } catch (_: Exception) { null }
+                    conn.disconnect()
+                    val msg = when (code) {
+                        403 -> "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
+                        404 -> "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
+                        else -> "列出对象失败 HTTP $code" + (if (!errorBody.isNullOrBlank()) ": $errorBody" else "")
+                    }
+                    return@withContext Result.failure(Exception(msg))
+                }
                 val xml = conn.inputStream.use { String(it.readBytes(), StandardCharsets.UTF_8) }
                 conn.disconnect()
 
-                // Parse <Key>...</Key>
-                val keys = mutableListOf<String>()
-                val regex = Regex("<Key>([^<]+)</Key>")
-                regex.findAll(xml).forEach { match ->
-                    val fullKey = match.groupValues[1]
+                Regex("<Key>([^<]+)</Key>").findAll(xml).forEach { match ->
+                    val fullKey = decodeXmlEntities(match.groupValues[1])
                     val relativeKey = if (fullKey.startsWith(normalizedPrefix)) {
                         fullKey.removePrefix(normalizedPrefix)
                     } else fullKey
-                    keys.add(relativeKey)
+                    allKeys.add(relativeKey)
                 }
-                Result.success(keys)
-            } else {
-                val errorBody = try {
-                    conn.errorStream?.use { String(it.readBytes(), StandardCharsets.UTF_8) }
-                } catch (_: Exception) { null }
-                conn.disconnect()
-                val msg = when (code) {
-                    403 -> "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
-                    404 -> "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
-                    else -> "列出对象失败 HTTP $code" + (if (!errorBody.isNullOrBlank()) ": $errorBody" else "")
-                }
-                Result.failure(Exception(msg))
+
+                val truncated = Regex("<IsTruncated>\\s*true\\s*</IsTruncated>", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(xml)
+                if (!truncated) break
+                val next = Regex("<NextContinuationToken>([^<]+)</NextContinuationToken>")
+                    .find(xml)?.groupValues?.getOrNull(1)?.let(::decodeXmlEntities)
+                if (next.isNullOrBlank() || !seenTokens.add(next)) break
+                continuationToken = next
             }
+            Result.success(allKeys)
         } catch (e: Exception) {
             Result.failure(e)
         }

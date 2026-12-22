@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -188,7 +190,7 @@ private fun ManagerCircleAction(
 ) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -324,7 +326,7 @@ private fun ManagerSearchField(
         color = palette.card,
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(40.dp)
     ) {
         Row(
             modifier = Modifier
@@ -409,7 +411,7 @@ private fun ManagerSegmentedTabs(
                     } else null,
                     modifier = Modifier
                         .weight(1f)
-                        .height(26.dp)
+                        .height(36.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -440,7 +442,7 @@ private fun ManagerTaskToggle(
     val palette = ClassFlowTheme.colors
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .clickable(onClick = onToggle),
         contentAlignment = Alignment.Center
@@ -803,24 +805,25 @@ fun UnifiedItemManagerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         when (selectedTab) {
                             0 -> {
                                 if (filteredCourses.isEmpty()) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                                     ManagerEmptyState(
                                         icon = Icons.Default.School,
                                         text = if (query.isEmpty()) "当前学期尚未添加任何课程" else "未找到匹配的课程",
                                         actionTitle = if (query.isEmpty()) "立即添加第一门课程" else null,
                                         onAction = if (query.isEmpty()) handleAdd else null
                                     )
+                                    }
                                 } else {
-                                    Column(
+                                    LazyColumn(
                                         modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        filteredCourses.forEach { course ->
+                                        items(filteredCourses, key = { it.id }) { course ->
                                             val courseColor = parseHexColor(course.color)
                                             val credit = course.credit ?: 0.0
                                             ManagerCardShell(
@@ -965,18 +968,21 @@ fun UnifiedItemManagerDialog(
                             }
                             1 -> {
                                 if (filteredSchedules.isEmpty()) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                                     ManagerEmptyState(
                                         icon = Icons.Default.Event,
                                         text = if (query.isEmpty()) "当前学期尚未添加任何日程" else "未找到匹配的日程",
                                         actionTitle = if (query.isEmpty()) "立即添加第一个日程" else null,
                                         onAction = if (query.isEmpty()) handleAdd else null
                                     )
+                                    }
                                 } else {
-                                    Column(
+                                    LazyColumn(
                                         modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        filteredSchedules.forEach { event ->
+                                        items(filteredSchedules, key = { it.id }) { event ->
                                             val eventColor = parseHexColor(event.color)
                                             val recurring = itemIsRecurring(event.frequency)
                                             val startDate = event.startDate?.takeIf { it.isNotBlank() }
@@ -1118,18 +1124,21 @@ fun UnifiedItemManagerDialog(
                             }
                             else -> {
                                 if (filteredTasks.isEmpty()) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                                     ManagerEmptyState(
                                         icon = Icons.Default.Checklist,
                                         text = if (query.isEmpty()) "当前学期尚未添加任何待办" else "未找到匹配的待办",
                                         actionTitle = if (query.isEmpty()) "立即添加第一个待办" else null,
                                         onAction = if (query.isEmpty()) handleAdd else null
                                     )
+                                    }
                                 } else {
-                                    Column(
+                                    LazyColumn(
                                         modifier = Modifier.fillMaxWidth(),
+                                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        filteredTasks.forEach { task ->
+                                        items(filteredTasks, key = { it.id }) { task ->
                                             val dueDate = task.dueDate?.takeIf { it.isNotBlank() }
                                             ManagerCardShell(
                                                 accentColor = if (task.isCompleted) palette.green else palette.textTertiary,
@@ -1221,7 +1230,7 @@ fun UnifiedItemManagerDialog(
                                                             modifier = Modifier.size(13.dp)
                                                         )
                                                         Text(
-                                                            text = "${task.targetMinutes} 分钟 (${maxOf(1, (task.targetMinutes + 24) / 25)} 番茄)",
+                                                            text = "${task.effectiveTargetMinutes} 分钟 (${maxOf(1, (task.effectiveTargetMinutes + 24) / 25)} 番茄)",
                                                             fontSize = 11.sp,
                                                             color = palette.textSecondary,
                                                             maxLines = 1

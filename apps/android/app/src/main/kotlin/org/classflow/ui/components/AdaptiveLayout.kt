@@ -14,7 +14,9 @@ enum class WindowClass { Compact, Medium, Expanded }
 
 data class AdaptiveLayout(
     val windowClass: WindowClass = WindowClass.Compact,
-    val isPortrait: Boolean = false
+    val isPortrait: Boolean = false,
+    /** True on portrait tablets wide enough for macOS-style two-column Agenda content. */
+    val supportsWideTwoPane: Boolean = false
 ) {
     val isCompact: Boolean get() = windowClass == WindowClass.Compact
     val isMedium: Boolean get() = windowClass == WindowClass.Medium
@@ -22,15 +24,12 @@ data class AdaptiveLayout(
     val isTabletLayout: Boolean get() = windowClass != WindowClass.Compact
 
     /**
-     * Expanded landscape follows the macOS full-width canvas with a floating bottom
-     * capsule; medium and expanded portrait keep an Android navigation rail.
+     * Tablets (Medium/Expanded, landscape or portrait) reuse the floating bottom capsule;
+     * only compact windows keep the Material bottom bar. The old portrait navigation rail
+     * was removed so orientation no longer changes the primary navigation placement.
      */
-    val usesFloatingCapsule: Boolean get() = windowClass == WindowClass.Expanded && !isPortrait
-    val usesNavigationRail: Boolean get() = when (windowClass) {
-        WindowClass.Compact -> false
-        WindowClass.Medium -> true
-        WindowClass.Expanded -> isPortrait
-    }
+    val usesFloatingCapsule: Boolean get() = windowClass != WindowClass.Compact
+    val usesNavigationRail: Boolean get() = false
     val supportsTwoPane: Boolean get() = windowClass == WindowClass.Expanded
     val maxContentWidthDp: Int get() = if (windowClass == WindowClass.Expanded) 1280 else 760
 
@@ -54,7 +53,11 @@ data class AdaptiveLayout(
                 effectiveWidth >= 600f && heightDp >= 400f -> WindowClass.Medium
                 else -> WindowClass.Compact
             }
-            return AdaptiveLayout(windowClass, isPortrait)
+            return AdaptiveLayout(
+                windowClass,
+                isPortrait,
+                supportsWideTwoPane = effectiveWidth >= 760f && heightDp >= 480f
+            )
         }
 
         fun fromWindowSizeClass(
@@ -83,7 +86,11 @@ data class AdaptiveLayout(
                 }
                 WindowClass.Compact -> WindowClass.Compact
             }
-            return AdaptiveLayout(guarded, isPortrait)
+            return AdaptiveLayout(
+                guarded,
+                isPortrait,
+                supportsWideTwoPane = effectiveWidth >= 760f && heightDp >= 480f
+            )
         }
     }
 }

@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import org.classflow.data.model.FocusRecord
 import org.classflow.data.model.StudyTask
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.rememberTodayLocalDate
 import org.classflow.ui.theme.ClassFlowTheme
 import java.text.SimpleDateFormat
 import java.util.*
@@ -144,7 +145,8 @@ private fun parseFocusRecordDate(raw: String?): Date? {
                 val parsedCal = Calendar.getInstance().apply { time = date }
                 val nowCal = Calendar.getInstance()
                 parsedCal.set(Calendar.YEAR, nowCal.get(Calendar.YEAR))
-                if (parsedCal.timeInMillis > nowCal.timeInMillis + 86_400_000L) {
+                val tomorrow = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+                if (parsedCal.after(tomorrow)) {
                     parsedCal.add(Calendar.YEAR, -1)
                 }
                 parsedCal.time
@@ -171,23 +173,27 @@ internal fun PomodoroStatisticsCard(
     tasks: List<StudyTask>,
     focusRecords: List<FocusRecord> = emptyList()
 ) {
-    val now = remember { Date() }
-    val todayKey = remember(now) { StudyDateUtils.formatDay(now) }
+    val todayLocal = rememberTodayLocalDate()
+    val todayKey = remember(todayLocal) { todayLocal.toString() }
+    val now = remember(todayKey) { Date() }
     val records = focusRecords.toList()
     val dailyCounts = remember(records) { buildDailyFocusCounts(records) }
+    // SnapshotStateMap keeps the same identity while content changes; keying remember on the
+    // converted map makes metric cards recompute when focus minutes are updated.
+    val minutesSnapshot = dailyMinutesMap.toMap()
 
     // Streak calculation matching macOS
-    val streakDays = remember(dailyMinutesMap, todayKey) {
+    val streakDays = remember(minutesSnapshot, todayKey) {
         var streak = 0
         val cal = Calendar.getInstance()
-        val todayMins = dailyMinutesMap[todayKey] ?: 0
+        val todayMins = minutesSnapshot[todayKey] ?: 0
         if (todayMins > 0) {
             streak++
             cal.add(Calendar.DAY_OF_YEAR, -1)
         } else {
             cal.add(Calendar.DAY_OF_YEAR, -1)
             val yKey = StudyDateUtils.formatDay(cal.time)
-            if ((dailyMinutesMap[yKey] ?: 0) > 0) {
+            if ((minutesSnapshot[yKey] ?: 0) > 0) {
                 streak++
                 cal.add(Calendar.DAY_OF_YEAR, -1)
             }
@@ -195,7 +201,7 @@ internal fun PomodoroStatisticsCard(
         if (streak > 0) {
             while (true) {
                 val key = StudyDateUtils.formatDay(cal.time)
-                if ((dailyMinutesMap[key] ?: 0) > 0) {
+                if ((minutesSnapshot[key] ?: 0) > 0) {
                     streak++
                     cal.add(Calendar.DAY_OF_YEAR, -1)
                 } else break
@@ -204,11 +210,11 @@ internal fun PomodoroStatisticsCard(
         streak
     }
 
-    val totalActiveDays = remember(dailyMinutesMap) {
-        dailyMinutesMap.values.count { it > 0 }
+    val totalActiveDays = remember(minutesSnapshot) {
+        minutesSnapshot.values.count { it > 0 }
     }
-    val totalMinutes = remember(dailyMinutesMap) {
-        dailyMinutesMap.values.sum()
+    val totalMinutes = remember(minutesSnapshot) {
+        minutesSnapshot.values.sum()
     }
     val totalHours = remember(totalMinutes) {
         String.format(Locale.getDefault(), "%.1f", totalMinutes / 60.0)
@@ -238,7 +244,7 @@ internal fun PomodoroStatisticsCard(
 
         // 2. Full-Width Heatmap Card
         HeatmapSection(
-            dailyMinutesMap = dailyMinutesMap,
+            dailyMinutesMap = minutesSnapshot,
             dailyCounts = dailyCounts,
             todayKey = todayKey,
             now = now
@@ -382,17 +388,17 @@ private fun HeatmapSection(
         val thisMondayCal = Calendar.getInstance().apply {
             add(Calendar.DAY_OF_YEAR, mondayOffset)
         }
-        val thisMondayTime = thisMondayCal.timeInMillis
-        val oneDayMs = 86_400_000L
-        val cellCal = Calendar.getInstance()
-
+        // Step civil days with Calendar.add(DAY_OF_YEAR) instead of fixed 86_400_000 ms
+        // so DST transitions never shift a heatmap cell to the previous/next date.
         (0 until totalWeeks).map { w ->
             val weekOffset = totalWeeks - 1 - w
             (0..6).map { d ->
-                cellCal.timeInMillis = thisMondayTime + (-(weekOffset * 7) + d) * oneDayMs
+                val cellCal = (thisMondayCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, -(weekOffset * 7) + d)
+                }
                 val dateKey = StudyDateUtils.formatDay(cellCal.time)
                 val isToday = (dateKey == todayKey)
-                val isFuture = cellCal.time.after(now) && !isToday
+                val isFuture = !isToday && dateKey > todayKey
                 val mins = if (isFuture) 0 else (dailyMinutesMap[dateKey] ?: 0)
                 val count = if (isFuture) 0 else (dailyCounts[dateKey] ?: 0)
 
@@ -496,11 +502,17 @@ private fun HeatmapSection(
                 val cellHeightDp = 14.dp
                 val spacingDp = 5.dp
                 val cornerRadiusDp = 3.5.dp
+                val heatmapScrollState = rememberScrollState()
+                LaunchedEffect(totalWeeks, heatmapScrollState.maxValue) {
+                    if (heatmapScrollState.maxValue > 0) {
+                        heatmapScrollState.scrollTo(heatmapScrollState.maxValue)
+                    }
+                }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(heatmapScrollState)
                 ) {
                     Canvas(
                         modifier = Modifier
@@ -1239,17 +1251,19 @@ private fun computeDonutSlices(
     focusRecords: List<FocusRecord>,
     palette: List<Color>
 ): List<DonutSliceData> {
-    val nowMs = System.currentTimeMillis()
+    val today = java.time.LocalDate.now()
+    val zone = java.time.ZoneId.systemDefault()
     val filtered = focusRecords.filter { rec ->
         when (range) {
             DonutTimeRange.ALL -> true
             else -> {
                 val date = parseFocusRecordDate(rec.completedAt) ?: return@filter false
-                val elapsed = nowMs - date.time
+                val localDay = date.toInstant().atZone(zone).toLocalDate()
+                val elapsedDays = java.time.temporal.ChronoUnit.DAYS.between(localDay, today)
                 when (range) {
-                    DonutTimeRange.WEEK -> elapsed >= 0 && elapsed < 7L * 86_400_000L
-                    DonutTimeRange.MONTH -> elapsed >= 0 && elapsed < 30L * 86_400_000L
-                    DonutTimeRange.YEAR -> elapsed >= 0 && elapsed < 365L * 86_400_000L
+                    DonutTimeRange.WEEK -> elapsedDays in 0..6
+                    DonutTimeRange.MONTH -> elapsedDays in 0..29
+                    DonutTimeRange.YEAR -> elapsedDays in 0..364
                     DonutTimeRange.ALL -> true
                 }
             }

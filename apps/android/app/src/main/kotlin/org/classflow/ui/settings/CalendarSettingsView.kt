@@ -193,10 +193,10 @@ fun CalendarSettingsView(
                             currentWeek = week,
                             sectionTimes = sectionTimes,
                             totalWeeks = totalWeeks,
-                            showNonCurrentWeekCourses = true,
+                            showNonCurrentWeekCourses = false,
                             semesterStartDate = semester.startDate,
                             exceptions = exceptions
-                        )
+                        ).filter { it.isCurrentWeek }
                     }
                     val result = service.syncOccurrences(
                         occurrences = occurrences,
@@ -204,7 +204,8 @@ fun CalendarSettingsView(
                         existingMappings = CalendarMappingStore.loadMappings(context),
                         reminderMinutes = appSettings.calendarReminderMinutes ?: 15,
                         calendarName = appSettings.calendarName,
-                        includeNotes = appSettings.calendarIncludeNotes
+                        includeNotes = appSettings.calendarIncludeNotes,
+                        timeZoneId = org.classflow.data.local.TimelineProjection.deviceTimeZoneId()
                     )
                     CalendarMappingStore.saveMappings(context, result.newMappings)
                     val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
@@ -216,7 +217,12 @@ fun CalendarSettingsView(
             outcome.onSuccess { (result, now) ->
                 mappingCount = result.newMappings.size
                 lastSyncTime = now
-                val successMessage = "同步成功：新增 ${result.createdCount} 个，更新 ${result.updatedCount} 个，删除 ${result.deletedCount} 个日程。"
+                val partial = result.partialFailure
+                val successMessage = if (partial != null) {
+                    "同步中断：$partial。已保存部分结果，可重试同步。"
+                } else {
+                    "同步成功：新增 ${result.createdCount} 个，更新 ${result.updatedCount} 个，删除 ${result.deletedCount} 个日程。"
+                }
                 message = successMessage
                 onSyncSuccess()
                 Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
@@ -391,13 +397,18 @@ fun CalendarSettingsView(
                     if (!hasFullAccess) {
                         message = "未获得日历权限，无法清理系统日历事件。"
                     } else {
-                        val mappings = CalendarMappingStore.loadMappings(context)
-                        val deleted = service.deleteEvents(mappings)
-                        CalendarMappingStore.clear(context)
-                        mappingCount = 0
-                        lastSyncTime = null
-                        message = "已成功移除 $deleted 个已同步的日程。"
-                        onSyncSuccess()
+                        scope.launch {
+                            val deleted = withContext(Dispatchers.IO) {
+                                val mappings = CalendarMappingStore.loadMappings(context)
+                                val count = service.deleteEvents(mappings)
+                                CalendarMappingStore.clear(context)
+                                count
+                            }
+                            mappingCount = 0
+                            lastSyncTime = null
+                            message = "已成功移除 $deleted 个已同步的日程。"
+                            onSyncSuccess()
+                        }
                     }
                 }) {
                     Text("确认清空", color = palette.red, fontWeight = FontWeight.SemiBold)

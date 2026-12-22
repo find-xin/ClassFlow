@@ -21,6 +21,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.classflow.data.local.ClassFlowBackupManager
 import org.classflow.data.local.ClassFlowImportMode
@@ -28,6 +29,7 @@ import org.classflow.data.local.ClassFlowImportPlanner
 import org.classflow.data.local.ClassFlowImportResult
 import org.classflow.data.local.CourseDataManager
 import org.classflow.data.local.ScheduleMutationCoordinator
+import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.TimelineProjection
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,8 +45,15 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import org.classflow.ui.state.CourseDraftSaver
+import org.classflow.ui.state.CalendarEventDraftSaver
+import org.classflow.ui.state.StudyTaskDraftSaver
+import org.classflow.ui.state.TimelineItemDraftSaver
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import org.classflow.ui.components.AdaptiveLayoutProvider
+import org.classflow.ui.components.rememberTodayLocalDate
 import org.classflow.ui.navigation.AdaptiveAppShell
 import org.classflow.ui.state.ClassFlowViewModel
 import org.classflow.ui.theme.ClassFlowTheme
@@ -73,6 +82,7 @@ import org.classflow.sync.FullSyncBundle
 import org.classflow.sync.FullSyncManager
 import org.classflow.ui.agenda.AgendaScreen
 import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.LocalMacPopoverAnchor
 import org.classflow.ui.components.MacPopoverAnchorState
 import org.classflow.ui.components.WallpaperBackground
@@ -95,6 +105,130 @@ import org.classflow.ui.import.ExportContentDialog
 import org.classflow.ui.import.FileImportDialog
 import org.classflow.ui.import.PasteJSONImportDialog
 
+private sealed interface ImportScanOutcome {
+    data class JsonReady(val raw: String) : ImportScanOutcome
+    data class PreviewReady(val kind: ImportArchiveKind, val result: ClassFlowImportResult) : ImportScanOutcome
+    data class Error(val message: String) : ImportScanOutcome
+}
+
+private const val MAX_JSON_IMPORT_BYTES = 16L * 1024 * 1024
+private const val MAX_ICS_IMPORT_BYTES = 32L * 1024 * 1024
+private const val MAX_ZIP_IMPORT_BYTES = 128L * 1024 * 1024
+
+private fun readImportBytesBounded(context: android.content.Context, uri: Uri, maxBytes: Long): ByteArray {
+    val declared = runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+    }.getOrNull()
+    if (declared != null && declared > maxBytes) {
+        throw IllegalArgumentException("文件过大（超过 ${maxBytes / (1024 * 1024)}MB 限制）")
+    }
+    val out = java.io.ByteArrayOutputStream()
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (out.size().toLong() + read > maxBytes) {
+                throw IllegalArgumentException("文件过大（超过 ${maxBytes / (1024 * 1024)}MB 限制）")
+            }
+            out.write(buffer, 0, read)
+        }
+    } ?: throw IllegalStateException("无法打开输入文件")
+    return out.toByteArray()
+}
+
+private fun scanImportUri(
+    context: android.content.Context,
+    uri: Uri,
+    semester: Semester,
+    totalWeeks: Int,
+    activeSemesterId: String,
+    sections: List<SectionTime>,
+    zoneId: java.time.ZoneId
+): ImportScanOutcome {
+    return try {
+        val path = uri.path?.lowercase() ?: ""
+        val uriText = uri.toString().lowercase()
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+        val displayName = runCatching {
+            context.contentResolver.query(
+                uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()?.lowercase().orEmpty()
+        val isJson = path.endsWith(".json") || uriText.endsWith(".json") ||
+            displayName.endsWith(".json") || mime.contains("json")
+        val isIcs = path.endsWith(".ics") || uriText.endsWith(".ics") ||
+            displayName.endsWith(".ics") || mime.contains("calendar")
+        if (isJson) {
+            val raw = readImportBytesBounded(context, uri, MAX_JSON_IMPORT_BYTES).toString(Charsets.UTF_8)
+            if (raw.isBlank()) ImportScanOutcome.Error("JSON 文件为空")
+            else ImportScanOutcome.JsonReady(raw)
+        } else {
+            val bytes = readImportBytesBounded(
+                context, uri,
+                if (isIcs) MAX_ICS_IMPORT_BYTES else MAX_ZIP_IMPORT_BYTES
+            )
+            if (isIcs) {
+                val result = ClassFlowBackupManager.importICS(
+                    java.io.ByteArrayInputStream(bytes), zoneId,
+                    semesterStartDate = semester.startDate,
+                    totalWeeks = totalWeeks,
+                    semesterId = activeSemesterId,
+                    semesterSections = sections
+                )
+                if (result.courses.isNotEmpty() || result.schedules.isNotEmpty()) {
+                    ImportScanOutcome.PreviewReady(ImportArchiveKind.ICS, result)
+                } else ImportScanOutcome.Error("日历文件中未找到有效事件")
+            } else {
+                try {
+                    val result = ClassFlowBackupManager.importPackageZip(java.io.ByteArrayInputStream(bytes))
+                    if (result.courses.isNotEmpty() || result.semesters.isNotEmpty() || result.exceptions.isNotEmpty() || result.schedules.isNotEmpty()) {
+                        ImportScanOutcome.PreviewReady(ImportArchiveKind.CLASSFLOW, result)
+                    } else ImportScanOutcome.Error("备份包中未发现有效数据")
+                } catch (zipErr: Exception) {
+                    val icsResult = ClassFlowBackupManager.importICS(
+                        java.io.ByteArrayInputStream(bytes), zoneId,
+                        semesterStartDate = semester.startDate,
+                        totalWeeks = totalWeeks,
+                        semesterId = activeSemesterId,
+                        semesterSections = sections
+                    )
+                    if (icsResult.courses.isNotEmpty() || icsResult.schedules.isNotEmpty()) {
+                        ImportScanOutcome.PreviewReady(ImportArchiveKind.ICS, icsResult)
+                    } else ImportScanOutcome.Error("解析文件失败: ${zipErr.message}")
+                }
+            }
+        }
+    } catch (e: Exception) {
+        ImportScanOutcome.Error("读取文件失败: ${e.message}")
+    }
+}
+
+private suspend fun stagePendingExport(
+    context: android.content.Context,
+    extension: String,
+    bytes: ByteArray
+): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val dir = java.io.File(context.cacheDir, "pending_exports")
+        if (!dir.exists() && !dir.mkdirs()) error("无法创建临时导出目录")
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.forEach { file ->
+            if (now - file.lastModified() > 24L * 60L * 60L * 1000L) file.delete()
+        }
+        val file = java.io.File(dir, "export_$now.$extension")
+        file.writeBytes(bytes)
+        file.absolutePath
+    }.getOrNull()
+}
+
+private suspend fun deletePendingExport(path: String?) {
+    if (path == null) return
+    withContext(Dispatchers.IO) {
+        runCatching { java.io.File(path).delete() }
+    }
+}
+
 @Composable
 fun MainScreenHost(
     vm: ClassFlowViewModel,
@@ -102,7 +236,9 @@ fun MainScreenHost(
     isWallpaperDark: Boolean,
     targetTab: NavigationTab? = null,
     widgetTarget: Pair<String, Int>? = null,
+    reminderTarget: ReminderOpenTarget? = null,
     onWidgetTargetConsumed: () -> Unit = {},
+    onReminderTargetConsumed: () -> Unit = {},
     onTargetTabConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -111,6 +247,7 @@ fun MainScreenHost(
     val onUpdateSettings: (AppSettings) -> Unit = { vm.updateSettings(it) }
 
     val selectedTab = vm.selectedTab
+    val adaptiveLayout = LocalAdaptiveLayout.current
     LaunchedEffect(targetTab) {
         if (targetTab != null) {
             vm.selectedTab = targetTab
@@ -124,10 +261,42 @@ fun MainScreenHost(
     val defaultSemId = semesters.firstOrNull()?.id ?: "sem_1"
     val totalWeeks = currentSemester.totalWeeks
     var semesterName by remember(currentSemester.id) { mutableStateOf(currentSemester.name) }
-    val currentWeek = remember(currentSemester.startDate, totalWeeks) {
-        TimelineProjection.calculateCurrentWeek(currentSemester.startDate, totalWeeks)
+    val currentWeekForeground = AppForeground.isForeground
+    val currentWeek by produceState(
+        initialValue = TimelineProjection.calculateCurrentWeek(currentSemester.startDate, totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId()),
+        currentSemester.startDate, totalWeeks, java.util.TimeZone.getDefault().id, currentWeekForeground
+    ) {
+        value = TimelineProjection.calculateCurrentWeek(currentSemester.startDate, totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
+        if (!currentWeekForeground) return@produceState
+        while (true) {
+            val now = java.time.LocalDateTime.now()
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
+            val waitMs = java.time.Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1000L) + 500L
+            delay(waitMs)
+            value = TimelineProjection.calculateCurrentWeek(currentSemester.startDate, totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
+        }
     }
     val selectedWeek = vm.selectedWeek
+
+    // Mirror macOS handlePotentialDayRollover: if the user was viewing "now",
+    // advance the selected week/day when midnight/week rollover happens while open.
+    val todayLocal = rememberTodayLocalDate()
+    var observedWeek by remember { mutableIntStateOf(currentWeek) }
+    var observedToday by remember { mutableStateOf(todayLocal) }
+    LaunchedEffect(currentWeek, todayLocal) {
+        val weekChanged = currentWeek != observedWeek
+        if (weekChanged) {
+            if (vm.selectedWeek == observedWeek) vm.selectedWeek = currentWeek
+            if (vm.agendaSelectedWeek == observedWeek) vm.agendaSelectedWeek = currentWeek
+        }
+        if (todayLocal != observedToday) {
+            val oldWeekday = observedToday.dayOfWeek.value
+            val newWeekday = todayLocal.dayOfWeek.value
+            if (vm.agendaSelectedDayOfWeek == oldWeekday) vm.agendaSelectedDayOfWeek = newWeekday
+        }
+        observedWeek = currentWeek
+        observedToday = todayLocal
+    }
 
     LaunchedEffect(activeSemesterId, currentSemester.name) {
         semesterName = currentSemester.name
@@ -145,82 +314,132 @@ fun MainScreenHost(
     var showThreeDotsMenu by remember { mutableStateOf(false) }
     var showMacSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var activeQuickActionSheet by remember { mutableStateOf(QuickActionSheetType.NONE) }
-    var showTimetableProfilesDialog by remember { mutableStateOf(false) }
+    var showTimetableProfilesDialog by rememberSaveable { mutableStateOf(false) }
     var pastedJsonPrefill by remember { mutableStateOf<String?>(null) }
 
-    // Course Edit State
-    var courseToEdit by remember { mutableStateOf<Course?>(null) }
-    var courseEditOccurrence by remember { mutableStateOf<TimelineItem?>(null) }
-    var courseEditInitialMode by remember { mutableStateOf(CourseEditMode.FULL_COURSE) }
-    var showCourseEditDialog by remember { mutableStateOf(false) }
+    // Course Edit State (survives process recreation via savers)
+    var courseToEdit by rememberSaveable(stateSaver = CourseDraftSaver) { mutableStateOf<Course?>(null) }
+    var courseEditOccurrence by rememberSaveable(stateSaver = TimelineItemDraftSaver) { mutableStateOf<TimelineItem?>(null) }
+    var courseEditInitialMode by rememberSaveable { mutableStateOf(CourseEditMode.FULL_COURSE) }
+    var showCourseEditDialog by rememberSaveable { mutableStateOf(false) }
 
     // Schedule & Task Edit State
-    var scheduleToEdit by remember { mutableStateOf<CalendarEvent?>(null) }
-    var taskToEdit by remember { mutableStateOf<org.classflow.data.model.StudyTask?>(null) }
+    var scheduleToEdit by rememberSaveable(stateSaver = CalendarEventDraftSaver) { mutableStateOf<CalendarEvent?>(null) }
+    var taskToEdit by rememberSaveable(stateSaver = StudyTaskDraftSaver) { mutableStateOf<org.classflow.data.model.StudyTask?>(null) }
 
     val sectionTimes = vm.sectionTimes
+    fun normalizeSectionForCreate(raw: Int): Int {
+        val valid = sectionTimes.map { it.section }.filter { it in 1..60 }.distinct().sorted()
+        if (valid.isEmpty()) return raw.coerceIn(1, 60)
+        if (raw in valid) return raw
+        return valid.minByOrNull { kotlin.math.abs(it - raw) } ?: 1
+    }
+    fun nextSectionForCreate(start: Int): Int =
+        sectionTimes.map { it.section }.filter { it in 1..60 && it > start }.minOrNull() ?: start
     val sampleCourses = vm.courses
     val sampleSchedules = vm.schedules
     val sampleExceptions = vm.exceptions
     val importZoneId = runCatching { java.time.ZoneId.of(currentSemester.timeZone) }
         .getOrDefault(java.time.ZoneId.systemDefault())
 
-    fun applyImportedContent(result: ClassFlowImportResult, isIcs: Boolean, mode: ClassFlowImportMode) {
+    suspend fun applyImportedContent(result: ClassFlowImportResult, isIcs: Boolean, mode: ClassFlowImportMode) {
         if (isIcs) {
-            if (result.courses.isNotEmpty()) {
-                sampleCourses.addAll(result.courses.map { it.copy(semesterId = activeSemesterId) })
-                CourseDataManager.saveCourses(context, sampleCourses)
+            val importedCourses = result.courses.map { it.copy(semesterId = activeSemesterId) }
+            val importedSchedules = result.schedules.map { it.copy(semesterId = activeSemesterId) }
+            val restoredIds = importedCourses.flatMap { c -> listOf(c.id) + c.schedules.map { it.id } } +
+                importedSchedules.map { it.id }
+            withContext(Dispatchers.IO) {
+                CourseDataManager.clearTombstonesForIds(context, restoredIds)
             }
-            if (result.schedules.isNotEmpty()) {
-                result.schedules.forEach { imported ->
+            if (importedCourses.isNotEmpty()) {
+                sampleCourses.addAll(importedCourses)
+                val coursesSnapshot = sampleCourses.toList()
+                withContext(Dispatchers.IO) {
+                    CourseDataManager.saveCourses(context, coursesSnapshot)
+                }
+            }
+            if (importedSchedules.isNotEmpty()) {
+                importedSchedules.forEach { imported ->
                     val index = sampleSchedules.indexOfFirst { it.id.equals(imported.id, true) }
                     if (index >= 0) {
                         sampleSchedules[index] = sampleSchedules[index].copy(
+                            semesterId = activeSemesterId,
                             excludedDates = (sampleSchedules[index].excludedDates + imported.excludedDates).distinct().sorted()
                         )
                     } else {
                         sampleSchedules.add(imported)
                     }
                 }
-                CourseDataManager.saveSchedules(context, sampleSchedules)
+                val schedulesSnapshot = sampleSchedules.toList()
+                withContext(Dispatchers.IO) {
+                    CourseDataManager.saveSchedules(context, schedulesSnapshot)
+                }
             }
         } else {
-            val plan = ClassFlowImportPlanner.plan(
-                currentSemesters = semesters.toList(),
-                currentCourses = sampleCourses.toList(),
-                currentSchedules = sampleSchedules.toList(),
-                currentExceptions = sampleExceptions.toList(),
-                result = result,
-                mode = mode
-            )
-            plan.removedCourseIds.forEach { CourseDataManager.addTombstone(context, it, "course") }
-            plan.removedScheduleIds.forEach { CourseDataManager.addTombstone(context, it, "schedule") }
-            plan.removedSemesterIds.forEach { CourseDataManager.addTombstone(context, it, "semester") }
-            plan.removedExceptionIds.forEach { CourseDataManager.addTombstone(context, it, "exception") }
-            plan.removedEventIds.forEach { CourseDataManager.addTombstone(context, it, "calendarEvent") }
+            val plan = withContext(Dispatchers.IO) {
+                ClassFlowImportPlanner.plan(
+                    currentSemesters = semesters.toList(),
+                    currentCourses = sampleCourses.toList(),
+                    currentSchedules = sampleSchedules.toList(),
+                    currentExceptions = sampleExceptions.toList(),
+                    result = result,
+                    mode = mode,
+                    currentStudyTasks = vm.studyTasks.toList(),
+                    currentFocusRecords = vm.focusRecords.toList(),
+                    currentTimetableProfiles = vm.timetableProfiles.toList(),
+                    currentDailyMinutes = vm.dailyMinutesMap.toMap()
+                )
+            }
+            val restoredIds = plan.semesters.map { it.id }.toSet() +
+                plan.courses.flatMap { c -> listOf(c.id) + c.schedules.map { it.id } } +
+                plan.schedules.map { it.id } + plan.exceptions.map { it.id } +
+                plan.studyTasks.orEmpty().map { it.id } +
+                plan.focusRecords.orEmpty().map { it.id } +
+                plan.timetableProfiles.orEmpty().map { it.id }
+            withContext(Dispatchers.IO) {
+                CourseDataManager.addTombstones(
+                    context,
+                    plan.removedCourseIds.map { it to "course" } +
+                        plan.removedScheduleIds.map { it to "schedule" } +
+                        plan.removedSemesterIds.map { it to "semester" } +
+                        plan.removedExceptionIds.map { it to "exception" } +
+                        plan.removedEventIds.map { it to "calendarEvent" } +
+                        plan.removedStudyTaskIds.map { it to "studyTask" } +
+                        plan.removedFocusRecordIds.map { it to "pomodoroRecord" } +
+                        plan.removedProfileIds.map { it to "timetableProfile" }
+                )
+                CourseDataManager.clearTombstonesForIds(context, restoredIds)
+                CourseDataManager.saveSemesters(context, plan.semesters)
+                CourseDataManager.saveCourses(context, plan.courses)
+                CourseDataManager.saveSchedules(context, plan.schedules)
+                CourseDataManager.saveExceptions(context, plan.exceptions)
+                plan.studyTasks?.let { CourseDataManager.saveStudyTasks(context, it) }
+                plan.focusRecords?.let { CourseDataManager.saveFocusRecords(context, it) }
+                plan.dailyMinutes?.let { CourseDataManager.saveDailyMinutes(context, it) }
+                plan.timetableProfiles?.let { CourseDataManager.saveTimetableProfiles(context, it) }
+            }
 
             semesters.clear()
             semesters.addAll(plan.semesters)
-            CourseDataManager.saveSemesters(context, semesters)
 
             sampleCourses.clear()
             sampleCourses.addAll(plan.courses)
-            CourseDataManager.saveCourses(context, sampleCourses)
 
             sampleSchedules.clear()
             sampleSchedules.addAll(plan.schedules)
-            CourseDataManager.saveSchedules(context, sampleSchedules)
 
             sampleExceptions.clear()
             sampleExceptions.addAll(plan.exceptions)
-            CourseDataManager.saveExceptions(context, sampleExceptions)
 
             val active = semesters.find { it.isCurrent } ?: semesters.firstOrNull()
             if (active != null) {
                 semesterName = active.name
             }
         }
-        vm.reloadAll()
+        vm.reloadAllAsync()
+        SettingsManager.parseImportedSettings(result.settings, base = appSettings)?.let { importedSettings ->
+            vm.updateSettings(importedSettings)
+        }
     }
 
     // Import / Export Dialogs & SAF Launchers
@@ -231,38 +450,69 @@ fun MainScreenHost(
     var exportContent by remember { mutableStateOf("") }
     var exportTitle by remember { mutableStateOf("") }
 
-    var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val ioScope = rememberCoroutineScope()
+    // Stage exports on disk and persist only the temp path in saved state: survives Activity
+    // recreation while SAF is in front and avoids holding large byte arrays in memory.
+    var pendingExportZipPath by rememberSaveable { mutableStateOf<String?>(null) }
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
-        if (uri != null && pendingExportBytes != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { os ->
-                    os.write(pendingExportBytes!!)
+        val stagedPath = pendingExportZipPath
+        pendingExportZipPath = null
+        if (uri != null && stagedPath != null) {
+            val appContext = context.applicationContext
+            ioScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = java.io.File(stagedPath)
+                        if (!file.exists()) error("导出临时文件已失效，请重新导出")
+                        appContext.contentResolver.openOutputStream(uri)?.use { os ->
+                            file.inputStream().use { it.copyTo(os) }
+                        } ?: error("无法打开输出文件")
+                    }.also { runCatching { java.io.File(stagedPath).delete() } }
                 }
-                Toast.makeText(context, "已成功导出 ClassFlow 完整备份包！", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "导出写入失败: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-                pendingExportBytes = null
+                if (outcome.isSuccess) {
+                    Toast.makeText(context, "已成功导出 ClassFlow 完整备份包！", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "导出写入失败: ${outcome.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            ioScope.launch { deletePendingExport(stagedPath) }
+            if (uri != null && stagedPath == null) {
+                Toast.makeText(context, "导出内容已失效，请重新导出", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    var pendingExportIcs by remember { mutableStateOf<String?>(null) }
+    var pendingExportIcsPath by rememberSaveable { mutableStateOf<String?>(null) }
     val exportIcsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/calendar")
     ) { uri: Uri? ->
-        if (uri != null && pendingExportIcs != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { os ->
-                    os.write(pendingExportIcs!!.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        val stagedPath = pendingExportIcsPath
+        pendingExportIcsPath = null
+        if (uri != null && stagedPath != null) {
+            val appContext = context.applicationContext
+            ioScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = java.io.File(stagedPath)
+                        if (!file.exists()) error("导出临时文件已失效，请重新导出")
+                        appContext.contentResolver.openOutputStream(uri)?.use { os ->
+                            file.inputStream().use { it.copyTo(os) }
+                        } ?: error("无法打开输出文件")
+                    }.also { runCatching { java.io.File(stagedPath).delete() } }
                 }
-                Toast.makeText(context, "已成功导出 .ics 日历文件！", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "导出写入失败: ${e.message}", Toast.LENGTH_SHORT).show()
-            } finally {
-                pendingExportIcs = null
+                if (outcome.isSuccess) {
+                    Toast.makeText(context, "已成功导出 .ics 日历文件！", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "导出写入失败: ${outcome.exceptionOrNull()?.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            ioScope.launch { deletePendingExport(stagedPath) }
+            if (uri != null && stagedPath == null) {
+                Toast.makeText(context, "导出内容已失效，请重新导出", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -271,71 +521,43 @@ fun MainScreenHost(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val path = uri.path?.lowercase() ?: ""
-                val uriText = uri.toString().lowercase()
-                val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
-                val displayName = runCatching {
-                    context.contentResolver.query(
-                        uri,
-                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-                        null, null, null
-                    )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                }.getOrNull()?.lowercase().orEmpty()
-                val isJson = path.endsWith(".json") || uriText.endsWith(".json") ||
-                    displayName.endsWith(".json") || mime.contains("json")
-                val isIcs = path.endsWith(".ics") || uriText.endsWith(".ics") ||
-                    displayName.endsWith(".ics") || mime.contains("calendar")
-                if (isJson) {
-                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    if (!raw.isNullOrBlank()) {
-                        pastedJsonPrefill = raw
+            val semesterSnapshot = currentSemester
+            val totalWeeksSnapshot = totalWeeks
+            val activeIdSnapshot = activeSemesterId
+            val sectionSnapshot = sectionTimes.toList()
+            val appContext = context.applicationContext
+            ioScope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    scanImportUri(appContext, uri, semesterSnapshot, totalWeeksSnapshot, activeIdSnapshot, sectionSnapshot, importZoneId)
+                }
+                when (outcome) {
+                    is ImportScanOutcome.JsonReady -> {
+                        pastedJsonPrefill = outcome.raw
                         showPasteImportDialog = true
-                    } else {
-                        Toast.makeText(context, "JSON 文件为空", Toast.LENGTH_SHORT).show()
                     }
-                } else context.contentResolver.openInputStream(uri)?.use { stream ->
-                    if (isIcs) {
-                        val result = ClassFlowBackupManager.importICS(stream, importZoneId)
-                        if (result.courses.isNotEmpty() || result.schedules.isNotEmpty()) {
-                            pendingImportPreview = PendingImportPreview(ImportArchiveKind.ICS, result)
-                        } else {
-                            Toast.makeText(context, "日历文件中未找到有效事件", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        try {
-                            val result = ClassFlowBackupManager.importPackageZip(stream)
-                            if (result.courses.isNotEmpty() || result.semesters.isNotEmpty() || result.exceptions.isNotEmpty() || result.schedules.isNotEmpty()) {
-                                pendingImportPreview = PendingImportPreview(ImportArchiveKind.CLASSFLOW, result)
-                            } else {
-                                Toast.makeText(context, "备份包中未发现有效数据", Toast.LENGTH_SHORT).show()
-                            }
-                        } catch (zipErr: Exception) {
-                            context.contentResolver.openInputStream(uri)?.use { fallbackStream ->
-                                val icsResult = ClassFlowBackupManager.importICS(fallbackStream, importZoneId)
-                                if (icsResult.courses.isNotEmpty() || icsResult.schedules.isNotEmpty()) {
-                                    pendingImportPreview = PendingImportPreview(ImportArchiveKind.ICS, icsResult)
-                                } else {
-                                    Toast.makeText(context, "解析文件失败: ${zipErr.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
+                    is ImportScanOutcome.PreviewReady -> {
+                        pendingImportPreview = PendingImportPreview(outcome.kind, outcome.result)
+                    }
+                    is ImportScanOutcome.Error -> {
+                        Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
                     }
                 }
-            } catch (e: Exception) {
-                Toast.makeText(context, "读取文件失败: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    var showAddCourseDialog by remember { mutableStateOf(false) }
-    var addCourseSlotDay by remember { mutableIntStateOf(1) }
-    var addCourseSlotSection by remember { mutableIntStateOf(1) }
+    var showAddCourseDialog by rememberSaveable { mutableStateOf(false) }
+    var addCourseSlotDay by rememberSaveable { mutableIntStateOf(1) }
+    var addCourseSlotSection by rememberSaveable { mutableIntStateOf(1) }
 
-    var showAddScheduleDialog by remember { mutableStateOf(false) }
-    var addScheduleInitialMode by remember { mutableStateOf(ScheduleItemMode.EVENT) }
-    var addScheduleSlotDay by remember { mutableIntStateOf(1) }
-    var addScheduleSlotSection by remember { mutableIntStateOf(1) }
+    var showAddScheduleDialog by rememberSaveable { mutableStateOf(false) }
+    var addScheduleInitialMode by rememberSaveable { mutableStateOf(ScheduleItemMode.EVENT) }
+    var addScheduleSlotDay by rememberSaveable { mutableIntStateOf(todayLocal.dayOfWeek.value) }
+    var addScheduleSlotSection by rememberSaveable { mutableIntStateOf(1) }
+
+    androidx.compose.runtime.LaunchedEffect(showCourseEditDialog, courseToEdit) {
+        if (showCourseEditDialog && courseToEdit == null) showCourseEditDialog = false
+    }
 
     // Scoped active courses, schedules and tasks for current semester
     val activeCourses = remember(sampleCourses.toList(), activeSemesterId, defaultSemId) {
@@ -427,6 +649,69 @@ fun MainScreenHost(
         }
     }
 
+    LaunchedEffect(reminderTarget, selectedTab, selectedWeek, currentOccurrences, currentSemester.id) {
+        val target = reminderTarget ?: return@LaunchedEffect
+        val key = target.key.orEmpty()
+        if (key.startsWith("classflow_task_") || key.startsWith("classflow_daily_briefing_")) {
+            onReminderTargetConsumed()
+            return@LaunchedEffect
+        }
+        if (selectedTab != NavigationTab.TIMETABLE) return@LaunchedEffect
+        val targetDate = target.eventDate?.take(10)?.takeIf { Regex("\\d{4}-\\d{2}-\\d{2}").matches(it) }
+        val targetWeek = if (targetDate != null) {
+            val zone = java.time.ZoneId.systemDefault()
+            val millis = runCatching {
+                java.time.LocalDate.parse(targetDate).atStartOfDay(zone).toInstant().toEpochMilli()
+            }.getOrNull()
+            if (millis != null) {
+                TimelineProjection.calculateCurrentWeek(
+                    currentSemester.startDate, totalWeeks, java.util.Date(millis), TimelineProjection.deviceTimeZoneId()
+                )
+            } else currentWeek
+        } else currentWeek
+        if (vm.selectedWeek != targetWeek) {
+            vm.selectedWeek = targetWeek
+            return@LaunchedEffect
+        }
+        val source = target.sourceId
+        val occurrence = (target.occurrenceId?.let { id -> currentOccurrences.firstOrNull { it.id == id } })
+            ?: currentOccurrences.firstOrNull { item ->
+                val sameDate = targetDate == null || item.date == targetDate
+                val sameSchedule = target.scheduleId == null ||
+                    item.scheduleId.equals(target.scheduleId, true) ||
+                    item.calendarEventId.equals(target.scheduleId, true) ||
+                    item.id.equals(target.scheduleId, true)
+                val sameSource = source == null ||
+                    item.courseId.equals(source, true) ||
+                    item.calendarEventId.equals(source, true) ||
+                    item.scheduleId.equals(source, true) ||
+                    item.id == source
+                sameDate && sameSchedule && sameSource && item.status != OccurrenceStatus.CANCELLED
+            }
+        if (occurrence == null) {
+            onReminderTargetConsumed()
+            return@LaunchedEffect
+        }
+        var rect = popoverAnchorState.boundsById[occurrence.id]
+        var attempts = 0
+        while (rect == null && attempts < 24) {
+            delay(16)
+            rect = popoverAnchorState.boundsById[occurrence.id]
+            attempts++
+        }
+        popoverAnchorState.let { st ->
+            rect?.let { bound ->
+                st.bounds = bound
+                st.point = bound.center
+            }
+            st.preferBelow = occurrence.isAllDay
+            st.preferAbove = false
+            st.forceSide = !occurrence.isAllDay
+        }
+        selectedOccurrence = occurrence
+        onReminderTargetConsumed()
+    }
+
     // Reactively project occurrences for the current real-world week (for Agenda and Widgets).
     // Reuse the selected-week projection when viewing the current week with ghost courses enabled.
     val todayOccurrences = remember(
@@ -497,12 +782,15 @@ fun MainScreenHost(
     // Study tasks / focus records / daily minutes are persisted by ClassFlowViewModel mutations
     // and sync reloads; no extra full-JSON writes on every composition.
 
-    val reloadAllData = { vm.reloadAll() }
+    val reloadAllData = { vm.reloadAllAsync() }
 
     DisposableEffect(context) {
         val prefs = context.getSharedPreferences("classflow_courses_prefs", android.content.Context.MODE_PRIVATE)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "automation_receipts_json" || key == "automation_maintenance_change") reloadAllData()
+            if (key == "automation_receipts_json" || key == "automation_maintenance_change") {
+                // Listener may fire on a background thread after commit(); reload Compose state on main.
+                ioScope.launch { reloadAllData() }
+            }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -511,7 +799,9 @@ fun MainScreenHost(
     // Step 1: Remote Save Sync on Startup
     LaunchedEffect(Unit) {
         if (appSettings.syncOnStartup) {
-            val creds = org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
+            val creds = withContext(Dispatchers.IO) {
+                org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
+            }
             if (creds.providerType != "none") {
                 val res = FullSyncManager.executeFullSync(context)
                 if (res.isSuccess) {
@@ -521,9 +811,17 @@ fun MainScreenHost(
         }
     }
 
-    // Step 2: Remote Save Periodic Auto-sync based on interval
-    LaunchedEffect(appSettings.autoSyncEnabled, appSettings.syncInterval) {
-        if (!appSettings.autoSyncEnabled || appSettings.syncInterval == "manual" || appSettings.syncInterval == "off") {
+    // Step 2: Remote Save Periodic Auto-sync based on interval.
+    // Only runs while the app is in the foreground so a backgrounded process does not
+    // keep waking the network every interval; the last attempt time is preserved so
+    // returning to foreground resumes the remaining interval instead of restarting it.
+    val lastAutoSyncAt = remember { longArrayOf(0L) }
+    LaunchedEffect(appSettings.autoSyncEnabled, appSettings.syncInterval, AppForeground.isForeground) {
+        if (!appSettings.autoSyncEnabled
+            || appSettings.syncInterval == "manual"
+            || appSettings.syncInterval == "off"
+            || !AppForeground.isForeground
+        ) {
             return@LaunchedEffect
         }
         val intervalMillis = when (appSettings.syncInterval) {
@@ -535,14 +833,24 @@ fun MainScreenHost(
             else -> 30 * 60 * 1000L
         }
         while (isActive) {
-            delay(intervalMillis)
-            val creds = org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
+            val last = lastAutoSyncAt[0]
+            val waitMillis = if (last <= 0L) {
+                intervalMillis
+            } else {
+                (last + intervalMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+            }
+            if (waitMillis > 0L) delay(waitMillis)
+            if (!isActive) break
+            val creds = withContext(Dispatchers.IO) {
+                org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
+            }
             if (creds.providerType != "none") {
                 val res = FullSyncManager.executeFullSync(context)
                 if (res.isSuccess) {
                     reloadAllData()
                 }
             }
+            lastAutoSyncAt[0] = System.currentTimeMillis()
         }
     }
 
@@ -586,6 +894,7 @@ fun MainScreenHost(
     BackHandler(enabled = selectedTab != NavigationTab.TIMETABLE) {
         vm.selectedTab = NavigationTab.TIMETABLE
     }
+    val tabSaveableStateHolder = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalMacPopoverAnchor provides popoverAnchorState) {
     Box(
         modifier = Modifier
@@ -606,12 +915,20 @@ fun MainScreenHost(
         selectedTab = selectedTab,
         showStudyTab = appSettings.enableStudyModule,
         onTabSelected = { vm.selectedTab = it },
-        onOpenSettings = { showMacSettingsDialog = true }
+        onOpenSettings = { showMacSettingsDialog = true },
+        isWallpaperDark = isWallpaperDark
     ) {
-        Surface(
-            color = Color.Transparent,
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            org.classflow.ui.components.FocusTopBar(
+                vm = vm,
+                visible = selectedTab != NavigationTab.STUDY && adaptiveLayout.isExpanded,
+                onOpenStudy = { vm.selectedTab = NavigationTab.STUDY }
+            )
+            Surface(
+                color = Color.Transparent,
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
+            tabSaveableStateHolder.SaveableStateProvider(selectedTab.name) {
             when (selectedTab) {
                 NavigationTab.AGENDA -> AgendaScreen(
                     todayOccurrences = todayOccurrences,
@@ -627,6 +944,7 @@ fun MainScreenHost(
                     onWeekChange = { vm.agendaSelectedWeek = it },
                     onDayChange = { vm.agendaSelectedDayOfWeek = it },
                     isDark = isDark,
+                    isWallpaperDark = isWallpaperDark,
                     showFocusEstimation = appSettings.enableStudyModule,
                     tasks = activeStudyTasks,
                     onToggleTask = { task -> vm.toggleOrUpdateTask(task) },
@@ -702,6 +1020,7 @@ fun MainScreenHost(
                     semesterName = semesterName,
                     activeSemesterId = activeSemesterId,
                     semestersList = semesters.toList(),
+                    semesterStartDate = currentSemester.startDate,
                     occurrences = currentOccurrences,
                     scheduleEvents = activeSchedules,
                     sectionTimes = sectionTimes,
@@ -719,6 +1038,8 @@ fun MainScreenHost(
                     onCreateSemester = { newSem -> vm.createSemester(newSem) },
                     onUpdateSemester = { updated -> vm.updateSemester(updated) },
                     onDeleteSemester = { targetSem -> vm.deleteSemester(targetSem) },
+                    onUpdateSections = { updated -> vm.updateSectionTimes(updated) },
+                    onUpdateSectionsForSemester = { semesterId, updated -> vm.updateSectionTimesFor(semesterId, updated) },
                     onCourseClick = { selectedOccurrence = it },
                     onScheduleClick = { evt ->
                         val todayWeekday = java.util.Calendar.getInstance().let {
@@ -776,13 +1097,13 @@ fun MainScreenHost(
                         scheduleToEdit = null
                         taskToEdit = null
                         addScheduleInitialMode = ScheduleItemMode.EVENT
-                        addScheduleSlotDay = 1
+                        addScheduleSlotDay = todayLocal.dayOfWeek.value
                         addScheduleSlotSection = 1
                         showAddScheduleDialog = true
                     },
                     onAddCourseAtSlot = { day, sec ->
                         addCourseSlotDay = day
-                        addCourseSlotSection = sec
+                        addCourseSlotSection = normalizeSectionForCreate(sec)
                         showAddCourseDialog = true
                     },
                     onAddScheduleAtSlot = { day, sec ->
@@ -790,7 +1111,7 @@ fun MainScreenHost(
                         taskToEdit = null
                         addScheduleInitialMode = ScheduleItemMode.EVENT
                         addScheduleSlotDay = day
-                        addScheduleSlotSection = sec
+                        addScheduleSlotSection = normalizeSectionForCreate(sec)
                         showAddScheduleDialog = true
                     },
                     onImportClick = { type ->
@@ -804,29 +1125,65 @@ fun MainScreenHost(
                     onExportClick = { type ->
                         when (type) {
                             ExportType.CLASSFLOW -> {
-                                val zipBytes = ClassFlowBackupManager.exportPackageBytes(
-                                    semesters = semesters.toList(),
-                                    courses = sampleCourses.toList(),
-                                    exceptions = sampleExceptions.toList(),
-                                    settings = mapOf(
-                                        "themeMode" to appSettings.themeMode,
-                                        "showWeekends" to appSettings.showWeekends.toString(),
-                                        "showNonCurrentWeekCourses" to appSettings.showNonCurrentWeekCourses.toString()
-                                    )
-                                )
-                                pendingExportBytes = zipBytes
-                                exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
+                                val semestersSnapshot = semesters.toList()
+                                val coursesSnapshot = sampleCourses.toList()
+                                val schedulesSnapshot = sampleSchedules.toList()
+                                val exceptionsSnapshot = sampleExceptions.toList()
+                                val settingsSnapshot = SettingsManager.exportSettingsBackupMap(appSettings)
+                                ioScope.launch {
+                                    val zipBytes = withContext(Dispatchers.IO) {
+                                        ClassFlowBackupManager.exportPackageBytes(
+                                            semesters = semestersSnapshot,
+                                            courses = coursesSnapshot,
+                                            exceptions = exceptionsSnapshot,
+                                            schedules = schedulesSnapshot,
+                                            settings = settingsSnapshot,
+                                            studyTasks = vm.studyTasks.toList(),
+                                            focusRecords = vm.focusRecords.toList(),
+                                            dailyMinutes = vm.dailyMinutesMap.toMap(),
+                                            timetableProfiles = vm.timetableProfiles.toList()
+                                        )
+                                    }
+                                    val path = stagePendingExport(context, "classflow", zipBytes)
+                                    if (path == null) {
+                                        Toast.makeText(context, "生成备份包失败", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        deletePendingExport(pendingExportZipPath)
+                                        pendingExportZipPath = path
+                                        exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
+                                    }
+                                }
                             }
                             ExportType.ICS -> {
-                                val icsText = ClassFlowBackupManager.generateSemesterICSCalendar(
-                                    semester = currentSemester,
-                                    courses = activeCourses,
-                                    schedules = activeSchedules,
-                                    sectionTimes = sectionTimes.toList(),
-                                    exceptions = sampleExceptions.toList()
-                                )
-                                pendingExportIcs = icsText
-                                exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
+                                val semesterSnapshot = currentSemester
+                                val coursesSnapshot = activeCourses.toList()
+                                val schedulesSnapshot = activeSchedules.toList()
+                                val sectionsSnapshot = sectionTimes.toList()
+                                val exceptionsSnapshot = sampleExceptions.toList()
+                                val semesterNameSnapshot = semesterName
+                                ioScope.launch {
+                                    val icsText = withContext(Dispatchers.IO) {
+                                        ClassFlowBackupManager.generateSemesterICSCalendar(
+                                            semester = semesterSnapshot.copy(name = semesterNameSnapshot),
+                                            courses = coursesSnapshot,
+                                            schedules = schedulesSnapshot,
+                                            sectionTimes = sectionsSnapshot,
+                                            exceptions = exceptionsSnapshot
+                                        )
+                                    }
+                                    val path = stagePendingExport(
+                                        context,
+                                        "ics",
+                                        icsText.toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+                                    )
+                                    if (path == null) {
+                                        Toast.makeText(context, "生成 ICS 文件失败", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        deletePendingExport(pendingExportIcsPath)
+                                        pendingExportIcsPath = path
+                                        exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
+                                    }
+                                }
                             }
                         }
                     },
@@ -834,6 +1191,7 @@ fun MainScreenHost(
                 )
 
                 NavigationTab.STUDY -> StudyScreen(
+                    isWallpaperDark = isWallpaperDark,
                     initialTaskTitle = focusTargetTitle,
                     initialCourseName = focusTargetCourse,
                     autoStart = autoStartFocus,
@@ -870,16 +1228,10 @@ fun MainScreenHost(
                     }
                 )
             }
+            }
+            }
         }
     }
-    }
-    }
-
-        org.classflow.ui.components.FocusTopBar(
-            vm = vm,
-            visible = selectedTab != NavigationTab.STUDY,
-            onOpenStudy = { vm.selectedTab = NavigationTab.STUDY }
-        )
 
         // 3-Dots Quick Actions Menu
         if (showThreeDotsMenu) {
@@ -981,7 +1333,7 @@ fun MainScreenHost(
                         scheduleToEdit = null
                         taskToEdit = null
                         addScheduleInitialMode = ScheduleItemMode.EVENT
-                        addScheduleSlotDay = 1
+                        addScheduleSlotDay = todayLocal.dayOfWeek.value
                         addScheduleSlotSection = 1
                         showAddScheduleDialog = true
                     },
@@ -990,7 +1342,7 @@ fun MainScreenHost(
                         scheduleToEdit = null
                         taskToEdit = null
                         addScheduleInitialMode = ScheduleItemMode.TASK
-                        addScheduleSlotDay = 1
+                        addScheduleSlotDay = todayLocal.dayOfWeek.value
                         addScheduleSlotSection = 1
                         showAddScheduleDialog = true
                     },
@@ -1047,29 +1399,64 @@ fun MainScreenHost(
                 onExportRequest = { isClassFlow ->
                     showMacSettingsDialog = false
                     if (isClassFlow) {
-                        val zipBytes = ClassFlowBackupManager.exportPackageBytes(
-                            semesters = semesters.toList(),
-                            courses = sampleCourses.toList(),
-                            exceptions = sampleExceptions.toList(),
-                            schedules = sampleSchedules.toList(),
-                            settings = mapOf(
-                                "themeMode" to appSettings.themeMode,
-                                "showWeekends" to appSettings.showWeekends.toString(),
-                                "showNonCurrentWeekCourses" to appSettings.showNonCurrentWeekCourses.toString()
-                            )
-                        )
-                        pendingExportBytes = zipBytes
-                        exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
+                        val semestersSnapshot = semesters.toList()
+                        val coursesSnapshot = sampleCourses.toList()
+                        val exceptionsSnapshot = sampleExceptions.toList()
+                        val schedulesSnapshot = sampleSchedules.toList()
+                        val settingsSnapshot = SettingsManager.exportSettingsBackupMap(appSettings)
+                        ioScope.launch {
+                            val zipBytes = withContext(Dispatchers.IO) {
+                                ClassFlowBackupManager.exportPackageBytes(
+                                    semesters = semestersSnapshot,
+                                    courses = coursesSnapshot,
+                                    exceptions = exceptionsSnapshot,
+                                    schedules = schedulesSnapshot,
+                                    settings = settingsSnapshot,
+                                    studyTasks = vm.studyTasks.toList(),
+                                    focusRecords = vm.focusRecords.toList(),
+                                    dailyMinutes = vm.dailyMinutesMap.toMap(),
+                                    timetableProfiles = vm.timetableProfiles.toList()
+                                )
+                            }
+                            val path = stagePendingExport(context, "classflow", zipBytes)
+                            if (path == null) {
+                                Toast.makeText(context, "生成备份包失败", Toast.LENGTH_SHORT).show()
+                            } else {
+                                deletePendingExport(pendingExportZipPath)
+                                pendingExportZipPath = path
+                                exportZipLauncher.launch("classflow_backup_${System.currentTimeMillis()}.classflow")
+                            }
+                        }
                     } else {
-                        val icsText = ClassFlowBackupManager.generateSemesterICSCalendar(
-                            semester = currentSemester,
-                            courses = activeCourses,
-                            schedules = activeSchedules,
-                            sectionTimes = sectionTimes.toList(),
-                            exceptions = sampleExceptions.toList()
-                        )
-                        pendingExportIcs = icsText
-                        exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
+                        val semesterSnapshot = currentSemester
+                        val coursesSnapshot = activeCourses.toList()
+                        val schedulesSnapshot = activeSchedules.toList()
+                        val sectionsSnapshot = sectionTimes.toList()
+                        val exceptionsSnapshot = sampleExceptions.toList()
+                        val semesterNameSnapshot = semesterName
+                        ioScope.launch {
+                            val icsText = withContext(Dispatchers.IO) {
+                                ClassFlowBackupManager.generateSemesterICSCalendar(
+                                    semester = semesterSnapshot.copy(name = semesterNameSnapshot),
+                                    courses = coursesSnapshot,
+                                    schedules = schedulesSnapshot,
+                                    sectionTimes = sectionsSnapshot,
+                                    exceptions = exceptionsSnapshot
+                                )
+                            }
+                            val path = stagePendingExport(
+                                context,
+                                "ics",
+                                icsText.toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+                            )
+                            if (path == null) {
+                                Toast.makeText(context, "生成 ICS 文件失败", Toast.LENGTH_SHORT).show()
+                            } else {
+                                deletePendingExport(pendingExportIcsPath)
+                                pendingExportIcsPath = path
+                                exportIcsLauncher.launch("classflow_schedule_${System.currentTimeMillis()}.ics")
+                            }
+                        }
                     }
                 },
                 onClearFocusHistory = {
@@ -1102,7 +1489,7 @@ fun MainScreenHost(
                 semesterId = activeSemesterId,
                 initialDayOfWeek = addCourseSlotDay,
                 initialStartSection = addCourseSlotSection,
-                initialEndSection = maxOf(addCourseSlotSection + 1, 2),
+                initialEndSection = nextSectionForCreate(addCourseSlotSection),
                 totalWeeks = currentSemester?.totalWeeks ?: 20,
                 availableSections = sectionTimes,
                 existingCourseNames = existingNames,
@@ -1121,6 +1508,9 @@ fun MainScreenHost(
         // Add / Edit Schedule & Task Dialog
         if (showAddScheduleDialog) {
             ScheduleAddDialog(
+                initialDate = TimelineProjection.calculateDateString(
+                    currentSemester.startDate, selectedWeek, addScheduleSlotDay
+                ),
                 initialDayOfWeek = addScheduleSlotDay,
                 initialSection = addScheduleSlotSection,
                 maxWeeks = currentSemester?.totalWeeks ?: 20,
@@ -1160,6 +1550,7 @@ fun MainScreenHost(
             CourseDetailBottomSheet(
                 item = occurrence,
                 isDark = isDark,
+                enableStudyModule = appSettings.enableStudyModule,
                 showsSections = occurrence.startSection > 0 && (
                     occurrence.calendarEventId == null ||
                         activeSchedules.firstOrNull { it.id == occurrence.calendarEventId }?.timeMode == "sections"
@@ -1203,10 +1594,12 @@ fun MainScreenHost(
                     selectedOccurrence = null
                 },
                 onStartFocus = { title, location ->
-                    focusTargetTitle = title
-                    focusTargetCourse = title
-                    autoStartFocus = true
-                    vm.selectedTab = NavigationTab.STUDY
+                    if (appSettings.enableStudyModule) {
+                        focusTargetTitle = title
+                        focusTargetCourse = title
+                        autoStartFocus = true
+                        vm.selectedTab = NavigationTab.STUDY
+                    }
                 },
                 onRescheduleCourse = {
                     val found = sampleCourses.find { it.id == occurrence.courseId }
@@ -1237,17 +1630,17 @@ fun MainScreenHost(
                                 }
                             }
                             EditingScope.THIS_AND_FUTURE -> {
-                                val event = sampleSchedules.find { it.id == targetEventId }
-                                if (event != null) {
+                                val event = sampleSchedules.find { targetEventId != null && it.id.equals(targetEventId, true) }
+                                if (event != null && targetEventId != null) {
                                     val startDStr = event.startDate ?: event.startTime.split("T").firstOrNull() ?: occurrence.date
-                                    if (occurrence.date <= startDStr) {
-                                        sampleSchedules.removeAll { it.id == targetEventId }
-                                        sampleExceptions.removeAll { it.scheduleId == targetEventId }
+                                    fun removeWholeEvent() {
+                                        sampleSchedules.removeAll { it.id.equals(targetEventId, true) }
+                                        vm.removeExceptionsWithTombstones { it.scheduleId.equals(targetEventId, true) }
                                         org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
-                                        org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                                        if (targetEventId != null) {
-                                            org.classflow.data.local.CourseDataManager.addTombstone(context, targetEventId, "calendarEvent")
-                                        }
+                                        org.classflow.data.local.CourseDataManager.addTombstone(context, targetEventId, "calendarEvent")
+                                    }
+                                    if (occurrence.date <= startDStr) {
+                                        removeWholeEvent()
                                     } else {
                                         val curDate = try { java.time.LocalDate.parse(occurrence.date) } catch (e: Exception) { null }
                                         if (curDate != null) {
@@ -1259,13 +1652,7 @@ fun MainScreenHost(
                                                 event.customWeeks
                                             }
                                             if (event.customWeeks.isNotEmpty() && updatedWeeks.isEmpty()) {
-                                                sampleSchedules.removeAll { it.id == targetEventId }
-                                                sampleExceptions.removeAll { it.scheduleId == targetEventId }
-                                                org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
-                                                org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                                                if (targetEventId != null) {
-                                                    org.classflow.data.local.CourseDataManager.addTombstone(context, targetEventId, "calendarEvent")
-                                                }
+                                                removeWholeEvent()
                                             } else {
                                                 val updatedEvent = event.copy(
                                                     endDate = prevDateStr,
@@ -1273,29 +1660,25 @@ fun MainScreenHost(
                                                     endRepeatUntil = prevDateStr,
                                                     customWeeks = updatedWeeks
                                                 )
-                                                val idx = sampleSchedules.indexOfFirst { it.id == targetEventId }
+                                                val idx = sampleSchedules.indexOfFirst { it.id.equals(targetEventId, true) }
                                                 if (idx >= 0) {
                                                     sampleSchedules[idx] = updatedEvent
                                                     org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
                                                 }
+                                                vm.removeExceptionsWithTombstones {
+                                                    it.scheduleId.equals(targetEventId, true) && it.originalDate >= occurrence.date
+                                                }
                                             }
                                         } else {
-                                            sampleSchedules.removeAll { it.id == targetEventId }
-                                            sampleExceptions.removeAll { it.scheduleId == targetEventId }
-                                            org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
-                                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                                            if (targetEventId != null) {
-                                                org.classflow.data.local.CourseDataManager.addTombstone(context, targetEventId, "calendarEvent")
-                                            }
+                                            removeWholeEvent()
                                         }
                                     }
                                 }
                             }
                             EditingScope.ALL -> {
-                                sampleSchedules.removeAll { it.id == targetEventId }
-                                sampleExceptions.removeAll { it.scheduleId == targetEventId }
+                                sampleSchedules.removeAll { targetEventId != null && it.id.equals(targetEventId, true) }
+                                vm.removeExceptionsWithTombstones { targetEventId != null && it.scheduleId.equals(targetEventId, true) }
                                 org.classflow.data.local.CourseDataManager.saveSchedules(context, sampleSchedules)
-                                org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
                                 if (targetEventId != null) {
                                     org.classflow.data.local.CourseDataManager.addTombstone(context, targetEventId, "calendarEvent")
                                 }
@@ -1315,8 +1698,7 @@ fun MainScreenHost(
                                         type = ExceptionType.CANCEL,
                                         reason = "单次删除"
                                     )
-                                    sampleExceptions.add(ex)
-                                    org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                                    vm.upsertExceptionsWithTombstones(listOf(ex))
                                 }
                                 selectedOccurrence = null
                                 Toast.makeText(context, "已删除第 ${occurrence.weekNumber} 周「${occurrence.title}」课时", Toast.LENGTH_SHORT).show()
@@ -1324,17 +1706,16 @@ fun MainScreenHost(
                             EditingScope.THIS_AND_FUTURE -> {
                                 val course = sampleCourses.find { it.id == occurrence.courseId }
                                 if (course != null && schedId != null) {
-                                    val currentWeekNum = occurrence.weekNumber
+                                    val currentWeekNum = occurrence.weekNumber.coerceAtLeast(1)
+                                    val totalWeeks = currentSemester.totalWeeks.coerceAtLeast(1)
                                     val updatedSchedules = course.schedules.mapNotNull { s ->
-                                        if (s.id == schedId) {
-                                            val existingWeeks = if (s.customWeeks.isNotEmpty()) s.customWeeks else (s.startWeek..s.endWeek).toList()
-                                            val newWeeks = existingWeeks.filter { it < currentWeekNum }
-                                            if (newWeeks.isEmpty()) null
-                                            else s.copy(customWeeks = newWeeks, startWeek = newWeeks.first(), endWeek = newWeeks.last())
+                                        if (s.id.equals(schedId, true)) {
+                                            ScheduleMutationCoordinator.truncateBefore(s, currentWeekNum, totalWeeks)
                                         } else {
                                             s
                                         }
                                     }
+                                    val courseScheduleIds = course.schedules.map { it.id.lowercase() }.toSet()
 
                                     if (updatedSchedules.isEmpty()) {
                                         sampleCourses.removeAll { it.id == course.id }
@@ -1342,18 +1723,20 @@ fun MainScreenHost(
                                         course.schedules.forEach { s ->
                                             org.classflow.data.local.CourseDataManager.addTombstone(context, s.id, "schedule")
                                         }
+                                        vm.removeExceptionsWithTombstones { it.scheduleId.lowercase() in courseScheduleIds }
                                     } else {
                                         val retainedIds = updatedSchedules.map { it.id.lowercase() }.toSet()
                                         val removedScheds = course.schedules.filter { it.id.lowercase() !in retainedIds }
                                         removedScheds.forEach { removed ->
                                             org.classflow.data.local.CourseDataManager.addTombstone(context, removed.id, "schedule")
-                                            sampleExceptions.filter { it.scheduleId.equals(removed.id, true) }.forEach { ex ->
-                                                org.classflow.data.local.CourseDataManager.addTombstone(context, ex.id, "exception")
-                                            }
-                                            sampleExceptions.removeAll { it.scheduleId.equals(removed.id, true) }
+                                            vm.removeExceptionsWithTombstones { it.scheduleId.equals(removed.id, true) }
                                         }
-                                        if (removedScheds.isNotEmpty()) {
-                                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                                        // Retained schedules keep only weeks before the cutoff; drop future exceptions too.
+                                        val weekStart = TimelineProjection.calculateDateString(
+                                            currentSemester.startDate, currentWeekNum, 1
+                                        )
+                                        vm.removeExceptionsWithTombstones {
+                                            it.scheduleId.equals(schedId, true) && it.originalDate >= weekStart
                                         }
                                         val updatedCourse = course.copy(schedules = updatedSchedules)
                                         val idx = sampleCourses.indexOfFirst { it.id == course.id }
@@ -1369,15 +1752,14 @@ fun MainScreenHost(
                             EditingScope.ALL -> {
                                 val cId = occurrence.courseId
                                 val targetCourse = sampleCourses.find { it.id == cId }
+                                val courseScheduleIds = targetCourse?.schedules?.map { it.id.lowercase() }.orEmpty().toSet() +
+                                    listOfNotNull(schedId?.lowercase())
                                 sampleCourses.removeAll { it.id == cId }
                                 org.classflow.data.local.CourseDataManager.addTombstone(context, cId, "course")
                                 targetCourse?.schedules?.forEach { s ->
                                     org.classflow.data.local.CourseDataManager.addTombstone(context, s.id, "schedule")
                                 }
-                                if (schedId != null) {
-                                    sampleExceptions.removeAll { it.scheduleId == schedId }
-                                    org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
-                                }
+                                vm.removeExceptionsWithTombstones { it.scheduleId.lowercase() in courseScheduleIds }
                                 org.classflow.data.local.CourseDataManager.saveCourses(context, sampleCourses)
                                 selectedOccurrence = null
                                 Toast.makeText(context, "已彻底删除课程「${occurrence.title}」", Toast.LENGTH_SHORT).show()
@@ -1386,23 +1768,24 @@ fun MainScreenHost(
                     }
                 },
                 onCancelCourse = { _ ->
-                    val schedId = occurrence.scheduleId ?: occurrence.calendarEventId
-                    if (!schedId.isNullOrBlank()) {
+                    val cancelScheduleId = occurrence.scheduleId ?: occurrence.calendarEventId
+                    if (!cancelScheduleId.isNullOrBlank()) {
                         val isCancelled = occurrence.status == OccurrenceStatus.CANCELLED
                         if (isCancelled) {
-                            sampleExceptions.removeAll { it.scheduleId == schedId && it.originalDate == occurrence.date && it.type == ExceptionType.CANCEL }
-                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                            vm.removeExceptionsWithTombstones {
+                                it.scheduleId.equals(cancelScheduleId, true) &&
+                                    it.originalDate == occurrence.date && it.type == ExceptionType.CANCEL
+                            }
                             Toast.makeText(context, "已恢复正常上课/进行", Toast.LENGTH_SHORT).show()
                         } else {
                             val ex = ScheduleException(
                                 id = UUID.randomUUID().toString(),
-                                scheduleId = schedId,
+                                scheduleId = cancelScheduleId,
                                 originalDate = occurrence.date,
                                 type = ExceptionType.CANCEL,
                                 reason = "停课"
                             )
-                            sampleExceptions.add(ex)
-                            org.classflow.data.local.CourseDataManager.saveExceptions(context, sampleExceptions.toList())
+                            vm.upsertExceptionsWithTombstones(listOf(ex))
                             Toast.makeText(context, "第 ${occurrence.weekNumber} 周已设为停课", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -1463,8 +1846,7 @@ fun MainScreenHost(
                                 vm.updateCourse(result.updatedCourse)
                             }
                             if (result.newExceptions.isNotEmpty()) {
-                                vm.exceptions.addAll(result.newExceptions)
-                                vm.saveExceptions()
+                                vm.upsertExceptionsWithTombstones(result.newExceptions)
                             }
                             val message = when (scope) {
                                 EditingScope.THIS_ONLY -> "已调整本次课程安排"
@@ -1488,12 +1870,50 @@ fun MainScreenHost(
                 isDark = isDark,
                 semesterId = activeSemesterId,
                 onDismiss = { showPasteImportDialog = false; pastedJsonPrefill = null },
-                onImportSuccess = { importedCourses, _ ->
-                    sampleCourses.addAll(importedCourses.map { it.copy(semesterId = activeSemesterId) })
-                    vm.saveCourses()
+                onImportSuccess = { importedCourses, _, parsedSections ->
+                    val activeIdSnapshot = activeSemesterId
+                    val existingCoursesSnapshot = vm.courses.toList()
+                    val semestersSnapshot = vm.semesters.toList()
                     showPasteImportDialog = false
                     pastedJsonPrefill = null
-                    Toast.makeText(context, "成功导入 ${importedCourses.size} 门课程！", Toast.LENGTH_SHORT).show()
+                    ioScope.launch {
+                        val outcome = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val mapped = importedCourses.map { it.copy(semesterId = activeIdSnapshot) }
+                                CourseDataManager.clearTombstonesForIds(
+                                    context,
+                                    mapped.flatMap { c -> listOf(c.id) + c.schedules.map { it.id } }
+                                )
+                                CourseDataManager.saveCourses(context, existingCoursesSnapshot + mapped)
+                                if (!parsedSections.isNullOrEmpty()) {
+                                    val idx = semestersSnapshot.indexOfFirst { it.id == activeIdSnapshot }
+                                    if (idx >= 0) {
+                                        val current = semestersSnapshot[idx]
+                                        val sortedSections = parsedSections.sortedBy { it.section }
+                                        val newEnd = runCatching {
+                                            java.time.LocalDate.parse(current.startDate.take(10))
+                                                .plusWeeks(maxOf(1, current.totalWeeks).toLong()).toString()
+                                        }.getOrDefault(current.endDate)
+                                        val updatedSemesters = semestersSnapshot.toMutableList().apply {
+                                            this[idx] = current.copy(sections = sortedSections, endDate = newEnd)
+                                        }
+                                        CourseDataManager.saveSemesters(context, updatedSemesters)
+                                        CourseDataManager.saveSectionTimes(context, sortedSections)
+                                    }
+                                }
+                            }
+                        }
+                        if (outcome.isSuccess) {
+                            vm.reloadAllAsync()
+                            Toast.makeText(context, "成功导入 ${importedCourses.size} 门课程！", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "导入失败：${outcome.exceptionOrNull()?.message ?: "写入失败"}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 },
                 initialText = pastedJsonPrefill.orEmpty()
             )
@@ -1545,14 +1965,22 @@ fun MainScreenHost(
                     pendingImportPreview = null
                     if (pending != null) {
                         val isIcs = pending.kind == ImportArchiveKind.ICS
-                        applyImportedContent(pending.result, isIcs, mode)
-                        val message = when {
-                            isIcs -> "已成功导入 ${pending.result.courses.size} 门课程与 ${pending.result.schedules.size} 项日程！"
-                            mode == ClassFlowImportMode.REPLACE ->
-                                "已覆盖导入 .classflow 备份包（包含 ${pending.result.courses.size} 门课程）！"
-                            else -> "成功合并导入 .classflow 备份包（包含 ${pending.result.courses.size} 门课程）！"
+                        ioScope.launch {
+                            val outcome = runCatching {
+                                applyImportedContent(pending.result, isIcs, mode)
+                            }
+                            outcome.onSuccess {
+                                val message = when {
+                                    isIcs -> "已成功导入 ${pending.result.courses.size} 门课程与 ${pending.result.schedules.size} 项日程！"
+                                    mode == ClassFlowImportMode.REPLACE ->
+                                        "已覆盖导入 .classflow 备份包（包含 ${pending.result.courses.size} 门课程）！"
+                                    else -> "成功合并导入 .classflow 备份包（包含 ${pending.result.courses.size} 门课程）！"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(context, "导入写入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
                         }
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -1580,4 +2008,6 @@ fun MainScreenHost(
                 }
             )
         }
+    }
+    }
 }

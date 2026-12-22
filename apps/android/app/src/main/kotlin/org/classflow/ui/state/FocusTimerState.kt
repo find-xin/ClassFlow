@@ -1,6 +1,7 @@
 package org.classflow.ui.state
 
 import androidx.compose.ui.graphics.Color
+import java.util.UUID
 
 enum class StudyFocusMode(val label: String) {
     POMODORO("番茄钟"),
@@ -31,8 +32,9 @@ data class FocusTimerState(
     val secondsRemaining: Int = 25 * 60,
     val countUpSeconds: Int = 0,
     val isRunning: Boolean = false,
-    val completedPomodoroCount: Int = 3,
-    val activeTaskId: String? = null
+    val completedPomodoroCount: Int = 0,
+    val activeTaskId: String? = null,
+    val sessionId: String? = null
 ) {
     val isBreakPhase: Boolean
         get() = phase == TimerPhase.SHORT_BREAK || phase == TimerPhase.LONG_BREAK
@@ -49,7 +51,7 @@ data class FocusTimerState(
 
     fun setMode(newMode: StudyFocusMode): FocusTimerState {
         if (isRunning || phase != TimerPhase.IDLE) return this
-        val idle = copy(mode = newMode, phase = TimerPhase.IDLE)
+        val idle = copy(mode = newMode, phase = TimerPhase.IDLE, sessionId = null)
         return if (newMode == StudyFocusMode.POMODORO) {
             idle.copy(secondsRemaining = durationMinutes * 60)
         } else {
@@ -60,59 +62,83 @@ data class FocusTimerState(
     fun setDuration(minutes: Int): FocusTimerState {
         if (isRunning || phase != TimerPhase.IDLE) return this
         val clamped = minutes.coerceIn(1, 360)
-        return copy(durationMinutes = clamped, secondsRemaining = clamped * 60)
+        return copy(durationMinutes = clamped, secondsRemaining = clamped * 60, sessionId = null)
     }
 
     fun toggleRunning(): FocusTimerState {
         return when {
             isRunning && isBreakPhase -> copy(isRunning = false)
             isRunning -> copy(isRunning = false, phase = TimerPhase.PAUSED)
-            phase == TimerPhase.PAUSED -> copy(isRunning = true, phase = TimerPhase.FOCUSING)
+            phase == TimerPhase.PAUSED -> copy(
+                isRunning = true,
+                phase = TimerPhase.FOCUSING,
+                sessionId = sessionId ?: UUID.randomUUID().toString()
+            )
             isBreakPhase -> copy(isRunning = true)
-            else -> copy(isRunning = true, phase = TimerPhase.FOCUSING)
+            else -> copy(
+                isRunning = true,
+                phase = TimerPhase.FOCUSING,
+                sessionId = UUID.randomUUID().toString()
+            )
         }
     }
 
     fun skipBreak(): FocusTimerState = if (isBreakPhase) {
-        copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60)
+        copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60, sessionId = null)
     } else this
 
     fun reset(): FocusTimerState = if (mode == StudyFocusMode.POMODORO) {
-        copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60)
+        copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60, sessionId = null)
     } else {
-        copy(isRunning = false, phase = TimerPhase.IDLE, countUpSeconds = 0)
+        copy(isRunning = false, phase = TimerPhase.IDLE, countUpSeconds = 0, sessionId = null)
     }
 
     fun withActiveTask(taskId: String?): FocusTimerState = copy(activeTaskId = taskId)
 
-    fun startForTask(taskId: String): FocusTimerState = copy(
-        activeTaskId = taskId,
-        mode = StudyFocusMode.POMODORO,
-        durationMinutes = 25,
-        secondsRemaining = 25 * 60,
-        isRunning = true,
-        phase = TimerPhase.FOCUSING
-    )
+    fun startForTask(
+        taskId: String,
+        mode: StudyFocusMode = StudyFocusMode.POMODORO,
+        durationMinutes: Int = 25
+    ): FocusTimerState {
+        val clamped = durationMinutes.coerceIn(1, 360)
+        return copy(
+            activeTaskId = taskId,
+            mode = mode,
+            durationMinutes = clamped,
+            secondsRemaining = if (mode == StudyFocusMode.POMODORO) clamped * 60 else 0,
+            countUpSeconds = 0,
+            isRunning = true,
+            phase = TimerPhase.FOCUSING,
+            sessionId = UUID.randomUUID().toString()
+        )
+    }
 
-    fun tick(): FocusTickResult {
-        if (!isRunning) return FocusTickResult(this)
+    fun tick(): FocusTickResult = advance(1)
+
+    /**
+     * Advances the timer by a whole number of elapsed seconds without replaying individual
+     * ticks. Used when the process was frozen/Doze-suspended so catch-up stays O(1).
+     */
+    fun advance(elapsedSeconds: Int): FocusTickResult {
+        if (!isRunning || elapsedSeconds <= 0) return FocusTickResult(this)
         if (isBreakPhase) {
-            return if (secondsRemaining > 1) {
-                FocusTickResult(copy(secondsRemaining = secondsRemaining - 1))
+            return if (elapsedSeconds < secondsRemaining) {
+                FocusTickResult(copy(secondsRemaining = secondsRemaining - elapsedSeconds))
             } else {
                 FocusTickResult(
                     copy(
                         isRunning = false,
                         phase = TimerPhase.IDLE,
-                        secondsRemaining = durationMinutes * 60
+                        secondsRemaining = durationMinutes * 60,
+                        sessionId = null
                     )
                 )
             }
         }
         return when (mode) {
             StudyFocusMode.POMODORO -> {
-                if (secondsRemaining > 1) {
-                    FocusTickResult(copy(secondsRemaining = secondsRemaining - 1))
+                if (elapsedSeconds < secondsRemaining) {
+                    FocusTickResult(copy(secondsRemaining = secondsRemaining - elapsedSeconds))
                 } else {
                     val newCount = completedPomodoroCount + 1
                     val longBreak = newCount % 4 == 0
@@ -127,8 +153,24 @@ data class FocusTimerState(
                     )
                 }
             }
-            StudyFocusMode.COUNT_UP -> FocusTickResult(copy(countUpSeconds = countUpSeconds + 1))
+            StudyFocusMode.COUNT_UP -> {
+                val next = countUpSeconds.toLong() + elapsedSeconds
+                FocusTickResult(copy(countUpSeconds = next.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
+            }
         }
+    }
+
+    /** Completes the current pomodoro immediately (e.g. after the system alarm fired while frozen). */
+    fun completePomodoroNow(): FocusTimerState {
+        if (mode != StudyFocusMode.POMODORO || isBreakPhase) return this
+        val newCount = completedPomodoroCount + 1
+        val longBreak = newCount % 4 == 0
+        return copy(
+            isRunning = false,
+            phase = if (longBreak) TimerPhase.LONG_BREAK else TimerPhase.SHORT_BREAK,
+            secondsRemaining = if (longBreak) 15 * 60 else 5 * 60,
+            completedPomodoroCount = newCount
+        )
     }
 
     fun settle(): FocusSettleResult {
@@ -137,7 +179,8 @@ data class FocusTimerState(
                 state = copy(
                     isRunning = false,
                     phase = TimerPhase.IDLE,
-                    secondsRemaining = durationMinutes * 60
+                    secondsRemaining = durationMinutes * 60,
+                    sessionId = null
                 ),
                 earnedMinutes = 0
             )
@@ -148,9 +191,9 @@ data class FocusTimerState(
             countUpSeconds / 60
         }
         val reset = if (mode == StudyFocusMode.POMODORO) {
-            copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60)
+            copy(isRunning = false, phase = TimerPhase.IDLE, secondsRemaining = durationMinutes * 60, sessionId = null)
         } else {
-            copy(isRunning = false, phase = TimerPhase.IDLE, countUpSeconds = 0)
+            copy(isRunning = false, phase = TimerPhase.IDLE, countUpSeconds = 0, sessionId = null)
         }
         return FocusSettleResult(reset, earned)
     }

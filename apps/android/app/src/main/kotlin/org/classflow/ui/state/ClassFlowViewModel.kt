@@ -23,10 +23,12 @@ import org.classflow.data.model.SectionTime
 import org.classflow.data.model.Semester
 import org.classflow.data.model.StudyTask
 import org.classflow.data.model.TimetableProfile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.classflow.notifications.FocusNotificationController
 import org.classflow.notifications.ReminderScheduler
 import org.classflow.ui.NavigationTab
@@ -63,6 +65,8 @@ class ClassFlowViewModel(
     var focusTimer by mutableStateOf(restoreFocusTimer())
         private set
     private var focusTickerJob: Job? = null
+    private var appInForeground = true
+    private var lastFocusTickWall = 0L
 
     private var selectedTabState by mutableStateOf(
         savedStateHandle.get<String>(KEY_TAB)?.let { runCatching { NavigationTab.valueOf(it) }.getOrNull() }
@@ -136,14 +140,33 @@ class ClassFlowViewModel(
         syncFocusTicker()
         FocusNotificationController.actionListener = { command ->
             when (command) {
-                FocusNotificationController.CMD_TOGGLE -> toggleFocusTimer()
-                FocusNotificationController.CMD_SETTLE -> settleFocusTimer()
+                FocusNotificationController.CMD_TOGGLE -> {
+                    // The ViewModel can be alive while the app is backgrounded and its 1 Hz
+                    // ticker is paused; advance by elapsed wall time before acting.
+                    val wasRunning = focusTimer.isRunning
+                    catchUpRunningFocusTimer()
+                    if (!(wasRunning && !focusTimer.isRunning)) {
+                        toggleFocusTimer()
+                    }
+                }
+                FocusNotificationController.CMD_SETTLE -> {
+                    catchUpRunningFocusTimer()
+                    settleFocusTimer()
+                }
+                FocusNotificationController.CMD_COMPLETE -> consumeExternalCompletionIfNeeded()
+                FocusNotificationController.CMD_BREAK_FINISHED -> {
+                    if (focusTimer.isBreakPhase) updateFocusTimer(focusTimer.skipBreak())
+                }
             }
         }
+        consumeExternalCompletionIfNeeded()
         FocusNotificationController.sync(context, focusTimer, activeFocusTaskTitle())
     }
 
     override fun onCleared() {
+        settingsHandler.removeCallbacks(persistSettingsRunnable)
+        SettingsManager.saveSettings(context, appSettings)
+        WidgetDataManager.triggerWidgetUpdate(context)
         FocusNotificationController.actionListener = null
         super.onCleared()
     }
@@ -165,40 +188,91 @@ class ClassFlowViewModel(
             )
 
     val currentWeek: Int
-        get() = TimelineProjection.calculateCurrentWeek(currentSemester.startDate, currentSemester.totalWeeks)
+        get() = TimelineProjection.calculateCurrentWeek(currentSemester.startDate, currentSemester.totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
 
-    fun reloadAll(selectDefaultSemester: Boolean = false) {
-        courses.clear()
-        courses.addAll(CourseDataManager.loadCourses(context))
-        schedules.clear()
-        schedules.addAll(CourseDataManager.loadSchedules(context))
-        exceptions.clear()
-        exceptions.addAll(CourseDataManager.loadExceptions(context))
-        sectionTimes.clear()
-        sectionTimes.addAll(CourseDataManager.loadSectionTimes(context))
-        studyTasks.clear()
-        studyTasks.addAll(CourseDataManager.loadStudyTasks(context))
-        focusRecords.clear()
-        focusRecords.addAll(CourseDataManager.loadFocusRecords(context))
-        dailyMinutesMap.clear()
-        dailyMinutesMap.putAll(CourseDataManager.loadDailyMinutes(context))
-        topCourseSelections.clear()
-        topCourseSelections.putAll(CourseDataManager.loadTopCourseSelections(context))
-        semesters.clear()
-        semesters.addAll(CourseDataManager.loadSemesters(context))
-        timetableProfiles.clear()
-        timetableProfiles.addAll(CourseDataManager.loadTimetableProfiles(context))
+    private data class LocalSnapshot(
+        val courses: List<Course>,
+        val schedules: List<CalendarEvent>,
+        val exceptions: List<ScheduleException>,
+        val sectionTimes: List<SectionTime>,
+        val studyTasks: List<StudyTask>,
+        val focusRecords: List<FocusRecord>,
+        val dailyMinutes: Map<String, Int>,
+        val topCourseSelections: Map<String, String>,
+        val semesters: List<Semester>,
+        val timetableProfiles: List<TimetableProfile>,
+        val activeProfileId: String
+    )
+
+    private var reloadJob: Job? = null
+
+    /** Reads every persisted collection off the main thread so sync/import refreshes never block a frame. */
+    private fun readSnapshot(): LocalSnapshot {
+        val loadedCourses = CourseDataManager.loadCourses(context)
+        val loadedSchedules = CourseDataManager.loadSchedules(context)
+        val loadedExceptions = CourseDataManager.loadExceptions(context)
+        val loadedSections = CourseDataManager.loadSectionTimes(context)
+        val loadedTasks = CourseDataManager.loadStudyTasks(context)
+        val loadedFocus = CourseDataManager.loadFocusRecords(context)
+        val storedMinutes = CourseDataManager.loadDailyMinutes(context)
+        val derivedMinutes = CourseDataManager.deriveDailyMinutes(loadedFocus)
+        val mergedMinutes = LinkedHashMap<String, Int>()
+        mergedMinutes.putAll(storedMinutes)
+        derivedMinutes.forEach { (key, value) -> mergedMinutes[key] = value }
+        if (mergedMinutes.isNotEmpty() && mergedMinutes != storedMinutes) {
+            CourseDataManager.saveDailyMinutes(context, mergedMinutes)
+        }
+        val loadedProfiles = CourseDataManager.loadTimetableProfiles(context)
         val storedProfileId = CourseDataManager.loadActiveProfileId(context)
-        activeProfileId = timetableProfiles.firstOrNull { it.id == storedProfileId }?.id
-            ?: timetableProfiles.firstOrNull()?.id
-            ?: ""
+        return LocalSnapshot(
+            courses = loadedCourses,
+            schedules = loadedSchedules,
+            exceptions = loadedExceptions,
+            sectionTimes = loadedSections,
+            studyTasks = loadedTasks,
+            focusRecords = loadedFocus,
+            dailyMinutes = mergedMinutes,
+            topCourseSelections = CourseDataManager.loadTopCourseSelections(context),
+            semesters = CourseDataManager.loadSemesters(context),
+            timetableProfiles = loadedProfiles,
+            activeProfileId = loadedProfiles.firstOrNull { it.id == storedProfileId }?.id
+                ?: loadedProfiles.firstOrNull()?.id
+                ?: ""
+        )
+    }
+
+    private fun applySnapshot(snapshot: LocalSnapshot, selectDefaultSemester: Boolean) {
+        courses.clear()
+        courses.addAll(snapshot.courses)
+        schedules.clear()
+        schedules.addAll(snapshot.schedules)
+        exceptions.clear()
+        exceptions.addAll(snapshot.exceptions)
+        sectionTimes.clear()
+        sectionTimes.addAll(snapshot.sectionTimes)
+        studyTasks.clear()
+        studyTasks.addAll(snapshot.studyTasks)
+        focusRecords.clear()
+        focusRecords.addAll(snapshot.focusRecords)
+        dailyMinutesMap.clear()
+        dailyMinutesMap.putAll(snapshot.dailyMinutes)
+        topCourseSelections.clear()
+        topCourseSelections.putAll(snapshot.topCourseSelections)
+        semesters.clear()
+        semesters.addAll(snapshot.semesters)
+        timetableProfiles.clear()
+        timetableProfiles.addAll(snapshot.timetableProfiles)
+        activeProfileId = snapshot.activeProfileId
 
         val existing = semesters.find { it.id == activeSemesterId }
         val active = existing ?: semesters.find { it.isCurrent } ?: semesters.firstOrNull()
         if (active != null && (selectDefaultSemester || active.id != activeSemesterId)) {
             activeSemesterId = active.id
         }
-        if (selectDefaultSemester || selectedWeekState !in 1..currentSemester.totalWeeks.coerceAtLeast(1)) {
+        syncSectionTimesFromActiveSemester()
+        // SavedStateHandle may hold a restored week from before process death; preserve it
+        // when still inside the semester instead of snapping back to the current week.
+        if (selectedWeekState !in 1..currentSemester.totalWeeks.coerceAtLeast(1)) {
             selectedWeek = currentWeek
         }
         if (agendaWeekState !in 1..currentSemester.totalWeeks.coerceAtLeast(1)) {
@@ -212,21 +286,66 @@ class ClassFlowViewModel(
         }
     }
 
-    fun updateSettings(updated: AppSettings) {
-        appSettings = updated
-        SettingsManager.saveSettings(context, updated)
+    fun reloadAll(selectDefaultSemester: Boolean = false) {
+        applySnapshot(readSnapshot(), selectDefaultSemester)
+    }
+
+    fun reloadAllAsync(selectDefaultSemester: Boolean = false) {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
+            applySnapshot(snapshot, selectDefaultSemester)
+        }
+    }
+
+    private val settingsHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val persistSettingsRunnable = Runnable {
+        SettingsManager.saveSettings(context, appSettings)
         // Widgets read SettingsManager directly (theme/palette/card style); refresh them even if
         // the user leaves the app immediately after changing a setting.
         WidgetDataManager.triggerWidgetUpdate(context)
     }
 
+    fun updateSettings(updated: AppSettings) {
+        appSettings = updated
+        settingsHandler.removeCallbacks(persistSettingsRunnable)
+        settingsHandler.postDelayed(persistSettingsRunnable, 250L)
+    }
+
+    private fun syncSectionTimesFromActiveSemester(persistSemester: Boolean = false) {
+        val active = semesters.find { it.id == activeSemesterId }
+            ?: semesters.find { it.isCurrent }
+            ?: semesters.firstOrNull()
+            ?: return
+        val sorted = active.sections.sortedBy { it.section }
+        if (sorted.isEmpty()) return
+        if (sorted != sectionTimes) {
+            sectionTimes.clear()
+            sectionTimes.addAll(sorted)
+            CourseDataManager.saveSectionTimes(context, sorted)
+        }
+        if (persistSemester) {
+            val idx = semesters.indexOfFirst { it.id == active.id }
+            if (idx >= 0 && semesters[idx].sections != sorted) {
+                semesters[idx] = semesters[idx].copy(sections = sorted)
+                CourseDataManager.saveSemesters(context, semesters.toList())
+            }
+        }
+    }
+
     fun selectSemester(semester: Semester) {
         activeSemesterId = semester.id
-        val current = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks)
+        val current = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
         selectedWeek = current
         agendaSelectedWeek = current
         for (i in semesters.indices) {
             semesters[i] = semesters[i].copy(isCurrent = semesters[i].id == semester.id)
+        }
+        val semesterSections = semester.sections.sortedBy { it.section }
+        if (semesterSections.isNotEmpty()) {
+            sectionTimes.clear()
+            sectionTimes.addAll(semesterSections)
+            CourseDataManager.saveSectionTimes(context, semesterSections)
         }
         CourseDataManager.saveSemesters(context, semesters.toList())
     }
@@ -237,8 +356,14 @@ class ClassFlowViewModel(
         }
         semesters.add(newSemester)
         activeSemesterId = newSemester.id
-        selectedWeek = TimelineProjection.calculateCurrentWeek(newSemester.startDate, newSemester.totalWeeks)
+        selectedWeek = TimelineProjection.calculateCurrentWeek(newSemester.startDate, newSemester.totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
         agendaSelectedWeek = selectedWeek
+        val semesterSections = newSemester.sections.sortedBy { it.section }
+        if (semesterSections.isNotEmpty()) {
+            sectionTimes.clear()
+            sectionTimes.addAll(semesterSections)
+            CourseDataManager.saveSectionTimes(context, semesterSections)
+        }
         CourseDataManager.saveSemesters(context, semesters.toList())
     }
 
@@ -247,21 +372,52 @@ class ClassFlowViewModel(
         if (idx >= 0) {
             semesters[idx] = updated
             CourseDataManager.saveSemesters(context, semesters.toList())
+            if (updated.id == activeSemesterId) {
+                val safeMax = maxOf(1, updated.totalWeeks)
+                if (selectedWeek > safeMax) selectedWeek = safeMax
+                if (agendaSelectedWeek > safeMax) agendaSelectedWeek = safeMax
+                val current = TimelineProjection.calculateCurrentWeek(updated.startDate, safeMax, timeZoneId = TimelineProjection.deviceTimeZoneId())
+                if (selectedWeek !in 1..safeMax) selectedWeek = current
+            }
         }
     }
 
     fun deleteSemester(target: Semester) {
         if (semesters.size <= 1) return
         val defaultSemId = semesters.firstOrNull()?.id ?: "sem_1"
+        val removedCourses = courses.filter { it.semesterId == target.id || (it.semesterId.isBlank() && target.id == defaultSemId) }
+        val removedSchedules = schedules.filter { it.semesterId == target.id || (it.semesterId.isNullOrBlank() && target.id == defaultSemId) }
+        val removedTasks = studyTasks.filter { it.semesterId == target.id || (it.semesterId.isNullOrBlank() && target.id == defaultSemId) }
+        val removedScheduleIds = (removedCourses.flatMap { it.schedules }.map { it.id } + removedSchedules.map { it.id }).toSet()
+        val removedScheduleKeys = removedScheduleIds.map { it.lowercase() }.toSet()
+        val removedExceptions = exceptions.filter { it.scheduleId.lowercase() in removedScheduleKeys }
+
         semesters.removeAll { it.id == target.id }
-        courses.removeAll { it.semesterId == target.id || (it.semesterId.isBlank() && target.id == defaultSemId) }
-        schedules.removeAll { it.semesterId == target.id || (it.semesterId.isNullOrBlank() && target.id == defaultSemId) }
-        studyTasks.removeAll { it.semesterId == target.id || (it.semesterId.isNullOrBlank() && target.id == defaultSemId) }
-        CourseDataManager.addTombstone(context, target.id, "semester")
+        val tombstones = mutableListOf<Pair<String, String>>()
+        tombstones.add(target.id to "semester")
+        removedCourses.forEach { course ->
+            tombstones.add(course.id to "course")
+            course.schedules.forEach { tombstones.add(it.id to "schedule") }
+        }
+        removedSchedules.forEach { tombstones.add(it.id to "calendarEvent") }
+        removedTasks.forEach { tombstones.add(it.id to "studyTask") }
+        removedExceptions.forEach { tombstones.add(it.id to "exception") }
+        CourseDataManager.addTombstones(context, tombstones)
+
+        courses.removeAll { it.id in removedCourses.map { c -> c.id }.toSet() }
+        schedules.removeAll { it.id in removedSchedules.map { s -> s.id }.toSet() }
+        studyTasks.removeAll { it.id in removedTasks.map { t -> t.id }.toSet() }
+        exceptions.removeAll { it.id in removedExceptions.map { e -> e.id }.toSet() || it.scheduleId.lowercase() in removedScheduleKeys }
+
         CourseDataManager.saveSemesters(context, semesters.toList())
         CourseDataManager.saveCourses(context, courses.toList())
         CourseDataManager.saveSchedules(context, schedules.toList())
         CourseDataManager.saveStudyTasks(context, studyTasks.toList())
+        CourseDataManager.saveExceptions(context, exceptions.toList())
+        val activeTaskId = focusTimer.activeTaskId
+        if (activeTaskId != null && removedTasks.any { it.id == activeTaskId }) {
+            updateFocusTimer(focusTimer.withActiveTask(null))
+        }
         if (target.id == activeSemesterId) {
             val next = semesters.first()
             activeSemesterId = next.id
@@ -269,7 +425,8 @@ class ClassFlowViewModel(
                 semesters[i] = semesters[i].copy(isCurrent = semesters[i].id == next.id)
             }
             CourseDataManager.saveSemesters(context, semesters.toList())
-            selectedWeek = TimelineProjection.calculateCurrentWeek(next.startDate, next.totalWeeks)
+            syncSectionTimesFromActiveSemester()
+            selectedWeek = TimelineProjection.calculateCurrentWeek(next.startDate, next.totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
             agendaSelectedWeek = selectedWeek
         }
     }
@@ -312,15 +469,27 @@ class ClassFlowViewModel(
     }
 
     fun updateSectionTimes(updated: List<SectionTime>) {
-        sectionTimes.clear()
-        sectionTimes.addAll(updated)
-        CourseDataManager.saveSectionTimes(context, sectionTimes.toList())
-        val currentIdx = semesters.indexOfFirst { it.isCurrent }
-        if (currentIdx >= 0) {
-            semesters[currentIdx] = semesters[currentIdx].copy(sections = updated)
+        updateSectionTimesFor(activeSemesterId, updated)
+    }
+
+    /** Updates the target semester's own section times; the global copy mirrors the active semester. */
+    fun updateSectionTimesFor(semesterId: String, updated: List<SectionTime>) {
+        val sorted = updated.sortedBy { it.section }
+        val targetIdx = semesters.indexOfFirst { it.id == semesterId }
+            .takeIf { it >= 0 }
+            ?: semesters.indexOfFirst { it.id == activeSemesterId }.takeIf { it >= 0 }
+            ?: semesters.indexOfFirst { it.isCurrent }
+        if (targetIdx >= 0) {
+            val target = semesters[targetIdx]
+            semesters[targetIdx] = target.copy(sections = sorted)
             CourseDataManager.saveSemesters(context, semesters.toList())
+            if (target.id == activeSemesterId || targetIdx == semesters.indexOfFirst { it.isCurrent }) {
+                sectionTimes.clear()
+                sectionTimes.addAll(sorted)
+                CourseDataManager.saveSectionTimes(context, sectionTimes.toList())
+            }
         } else if (semesters.isNotEmpty()) {
-            semesters[0] = semesters[0].copy(sections = updated)
+            semesters[0] = semesters[0].copy(sections = sorted)
             CourseDataManager.saveSemesters(context, semesters.toList())
         }
     }
@@ -337,12 +506,43 @@ class ClassFlowViewModel(
         CourseDataManager.saveExceptions(context, exceptions.toList())
     }
 
+    fun removeExceptionsWithTombstones(predicate: (ScheduleException) -> Boolean): Int {
+        val removed = exceptions.filter(predicate)
+        if (removed.isEmpty()) return 0
+        CourseDataManager.addTombstones(context, removed.map { it.id to "exception" })
+        exceptions.removeAll(predicate)
+        saveExceptions()
+        return removed.size
+    }
+
+    /** Replaces exceptions sharing scheduleId + originalDate and tombstones displaced IDs. */
+    fun upsertExceptionsWithTombstones(newExceptions: List<ScheduleException>) {
+        if (newExceptions.isEmpty()) return
+        val keys = newExceptions.map { it.scheduleId.lowercase() to it.originalDate }.toSet()
+        val newIds = newExceptions.map { it.id.lowercase() }.toSet()
+        val replaced = exceptions.filter { ex ->
+            (ex.scheduleId.lowercase() to ex.originalDate) in keys && ex.id.lowercase() !in newIds
+        }
+        CourseDataManager.addTombstones(context, replaced.map { it.id to "exception" })
+        val replacedIds = replaced.map { it.id }.toSet()
+        exceptions.removeAll { it.id in replacedIds || it.id.lowercase() in newIds }
+        exceptions.addAll(newExceptions)
+        saveExceptions()
+    }
+
     fun saveStudyTasks() {
         CourseDataManager.saveStudyTasks(context, studyTasks.toList())
     }
 
     fun addStudyTask(task: StudyTask) {
-        studyTasks.add(task.copy(semesterId = task.semesterId ?: activeSemesterId))
+        val now = System.currentTimeMillis()
+        studyTasks.add(
+            task.copy(
+                semesterId = task.semesterId ?: activeSemesterId,
+                createdAt = task.createdAt ?: now,
+                updatedAt = task.updatedAt ?: now
+            )
+        )
         saveStudyTasks()
     }
 
@@ -355,17 +555,37 @@ class ClassFlowViewModel(
         val idx = studyTasks.indexOfFirst { it.id == task.id }
         if (idx < 0) return
         val current = studyTasks[idx]
-        val updated = if (task == current) current.copy(isCompleted = !current.isCompleted) else task
+        val now = System.currentTimeMillis()
+        val toggled = if (task == current) current.copy(isCompleted = !current.isCompleted) else task
+        val updated = toggled.copy(
+            updatedAt = now,
+            completedAt = when {
+                !toggled.isCompleted -> null
+                toggled.completedAt != null -> toggled.completedAt
+                else -> now
+            }
+        )
         studyTasks[idx] = updated
         if (updated.isCompleted && !current.isCompleted) {
-            buildTaskSuccessor(updated)?.let { successor -> studyTasks.add(0, successor) }
+            buildTaskSuccessor(updated)?.let { successor ->
+                if (studyTasks.none { it.id.equals(successor.id, ignoreCase = true) }) {
+                    CourseDataManager.clearTombstonesForIds(context, listOf(successor.id))
+                    studyTasks.add(0, successor.copy(createdAt = now, updatedAt = now))
+                }
+            }
         }
         saveStudyTasks()
     }
 
     fun upsertTask(task: StudyTask) {
+        val now = System.currentTimeMillis()
         val idx = studyTasks.indexOfFirst { it.id == task.id }
-        if (idx >= 0) studyTasks[idx] = task else studyTasks.add(0, task)
+        val existingCreatedAt = if (idx >= 0) studyTasks[idx].createdAt else null
+        val stamped = task.copy(
+            createdAt = existingCreatedAt ?: task.createdAt ?: now,
+            updatedAt = now
+        )
+        if (idx >= 0) studyTasks[idx] = stamped else studyTasks.add(0, stamped)
         saveStudyTasks()
     }
 
@@ -397,18 +617,15 @@ class ClassFlowViewModel(
     }
 
     fun deleteSchedule(schedule: CalendarEvent) {
-        schedules.removeAll { it.id == schedule.id }
-        exceptions.removeAll { it.scheduleId == schedule.id }
+        schedules.removeAll { it.id.equals(schedule.id, ignoreCase = true) }
+        removeExceptionsWithTombstones { it.scheduleId.equals(schedule.id, ignoreCase = true) }
         saveSchedules()
-        saveExceptions()
         CourseDataManager.addTombstone(context, schedule.id, "calendarEvent")
     }
 
     fun addCourse(course: Course) {
         courses.add(course.copy(semesterId = activeSemesterId))
         saveCourses()
-        WidgetDataManager.triggerWidgetUpdate(context)
-        ReminderScheduler.requestRebuild(context)
     }
 
     fun updateCourse(updated: Course) {
@@ -417,32 +634,33 @@ class ClassFlowViewModel(
             val old = courses[idx]
             val retained = updated.schedules.map { it.id.lowercase() }.toSet()
             val removed = old.schedules.filter { it.id.lowercase() !in retained }
-            removed.forEach { schedule ->
-                CourseDataManager.addTombstone(context, schedule.id, "schedule")
-                exceptions.filter { it.scheduleId.equals(schedule.id, true) }.forEach { ex ->
-                    CourseDataManager.addTombstone(context, ex.id, "exception")
-                }
-                exceptions.removeAll { it.scheduleId.equals(schedule.id, true) }
+            val removedScheduleIds = removed.map { it.id.lowercase() }.toSet()
+            val removedExceptions = if (removedScheduleIds.isEmpty()) emptyList() else {
+                exceptions.filter { it.scheduleId.lowercase() in removedScheduleIds }
             }
+            val tombstones = removed.map { it.id to "schedule" } + removedExceptions.map { it.id to "exception" }
+            CourseDataManager.addTombstones(context, tombstones)
+            exceptions.removeAll { it.scheduleId.lowercase() in removedScheduleIds }
             if (removed.isNotEmpty()) saveExceptions()
             courses[idx] = updated
         } else {
             courses.add(updated)
         }
         saveCourses()
-        WidgetDataManager.triggerWidgetUpdate(context)
-        ReminderScheduler.requestRebuild(context)
     }
 
     fun deleteCourse(course: Course) {
         courses.removeAll { it.id == course.id }
-        CourseDataManager.addTombstone(context, course.id, "course")
-        course.schedules.forEach { schedule ->
-            CourseDataManager.addTombstone(context, schedule.id, "schedule")
-        }
+        val scheduleIds = course.schedules.map { it.id.lowercase() }.toSet()
+        val removedExceptions = exceptions.filter { it.scheduleId.lowercase() in scheduleIds }
+        CourseDataManager.addTombstones(
+            context,
+            listOf(course.id to "course") + course.schedules.map { it.id to "schedule" } +
+                removedExceptions.map { it.id to "exception" }
+        )
+        exceptions.removeAll { it.scheduleId.lowercase() in scheduleIds }
+        if (removedExceptions.isNotEmpty()) saveExceptions()
         saveCourses()
-        WidgetDataManager.triggerWidgetUpdate(context)
-        ReminderScheduler.requestRebuild(context)
     }
 
     fun toggleFocusTimer() {
@@ -477,12 +695,14 @@ class ClassFlowViewModel(
     }
 
     fun startFocusForTask(taskId: String) {
-        val inSession = focusTimer.isRunning ||
-            focusTimer.phase != org.classflow.ui.state.TimerPhase.IDLE ||
-            (focusTimer.mode == org.classflow.ui.state.StudyFocusMode.POMODORO &&
-                focusTimer.secondsRemaining < focusTimer.durationMinutes * 60) ||
-            (focusTimer.mode == org.classflow.ui.state.StudyFocusMode.COUNT_UP && focusTimer.countUpSeconds > 0)
-        val next = if (inSession) focusTimer.withActiveTask(taskId) else focusTimer.startForTask(taskId)
+        val next = when {
+            focusTimer.isBreakPhase -> focusTimer.skipBreak()
+                .startForTask(taskId, focusTimer.mode, focusTimer.durationMinutes)
+            focusTimer.isRunning || focusTimer.phase == org.classflow.ui.state.TimerPhase.PAUSED ||
+                focusTimer.phase == org.classflow.ui.state.TimerPhase.FOCUSING ->
+                focusTimer.withActiveTask(taskId)
+            else -> focusTimer.startForTask(taskId, focusTimer.mode, focusTimer.durationMinutes)
+        }
         updateFocusTimer(next)
     }
 
@@ -493,16 +713,25 @@ class ClassFlowViewModel(
                 (it.semesterId.isNullOrBlank() && activeSemesterId == defaultSemId)
         }
         val existing = activeTasks.firstOrNull { it.title == title }
+        val now = System.currentTimeMillis()
         val target = existing ?: StudyTask(
             title = title,
             courseName = courseName,
-            targetMinutes = 25,
-            semesterId = activeSemesterId
+            targetMinutes = focusTimer.durationMinutes.coerceIn(5, 480),
+            semesterId = activeSemesterId,
+            createdAt = now,
+            updatedAt = now
         ).also {
             studyTasks.add(0, it)
             saveStudyTasks()
         }
-        updateFocusTimer(focusTimer.startForTask(target.id))
+        val base = if (focusTimer.isBreakPhase) focusTimer.skipBreak() else focusTimer
+        val next = when {
+            base.isRunning || base.phase == TimerPhase.PAUSED || base.phase == TimerPhase.FOCUSING ->
+                base.withActiveTask(target.id)
+            else -> base.startForTask(target.id, base.mode, base.durationMinutes)
+        }
+        updateFocusTimer(next)
     }
 
     fun settleFocusTimer() {
@@ -510,14 +739,54 @@ class ClassFlowViewModel(
         val result = focusTimer.settle()
         if (result.earnedMinutes > 0) {
             recordFocusSession(result.earnedMinutes, activeTask)
-            updateActiveTaskProgress(result.earnedMinutes, activeTask)
+            updateActiveTaskProgress(result.earnedMinutes, activeTask, pomodoroSession = focusTimer.mode == StudyFocusMode.POMODORO)
         }
         updateFocusTimer(result.state)
     }
 
-    private fun tickFocusTimer() {
+    private fun consumeExternalCompletionIfNeeded(): Boolean {
+        val pending = FocusNotificationController.consumeExternalCompletion() ?: return false
+        val activeTask = pending.taskId?.let { id -> studyTasks.firstOrNull { it.id.equals(id, true) } }
+            ?: pending.title?.let { title -> studyTasks.firstOrNull { it.title == title } }
+            ?: studyTasks.firstOrNull { it.id == focusTimer.activeTaskId }
+        val focusModeLabel = pending.focusMode ?: "番茄钟"
+        recordFocusSession(
+            pending.minutes,
+            activeTask,
+            fallbackTitle = pending.title,
+            fallbackTaskId = pending.taskId,
+            focusModeOverride = focusModeLabel
+        )
+        updateActiveTaskProgress(
+            pending.minutes,
+            activeTask,
+            pomodoroSession = focusModeLabel != "正向计时"
+        )
+        // A manual "结算" from a notification records earned minutes but must not invent a
+        // rest phase or bump the pomodoro count when the app next opens.
+        if (pending.kind != "settle") {
+            val sameSession = pending.sessionId != null && pending.sessionId == focusTimer.sessionId
+            val alreadyCompleted = sameSession && focusTimer.isBreakPhase && !focusTimer.isRunning
+            val belongsToCurrentTimer = pending.sessionId == null || focusTimer.sessionId == null || sameSession
+            if (belongsToCurrentTimer && !alreadyCompleted) {
+                if (focusTimer.isRunning && focusTimer.phase == TimerPhase.FOCUSING) {
+                    updateFocusTimer(focusTimer.completePomodoroNow())
+                } else if (focusTimer.phase == TimerPhase.PAUSED || focusTimer.phase == TimerPhase.FOCUSING ||
+                    (focusTimer.mode == StudyFocusMode.POMODORO && !focusTimer.isBreakPhase)
+                ) {
+                    updateFocusTimer(focusTimer.completePomodoroNow())
+                } else if (focusTimer.isRunning) {
+                    updateFocusTimer(focusTimer.copy(isRunning = false))
+                }
+            }
+        }
+        return true
+    }
+
+    private fun tickFocusTimer(elapsedSeconds: Int = 1) {
+        if (consumeExternalCompletionIfNeeded()) return
         val activeTask = studyTasks.firstOrNull { it.id == focusTimer.activeTaskId }
-        val result = focusTimer.tick()
+        val result = focusTimer.advance(elapsedSeconds)
         if (result.completedMinutes > 0) {
             FocusNotificationController.onSessionCompleted(context, activeTask?.title, result.completedMinutes)
             recordFocusSession(result.completedMinutes, activeTask)
@@ -526,19 +795,28 @@ class ClassFlowViewModel(
         updateFocusTimer(result.state)
     }
 
-    private fun updateActiveTaskProgress(minutes: Int, activeTask: StudyTask?) {
+    private fun updateActiveTaskProgress(minutes: Int, activeTask: StudyTask?, pomodoroSession: Boolean = true) {
         if (activeTask == null) return
         val current = studyTasks.firstOrNull { it.id == activeTask.id } ?: return
         val newCompleted = current.completedMinutes + minutes
+        val nowCompleted = newCompleted >= current.effectiveTargetMinutes
         toggleOrUpdateTask(
             current.copy(
                 completedMinutes = newCompleted,
-                isCompleted = newCompleted >= current.targetMinutes
+                completedPomodoros = current.completedPomodoros + if (pomodoroSession) 1 else 0,
+                isCompleted = current.isCompleted || nowCompleted,
+                completedAt = current.completedAt ?: if (nowCompleted) System.currentTimeMillis() else null
             )
         )
     }
 
-    private fun recordFocusSession(minutes: Int, activeTask: StudyTask?) {
+    private fun recordFocusSession(
+        minutes: Int,
+        activeTask: StudyTask?,
+        fallbackTitle: String? = null,
+        fallbackTaskId: String? = null,
+        focusModeOverride: String? = null
+    ) {
         val now = Date()
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now)
         dailyMinutesMap[todayKey] = (dailyMinutesMap[todayKey] ?: 0) + minutes
@@ -546,12 +824,15 @@ class ClassFlowViewModel(
         focusRecords.add(
             0,
             FocusRecord(
-                taskTitle = activeTask?.title ?: "自由专注",
+                taskTitle = activeTask?.title
+                    ?: fallbackTitle?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "自由专注",
                 courseName = activeTask?.courseName,
                 durationMinutes = minutes,
                 completedAt = completedAt,
-                taskId = activeTask?.id,
-                focusMode = if (focusTimer.mode == StudyFocusMode.COUNT_UP) "正向计时" else "番茄钟",
+                taskId = activeTask?.id ?: fallbackTaskId,
+                focusMode = focusModeOverride
+                    ?: if (focusTimer.mode == StudyFocusMode.COUNT_UP) "正向计时" else "番茄钟",
                 tag = "日常自习"
             )
         )
@@ -578,25 +859,96 @@ class ClassFlowViewModel(
         syncFocusTicker()
     }
 
-    private fun syncFocusTicker() {
-        if (focusTimer.isRunning) {
-            if (focusTickerJob?.isActive != true) {
-                focusTickerJob = viewModelScope.launch {
-                    while (isActive && focusTimer.isRunning) {
-                        delay(1000L)
-                        tickFocusTimer()
-                    }
-                }
-            }
+    private fun catchUpRunningFocusTimer() {
+        if (!focusTimer.isRunning) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = lastFocusTickWall
+        if (last <= 0L) {
+            lastFocusTickWall = now
+            return
+        }
+        val elapsedSeconds = ((now - last) / 1000L).toInt()
+        lastFocusTickWall = now
+        if (elapsedSeconds >= 1) {
+            tickFocusTimer(elapsedSeconds.coerceAtMost(6 * 3600))
+        }
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        if (appInForeground == foreground) return
+        appInForeground = foreground
+        if (foreground) {
+            catchUpRunningFocusTimer()
+            syncFocusTicker()
         } else {
             focusTickerJob?.cancel()
             focusTickerJob = null
         }
     }
 
+    private fun syncFocusTicker() {
+        if (focusTimer.isRunning && appInForeground) {
+            if (focusTickerJob?.isActive != true) {
+                val startWall = lastFocusTickWall.takeIf { it > 0L }
+                    ?: android.os.SystemClock.elapsedRealtime()
+                lastFocusTickWall = startWall
+                focusTickerJob = viewModelScope.launch {
+                    var lastWall = startWall
+                    while (isActive && focusTimer.isRunning && appInForeground) {
+                        delay(1000L)
+                        val nowWall = android.os.SystemClock.elapsedRealtime()
+                        val elapsedSeconds = ((nowWall - lastWall) / 1000L).toInt().coerceAtLeast(1)
+                        lastWall = nowWall
+                        lastFocusTickWall = nowWall
+                        if (isActive && focusTimer.isRunning) {
+                            // Catch up in one step: Doze/freeze can skip hours and replaying
+                            // ticks would block the main thread and spam persistence/notification IPC.
+                            tickFocusTimer(elapsedSeconds.coerceAtMost(6 * 3600))
+                        }
+                    }
+                }
+            }
+        } else {
+            if (!focusTimer.isRunning) lastFocusTickWall = 0L
+            focusTickerJob?.cancel()
+            focusTickerJob = null
+        }
+    }
+
     private fun restoreFocusTimer(): FocusTimerState {
-        if (savedStateHandle.get<String>(KEY_FOCUS_PHASE) == null) {
-            FocusNotificationController.loadSession(context)?.let { return it.first }
+        FocusNotificationController.installContext(context)
+        val savedPhaseName = savedStateHandle.get<String>(KEY_FOCUS_PHASE)
+        val persisted = FocusNotificationController.loadSession(context)
+        if (persisted != null) {
+            if (persisted.completedMinutes > 0) {
+                FocusNotificationController.markExternalCompletion(
+                    persisted.completedMinutes,
+                    persisted.taskTitle,
+                    persisted.state.activeTaskId,
+                    persisted.state.sessionId,
+                    focusMode = "番茄钟"
+                )
+            }
+            return persisted.state
+        }
+        if (savedPhaseName != null) {
+            val savedPhase = runCatching { TimerPhase.valueOf(savedPhaseName) }.getOrDefault(TimerPhase.IDLE)
+            val savedRunning = savedStateHandle.get<Boolean>(KEY_FOCUS_RUNNING) ?: false
+            if (savedRunning || savedPhase != TimerPhase.IDLE) {
+                // The completion receiver cleared the persisted session; do not resurrect stale saved instance state.
+                val savedMode = savedStateHandle.get<String>(KEY_FOCUS_MODE)
+                    ?.let { runCatching { StudyFocusMode.valueOf(it) }.getOrNull() }
+                val preferredMode = if (SettingsManager.loadPreferredFocusMode(context) == "countUp") StudyFocusMode.COUNT_UP else StudyFocusMode.POMODORO
+                val preferredMinutes = (savedStateHandle.get<Int>(KEY_FOCUS_DURATION)
+                    ?: SettingsManager.loadPreferredFocusMinutes(context)).coerceIn(1, 360)
+                return FocusTimerState(
+                    mode = savedMode ?: preferredMode,
+                    durationMinutes = preferredMinutes,
+                    secondsRemaining = preferredMinutes * 60,
+                    completedPomodoroCount = savedStateHandle.get<Int>(KEY_FOCUS_COMPLETED) ?: 0,
+                    activeTaskId = savedStateHandle.get<String>(KEY_FOCUS_ACTIVE_TASK)
+                )
+            }
         }
         val preferenceMode = if (SettingsManager.loadPreferredFocusMode(context) == "countUp") {
             StudyFocusMode.COUNT_UP
@@ -619,12 +971,14 @@ class ClassFlowViewModel(
                 ?: (if (mode == StudyFocusMode.POMODORO) duration * 60 else 0),
             countUpSeconds = savedStateHandle.get<Int>(KEY_FOCUS_COUNT_UP) ?: 0,
             isRunning = savedStateHandle.get<Boolean>(KEY_FOCUS_RUNNING) ?: false,
-            completedPomodoroCount = savedStateHandle.get<Int>(KEY_FOCUS_COMPLETED) ?: 3,
+            completedPomodoroCount = savedStateHandle.get<Int>(KEY_FOCUS_COMPLETED) ?: 0,
             activeTaskId = savedStateHandle.get<String>(KEY_FOCUS_ACTIVE_TASK)
         )
     }
 
     fun clearFocusHistory() {
+        val removedIds = focusRecords.map { it.id }
+        CourseDataManager.addTombstones(context, removedIds.map { it to "pomodoroRecord" })
         focusRecords.clear()
         dailyMinutesMap.clear()
         CourseDataManager.saveFocusRecords(context, emptyList())
@@ -636,16 +990,8 @@ class ClassFlowViewModel(
         CourseDataManager.saveTopCourseSelections(context, topCourseSelections.toMap())
     }
 
-    private fun buildTaskSuccessor(task: StudyTask): StudyTask? {
-        val nextDate = org.classflow.data.local.TaskRecurrence.nextOccurrenceDate(task) ?: return null
-        return task.copy(
-            id = java.util.UUID.randomUUID().toString(),
-            startDate = nextDate,
-            dueDate = nextDate,
-            completedMinutes = 0,
-            isCompleted = false
-        )
-    }
+    private fun buildTaskSuccessor(task: StudyTask): StudyTask? =
+        org.classflow.data.local.TaskRecurrence.nextTask(task, currentSemester)
 
     companion object {
         private const val KEY_TAB = "cf_tab"

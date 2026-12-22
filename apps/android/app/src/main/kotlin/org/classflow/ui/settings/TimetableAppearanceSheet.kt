@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -212,18 +213,23 @@ fun TimetableAppearanceDialog(
     var headerSwatchRect by remember { mutableStateOf<Rect?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val wallpaperScope = androidx.compose.runtime.rememberCoroutineScope()
     val photoPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri: android.net.Uri? ->
         if (uri != null) {
-            val savedPath = org.classflow.data.local.SettingsManager.saveCustomWallpaperFromUri(context, uri)
-            onUpdateSettings(
-                settings.copy(
-                    customWallpaperUri = savedPath ?: uri.toString(),
-                    wallpaperPreset = "custom",
-                    usePureColorBackground = false
+            wallpaperScope.launch {
+                val savedPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    org.classflow.data.local.SettingsManager.saveCustomWallpaperFromUri(context, uri)
+                }
+                onUpdateSettings(
+                    settings.copy(
+                        customWallpaperUri = savedPath ?: uri.toString(),
+                        wallpaperPreset = "custom",
+                        usePureColorBackground = false
+                    )
                 )
-            )
+            }
         }
     }
 

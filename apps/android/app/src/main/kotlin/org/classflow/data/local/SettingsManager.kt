@@ -41,8 +41,11 @@ object SettingsManager {
     fun loadSettings(context: Context): AppSettings {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_SETTINGS_JSON, null) ?: return AppSettings()
-        return try {
-            val obj = JSONObject(jsonStr)
+        return parseSettingsJson(jsonStr) ?: AppSettings()
+    }
+
+    fun parseSettingsJson(jsonStr: String): AppSettings? = try {
+val obj = JSONObject(jsonStr)
             val calendarName = run {
                 val stored = obj.optString("calendarName", "ClassFlow 课程表")
                 if (obj.optInt("calendarNameVersion", 1) < 2 && stored == "ClassFlow") "ClassFlow 课程表" else stored
@@ -102,15 +105,13 @@ object SettingsManager {
                     )
                 )
             )
-        } catch (e: Throwable) {
-            AppSettings()
-        }
+
+    } catch (e: Throwable) {
+        null
     }
 
-    fun saveSettings(context: Context, settings: AppSettings) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        try {
-            val obj = JSONObject().apply {
+    private fun settingsJsonObject(settings: AppSettings): JSONObject {
+        return JSONObject().apply {
                 put("themeMode", settings.themeMode)
                 put("enableStudyModule", settings.enableStudyModule)
                 put("showWeekends", settings.showWeekends)
@@ -160,10 +161,48 @@ object SettingsManager {
                 put("widgetExtraLargeDisplayMode", WidgetDisplayMode.normalize(settings.widgetExtraLargeDisplayMode))
                 put("widgetExtraLargeTimeRangeMode", WidgetDisplayMode.normalizeTimeRange(settings.widgetExtraLargeTimeRangeMode))
             }
-            prefs.edit().putString(KEY_SETTINGS_JSON, obj.toString()).apply()
+    }
+
+    fun saveSettings(context: Context, settings: AppSettings) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        try {
+            prefs.edit().putString(KEY_SETTINGS_JSON, settingsJsonObject(settings).toString()).apply()
         } catch (e: Throwable) {
             // Log or ignore safely
         }
+    }
+
+    fun exportSettingsBackupMap(settings: AppSettings): Map<String, String> = mapOf(
+        "themeMode" to settings.themeMode,
+        "showWeekends" to settings.showWeekends.toString(),
+        "showNonCurrentWeekCourses" to settings.showNonCurrentWeekCourses.toString(),
+        "appSettingsJson" to settingsJsonObject(settings).toString()
+    )
+
+    fun parseImportedSettings(settingsMap: Map<String, String>, base: AppSettings = AppSettings()): AppSettings? {
+        settingsMap["appSettingsJson"]?.let { raw -> parseSettingsJson(raw)?.let { return it } }
+        // macOS .classflow backups store a small flat settings map (themeMode/showWeekends);
+        // merge what exists so Android-only settings are preserved.
+        var merged = base
+        var found = false
+        settingsMap["themeMode"]?.trim()?.lowercase()?.takeIf { it in setOf("system", "light", "dark") }?.let {
+            merged = merged.copy(themeMode = it)
+            found = true
+        }
+        fun parseBool(raw: String?): Boolean? = when (raw?.trim()?.lowercase()) {
+            "true", "1", "yes" -> true
+            "false", "0", "no" -> false
+            else -> null
+        }
+        parseBool(settingsMap["showWeekends"])?.let {
+            merged = merged.copy(showWeekends = it)
+            found = true
+        }
+        parseBool(settingsMap["showNonCurrentWeekCourses"])?.let {
+            merged = merged.copy(showNonCurrentWeekCourses = it)
+            found = true
+        }
+        return if (found) merged else null
     }
 
     /**
@@ -172,10 +211,22 @@ object SettingsManager {
      */
     fun saveCustomWallpaperFromUri(context: Context, sourceUri: Uri): String? {
         return try {
-            val destFile = File(context.filesDir, "custom_wallpaper.png")
+            val destFile = File(context.filesDir, "custom_wallpaper_${System.currentTimeMillis()}.png")
+            var copied = false
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(destFile).use { output ->
                     input.copyTo(output)
+                }
+                copied = true
+            }
+            if (!copied || !destFile.exists() || destFile.length() == 0L) {
+                destFile.delete()
+                return null
+            }
+            // Remove obsolete wallpaper copies only after the new file is complete.
+            context.filesDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("custom_wallpaper") && file.absolutePath != destFile.absolutePath) {
+                    runCatching { file.delete() }
                 }
             }
             destFile.absolutePath
@@ -209,12 +260,18 @@ object SettingsManager {
     @Volatile
     private var syncMigrationDone = false
 
-    private fun openSecureSyncPreferences(context: Context): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
+    @Volatile
+    private var cachedSecurePrefs: SharedPreferences? = null
+
+    @Volatile
+    private var cachedSyncCredentials: SyncCredentials? = null
+
+    private fun createSecureSyncPreferences(appContext: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
         return EncryptedSharedPreferences.create(
-            context,
+            appContext,
             PREFS_SYNC_SECURE,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
@@ -222,12 +279,31 @@ object SettingsManager {
         )
     }
 
+    private fun openSecureSyncPreferences(context: Context): SharedPreferences {
+        cachedSecurePrefs?.let { return it }
+        synchronized(this) {
+            cachedSecurePrefs?.let { return it }
+            val appContext = context.applicationContext
+            val created = try {
+                createSecureSyncPreferences(appContext)
+            } catch (first: Throwable) {
+                // A restored/corrupted encrypted store is unreadable; recreate an empty
+                // Keystore-backed store rather than falling back to plaintext prefs.
+                runCatching { appContext.deleteSharedPreferences(PREFS_SYNC_SECURE) }
+                runCatching { createSecureSyncPreferences(appContext) }.getOrElse { throw first }
+            }
+            cachedSecurePrefs = created
+            return created
+        }
+    }
+
     private fun syncPreferences(context: Context): SharedPreferences {
         val appContext = context.applicationContext
         val secure = try {
             openSecureSyncPreferences(appContext)
-        } catch (_: Throwable) {
-            return appContext.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
+        } catch (e: Throwable) {
+            // Credentials must never silently fall back to world-readable plaintext prefs.
+            throw IllegalStateException("Android Keystore 安全存储不可用，无法读写云同步凭据", e)
         }
         if (!syncMigrationDone) {
             synchronized(this) {
@@ -261,58 +337,81 @@ object SettingsManager {
             changed = true
         }
         if (changed) {
-            editor.commit()
+            // Keep the legacy plaintext file until the encrypted write is durably committed.
+            if (editor.commit()) {
+                runCatching { context.deleteSharedPreferences(PREFS_SYNC) }
+            }
+        } else {
+            runCatching { context.deleteSharedPreferences(PREFS_SYNC) }
         }
-        runCatching { context.deleteSharedPreferences(PREFS_SYNC) }
+    }
+
+    /** Memory mirror keeps drafts visible across settings page switches while secure writes flush. */
+    fun cacheSyncCredentialsDraft(creds: SyncCredentials) {
+        cachedSyncCredentials = creds
     }
 
     fun loadSyncCredentials(context: Context): SyncCredentials {
-        val prefs = syncPreferences(context)
-        val jsonStr = prefs.getString(KEY_SYNC_CREDENTIALS, null) ?: return SyncCredentials()
+        cachedSyncCredentials?.let { return it }
         return try {
-            val obj = JSONObject(jsonStr)
-            SyncCredentials(
-                providerType = obj.optString("providerType", "webdav"),
-                s3Endpoint = obj.optString("s3Endpoint", ""),
-                s3Region = obj.optString("s3Region", ""),
-                s3Bucket = obj.optString("s3Bucket", ""),
-                s3AccessKey = obj.optString("s3AccessKey", ""),
-                s3SecretKey = obj.optString("s3SecretKey", ""),
-                s3PathPrefix = obj.optString("s3PathPrefix", "classflow-sync/"),
-                webdavUrl = obj.optString("webdavUrl", ""),
-                webdavUsername = obj.optString("webdavUsername", ""),
-                webdavPassword = obj.optString("webdavPassword", ""),
-                webdavRootDir = obj.optString("webdavRootDir", "ClassFlow/").let { if (it == "ClassFlow") "ClassFlow/" else it }
-            )
-        } catch (_: Exception) {
+            val prefs = syncPreferences(context)
+            val jsonStr = prefs.getString(KEY_SYNC_CREDENTIALS, null)
+            val parsed = if (jsonStr == null) SyncCredentials() else try {
+                val obj = JSONObject(jsonStr)
+                SyncCredentials(
+                    providerType = obj.optString("providerType", "webdav"),
+                    s3Endpoint = obj.optString("s3Endpoint", ""),
+                    s3Region = obj.optString("s3Region", ""),
+                    s3Bucket = obj.optString("s3Bucket", ""),
+                    s3AccessKey = obj.optString("s3AccessKey", ""),
+                    s3SecretKey = obj.optString("s3SecretKey", ""),
+                    s3PathPrefix = obj.optString("s3PathPrefix", "classflow-sync/"),
+                    webdavUrl = obj.optString("webdavUrl", ""),
+                    webdavUsername = obj.optString("webdavUsername", ""),
+                    webdavPassword = obj.optString("webdavPassword", ""),
+                    webdavRootDir = obj.optString("webdavRootDir", "ClassFlow/").let { if (it == "ClassFlow") "ClassFlow/" else it }
+                )
+            } catch (_: Exception) {
+                SyncCredentials()
+            }
+            parsed.also { cachedSyncCredentials = it }
+        } catch (_: Throwable) {
+            // Keystore/master-key failure: fail closed with empty credentials; callers show a
+            // configuration error instead of crashing the settings page or sync loop.
             SyncCredentials()
         }
     }
 
     fun saveSyncCredentials(context: Context, creds: SyncCredentials) {
-        val prefs = syncPreferences(context)
-        val obj = JSONObject().apply {
-            put("providerType", creds.providerType)
-            put("s3Endpoint", creds.s3Endpoint)
-            put("s3Region", creds.s3Region)
-            put("s3Bucket", creds.s3Bucket)
-            put("s3AccessKey", creds.s3AccessKey)
-            put("s3SecretKey", creds.s3SecretKey)
-            put("s3PathPrefix", creds.s3PathPrefix)
-            put("webdavUrl", creds.webdavUrl)
-            put("webdavUsername", creds.webdavUsername)
-            put("webdavPassword", creds.webdavPassword)
-            put("webdavRootDir", creds.webdavRootDir)
+        cachedSyncCredentials = creds
+        try {
+            val prefs = syncPreferences(context)
+            val obj = JSONObject().apply {
+                put("providerType", creds.providerType)
+                put("s3Endpoint", creds.s3Endpoint)
+                put("s3Region", creds.s3Region)
+                put("s3Bucket", creds.s3Bucket)
+                put("s3AccessKey", creds.s3AccessKey)
+                put("s3SecretKey", creds.s3SecretKey)
+                put("s3PathPrefix", creds.s3PathPrefix)
+                put("webdavUrl", creds.webdavUrl)
+                put("webdavUsername", creds.webdavUsername)
+                put("webdavPassword", creds.webdavPassword)
+                put("webdavRootDir", creds.webdavRootDir)
+            }
+            prefs.edit().putString(KEY_SYNC_CREDENTIALS, obj.toString()).commit()
+        } catch (_: Throwable) {
+            // Never fall back to plaintext; pending sync/test actions surface the failure.
         }
-        prefs.edit().putString(KEY_SYNC_CREDENTIALS, obj.toString()).commit()
     }
 
+    @Synchronized
     fun getOrCreateSyncDeviceId(context: Context): String {
         val prefs = syncPreferences(context)
         var devId = prefs.getString(KEY_SYNC_DEVICE_ID, null)
         if (devId.isNullOrBlank()) {
             devId = "dev_droid_" + UUID.randomUUID().toString().take(8).lowercase()
-            prefs.edit().putString(KEY_SYNC_DEVICE_ID, devId).apply()
+            prefs.edit().putString(KEY_SYNC_DEVICE_ID, devId).commit()
         }
         return devId
     }
@@ -325,5 +424,33 @@ object SettingsManager {
     fun setSyncSequence(context: Context, seq: Int) {
         val prefs = syncPreferences(context)
         prefs.edit().putInt(KEY_SYNC_SEQUENCE, seq).apply()
+    }
+
+    private const val PREFS_PEER_SYNC = "classflow_peer_sync_state"
+    private const val KEY_PEER_SEQUENCES = "peer_sequences_json"
+
+    fun loadPeerSyncSequences(context: Context): Map<String, Int> {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_PEER_SYNC, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PEER_SEQUENCES, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    put(key, obj.optInt(key, 0))
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    fun setPeerSyncSequence(context: Context, peerId: String, sequence: Int) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_PEER_SYNC, Context.MODE_PRIVATE)
+        val current = loadPeerSyncSequences(context).toMutableMap()
+        current[peerId.lowercase()] = maxOf(sequence, current[peerId.lowercase()] ?: 0)
+        val obj = JSONObject()
+        current.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_PEER_SEQUENCES, obj.toString()).apply()
     }
 }

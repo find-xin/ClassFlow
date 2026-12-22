@@ -21,7 +21,9 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import org.classflow.ui.components.GlassBackdropBlur
 import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.WidgetDataManager
+import org.classflow.data.local.WidgetData
 import org.classflow.data.local.WidgetOccurrence
 import org.classflow.data.model.AppSettings
 import org.classflow.data.model.CalendarEvent
@@ -180,91 +183,6 @@ private fun WidgetPreviewCard(
         border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f))
     ) {
         content()
-    }
-}
-
-@Composable
-private fun SampleNextClassWidgetPreview() {
-    val palette = ClassFlowTheme.colors
-    val dark = palette.isDark
-    val titleColor = WidgetPalette.primary(dark)
-    val subColor = WidgetPalette.secondary(dark)
-    val chipBg = WidgetPalette.chipBackground(dark)
-    val divider = WidgetPalette.divider(dark)
-    val courseColor = Color(0xFF56A3A6)
-    WidgetPreviewCard(
-        modifier = Modifier
-            .width(164.dp)
-            .height(164.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxSize().padding(11.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "第 8 周 · 周四",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = subColor,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-                WidgetPreviewPill(
-                    text = "● 进行中",
-                    background = WidgetPalette.SuccessGreen.copy(alpha = 0.18f),
-                    contentColor = WidgetPalette.ongoingInk(dark)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .width(3.5.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(courseColor)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "操作系统原理",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = titleColor,
-                    maxLines = 2,
-                    lineHeight = 19.sp
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                WidgetPreviewPill("@明德楼 108", chipBg, subColor, 8.sp)
-                WidgetPreviewPill("林…", chipBg, subColor, 8.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            HorizontalDivider(color = divider.copy(alpha = 0.7f))
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "第 3-4 节",
-                    fontSize = 10.5.sp,
-                    color = subColor,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "10:35 - 12:20",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = titleColor,
-                    maxLines = 1
-                )
-            }
-        }
     }
 }
 
@@ -739,92 +657,6 @@ private fun PreviewWeekHeaderRow(
     }
 }
 
-private fun samplePreviewDays(): List<List<PreviewGridBlock>> {
-    val blue = Color(0xFF5B7FB5)
-    val teal = Color(0xFF56A3A6)
-    val purple = Color(0xFF8E7DBE)
-    val red = Color(0xFFE37B75)
-    val green = Color(0xFF7BB38E)
-    val amber = Color(0xFFE8A87C)
-    return listOf(
-        listOf(
-            PreviewGridBlock(0.02f, 0.15f, "数据结构与算法", "@一教 204", blue),
-            PreviewGridBlock(0.33f, 0.30f, "人工智能安全", "@实验楼 C405", red)
-        ),
-        listOf(
-            PreviewGridBlock(0.15f, 0.28f, "操作系统原理", "@明德楼 108", teal),
-            PreviewGridBlock(0.33f, 0.26f, "机器学习导论", "@信息楼 B202", purple)
-        ),
-        listOf(
-            PreviewGridBlock(0.15f, 0.28f, "数据结构与算法", "@计算机楼 A301", blue),
-            PreviewGridBlock(0.33f, 0.34f, "人机交互设计", "", amber)
-        ),
-        listOf(
-            PreviewGridBlock(0.02f, 0.15f, "操作系统原理", "@明德楼 108", teal),
-            PreviewGridBlock(0.33f, 0.26f, "人工智能安全", "@实验楼 C405", red)
-        ),
-        listOf(
-            PreviewGridBlock(0.15f, 0.18f, "机器学习导论", "@信息楼 B202", purple),
-            PreviewGridBlock(0.50f, 0.20f, "学术英语写作", "@外语楼 312", green)
-        ),
-        emptyList(),
-        emptyList()
-    )
-}
-
-private fun samplePreviewModel(): WidgetPreviewModel {
-    val blue = Color(0xFF5B7FB5)
-    val teal = Color(0xFF56A3A6)
-    val purple = Color(0xFF8E7DBE)
-    val red = Color(0xFFE37B75)
-    val green = Color(0xFF7BB38E)
-    val amber = Color(0xFFE8A87C)
-    val rows = listOf(
-        PreviewTimelineItem("08:30", "10:15", "数据结构与算法", "第1-2节 · @一教 204", blue, "上课中", blue, isOngoing = true),
-        PreviewTimelineItem("10:35", "12:20", "操作系统原理", "第3-4节 · @明德楼 108", teal, "25分后", teal),
-        PreviewTimelineItem("14:00", "15:45", "机器学习导论", "第5-6节 · @信息楼 B202", purple, "课程", purple),
-        PreviewTimelineItem("19:00", "20:30", "软件工程课程设计组会", "@创新工场 402", red, "", red, isSchedule = true)
-    )
-    val days = samplePreviewDays()
-    val xlDays = days.map { day ->
-        day.filter { it.color == blue || it.color == teal || it.color == purple }
-    }
-    return WidgetPreviewModel(
-        weekNumber = 8,
-        weekdayName = "周四",
-        weekdayFullName = "星期四",
-        month = 12,
-        dayOfMonth = 17,
-        monthLabel = "12月",
-        weekRange = "12/14 – 12/20",
-        semesterName = "2026-2027 第一学期",
-        todayIndex = 3,
-        monthStr = "12",
-        dayNumbers = listOf("14", "15", "16", "17", "18", "19", "20"),
-        todayRows = rows,
-        todayOccurrences = emptyList(),
-        totalToday = 4,
-        todayCourseCount = 3,
-        weekBlocks = days,
-        weekItemCount = 10,
-        weekCourseCount = 8,
-        xlItemCount = 10,
-        xlCourseCount = 8,
-        axisLabels = listOf("08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"),
-        xlWeekBlocks = xlDays,
-        xlAxisLabels = listOf("08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"),
-        weekNowFraction = 0.45f,
-        xlNowFraction = 0.45f,
-        weekDayDots = listOf(
-            listOf(blue, red), listOf(teal, purple), listOf(blue, amber),
-            listOf(teal, red), listOf(purple, green), emptyList(), emptyList()
-        ),
-        weekDayHasEvent = listOf(false, false, false, false, false, false, false),
-        focusedLabel = "上午–午后",
-        nowMinutes = 10 * 60
-    )
-}
-
 private data class WidgetPreviewModel(
     val weekNumber: Int,
     val weekdayName: String,
@@ -857,9 +689,8 @@ private data class WidgetPreviewModel(
     val nowMinutes: Int
 )
 
-private fun buildWidgetPreviewModel(context: Context, settings: AppSettings): WidgetPreviewModel? {
-    val data = runCatching { WidgetDataManager.loadWidgetData(context) }.getOrNull() ?: return null
-    if (data.items.isEmpty()) return null
+private fun buildWidgetPreviewModel(context: Context, settings: AppSettings): WidgetPreviewModel {
+    val data = runCatching { WidgetDataManager.peekWidgetData(context) }.getOrNull() ?: WidgetData()
     val today = java.time.LocalDate.now()
     val monday = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
     val dates = (0..6).map { monday.plusDays(it.toLong()) }
@@ -1034,26 +865,7 @@ private fun buildWidgetPreviewModel(context: Context, settings: AppSettings): Wi
 }
 
 @Composable
-private fun SampleTodayWidgetPreview() {
-    TodayWidgetPreview(samplePreviewModel())
-}
-
-@Composable
-private fun SampleWeekTimetableWidgetPreview() {
-    WeekTimetableWidgetPreview(samplePreviewModel(), WidgetDisplayMode.SMART)
-}
-
-@Composable
-private fun SampleExtraLargeWidgetPreview() {
-    ExtraLargeWidgetPreview(samplePreviewModel(), WidgetDisplayMode.SMART)
-}
-
-@Composable
-private fun NextClassWidgetPreview(model: WidgetPreviewModel?) {
-    if (model == null) {
-        SampleNextClassWidgetPreview()
-        return
-    }
+private fun NextClassWidgetPreview(model: WidgetPreviewModel) {
     val palette = ClassFlowTheme.colors
     val dark = palette.isDark
     val titleColor = WidgetPalette.primary(dark)
@@ -1206,11 +1018,7 @@ private fun NextClassWidgetPreview(model: WidgetPreviewModel?) {
 }
 
 @Composable
-private fun TodayWidgetPreview(model: WidgetPreviewModel?) {
-    if (model == null) {
-        SampleTodayWidgetPreview()
-        return
-    }
+private fun TodayWidgetPreview(model: WidgetPreviewModel) {
     val palette = ClassFlowTheme.colors
     val dark = palette.isDark
     val titleColor = WidgetPalette.primary(dark)
@@ -1542,11 +1350,7 @@ private fun FullWidthWeekGridPreview(
 }
 
 @Composable
-private fun WeekTimetableWidgetPreview(model: WidgetPreviewModel?, mode: String) {
-    if (model == null) {
-        SampleWeekTimetableWidgetPreview()
-        return
-    }
+private fun WeekTimetableWidgetPreview(model: WidgetPreviewModel, mode: String) {
     val normalized = WidgetDisplayMode.normalize(mode)
     if (normalized == WidgetDisplayMode.SMART) {
         LargeWeekSmartPreview(model)
@@ -1575,11 +1379,7 @@ private fun WeekTimetableWidgetPreview(model: WidgetPreviewModel?, mode: String)
 }
 
 @Composable
-private fun ExtraLargeWidgetPreview(model: WidgetPreviewModel?, mode: String) {
-    if (model == null) {
-        SampleExtraLargeWidgetPreview()
-        return
-    }
+private fun ExtraLargeWidgetPreview(model: WidgetPreviewModel, mode: String) {
     val normalized = WidgetDisplayMode.normalize(mode)
     if (normalized != WidgetDisplayMode.SMART) {
         val badgeText = when (normalized) {
@@ -1725,8 +1525,6 @@ private fun FloatingPreviewStage(
     mode: String,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     val warm = Color(0xFFFF9500)
     Box(
         modifier = modifier
@@ -1744,7 +1542,23 @@ private fun FloatingPreviewStage(
             .padding(horizontal = 4.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center
     ) {
-        when (tab) {
+        if (model == null) {
+            val palette = ClassFlowTheme.colors
+            WidgetPreviewCard(
+                modifier = Modifier
+                    .width(if (tab == 3) 560.dp else 344.dp)
+                    .fillMaxWidth()
+                    .height(if (tab == 0) 164.dp else 210.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "正在读取真实课表预览…",
+                        fontSize = 12.sp,
+                        color = WidgetPalette.secondary(palette.isDark)
+                    )
+                }
+            }
+        } else when (tab) {
             0 -> NextClassWidgetPreview(model)
             1 -> TodayWidgetPreview(model)
             2 -> WeekTimetableWidgetPreview(model, mode)
@@ -1918,14 +1732,33 @@ fun WidgetsInfoDialog(
     var previewTab by rememberSaveable { mutableIntStateOf(0) }
     var refreshStatus by remember { mutableStateOf<String?>(null) }
     var lastUpdated by remember { mutableStateOf(WidgetDataManager.lastUpdatedAt(context)) }
-    val previewModel = remember(
+    var previewModel by remember { mutableStateOf<WidgetPreviewModel?>(null) }
+    DisposableEffect(context) {
+        val prefs = context.getSharedPreferences("classflow_widget_prefs", Context.MODE_PRIVATE)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "widget_data_updated_at") {
+                lastUpdated = WidgetDataManager.lastUpdatedAt(context)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(
         settings.widgetWeekDisplayMode,
         settings.widgetWeekTimeRangeMode,
         settings.widgetExtraLargeDisplayMode,
         settings.widgetExtraLargeTimeRangeMode,
+        settings.themeMode,
+        settings.cardOpacity,
+        settings.cardCornerRadius,
+        settings.showAtPrefixForRoom,
+        settings.usePureColorBackground,
+        settings.wallpaperPreset,
         lastUpdated
     ) {
-        buildWidgetPreviewModel(context, settings)
+        previewModel = withContext(Dispatchers.IO) {
+            buildWidgetPreviewModel(context, settings)
+        }
     }
 
     fun applySettings(raw: AppSettings) {

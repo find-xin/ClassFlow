@@ -928,6 +928,10 @@ fun MacSettingsDialog(
     var isShowingBackup by rememberSaveable { mutableStateOf(initialCategory == "backup") }
     var isShowingAppearance by rememberSaveable { mutableStateOf(false) }
     var isShowingProfiles by rememberSaveable { mutableStateOf(false) }
+    val contentScrollState = rememberScrollState()
+    LaunchedEffect(selectedCategory, isShowingBackup) {
+        contentScrollState.scrollTo(0)
+    }
 
     val isFormCategory = selectedCategory in setOf("chatgpt", "calendar", "notifications", "sync")
     val categories = remember {
@@ -957,7 +961,13 @@ fun MacSettingsDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (isShowingBackup) {
+                isShowingBackup = false
+            } else {
+                onDismiss()
+            }
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -1079,7 +1089,7 @@ fun MacSettingsDialog(
                                                 if (palette.isDark) Color(0xFF2A2A2A) else Color(0xFFF6F6F6)
                                             } else Color.Transparent
                                         )
-                                        .verticalScroll(rememberScrollState())
+                                        .verticalScroll(contentScrollState)
                                         .padding(horizontal = 20.dp, vertical = 20.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {

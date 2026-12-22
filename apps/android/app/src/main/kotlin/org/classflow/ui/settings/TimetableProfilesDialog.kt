@@ -187,6 +187,8 @@ fun TimetableProfilesDialog(
     val textTertiary = palette.textTertiary
     val dangerRed = if (palette.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
 
+    val availableDialogHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(240.dp)
+    val listMaxHeight = minOf(560.dp, availableDialogHeight)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -203,7 +205,7 @@ fun TimetableProfilesDialog(
             modifier = Modifier
                 .widthIn(max = 511.dp)
                 .fillMaxWidth(0.94f)
-                .heightIn(min = if (compact) 360.dp else 560.dp, max = 560.dp)
+                .heightIn(min = minOf(if (compact) 360.dp else 560.dp, listMaxHeight), max = listMaxHeight)
                 .imePadding()
                 .navigationBarsPadding()
         ) {
@@ -412,6 +414,7 @@ private fun TimetableProfileEditDialog(
     val textSecondary = palette.textSecondary
     val textTertiary = palette.textTertiary
     val dangerRed = if (palette.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    val editAvailableHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(240.dp)
 
     var name by remember(profile.id) { mutableStateOf(profile.name) }
     var fixedDuration by remember(profile.id) { mutableStateOf(profile.fixedDuration) }
@@ -454,7 +457,10 @@ private fun TimetableProfileEditDialog(
             modifier = Modifier
                 .widthIn(max = 511.dp)
                 .fillMaxWidth(0.94f)
-                .heightIn(min = if (layout.isExpanded) 600.dp else 360.dp, max = 600.dp)
+                .heightIn(
+                    min = minOf(if (layout.isExpanded) 600.dp else 360.dp, minOf(600.dp, editAvailableHeight)),
+                    max = minOf(600.dp, editAvailableHeight)
+                )
                 .imePadding()
                 .navigationBarsPadding()
         ) {

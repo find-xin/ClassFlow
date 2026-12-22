@@ -378,7 +378,7 @@ class FullSyncTest {
     }
 
     @Test
-    fun testMergePeerKeepsLocalTimetableProfileOnSameId() {
+    fun testMergePeerReplacesTimetableProfileOnSameId() {
         val profileId = "33333333-3333-4333-8333-333333333333"
         val localProfile = TimetableProfile(
             id = profileId,
@@ -411,11 +411,11 @@ class FullSyncTest {
             localTimetableProfiles = localProfiles
         )
 
-        assertEquals(0, downloaded)
+        assertEquals(1, downloaded)
         assertEquals(1, localProfiles.size)
-        assertEquals("本地作息", localProfiles[0].name)
-        assertEquals("08:10", localProfiles[0].sections[0].startTime)
-        assertEquals(45, localProfiles[0].sectionDurationMinutes)
+        assertEquals("云端作息", localProfiles[0].name)
+        assertEquals("09:00", localProfiles[0].sections[0].startTime)
+        assertEquals(40, localProfiles[0].sectionDurationMinutes)
     }
 
     @Test

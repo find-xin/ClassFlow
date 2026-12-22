@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,12 +22,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.rememberTodayLocalDate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import org.classflow.ui.components.LocalMacPopoverAnchor
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.classflow.data.local.CourseDataManager
+import org.classflow.data.local.TimelineProjection
 import org.classflow.data.model.CalendarEvent
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.Semester
@@ -48,15 +55,12 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import org.classflow.data.model.AppSettings
+import org.classflow.ui.AppForeground
+import org.classflow.ui.theme.preferredForeground
 
 private fun Color.isLight(): Boolean {
     val luminance = 0.299f * red + 0.587f * green + 0.114f * blue
     return luminance > 0.62f
-}
-
-private fun Color.deepShade(): Color {
-    val factor = 0.45f
-    return Color(red * factor, green * factor, blue * factor, 1f)
 }
 
 private fun Color.lighten(fraction: Float): Color = Color(
@@ -78,6 +82,7 @@ fun TimetableScreen(
     semesterName: String,
     activeSemesterId: String = "",
     semestersList: List<Semester> = emptyList(),
+    semesterStartDate: String? = null,
     occurrences: List<TimelineItem>,
     scheduleEvents: List<CalendarEvent> = emptyList(),
     sectionTimes: List<SectionTime> = emptyList(),
@@ -93,6 +98,8 @@ fun TimetableScreen(
     onCreateSemester: (Semester) -> Unit = {},
     onUpdateSemester: (Semester) -> Unit = {},
     onDeleteSemester: (Semester) -> Unit = {},
+    onUpdateSections: ((List<SectionTime>) -> Unit)? = null,
+    onUpdateSectionsForSemester: ((String, List<SectionTime>) -> Unit)? = null,
     onCourseClick: (TimelineItem) -> Unit,
     onScheduleClick: (CalendarEvent) -> Unit = {},
     onAddCourseClick: () -> Unit,
@@ -106,60 +113,97 @@ fun TimetableScreen(
     onOpenThreeDotsMenu: () -> Unit
 ) {
     var activeSlotForAction by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val adaptiveLayout = LocalAdaptiveLayout.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val weekGridScrollState = rememberScrollState()
+    val dayHeaderScrollState = rememberScrollState()
 
-    // Calculate dates for the 7 days of the selected week
-    val weekDates = remember(selectedWeek, currentWeek) {
-        val cal = Calendar.getInstance()
-        cal.firstDayOfWeek = Calendar.MONDAY
-        val currentWeekIdx = currentWeek
-        val weekDiff = selectedWeek - currentWeekIdx
-        cal.add(Calendar.WEEK_OF_YEAR, weekDiff)
-        cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-
-        val df = timetableIsoDateFormat.get()!!
-        (0..6).map {
-            val dateStr = df.format(cal.time)
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-            dateStr
+    // Calculate dates for the 7 days of the selected week from the semester calendar.
+    val weekDates = remember(selectedWeek, currentWeek, semesterStartDate) {
+        if (!semesterStartDate.isNullOrBlank()) {
+            (1..7).map { day -> TimelineProjection.calculateDateString(semesterStartDate, selectedWeek, day) }
+        } else {
+            val cal = Calendar.getInstance()
+            cal.firstDayOfWeek = Calendar.MONDAY
+            val weekDiff = selectedWeek - currentWeek
+            cal.add(Calendar.WEEK_OF_YEAR, weekDiff)
+            cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+            val df = timetableIsoDateFormat.get()!!
+            (0..6).map {
+                val dateStr = df.format(cal.time)
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+                dateStr
+            }
         }
     }
 
-    val todayDateString = remember {
-        timetableIsoDateFormat.get()!!.format(Date())
-    }
-    val todayWeekday = remember {
-        val w = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-        if (w == Calendar.SUNDAY) 7 else w - 1
-    }
+    val todayLocal = rememberTodayLocalDate()
+    val todayDateString = todayLocal.toString()
+    val todayWeekday = todayLocal.dayOfWeek.value
     var dayViewDayOfWeek by rememberSaveable { mutableIntStateOf(todayWeekday) }
+    var lastTodayWeekday by rememberSaveable { mutableIntStateOf(todayWeekday) }
+    LaunchedEffect(todayWeekday) {
+        if (dayViewDayOfWeek == lastTodayWeekday && todayWeekday != lastTodayWeekday) {
+            dayViewDayOfWeek = todayWeekday
+        }
+        lastTodayWeekday = todayWeekday
+    }
 
     val effectiveShowSaturday = appSettings.showWeekends && appSettings.showSaturday
     val effectiveShowSunday = appSettings.showWeekends && appSettings.showSunday
+    val visibleWeekDayCount = 5 + (if (effectiveShowSaturday) 1 else 0) + (if (effectiveShowSunday) 1 else 0)
+    var measuredRootWidthDp by remember { mutableFloatStateOf(0f) }
+    val layoutWidthDp = if (measuredRootWidthDp > 0f) measuredRootWidthDp else configuration.screenWidthDp.toFloat()
+    val gridNeedsScroll = computeWeekGridColumns(
+        availableWidthDp = layoutWidthDp - adaptiveLayout.gridPadding * 2f - adaptiveLayout.axisWidth - 4f,
+        dayCount = visibleWeekDayCount,
+        minColumnWidthDp = 88f * density.fontScale.coerceAtLeast(1f)
+    ).needsHorizontalScroll
+    val weekGridScrolls = gridNeedsScroll
+    val dayHeaderScrolls = gridNeedsScroll
+    val allowWeekSwipe = if (displayMode == "day") {
+        !dayHeaderScrolls
+    } else {
+        !adaptiveLayout.isCompact && !weekGridScrolls
+    }
 
     var totalDragOffset by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(selectedWeek, totalWeeks) {
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDragOffset = 0f },
-                    onDragEnd = {
-                        val threshold = 60.dp.toPx()
-                        if (totalDragOffset < -threshold && selectedWeek < totalWeeks) {
-                            onWeekChange(selectedWeek + 1)
-                        } else if (totalDragOffset > threshold && selectedWeek > 1) {
-                            onWeekChange(selectedWeek - 1)
-                        }
-                        totalDragOffset = 0f
-                    },
-                    onDragCancel = { totalDragOffset = 0f },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        totalDragOffset += dragAmount
-                    }
-                )
+            .onGloballyPositioned { coordinates ->
+                val widthDp = coordinates.size.width / density.density
+                if (kotlin.math.abs(widthDp - measuredRootWidthDp) > 0.5f) {
+                    measuredRootWidthDp = widthDp
+                }
             }
+            .then(
+                if (allowWeekSwipe) {
+                    Modifier.pointerInput(selectedWeek, totalWeeks) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDragOffset = 0f },
+                            onDragEnd = {
+                                val threshold = 60.dp.toPx()
+                                if (totalDragOffset < -threshold && selectedWeek < totalWeeks) {
+                                    onWeekChange(selectedWeek + 1)
+                                } else if (totalDragOffset > threshold && selectedWeek > 1) {
+                                    onWeekChange(selectedWeek - 1)
+                                }
+                                totalDragOffset = 0f
+                            },
+                            onDragCancel = { totalDragOffset = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDragOffset += dragAmount
+                            }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         // 1. WakeUp Style Top Bar with Week / Day View Toggle
         WakeUpHeaderView(
@@ -181,6 +225,8 @@ fun TimetableScreen(
             onCreateSemester = onCreateSemester,
             onUpdateSemester = onUpdateSemester,
             onDeleteSemester = onDeleteSemester,
+            onUpdateSections = onUpdateSections,
+            onUpdateSectionsForSemester = onUpdateSectionsForSemester,
             onAddCourseClick = onAddCourseClick,
             onAddScheduleClick = onAddScheduleClick,
             onImportClick = onImportClick,
@@ -204,7 +250,8 @@ fun TimetableScreen(
                 isWallpaperDark = isWallpaperDark,
                 isDark = isDark,
                 headerColorHex = appSettings.headerColorHex,
-                onDayClick = { dayViewDayOfWeek = it }
+                onDayClick = { dayViewDayOfWeek = it },
+                horizontalScroll = dayHeaderScrollState
             )
             if (dayOccurrences.any { it.isAllDay }) {
                 AllDayEventsRow(
@@ -252,7 +299,8 @@ fun TimetableScreen(
                 showSunday = effectiveShowSunday,
                 isWallpaperDark = isWallpaperDark,
                 isDark = isDark,
-                headerColorHex = appSettings.headerColorHex
+                headerColorHex = appSettings.headerColorHex,
+                horizontalScroll = weekGridScrollState
             )
 
             // 2b. All-day events row (macOS 01 all-day strip)
@@ -267,7 +315,8 @@ fun TimetableScreen(
                     visibleDays = visibleDayList,
                     weekDates = weekDates,
                     isWallpaperDark = isWallpaperDark,
-                    onCourseClick = onCourseClick
+                    onCourseClick = onCourseClick,
+                    horizontalScroll = weekGridScrollState
                 )
             }
 
@@ -282,6 +331,7 @@ fun TimetableScreen(
                 appSettings = appSettings,
                 isDark = isDark,
                 isWallpaperDark = isWallpaperDark,
+                horizontalScroll = weekGridScrollState,
                 activeSlotForAction = activeSlotForAction,
                 onDismissSlotAction = { activeSlotForAction = null },
                 onCourseClick = onCourseClick,
@@ -317,7 +367,8 @@ fun WakeUpDayHeaderRow(
     isWallpaperDark: Boolean = true,
     isDark: Boolean = false,
     headerColorHex: String = "#1F1F1F",
-    onDayClick: ((Int) -> Unit)? = null
+    onDayClick: ((Int) -> Unit)? = null,
+    horizontalScroll: ScrollState? = null
 ) {
     val dayNames = listOf("一", "二", "三", "四", "五", "六", "日")
     val dayMode = highlightedDateString != null
@@ -327,7 +378,7 @@ fun WakeUpDayHeaderRow(
     val headerAppearance = remember(headerColorHex) { parseHexColor(headerColorHex) }
     val useDarkFallback = isDark && !headerAppearance.isLight()
     val badgeFill = if (useDarkFallback) Color(0xFFE86C62) else headerAppearance
-    val badgeTextColor = if (useDarkFallback) Color.White else if (headerAppearance.isLight()) Color.Black.copy(alpha = 0.88f) else Color.White
+    val badgeTextColor = badgeFill.preferredForeground()
 
     // Day view shows the month of the selected day; week view uses the first visible date.
     val monthNumber = remember(dateStrings, highlightedDateString) {
@@ -348,127 +399,150 @@ fun WakeUpDayHeaderRow(
         }
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = layout.gridPadding.dp)
-            .padding(top = 2.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Column(
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val dayAreaWidthDp = (maxWidth.value - layout.gridPadding * 2f - layout.axisWidth - 4f).coerceAtLeast(0f)
+        val columns = computeWeekGridColumns(
+            availableWidthDp = dayAreaWidthDp,
+            dayCount = visibleDays.size,
+            minColumnWidthDp = 88f * fontScale
+        )
+        val useScroll = horizontalScroll != null && columns.needsHorizontalScroll
+
+        Row(
             modifier = Modifier
-                .width(layout.axisWidth.dp)
-                .heightIn(min = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .fillMaxWidth()
+                .padding(horizontal = layout.gridPadding.dp)
+                .padding(top = 2.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = monthNumber,
-                fontSize = 13.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = textPrimary
-            )
-            Text(
-                text = "月",
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = textSecondary
-            )
-        }
-
-        for (dayIdx in visibleDays) {
-            val index = dayIdx - 1
-            val day = dayNames.getOrElse(index) { "" }
-            val dateStr = if (index < dateStrings.size) dateStrings[index] else ""
-            val isToday = dateStr == todayDateString
-            val isSelectedDay = highlightedDateString != null && dateStr == highlightedDateString
-            val isFilled = if (dayMode) isSelectedDay else isToday
-            val isOutlinedToday = dayMode && isToday && !isSelectedDay
-            val isEmphasized = isFilled || isOutlinedToday
-            val dayNumber = remember(dateStr) {
-                val parts = dateStr.split("-")
-                if (parts.size == 3) {
-                    parts[2].toIntOrNull()?.toString() ?: parts[2]
-                } else dateStr
-            }
-
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .then(
-                        if (onDayClick != null) {
-                            Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable { onDayClick(dayIdx) }
-                        } else Modifier
-                    ),
+                    .width(layout.axisWidth.dp)
+                    .heightIn(min = 44.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = day,
-                    fontSize = 12.5.sp,
+                    text = monthNumber,
+                    fontSize = 13.sp,
                     lineHeight = 15.sp,
-                    fontWeight = if (isEmphasized) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isEmphasized) textPrimary else textSecondary.copy(alpha = 0.85f)
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "月",
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = textSecondary
+                )
+            }
 
-                when {
-                    isFilled -> {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(badgeFill),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = dayNumber,
-                                fontSize = 11.5.sp,
-                                lineHeight = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeTextColor
-                            )
+            Box(modifier = Modifier.weight(1f).clipToBounds()) {
+                Row(
+                    modifier = if (useScroll) {
+                        Modifier.horizontalScroll(horizontalScroll!!, enabled = dayMode)
+                    } else {
+                        Modifier
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (dayIdx in visibleDays) {
+                        val index = dayIdx - 1
+                        val day = dayNames.getOrElse(index) { "" }
+                        val dateStr = if (index < dateStrings.size) dateStrings[index] else ""
+                        val isToday = dateStr == todayDateString
+                        val isSelectedDay = highlightedDateString != null && dateStr == highlightedDateString
+                        val isFilled = if (dayMode) isSelectedDay else isToday
+                        val isOutlinedToday = dayMode && isToday && !isSelectedDay
+                        val isEmphasized = isFilled || isOutlinedToday
+                        val dayNumber = remember(dateStr) {
+                            val parts = dateStr.split("-")
+                            if (parts.size == 3) {
+                                parts[2].toIntOrNull()?.toString() ?: parts[2]
+                            } else dateStr
                         }
-                    }
-                    isOutlinedToday -> {
-                        Box(
+
+                        Column(
                             modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .border(
-                                    width = 1.2.dp,
-                                    color = if (isWallpaperDark) Color.White.copy(alpha = 0.65f) else Color(0xFF1F1F1F).copy(alpha = 0.65f),
-                                    shape = RoundedCornerShape(6.dp)
+                                .width(columns.columnWidthDp.dp)
+                                .heightIn(min = 44.dp)
+                                .then(
+                                    if (onDayClick != null) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable { onDayClick(dayIdx) }
+                                    } else Modifier
                                 ),
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = dayNumber,
-                                fontSize = 11.5.sp,
-                                lineHeight = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textPrimary
+                                text = day,
+                                fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = if (isEmphasized) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isEmphasized) textPrimary else textSecondary.copy(alpha = 0.85f)
                             )
-                        }
-                    }
-                    else -> {
-                        Box(
-                            modifier = Modifier.size(22.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = dayNumber,
-                                fontSize = 11.5.sp,
-                                lineHeight = 13.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = textSecondary.copy(alpha = 0.80f)
-                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            when {
+                                isFilled -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(badgeFill),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = dayNumber,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = badgeTextColor
+                                        )
+                                    }
+                                }
+                                isOutlinedToday -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .border(
+                                                width = 1.2.dp,
+                                                color = if (isWallpaperDark) Color.White.copy(alpha = 0.65f) else Color(0xFF1F1F1F).copy(alpha = 0.65f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = dayNumber,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = textPrimary
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Box(
+                                        modifier = Modifier.size(22.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = dayNumber,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 13.5.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = textSecondary.copy(alpha = 0.80f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -685,13 +759,15 @@ fun buildEffectiveSectionTimes(
         result.add(0, SectionTime(0, earlyStartStr, result.first().startTime))
     }
 
-    // Accommodate any course whose endSection is beyond the base section count
-    val maxOccurrenceSection = occurrences.filter { !it.isAllDay }.maxOfOrNull { it.endSection } ?: 0
+    // Accommodate any course whose endSection is beyond the base section count (bounded).
+    val maxOccurrenceSection = occurrences.filter { !it.isAllDay && it.endSection in 1..60 }
+        .maxOfOrNull { it.endSection } ?: 0
     val lastRegularSec = result.filter { it.section in 1..89 }.lastOrNull()
     if (lastRegularSec != null && maxOccurrenceSection > lastRegularSec.section) {
         var currentSec = lastRegularSec.section
         var currentEnd = parseTimeToMinutes(lastRegularSec.endTime) ?: 1290
-        while (currentSec < maxOccurrenceSection) {
+        val generatedCap = minOf(maxOccurrenceSection, 60, lastRegularSec.section + 24)
+        while (currentSec < generatedCap) {
             currentSec += 1
             val nextStart = currentEnd + 10
             val nextEnd = nextStart + 45
@@ -917,6 +993,7 @@ fun TimetableCanvas(
     onAddCourseAtSlot: (dayOfWeek: Int, section: Int) -> Unit = { _, _ -> },
     onAddScheduleAtSlot: (dayOfWeek: Int, section: Int) -> Unit = { _, _ -> },
     visibleDaysOverride: List<Int>? = null,
+    horizontalScroll: ScrollState? = null,
     topCourseSelections: Map<String, String> = emptyMap(),
     onSelectTopCourse: (clusterKey: String, courseId: String) -> Unit = { _, _ -> },
     currentWeek: Int = selectedWeek
@@ -949,37 +1026,12 @@ fun TimetableCanvas(
         Color.Black.copy(alpha = if (appSettings.usePureColorBackground) 0.08f else 0.06f)
     }
 
-    var nowMinutes by remember {
-        mutableIntStateOf(
-            Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
-        )
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val cal = Calendar.getInstance()
-            nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-            val waitMs = 60_000L - (System.currentTimeMillis() % 60_000L)
-            delay(if (waitMs <= 0L) 60_000L else waitMs)
-        }
-    }
-    val firstSectionStart = remember(effectiveSectionTimes) {
-        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.startTime) }.minOrNull() ?: 480
-    }
-    val lastSectionEnd = remember(effectiveSectionTimes) {
-        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.endTime) }.maxOrNull() ?: 1290
-    }
-    val showNowLine = selectedWeek == currentWeek &&
-        nowMinutes in firstSectionStart..lastSectionEnd
-    val nowY = if (showNowLine) {
-        yOffsetForMinutes(nowMinutes, effectiveSectionTimes, appSettings.gridHeight, 4f)
-    } else 0f
-
     Row(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = layout.gridPadding.dp)
-            .padding(top = 4.dp, bottom = if (layout.usesFloatingCapsule) 88.dp else 24.dp)
+            .padding(top = 4.dp, bottom = if (layout.usesFloatingCapsule) 88.dp else 16.dp)
     ) {
         // 1. Left Section Axis with section numbers and start/end times aligned to grid rows
         Column(
@@ -1032,13 +1084,19 @@ fun TimetableCanvas(
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val dayCount = visibleDays.size
             val columnGap = 4.dp
-            val columnWidth = if (dayCount > 0) {
-                (maxWidth - columnGap * maxOf(0, dayCount - 1).toFloat()) / dayCount.toFloat()
-            } else {
-                maxWidth
-            }
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = computeWeekGridColumns(
+                availableWidthDp = maxWidth.value,
+                dayCount = dayCount,
+                minColumnWidthDp = 88f * fontScale,
+                gapDp = columnGap.value
+            )
+            val columnWidth = columns.columnWidthDp.dp
+            val useScroll = horizontalScroll != null && columns.needsHorizontalScroll
             Row(
-                modifier = Modifier.height(totalGridHeight),
+                modifier = Modifier
+                    .then(if (useScroll) Modifier.horizontalScroll(horizontalScroll!!) else Modifier)
+                    .height(totalGridHeight),
                 horizontalArrangement = Arrangement.spacedBy(columnGap)
             ) {
                 for (dayIdx in visibleDays) {
@@ -1125,7 +1183,7 @@ fun TimetableCanvas(
                                         .width(cardWidth)
                                         .height(lane.cardHeight.dp)
                                         .onGloballyPositioned { coords ->
-                                            anchorState?.boundsById?.set(itemKey, coords.boundsInRoot())
+                                            anchorState?.updateBounds(itemKey, coords.boundsInRoot())
                                         }
                                         .clickable {
                                             anchorState?.let { st ->
@@ -1138,31 +1196,16 @@ fun TimetableCanvas(
                             }
                         }
 
-                        // Current time indicator: 7dp dot + 1.5dp accent line
-                        if (isToday && showNowLine) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .offset(y = (nowY - 3.5f).dp)
-                                    .height(7.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .offset(x = (-3.5).dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(start = 3.dp)
-                                        .fillMaxWidth()
-                                        .height(1.5.dp)
-                                        .background(accent.copy(alpha = 0.85f))
-                                )
-                            }
+                        // Current time indicator is its own 1 Hz leaf so the grid/cards do not
+                        // recompose every minute.
+                        if (isToday) {
+                            CurrentTimeIndicator(
+                                selectedWeek = selectedWeek,
+                                currentWeek = currentWeek,
+                                effectiveSectionTimes = effectiveSectionTimes,
+                                gridHeight = appSettings.gridHeight,
+                                accent = accent
+                            )
                         }
                     }
                 }
@@ -1171,6 +1214,61 @@ fun TimetableCanvas(
     }
 
 
+}
+
+@Composable
+private fun CurrentTimeIndicator(
+    selectedWeek: Int,
+    currentWeek: Int,
+    effectiveSectionTimes: List<SectionTime>,
+    gridHeight: Float,
+    accent: Color
+) {
+    if (selectedWeek != currentWeek) return
+    val appForeground = AppForeground.isForeground
+    val nowMinutes by produceState(
+        initialValue = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) },
+        appForeground
+    ) {
+        value = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+        if (!appForeground) return@produceState
+        while (true) {
+            val waitMs = 60_000L - (System.currentTimeMillis() % 60_000L)
+            delay(if (waitMs <= 0L) 60_000L else waitMs)
+            value = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
+        }
+    }
+    val firstSectionStart = remember(effectiveSectionTimes) {
+        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.startTime) }.minOrNull() ?: 480
+    }
+    val lastSectionEnd = remember(effectiveSectionTimes) {
+        effectiveSectionTimes.mapNotNull { parseTimeToMinutes(it.endTime) }.maxOrNull() ?: 1290
+    }
+    if (nowMinutes !in firstSectionStart..lastSectionEnd) return
+    val nowY = yOffsetForMinutes(nowMinutes, effectiveSectionTimes, gridHeight, 4f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .offset(y = (nowY - 3.5f).dp)
+            .height(7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (-3.5).dp)
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(start = 3.dp)
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(accent.copy(alpha = 0.85f))
+        )
+    }
 }
 
 /**
@@ -1429,19 +1527,20 @@ fun CourseCard(
     val columnAlignment = if (horizontalCenter) Alignment.CenterHorizontally else Alignment.Start
 
     val isLight = remember(cardColor) { cardColor.isLight() }
+    val preferredForeground = remember(cardColor) { cardColor.preferredForeground() }
     val effectiveTextColor = if (isCalendarEvent) {
         if (isDark) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
     } else when {
         appSettings.cardTextBlendCardColor -> {
-            if (isLight || (!isDark && effectiveAlpha < 0.55f)) cardColor.deepShade() else Color.White.copy(alpha = 0.95f)
+            if (isLight || (!isDark && effectiveAlpha < 0.55f)) preferredForeground else Color.White.copy(alpha = 0.95f)
         }
         appSettings.cardTextColorMode == "light" -> Color.White
         appSettings.cardTextColorMode == "dark" -> Color.Black.copy(alpha = 0.85f)
         else -> {
             if (!isDark && (isLight || effectiveAlpha < 0.55f)) {
-                if (isActiveThisWeek) cardColor.deepShade() else cardColor.deepShade().copy(alpha = 0.80f)
+                if (isActiveThisWeek) preferredForeground else preferredForeground.copy(alpha = 0.84f)
             } else if (isDark && isLight) {
-                if (effectiveAlpha < 0.55f || !isActiveThisWeek) Color.White.copy(alpha = 0.90f) else cardColor.deepShade()
+                if (effectiveAlpha < 0.55f || !isActiveThisWeek) Color.White.copy(alpha = 0.90f) else preferredForeground
             } else {
                 if (isActiveThisWeek) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.80f)
             }
@@ -1657,77 +1756,102 @@ private fun AllDayEventsRow(
     visibleDays: List<Int>,
     weekDates: List<String>,
     isWallpaperDark: Boolean,
-    onCourseClick: (TimelineItem) -> Unit
+    onCourseClick: (TimelineItem) -> Unit,
+    horizontalScroll: ScrollState? = null
 ) {
     if (items.isEmpty()) return
     val layout = LocalAdaptiveLayout.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = layout.gridPadding.dp)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .width(layout.axisWidth.dp)
-                .heightIn(min = 20.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "全天",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else Color(0xFF6E6E73)
-            )
-        }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val dayAreaWidthDp = (maxWidth.value - layout.gridPadding * 2f - layout.axisWidth - 4f).coerceAtLeast(0f)
+        val columns = computeWeekGridColumns(
+            availableWidthDp = dayAreaWidthDp,
+            dayCount = visibleDays.size,
+            minColumnWidthDp = 88f * fontScale
+        )
+        val useScroll = horizontalScroll != null && columns.needsHorizontalScroll
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = layout.gridPadding.dp)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            for (dayIdx in visibleDays) {
-                val dayItems = items.filter { it.dayOfWeek == dayIdx }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+            Box(
+                modifier = Modifier
+                    .width(layout.axisWidth.dp)
+                    .heightIn(min = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "全天",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else Color(0xFF6E6E73)
+                )
+            }
+            Box(modifier = Modifier.weight(1f).clipToBounds()) {
+                Row(
+                    modifier = if (useScroll) {
+                        Modifier.horizontalScroll(horizontalScroll!!)
+                    } else {
+                        Modifier
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val anchorState = LocalMacPopoverAnchor.current
-                    dayItems.forEach { item ->
-                        val itemColor = remember(item.color) { parseHexColor(item.color) }
-                        val textColor = if (itemColor.isLight()) itemColor.deepShade() else Color.White
-                        val itemId = item.id
-                        Surface(
-                            onClick = {
-                                anchorState?.let { st ->
-                                    st.boundsById[itemId]?.let { st.bounds = it }
-                                    st.preferBelow = true
-                                }
-                                onCourseClick(item)
-                            },
-                            shape = RoundedCornerShape(5.dp),
-                            color = itemColor,
-                            tonalElevation = 0.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { coords ->
-                                    anchorState?.boundsById?.set(itemId, coords.boundsInRoot())
-                                }
+                    for (dayIdx in visibleDays) {
+                        val dayItems = items.filter { it.dayOfWeek == dayIdx }
+                        Column(
+                            modifier = Modifier.width(columns.columnWidthDp.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = item.title,
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = textColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
-                            )
+                            val anchorState = LocalMacPopoverAnchor.current
+                            dayItems.forEach { item ->
+                                val itemColor = remember(item.color) { parseHexColor(item.color) }
+                                val textColor = itemColor.preferredForeground()
+                                val itemId = item.id
+                                Surface(
+                                    onClick = {
+                                        anchorState?.let { st ->
+                                            st.boundsById[itemId]?.let { st.bounds = it }
+                                            st.preferBelow = true
+                                        }
+                                        onCourseClick(item)
+                                    },
+                                    shape = RoundedCornerShape(5.dp),
+                                    color = itemColor,
+                                    tonalElevation = 0.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 36.dp)
+                                        .onGloballyPositioned { coords ->
+                                            anchorState?.updateBounds(itemId, coords.boundsInRoot())
+                                        }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 36.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = textColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (dayItems.isEmpty()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                            }
                         }
-                    }
-                    if (dayItems.isEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
                     }
                 }
             }

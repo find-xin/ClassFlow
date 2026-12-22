@@ -46,8 +46,7 @@ object ReminderPlan {
         tasks: List<StudyTask> = emptyList()
     ): List<PlannedReminder> {
         val firstDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val windowEnd = firstDay.plusDays(7)
-        val currentWeek = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, java.util.Date(now))
+        val currentWeek = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, java.util.Date(now), zone.id)
 
         val calendarEvents = events.filter { !it.isTask }
         val taskEvents = events.filter { it.isTask && !it.isCompleted }
@@ -72,6 +71,10 @@ object ReminderPlan {
         }
         val alertEvents = calendarEvents.filter { resolvedEventOffsets[it.id] != null }
         val briefingEvents = calendarEvents
+        val maxOffsetDays = (resolvedEventOffsets.values.filterNotNull().maxOrNull() ?: 0) / 1440
+        val windowDays = maxOf(8, maxOffsetDays + 8)
+        val windowEnd = firstDay.plusDays(windowDays.toLong())
+        val maxWeeksAhead = ((windowDays + 6) / 7) + 2
 
         val coursePlans = mutableListOf<PlannedReminder>()
         val eventPlans = mutableListOf<PlannedReminder>()
@@ -80,7 +83,7 @@ object ReminderPlan {
         val ticketedCourseIds = mutableSetOf<String>()
         val ticketedEventIds = mutableSetOf<String>()
 
-        for (week in currentWeek..minOf(semester.totalWeeks, currentWeek + 2)) {
+        for (week in currentWeek..minOf(semester.totalWeeks, currentWeek + maxWeeksAhead)) {
             // Project each entity independently: same-name cards on screen must never merge reminders.
             val projectedCourses = courses.flatMap { course ->
                 TimelineProjection.projectOccurrences(
@@ -109,7 +112,7 @@ object ReminderPlan {
             fun suppressed(candidates: List<TimelineItem>): List<TimelineItem> =
                 candidates.filter { event ->
                     event.isAllDay || activeCourses.none { course ->
-                        course.date == event.date && overlapsInTime(event, course)
+                        course.date == event.date && overlapsInTime(event, course, sections)
                     }
                 }
 
@@ -151,7 +154,9 @@ object ReminderPlan {
                                 eventDate = item.date,
                                 colorHex = item.color,
                                 startTimeText = startClock,
-                                eventStartAt = start.toEpochMilli()
+                                eventStartAt = start.toEpochMilli(),
+                                occurrenceId = item.id,
+                                scheduleId = item.scheduleId
                             )
                         }
                     }
@@ -179,7 +184,9 @@ object ReminderPlan {
                                 eventDate = item.date,
                                 colorHex = item.color,
                                 startTimeText = startClock,
-                                eventStartAt = start.toEpochMilli()
+                                eventStartAt = start.toEpochMilli(),
+                                occurrenceId = item.id,
+                                scheduleId = item.scheduleId
                             )
                         }
                     }
@@ -189,6 +196,7 @@ object ReminderPlan {
             if (options.calendarEnabled) {
                 for (item in visibleAlertEvents) {
                     if (item.status == OccurrenceStatus.CANCELLED) continue
+                    if (item.recurrenceOriginDate != null && item.date != item.recurrenceOriginDate) continue
                     val event = calendarEvents.firstOrNull { it.id == item.calendarEventId } ?: continue
                     val offset = resolvedEventOffsets[event.id] ?: continue
                     val day = parseDate(item.date) ?: continue
@@ -223,7 +231,9 @@ object ReminderPlan {
                             colorHex = event.color,
                             startTimeText = "全天",
                             eventStartAt = anchor.toInstant().toEpochMilli(),
-                            allowsSnooze = true
+                            allowsSnooze = true,
+                            occurrenceId = item.id,
+                            scheduleId = event.id
                         )
                     } else {
                         val start = parseStartInstant(item, day, zone) ?: continue
@@ -261,7 +271,9 @@ object ReminderPlan {
                             colorHex = event.color,
                             startTimeText = startClock,
                             eventStartAt = start.toEpochMilli(),
-                            allowsSnooze = true
+                            allowsSnooze = true,
+                            occurrenceId = item.id,
+                            scheduleId = event.id
                         )
                     }
                 }
@@ -451,13 +463,40 @@ object ReminderPlan {
     private fun safeHour(hour: Int): Int = hour.coerceIn(0, 23)
     private fun safeMinute(minute: Int): Int = minute.coerceIn(0, 59)
 
-    /// Mirrors the timetable's active-course precedence for timed reminders.
-    private fun overlapsInTime(a: TimelineItem, b: TimelineItem): Boolean {
-        val aStart = parseMinutes(a.startTime) ?: return false
-        val aEnd = parseMinutes(a.endTime) ?: return false
-        val bStart = parseMinutes(b.startTime) ?: return false
-        val bEnd = parseMinutes(b.endTime) ?: return false
-        return aStart < bEnd && bStart < aEnd
+    /// Mirrors macOS `TimelineItemOverlap.itemsOverlap`: minutes first, section-time fallback,
+    /// then section-range overlap when either item has no parseable clock time.
+    private fun overlapsInTime(a: TimelineItem, b: TimelineItem, sections: List<SectionTime>): Boolean {
+        val aRange = minutesRange(a, sections)
+        val bRange = minutesRange(b, sections)
+        if (aRange != null && bRange != null) {
+            return aRange.first < bRange.second && bRange.first < aRange.second
+        }
+        val aSections = minOf(a.startSection, a.endSection)..maxOf(a.startSection, a.endSection)
+        val bSections = minOf(b.startSection, b.endSection)..maxOf(b.startSection, b.endSection)
+        return aSections.first <= bSections.last && bSections.first <= aSections.last
+    }
+
+    private fun minutesRange(item: TimelineItem, sections: List<SectionTime>): Pair<Int, Int>? {
+        val directStart = parseMinutes(item.startTime)
+        val directEnd = parseMinutes(item.endTime)
+        if (directStart != null && directEnd != null && directEnd > directStart) {
+            return directStart to directEnd
+        }
+        var firstMatch: SectionTime? = null
+        var lastMatch: SectionTime? = null
+        for (sec in sections) {
+            if (sec.section >= item.startSection && sec.section <= item.endSection) {
+                if (firstMatch == null) firstMatch = sec
+                lastMatch = sec
+            }
+        }
+        val sectionStart = firstMatch?.let { parseMinutes(it.startTime) }
+        val sectionEnd = lastMatch?.let { parseMinutes(it.endTime) }
+        if (sectionStart != null && sectionEnd != null && sectionEnd > sectionStart) {
+            return sectionStart to sectionEnd
+        }
+        if (directStart != null) return directStart to (directStart + 45)
+        return null
     }
 
     private fun parseMinutes(raw: String?): Int? {

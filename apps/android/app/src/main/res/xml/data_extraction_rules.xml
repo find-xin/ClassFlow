@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Never transfer Keystore-backed encrypted credential stores: ciphertext is
+         unreadable on another device and D2D restore must not leave broken prefs. -->
+    <cloud-backup>
+        <exclude domain="sharedpref" path="classflow_sync_prefs_secure.xml" />
+        <exclude domain="sharedpref" path="classflow_sync_prefs.xml" />
+        <exclude domain="sharedpref" path="classflow_chatgpt_private.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="classflow_sync_prefs_secure.xml" />
+        <exclude domain="sharedpref" path="classflow_sync_prefs.xml" />
+        <exclude domain="sharedpref" path="classflow_chatgpt_private.xml" />
+    </device-transfer>
+</data-extraction-rules>

@@ -21,6 +21,16 @@ class WebDAVStorageProvider(
     private val normalizedServerUrl: String = serverUrl.trimEnd('/')
     private val normalizedRootDir: String = rootDirectory.trim('/')
 
+    private fun requireSecureEndpoint(): Result<Unit> {
+        val lower = normalizedServerUrl.lowercase()
+        if (lower.startsWith("https://")) return Result.success(Unit)
+        if (lower.startsWith("http://")) {
+            val host = runCatching { URL(normalizedServerUrl).host.lowercase() }.getOrDefault("")
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1") return Result.success(Unit)
+        }
+        return Result.failure(IllegalArgumentException("WebDAV 地址必须使用 HTTPS（避免明文传输账号与密码）"))
+    }
+
     private fun getBasicAuthHeader(): String {
         val credentials = "$username:$appPassword"
         return "Basic " + Base64.getEncoder().encodeToString(credentials.toByteArray(Charsets.UTF_8))
@@ -40,6 +50,7 @@ class WebDAVStorageProvider(
      * Diagnoses connection to the WebDAV server by executing a depth-0 PROPFIND on the root.
      */
     suspend fun testConnection(): Result<Boolean> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveUrl("")
             val conn = url.openConnection() as HttpURLConnection
@@ -80,7 +91,7 @@ class WebDAVStorageProvider(
             val code = conn.responseCode
             conn.disconnect()
 
-            if (code in 200..299 || code == 405) { // 405 Method Not Allowed typically means already exists
+            if (code in 200..299 || code == 405 || code == 301) { // 405/301 typically mean it already exists
                 Result.success(true)
             } else {
                 Result.failure(Exception("创建目录失败 HTTP $code"))
@@ -90,42 +101,66 @@ class WebDAVStorageProvider(
         }
     }
 
+    /** Ensures the root and every intermediate collection exist (MKCOL per segment). */
+    private suspend fun ensureParentDirectories(relativePath: String): Result<Boolean> {
+        val rootRes = createDirectory("")
+        if (rootRes.isFailure) return rootRes
+        val parentPath = relativePath.substringBeforeLast('/', "")
+        if (parentPath.isNotEmpty()) {
+            var current = ""
+            for (segment in parentPath.split('/').filter { it.isNotEmpty() }) {
+                current = if (current.isEmpty()) segment else "$current/$segment"
+                val res = createDirectory(current)
+                if (res.isFailure) return res
+            }
+        }
+        return Result.success(true)
+    }
+
     /**
-     * Uploads file contents (PUT) to the WebDAV destination.
+     * Uploads file contents (PUT) to the WebDAV destination, retrying once after MKCOL
+     * when a server reports a missing collection.
      */
     suspend fun uploadFile(relativePath: String, content: ByteArray): Result<Boolean> = withContext(Dispatchers.IO) {
-        try {
-            // Ensure parent directory exists
-            val parentPath = relativePath.substringBeforeLast('/', "")
-            if (parentPath.isNotEmpty()) {
-                createDirectory(parentPath)
-            }
-
-            val url = resolveUrl(relativePath)
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "PUT"
-            conn.setRequestProperty("Authorization", getBasicAuthHeader())
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            conn.doOutput = true
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-
-            conn.outputStream.use { os ->
-                os.write(content)
-                os.flush()
-            }
-
-            val code = conn.responseCode
-            conn.disconnect()
-
-            if (code in 200..299 || code == 201 || code == 204) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception("上传失败 HTTP $code"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+        val ensured = ensureParentDirectories(relativePath)
+        if (ensured.isFailure) {
+            return@withContext Result.failure(ensured.exceptionOrNull() ?: Exception("创建目录失败"))
         }
+        var attempt = 0
+        while (true) {
+            try {
+                val url = resolveUrl(relativePath)
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "PUT"
+                conn.setRequestProperty("Authorization", getBasicAuthHeader())
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.doOutput = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
+
+                conn.outputStream.use { os ->
+                    os.write(content)
+                    os.flush()
+                }
+
+                val code = conn.responseCode
+                conn.disconnect()
+
+                if (code in 200..299) {
+                    return@withContext Result.success(true)
+                }
+                if (attempt == 0 && (code == 404 || code == 409)) {
+                    ensureParentDirectories(relativePath)
+                    attempt++
+                    continue
+                }
+                return@withContext Result.failure(Exception("上传失败 HTTP $code"))
+            } catch (e: Exception) {
+                return@withContext Result.failure(e)
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        Result.failure(Exception("上传失败"))
     }
 
     /**

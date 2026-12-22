@@ -66,11 +66,13 @@ class WidgetDisplayModeTest {
         assertEquals("auto", WidgetDisplayMode.normalizeTimeRange(null))
     }
 
-    @Test fun fullDayTimeRangeUsesFixedEightToTwentyThreeWindow() {
-        assertEquals(480..1380, WidgetDisplayMode.timeRangeWindow("fullDay"))
+    @Test fun fullDayTimeRangeUsesDynamicStartAndMidnightEnd() {
+        assertEquals(480..1440, WidgetDisplayMode.timeRangeWindow("fullDay"))
         assertNull(WidgetDisplayMode.timeRangeWindow("auto"))
         val items = listOf(occ("morning", start = "08:30", end = "10:15"), occ("late", start = "23:30", end = "24:00"))
-        assertEquals(480..1380, WidgetDisplayMode.gridMinuteWindow(items, "smart", sectionTimes, "fullDay"))
+        assertEquals(480..1440, WidgetDisplayMode.gridMinuteWindow(items, "smart", sectionTimes, "fullDay"))
+        val early = listOf(occ("early", start = "06:20", end = "07:10"), occ("late", start = "23:30", end = "24:00"))
+        assertEquals(360..1440, WidgetDisplayMode.gridMinuteWindow(early, "smart", sectionTimes, "fullDay"))
         // focusedGrid ignores the auto/fullDay picker and uses the current 8-hour window (10:00 -> 08:00-16:00).
         assertEquals(480..960, WidgetDisplayMode.gridMinuteWindow(items, "focusedGrid", sectionTimes, "fullDay", nowMinutes = 600))
         // Auto range rounds to even hours covering items (08:30-10:15 .. 23:30-24:00 -> 08:00-24:00).

@@ -24,6 +24,7 @@ class ClassFlowApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        org.classflow.notifications.FocusNotificationController.installContext(this)
         getSharedPreferences("classflow_courses_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(dataListener)
     }
 

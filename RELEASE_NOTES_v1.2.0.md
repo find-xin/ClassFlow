@@ -1,3 +1,22 @@
+## 2026-12-22 修订（Android build 102 + CachyOS build 136 + macOS build 61，三端同步）
+
+- **下载**：
+  - macOS build 61：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip) · [48 屏展示包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-Showcase.zip)
+  - CachyOS / Arch Linux build 136：[安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-136-x86_64.pkg.tar.zst)（SHA-256 `38ada8eaa5161f315cc1267f19e6254688292b7e67c8dbab3737364eae3ed151`；同时保留 build 133–135）
+  - Android build 102：[预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build102-preview.apk)（SHA-256 `e13ad6b945f40d35905af8911fc9f9eb30b1793171c917556375b8f2e09267d4`，versionCode 102 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名；同时保留 build 92–101 预览包）
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`；历史 preview / 安装包继续保留在 Release 中。
+- **Android build 92–102（平板 UI 精修、双代理深度审计、性能/功耗/安全加固与工程项收尾）**：
+  - **macOS 视觉与交互**：底部悬浮胶囊按 `WakeUpTabBar.swift` 重做（移除白色 sheen 条/重影，`regularMaterial` 近似色、发丝边、accent 14% 选中胶囊与下划线、外 48dp/内 40dp 全胶囊圆角）；全局 `.material` 胶囊与弹层/菜单清除多余白色渐变；日程页顶栏按 macOS 顺序（日期 → 周选择 → 弹性空白 → 回到今日 → 七日条 → 新建），Y900 竖屏/≥760dp 有效宽度启用课程/待办双栏；竖屏左侧栏移除并复用底部胶囊；页头文字、胶囊、分段控件与系统栏图标按整图+scrim 的壁纸明暗双向适配；共享 WCAG gamma 2.4 前景色（黑 88%/白）用于课表卡片、表头、全天行与日程 Hero；学习页/日程页/课程卡片/小组件颜色与空态文案继续对齐 macOS 48 屏。
+  - **工程项收尾（build 102）**：`Course/CalendarEvent/StudyTask/TimelineItem` 编辑目标通过 `DraftSavers` 与 `ScheduleDraftListSaver` 跨进程恢复，`ScheduleAddDialog`/`CourseAddDialog`/`CourseEditDialog` 全部字段跨进程保存；Study 外层与 Agenda 两栏/单栏改为完整 `LazyColumn` 逐行虚拟化，配合 `SectionCardSegment` 保持卡片圆角/发丝边无缝；课程详情操作条、学习/日程任务勾选与筛选、日程顶栏等紧凑控件扩展 48dp 触控热区（视觉尺寸保持 macOS 参考）；`configChanges` 增加 `fontScale|locale|layoutDirection`，配置变化不再重建丢弹窗；`SaveableStateHolder` 保留各 Tab 筛选/滚动；`FocusTopBar` 改为 Shell 内容流顶部条不遮挡页头。
+  - **数据/同步/通知/小组件/自动化审计修复**：`StudyTask` 时间戳整秒 UTC 兼容 Swift；`.classflow` REPLACE 为保留课程内被替换 schedule 写墓碑、MERGE/重载保留旧 `dailyMinutes`；强制拉取空学期保留本地/云端学期；macOS 扁平 `settings.json` 导入合并；`reloadAllAsync` IO 读取并保留恢复周次；active 学期节次时间同步；`TimelineProjection` 非 CUSTOM 超范围课程 ghost 对齐 mac；系统日历同步校验外部事件/提醒；专注后台通知动作按墙钟补算、手动结算不误进休息/多计番茄、休息结束 Alarm 清理通知；提醒队列缓存元数据避免 3 秒全量重建；自动同步/通知轮询前台门控；Glance 四类 Receiver `goAsync()` 等待统一合并刷新队列、时钟广播共用队列、`saveAndUpdate` 不再递归触发；ChatGPT 服务退避/204 让步/保留启动失败状态；自动化 Store 与 `CourseDataManager` 共享锁+基线冲突检测；Keystore fail-closed 捕获/恢复与同步凭据内存镜像；备份/设备迁移排除加密凭据；学习统计 DST 安全；大 JSON 导入 16M 字符、IO 解析落盘；下载/导入/壁纸/列表/刷新等多项性能与耗电优化。
+- **CachyOS build 134–136（本地提交已推送）**：
+  - build 134：专注暂停/继续双重累计修复、任务 `targetMinutes`、通知刷新补齐、学期/课程/日程级联删除与墓碑、云同步并发/安全加固、ICS 导出过滤与导入 TZID/UTC、S3 分页保护、日程分钟模型隔离，以及课表/专注/小部件视觉精修。
+  - build 135：课表布局性能、Agenda Popover 锚点、统计与 ICS 时区对等修复。
+  - build 136：同步持久化 sequence 领先 manifest 时重新发布本地快照。
+- **验证**：Android app **238** + adapter **2**（240 项）JUnit 通过；R8 release 构建成功并在联想 Y900 11（HA2KJP88）安装 build 102 验证横屏主课表/日程/学习、课程详情与竖屏宽度自由窗口日程，无 FATAL/ANR；CachyOS build 134–136 为本地既有提交与已打包产物（相关验证记录见 `docs/CACHYOS_MACOS_PARITY.md`，本轮未改动 CachyOS 代码）。`[UNVERIFIED]` 真实 BYOC 往返、系统日历写入、ChatGPT 隧道云端、锁屏 Doze、系统字体/语言切换、真机物理旋转、软键盘与手机端小组件仍待真机验收。
+
+---
+
 ## 2026-12-21 修订（Android build 91 + CachyOS build 133 + macOS build 61，三端统一发布）
 
 - **下载**：

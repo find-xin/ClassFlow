@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,11 +75,11 @@ import org.classflow.ui.timetable.ScheduleAddDialog
 import org.classflow.ui.timetable.ScheduleFormLogic
 import org.classflow.ui.timetable.ScheduleItemMode
 import org.classflow.ui.MainActivity
+import org.classflow.ui.components.sectionCardSegment
 import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.frostPopoverColor
 import org.classflow.ui.components.glassPill
-import org.classflow.ui.components.glassSheenBrush
 import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.rememberMacPopoverPosition
 import org.classflow.ui.state.FocusTimerState
@@ -177,37 +178,57 @@ internal fun StudySegmentedControl(
     val selectedFill = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White
     val outerShape = RoundedCornerShape(8.dp)
     val innerShape = RoundedCornerShape(6.dp)
-
-    Row(
-        modifier = modifier
-            .clip(outerShape)
-            .background(trackColor, outerShape)
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = modifier.height(48.dp),
+        contentAlignment = Alignment.Center
     ) {
-        options.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(innerShape)
-                    .background(if (selected) selectedFill else Color.Transparent, innerShape)
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = if (compact) 2.dp else 4.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = if (compact) 10.5.sp else 11.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(outerShape)
+                .background(trackColor, outerShape)
+                .padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, _ ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(innerShape)
+                        .background(if (selected) selectedFill else Color.Transparent, innerShape)
                 )
+            }
+        }
+        Row(
+            modifier = Modifier.matchParentSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(innerShape)
+                        .clickable { onSelect(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = if (compact) 10.5.sp else 11.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -215,6 +236,7 @@ internal fun StudySegmentedControl(
 
 @Composable
 fun StudyScreen(
+    isWallpaperDark: Boolean = false,
     initialTaskTitle: String? = null,
     initialCourseName: String? = null,
     autoStart: Boolean = false,
@@ -295,17 +317,11 @@ fun StudyScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 1. Left-aligned sub-tab segmented switch matching macOS StudyFocusView (56dp bar)
-        val isDarkTheme = ClassFlowTheme.colors.isDark
-        val segmentTrackColor = if (isDarkTheme) {
-            Color.White.copy(alpha = 0.08f)
-        } else {
-            Color.Black.copy(alpha = 0.06f)
-        }
-        val segmentSelectedFill = if (isDarkTheme) {
-            Color.White.copy(alpha = 0.16f)
-        } else {
-            Color.White
-        }
+        val chromeDark = isWallpaperDark
+        val segmentTrackColor = if (chromeDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+        val segmentSelectedFill = if (chromeDark) Color.White.copy(alpha = 0.20f) else Color.White
+        val segmentSelectedText = if (chromeDark) Color.White else Color(0xFF1D1D1F)
+        val segmentIdleText = if (chromeDark) Color.White.copy(alpha = 0.78f) else Color(0xFF6E6E73)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -316,8 +332,8 @@ fun StudyScreen(
             val selectorShape = RoundedCornerShape(8.dp)
             Row(
                 modifier = Modifier
-                    .width(220.dp)
-                    .height(28.dp)
+                    .widthIn(min = 240.dp, max = 320.dp)
+                    .height(40.dp)
                     .clip(selectorShape)
                     .background(segmentTrackColor, selectorShape)
                     .padding(2.dp),
@@ -339,11 +355,7 @@ fun StudyScreen(
                             text = label,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = if (selected) segmentSelectedText else segmentIdleText,
                             maxLines = 1
                         )
                     }
@@ -368,29 +380,12 @@ fun StudyScreen(
                 onReset = { onResetTimer() }
             )
         }
-        val taskCard: @Composable () -> Unit = {
-            FocusTaskListCard(
-                tasks = effectiveTasks,
-                taskFilter = taskFilter,
-                activeTaskId = activeTaskId,
-                isRunning = isRunning,
-                onFilterChange = { taskFilter = it },
-                onNewTaskClick = { showCreateTaskDialog = true },
-                onToggleTask = { task ->
-                    val updated = task.copy(isCompleted = !task.isCompleted)
-                    onToggleTask?.invoke(updated) ?: run {
-                        localTasks.indexOfFirst { it.id == task.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
-                    }
-                },
-                sessionActive = timerPhase != TimerPhase.IDLE || isRunning,
-                onEditTask = { task -> onEditTask?.invoke(task) },
-                onStartTask = { task ->
-                    val sessionActiveHere = task.id == activeTaskId &&
-                        (timerPhase != TimerPhase.IDLE || isRunning)
-                    if (sessionActiveHere) onToggleTimer() else onStartFocusForTask(task.id)
-                },
-                onDeleteTask = { task -> pendingDeleteTask = task }
-            )
+        val filteredTasks = remember(effectiveTasks, taskFilter) {
+            when (taskFilter) {
+                TaskFilter.IN_PROGRESS -> effectiveTasks.filter { !it.isCompleted }
+                TaskFilter.ALL -> effectiveTasks
+                TaskFilter.COMPLETED -> effectiveTasks.filter { it.isCompleted }
+            }
         }
         val recordsCard: @Composable () -> Unit = {
             if (actualFocusRecords.isNotEmpty()) {
@@ -400,24 +395,102 @@ fun StudyScreen(
                 )
             }
         }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 4.dp, bottom = if (floatingCapsuleNavigation) 96.dp else 76.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            contentPadding = PaddingValues(
+                top = 4.dp,
+                bottom = if (floatingCapsuleNavigation) 96.dp else 12.dp
+            )
         ) {
             if (selectedSubTab == 0) {
-                focusCard()
-                taskCard()
-                recordsCard()
+                item(key = "focus") { focusCard() }
+                if (filteredTasks.isEmpty()) {
+                    item(key = "task_card") {
+                        Box(modifier = Modifier.padding(top = 20.dp)) {
+                            FocusTaskListCard(
+                                tasks = effectiveTasks,
+                                taskFilter = taskFilter,
+                                activeTaskId = activeTaskId,
+                                isRunning = isRunning,
+                                onFilterChange = { taskFilter = it },
+                                onNewTaskClick = { showCreateTaskDialog = true },
+                                onToggleTask = { task ->
+                                    val updated = task.copy(isCompleted = !task.isCompleted)
+                                    onToggleTask?.invoke(updated) ?: run {
+                                        localTasks.indexOfFirst { it.id == task.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
+                                    }
+                                },
+                                sessionActive = timerPhase != TimerPhase.IDLE || isRunning,
+                                onEditTask = { task -> onEditTask?.invoke(task) },
+                                onStartTask = { task ->
+                                    val sessionActiveHere = task.id == activeTaskId &&
+                                        (timerPhase != TimerPhase.IDLE || isRunning)
+                                    if (sessionActiveHere) onToggleTimer() else onStartFocusForTask(task.id)
+                                },
+                                onDeleteTask = { task -> pendingDeleteTask = task }
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "task_header") {
+                        val fill = studyCardFill()
+                        val border = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                        FocusTaskListHeader(
+                            taskFilter = taskFilter,
+                            onFilterChange = { taskFilter = it },
+                            onNewTaskClick = { showCreateTaskDialog = true },
+                            modifier = Modifier
+                                .padding(top = 20.dp)
+                                .fillMaxWidth()
+                                .sectionCardSegment(isFirst = true, isLast = false, fill = fill, border = border)
+                                .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)
+                        )
+                    }
+                    itemsIndexed(filteredTasks, key = { _, task -> task.id }) { index, task ->
+                        val last = index == filteredTasks.lastIndex
+                        val fill = studyCardFill()
+                        val border = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .sectionCardSegment(isFirst = false, isLast = last, fill = fill, border = border)
+                                .padding(start = 18.dp, end = 18.dp, bottom = if (last) 18.dp else 10.dp)
+                        ) {
+                            StudyTaskRowItem(
+                                task = task,
+                                activeTaskId = activeTaskId,
+                                isRunning = isRunning,
+                                sessionActive = timerPhase != TimerPhase.IDLE || isRunning,
+                                onToggleTask = { t ->
+                                    val updated = t.copy(isCompleted = !t.isCompleted)
+                                    onToggleTask?.invoke(updated) ?: run {
+                                        localTasks.indexOfFirst { it.id == t.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
+                                    }
+                                },
+                                onStartTask = { t ->
+                                    val sessionActiveHere = t.id == activeTaskId &&
+                                        (timerPhase != TimerPhase.IDLE || isRunning)
+                                    if (sessionActiveHere) onToggleTimer() else onStartFocusForTask(t.id)
+                                },
+                                onDeleteTask = { t -> pendingDeleteTask = t },
+                                onEditTask = { t -> onEditTask?.invoke(t) }
+                            )
+                        }
+                    }
+                }
+                if (actualFocusRecords.isNotEmpty()) {
+                    item(key = "records") {
+                        Box(modifier = Modifier.padding(top = 20.dp)) { recordsCard() }
+                    }
+                }
             } else {
-                PomodoroStatisticsCard(
-                    dailyMinutesMap = actualDailyMinutesMap,
-                    tasks = effectiveTasks,
-                    focusRecords = actualFocusRecords
-                )
+                item(key = "statistics") {
+                    PomodoroStatisticsCard(
+                        dailyMinutesMap = actualDailyMinutesMap,
+                        tasks = effectiveTasks,
+                        focusRecords = actualFocusRecords
+                    )
+                }
             }
         }
     }
@@ -453,7 +526,6 @@ fun StudyScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(glassSheenBrush(ClassFlowTheme.colors.isDark))
                             .padding(vertical = 6.dp)
                     ) {
                         val freeSelected = activeTaskId == null
@@ -490,13 +562,12 @@ fun StudyScreen(
                             color = goalOnSurface.copy(alpha = 0.08f),
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
-                        Column(
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState())
                         ) {
-                            effectiveTasks.filter { !it.isCompleted }.forEach { task ->
+                            items(effectiveTasks.filter { !it.isCompleted }, key = { it.id }) { task ->
                                 val isSelected = (task.id == activeTaskId)
                                 Column(
                                     modifier = Modifier
@@ -505,7 +576,8 @@ fun StudyScreen(
                                             onSelectActiveTask(task.id)
                                             showGoalDropdown = false
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        .heightIn(min = 40.dp)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Text(
@@ -670,153 +742,69 @@ private fun FocusArenaCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // 1. Arena Top Controls (single row: mode switch → spacer → goal → floating pill → phase)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
-            ) {
-                // Mode Switcher Capsule
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(modeTrackFill, CircleShape)
-                        .padding(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    StudyFocusMode.values().forEach { mode ->
-                        val isSelected = (focusMode == mode)
-                        Row(
-                            modifier = Modifier
-                                .alpha(if (sessionActive) 0.55f else 1f)
-                                .clip(CircleShape)
-                                .background(if (isSelected) accent else Color.Transparent, CircleShape)
-                                .clickable(enabled = !sessionActive) { onModeChange(mode) }
-                                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (mode == StudyFocusMode.POMODORO) Icons.Outlined.Timer else Icons.Outlined.Timelapse,
-                                contentDescription = null,
-                                tint = if (isSelected) Color.White else onSurface,
-                                modifier = Modifier.size(11.dp)
-                            )
-                            Text(
-                                text = mode.label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else onSurface,
-                                maxLines = 1
-                            )
-                        }
+            // 1. Arena Top Controls (mode switch, goal pill, phase badge)
+            val narrowHeader = compact || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+            if (narrowHeader) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FocusModeSwitcher(
+                            focusMode = focusMode,
+                            sessionActive = sessionActive,
+                            compact = true,
+                            accent = accent,
+                            onSurface = onSurface,
+                            modeTrackFill = modeTrackFill,
+                            onModeChange = onModeChange
+                        )
+                        Spacer(Modifier.weight(1f))
+                        FocusPhaseBadge(phaseBadgeText, phaseBadgeColor, compact = true)
                     }
-                }
-
-                Spacer(Modifier.weight(1f))
-
-                // Active Goal Pill Selector (no border, textBackground 0.7, maxWidth 260)
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = goalMaxWidth)
-                        .alpha(if (sessionActive) 0.55f else 1f)
-                        .clip(CircleShape)
-                        .background(
-                            if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFF2F2F7).copy(alpha = 0.70f),
-                            CircleShape
-                        )
-                        .onGloballyPositioned { onGoalBoundsChanged(it.boundsInRoot()) }
-                        .clickable(enabled = !sessionActive) { onOpenGoalSelector() }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.TrackChanges,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    if (activeTask != null) {
-                        Text(
-                            text = "目标：${activeTask.title}",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (!compact) {
-                            activeTask.courseName?.takeIf { it.isNotBlank() }?.let { cName ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(accent.copy(alpha = 0.12f), CircleShape)
-                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                ) {
-                                    Text(
-                                        text = cName,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = secondary,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Text(
-                                    text = "${activeTask.completedMinutes}/${activeTask.targetMinutes}m",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                    color = secondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "点击关联目标待办...",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = secondary.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = secondary,
-                        modifier = Modifier.size(9.dp)
+                    FocusGoalPill(
+                        modifier = Modifier.fillMaxWidth(),
+                        activeTask = activeTask,
+                        compact = true,
+                        accent = accent,
+                        isDark = isDark,
+                        onSurface = onSurface,
+                        secondary = secondary,
+                        sessionActive = sessionActive,
+                        onGoalBoundsChanged = onGoalBoundsChanged,
+                        onOpenGoalSelector = onOpenGoalSelector
                     )
                 }
-
-                // Phase Badge
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(phaseBadgeColor.copy(alpha = 0.12f), CircleShape)
-                        .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 4.dp)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = phaseBadgeText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = phaseBadgeColor,
-                        maxLines = 1
+                    FocusModeSwitcher(
+                        focusMode = focusMode,
+                        sessionActive = sessionActive,
+                        compact = false,
+                        accent = accent,
+                        onSurface = onSurface,
+                        modeTrackFill = modeTrackFill,
+                        onModeChange = onModeChange
                     )
+                    Spacer(Modifier.weight(1f))
+                    FocusGoalPill(
+                        modifier = Modifier.widthIn(max = goalMaxWidth),
+                        activeTask = activeTask,
+                        compact = false,
+                        accent = accent,
+                        isDark = isDark,
+                        onSurface = onSurface,
+                        secondary = secondary,
+                        sessionActive = sessionActive,
+                        onGoalBoundsChanged = onGoalBoundsChanged,
+                        onOpenGoalSelector = onOpenGoalSelector
+                    )
+                    FocusPhaseBadge(phaseBadgeText, phaseBadgeColor, compact = false)
                 }
             }
 
@@ -841,6 +829,7 @@ private fun FocusArenaCard(
                     }
                 }
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -854,7 +843,8 @@ private fun FocusArenaCard(
                                     CircleShape
                                 )
                                 .clickable { onDurationSelect(mins) }
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                .heightIn(min = 36.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -891,8 +881,8 @@ private fun FocusArenaCard(
                                 focusManager.clearFocus()
                             }),
                             modifier = Modifier
-                                .width(38.dp)
-                                .height(24.dp)
+                                .width(48.dp)
+                                .height(40.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                                 .onFocusChanged { state ->
@@ -944,7 +934,8 @@ private fun FocusArenaCard(
                             CircleShape
                         )
                         .clickable { onToggleRunning() }
-                        .padding(horizontal = 32.dp, vertical = 11.dp),
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 32.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -980,7 +971,8 @@ private fun FocusArenaCard(
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onReset() }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -1008,7 +1000,8 @@ private fun FocusArenaCard(
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onHarvest() }
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -1034,7 +1027,7 @@ private fun FocusArenaCard(
                     // Reset Circle
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onReset() },
@@ -1050,6 +1043,174 @@ private fun FocusArenaCard(
                 }
             }
         }
+    }
+}
+
+// -------------------------------------------------------------
+// Focus Arena Top Controls (shared between wide and stacked headers)
+// -------------------------------------------------------------
+@Composable
+private fun FocusModeSwitcher(
+    focusMode: StudyFocusMode,
+    sessionActive: Boolean,
+    compact: Boolean,
+    accent: Color,
+    onSurface: Color,
+    modeTrackFill: Color,
+    onModeChange: (StudyFocusMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(modeTrackFill, CircleShape)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        StudyFocusMode.values().forEach { mode ->
+            val isSelected = (focusMode == mode)
+            Row(
+                modifier = Modifier
+                    .alpha(if (sessionActive) 0.55f else 1f)
+                    .clip(CircleShape)
+                    .background(if (isSelected) accent else Color.Transparent, CircleShape)
+                    .clickable(enabled = !sessionActive) { onModeChange(mode) }
+                    .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (mode == StudyFocusMode.POMODORO) Icons.Outlined.Timer else Icons.Outlined.Timelapse,
+                    contentDescription = null,
+                    tint = if (isSelected) Color.White else onSurface,
+                    modifier = Modifier.size(11.dp)
+                )
+                Text(
+                    text = mode.label,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) Color.White else onSurface,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusGoalPill(
+    modifier: Modifier,
+    activeTask: StudyTask?,
+    compact: Boolean,
+    accent: Color,
+    isDark: Boolean,
+    onSurface: Color,
+    secondary: Color,
+    sessionActive: Boolean,
+    onGoalBoundsChanged: (Rect) -> Unit,
+    onOpenGoalSelector: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .alpha(if (sessionActive) 0.55f else 1f)
+            .clip(CircleShape)
+            .background(
+                if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFF2F2F7).copy(alpha = 0.70f),
+                CircleShape
+            )
+            .onGloballyPositioned { onGoalBoundsChanged(it.boundsInRoot()) }
+            .clickable(enabled = !sessionActive) { onOpenGoalSelector() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            Icons.Outlined.TrackChanges,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(12.dp)
+        )
+        if (activeTask != null) {
+            Text(
+                text = "目标：${activeTask.title}",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (!compact) {
+                activeTask.courseName?.takeIf { it.isNotBlank() }?.let { cName ->
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.12f), CircleShape)
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            text = cName,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = secondary,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                        text = "${activeTask.completedMinutes}/${activeTask.effectiveTargetMinutes}m",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = secondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = "点击关联目标待办...",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = secondary.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = secondary,
+            modifier = Modifier.size(9.dp)
+        )
+    }
+}
+
+@Composable
+private fun FocusPhaseBadge(text: String, color: Color, compact: Boolean) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.12f), CircleShape)
+            .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1
+        )
     }
 }
 
@@ -1099,23 +1260,25 @@ private fun FocusClockLeaf(
             "已专注 ${formatCompactDuration(elapsedSeconds)} · 还剩 ${formatCompactDuration(secondsRemaining)}"
         focusMode == StudyFocusMode.COUNT_UP && sessionHasProgress -> {
             val task = activeTask
-            val targetSeconds = task?.let { it.targetMinutes * 60 }
+            val targetSeconds = task?.let { it.effectiveTargetMinutes * 60 }
             if (task != null && targetSeconds != null && targetSeconds > 0) {
                 if (countUpSeconds < targetSeconds) {
                     "已专注 ${formatCompactDuration(countUpSeconds)} · 距目标还差 ${formatCompactDuration(targetSeconds - countUpSeconds)}"
                 } else {
-                    "已专注 ${formatCompactDuration(countUpSeconds)} · 已达成 ${task.targetMinutes} 分钟目标"
+                    "已专注 ${formatCompactDuration(countUpSeconds)} · 已达成 ${task.effectiveTargetMinutes} 分钟目标"
                 }
             } else {
                 "已专注 ${formatCompactDuration(countUpSeconds)}"
             }
         }
         focusMode == StudyFocusMode.COUNT_UP ->
-            if (activeTask != null) "目标 ${activeTask.targetMinutes} 分钟 · 随时可结算"
+            if (activeTask != null) "目标 ${activeTask.effectiveTargetMinutes} 分钟 · 随时可结算"
             else "正向心流 · 实时记录专注时长"
         else -> "计划专注 $focusDurationMinutes 分钟"
     }
 
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val clockFontSize = (minOf(46f * fontScale, 70f) / fontScale).sp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -1156,11 +1319,13 @@ private fun FocusClockLeaf(
             ) {
                 Text(
                     text = displayTimeStr,
-                    fontSize = 46.sp,
+                    fontSize = clockFontSize,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     color = onSurface,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = when {
@@ -1192,6 +1357,265 @@ private fun FocusClockLeaf(
 // -------------------------------------------------------------
 // Study ToDo Task Management Card
 // -------------------------------------------------------------
+
+@Composable
+private fun FocusTaskListHeader(
+    taskFilter: TaskFilter,
+    onFilterChange: (TaskFilter) -> Unit,
+    onNewTaskClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val isDark = ClassFlowTheme.colors.isDark
+    // Header: Title, Segmented Filter (190), + 新建待办
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+            Text(
+                text = "待办清单",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            StudySegmentedControl(
+                options = TaskFilter.values().map { it.label },
+                selectedIndex = TaskFilter.values().indexOf(taskFilter),
+                onSelect = { index -> onFilterChange(TaskFilter.values()[index]) },
+                modifier = Modifier.width(if (compact) 132.dp else 190.dp),
+                compact = compact
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            val pillShape = CircleShape
+            Row(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .glassPill(pillShape, isDark)
+                    .clickable { onNewTaskClick() }
+                    .heightIn(min = 36.dp)
+                    .padding(
+                        horizontal = if (compact) 10.dp else 12.dp,
+                        vertical = 9.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = if (compact) "新建" else "新建待办",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
+}
+
+@Composable
+private fun StudyTaskRowItem(
+    task: StudyTask,
+    activeTaskId: String?,
+    isRunning: Boolean,
+    sessionActive: Boolean,
+    onToggleTask: (StudyTask) -> Unit,
+    onStartTask: (StudyTask) -> Unit,
+    onDeleteTask: (StudyTask) -> Unit,
+    onEditTask: (StudyTask) -> Unit
+) {
+    val accent = studyAccent()
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val compact = LocalAdaptiveLayout.current.isCompact
+    val isActive = (task.id == activeTaskId)
+                    val runningHere = isActive && isRunning
+                    val sessionActiveHere = isActive && sessionActive
+                    val titleText: @Composable () -> Unit = {
+                        Text(
+                            text = task.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                            color = if (task.isCompleted) {
+                                secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = studyInnerRowFill(),
+                        border = BorderStroke(
+                            0.6.dp,
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onEditTask(task) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Circular Checkbox
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onToggleTask(task) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent
+                                        )
+                                        .border(
+                                            width = if (task.isCompleted) 0.dp else 1.5.dp,
+                                            color = if (task.isCompleted) Color.Transparent else secondary.copy(alpha = 0.55f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (task.isCompleted) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (compact) {
+                                    titleText()
+                                    StudyTaskTags(task)
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                                            titleText()
+                                        }
+                                        StudyTaskTags(task)
+                                    }
+                                }
+
+                                if (!task.notes.isNullOrBlank()) {
+                                    Text(
+                                        text = task.notes!!,
+                                        fontSize = 11.sp,
+                                        color = secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Focus duration capsule
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), CircleShape)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    tint = secondary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = "${task.completedMinutes}/${task.effectiveTargetMinutes}m",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = secondary,
+                                    maxLines = 1
+                                )
+                            }
+
+                            if (!task.isCompleted) {
+                                val actionShape = CircleShape
+                                val actionLabel = when {
+                                    runningHere -> "计时中"
+                                    sessionActiveHere -> "继续"
+                                    else -> "开始"
+                                }
+                                Box(
+                                    modifier = Modifier.height(48.dp).clickable { onStartTask(task) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(actionShape)
+                                            .background(
+                                                if (sessionActiveHere) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                                actionShape
+                                            )
+                                            .height(36.dp)
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                    Icon(
+                                        imageVector = if (runningHere) Icons.Default.Timer else Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(9.dp)
+                                    )
+                                    Text(
+                                        text = actionLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { onDeleteTask(task) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "删除",
+                                    tint = secondary.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+}
+
 @Composable
 private fun FocusTaskListCard(
     tasks: List<StudyTask>,
@@ -1206,17 +1630,14 @@ private fun FocusTaskListCard(
     sessionActive: Boolean = false,
     onEditTask: (StudyTask) -> Unit = {}
 ) {
-    val filtered = when (taskFilter) {
-        TaskFilter.IN_PROGRESS -> tasks.filter { !it.isCompleted }
-        TaskFilter.ALL -> tasks
-        TaskFilter.COMPLETED -> tasks.filter { it.isCompleted }
+    val filtered = remember(tasks, taskFilter) {
+        when (taskFilter) {
+            TaskFilter.IN_PROGRESS -> tasks.filter { !it.isCompleted }
+            TaskFilter.ALL -> tasks
+            TaskFilter.COMPLETED -> tasks.filter { it.isCompleted }
+        }
     }
-    val accent = studyAccent()
-    val hairline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val compact = LocalAdaptiveLayout.current.isCompact
-    val isDark = ClassFlowTheme.colors.isDark
-
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = studyCardFill(),
@@ -1224,259 +1645,39 @@ private fun FocusTaskListCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header: Title, Segmented Filter (190), + 新建待办
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "待办清单",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                StudySegmentedControl(
-                    options = TaskFilter.values().map { it.label },
-                    selectedIndex = TaskFilter.values().indexOf(taskFilter),
-                    onSelect = { index -> onFilterChange(TaskFilter.values()[index]) },
-                    modifier = Modifier.width(if (compact) 132.dp else 190.dp),
-                    compact = compact
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                val pillShape = CircleShape
-                Row(
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .glassPill(pillShape, isDark)
-                        .clickable { onNewTaskClick() }
-                        .padding(
-                            horizontal = if (compact) 8.dp else 12.dp,
-                            vertical = 6.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = if (compact) "新建" else "新建待办",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                }
-            }
-
+            FocusTaskListHeader(
+                taskFilter = taskFilter,
+                onFilterChange = onFilterChange,
+                onNewTaskClick = onNewTaskClick,
+                modifier = Modifier.fillMaxWidth()
+            )
             if (filtered.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = secondary.copy(alpha = 0.5f),
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Text(
-                        text = if (taskFilter == TaskFilter.COMPLETED) {
-                            "暂无已完成待办"
-                        } else {
-                            "暂无待办任务，点击上方新建添加"
-                        },
-                        fontSize = 13.sp,
-                        color = secondary
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    filtered.forEach { task ->
-                        val isActive = (task.id == activeTaskId)
-                        val runningHere = isActive && isRunning
-                        val sessionActiveHere = isActive && sessionActive
-                        val titleText: @Composable () -> Unit = {
-                            Text(
-                                text = task.title,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                                color = if (task.isCompleted) {
-                                    secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = studyInnerRowFill(),
-                            border = BorderStroke(
-                                0.6.dp,
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEditTask(task) }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                // Circular Checkbox
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent
-                                        )
-                                        .border(
-                                            width = if (task.isCompleted) 0.dp else 1.5.dp,
-                                            color = if (task.isCompleted) Color.Transparent else secondary.copy(alpha = 0.55f),
-                                            shape = CircleShape
-                                        )
-                                        .clickable { onToggleTask(task) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (task.isCompleted) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    if (compact) {
-                                        titleText()
-                                        StudyTaskTags(task)
-                                    } else {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Box(modifier = Modifier.weight(1f, fill = false)) {
-                                                titleText()
-                                            }
-                                            StudyTaskTags(task)
-                                        }
-                                    }
-
-                                    if (!task.notes.isNullOrBlank()) {
-                                        Text(
-                                            text = task.notes!!,
-                                            fontSize = 11.sp,
-                                            color = secondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                // Focus duration capsule
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), CircleShape)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        tint = secondary,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = "${task.completedMinutes}/${task.targetMinutes}m",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = secondary,
-                                        maxLines = 1
-                                    )
-                                }
-
-                                if (!task.isCompleted) {
-                                    val actionShape = CircleShape
-                                    val actionLabel = when {
-                                        runningHere -> "计时中"
-                                        sessionActiveHere -> "继续"
-                                        else -> "开始"
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(actionShape)
-                                            .background(
-                                                if (sessionActiveHere) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                                actionShape
-                                            )
-                                            .clickable { onStartTask(task) }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (runningHere) Icons.Default.Timer else Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(9.dp)
-                                        )
-                                        Text(
-                                            text = actionLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = { onDeleteTask(task) },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "删除",
-                                        tint = secondary.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = secondary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(32.dp)
+                )
+                Text(
+                    text = if (taskFilter == TaskFilter.COMPLETED) {
+                        "暂无已完成待办"
+                    } else {
+                        "暂无待办任务，点击上方新建添加"
+                    },
+                    fontSize = 13.sp,
+                    color = secondary
+                )
+            }
             }
         }
     }

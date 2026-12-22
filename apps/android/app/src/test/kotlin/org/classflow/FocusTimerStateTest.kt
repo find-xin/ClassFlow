@@ -152,6 +152,41 @@ class FocusTimerStateTest {
         assertEquals(25 * 60, settled.state.secondsRemaining)
     }
 
+    @Test fun advanceBatchMatchesSingleTickCatchupWithoutReplay() {
+        val countUp = FocusTimerState().setMode(StudyFocusMode.COUNT_UP).toggleRunning()
+        val advanced = countUp.advance(7200)
+        assertTrue(advanced.state.isRunning)
+        assertEquals(7200, advanced.state.countUpSeconds)
+
+        val pomodoro = FocusTimerState(
+            durationMinutes = 25,
+            secondsRemaining = 1,
+            isRunning = true,
+            phase = TimerPhase.FOCUSING,
+            completedPomodoroCount = 0
+        )
+        val completed = pomodoro.advance(7200)
+        assertFalse(completed.state.isRunning)
+        assertEquals(TimerPhase.SHORT_BREAK, completed.state.phase)
+        assertEquals(5 * 60, completed.state.secondsRemaining)
+        assertEquals(1, completed.state.completedPomodoroCount)
+        assertEquals(25, completed.completedMinutes)
+
+        val running = FocusTimerState(durationMinutes = 25).toggleRunning()
+        val mid = running.advance(60)
+        assertEquals(25 * 60 - 60, mid.state.secondsRemaining)
+        assertEquals(0, mid.completedMinutes)
+        assertTrue(mid.state.isRunning)
+
+        val breakState = FocusTimerState(phase = TimerPhase.SHORT_BREAK, isRunning = true, secondsRemaining = 30)
+        val ended = breakState.advance(120)
+        assertFalse(ended.state.isRunning)
+        assertEquals(TimerPhase.IDLE, ended.state.phase)
+        assertEquals(25 * 60, ended.state.secondsRemaining)
+        assertEquals(0, ended.completedMinutes)
+        assertEquals(running, running.advance(0).state)
+    }
+
     @Test fun startForTaskAndResetPreserveActiveTask() {
         val started = FocusTimerState(completedPomodoroCount = 3)
             .withActiveTask("task-1")

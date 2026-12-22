@@ -41,7 +41,7 @@ object WidgetWeekLayout {
             if (end <= start) null else Triple(label, start, end)
         }
         val timed = data.items.asSequence()
-            .filter { it.dayOfWeek in 1..7 && (it.weekNumber == data.currentWeek || it.weekNumber == 0) }
+            .filter { it.dayOfWeek in 1..7 && it.isCurrentWeek && !it.isCancelled && (it.weekNumber == data.currentWeek || it.weekNumber == 0) }
             .distinctBy { Triple(it.id, it.dayOfWeek, it.date) }
             .mapNotNull { item ->
                 val start = minutes(item.startTime) ?: sections.firstOrNull { it.first.toIntOrNull() == item.startSection }?.second

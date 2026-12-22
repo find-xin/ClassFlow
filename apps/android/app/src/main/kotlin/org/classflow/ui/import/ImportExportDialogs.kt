@@ -21,6 +21,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.classflow.data.local.ClassFlowBackupManager
 import org.classflow.data.local.ClassFlowImportMode
@@ -105,10 +106,22 @@ fun PasteJSONImportDialog(
     semesterId: String = "sem_main",
     initialText: String = "",
     onDismiss: () -> Unit,
-    onImportSuccess: (List<Course>, List<TimelineItem>) -> Unit
+    onImportSuccess: (List<Course>, List<TimelineItem>, List<SectionTime>?) -> Unit
 ) {
+    val maxImportChars = 16_000_000
+    val maxEditableChars = 400_000
     var jsonText by remember { mutableStateOf(initialText) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isParsing by remember { mutableStateOf(false) }
+    val parseScope = rememberCoroutineScope()
+    fun setImportText(text: String) {
+        if (text.length <= maxImportChars || text.length < jsonText.length) {
+            jsonText = text
+            errorMessage = null
+        } else {
+            errorMessage = "JSON 内容过长（上限 1600 万字符）"
+        }
+    }
     val clipboardManager = LocalClipboardManager.current
     val palette = ClassFlowTheme.colors
     val accent = palette.accent
@@ -119,105 +132,34 @@ fun PasteJSONImportDialog(
     val headerBg = if (isDark) Color(0xFF2C2C2E) else Color.White
     val pageBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFECECEC)
     val inputBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFCFCFC)
-    val canImport = jsonText.trim().isNotEmpty()
+    val canImport = jsonText.isNotBlank() && !isParsing
 
     val parseAndImport: () -> Unit = {
         val text = jsonText.trim()
-        if (text.isEmpty()) {
-            errorMessage = "请先粘贴 JSON 内容"
-        } else {
-            try {
-                val parsedCourses = mutableListOf<Course>()
-                val parsedOccurrences = mutableListOf<TimelineItem>()
-
-                if (text.startsWith("{")) {
-                    val root = JSONObject(text)
-                    if (root.has("courses")) {
-                        val bundle = FullSyncManager.deserializeBundle(text)
-                        parsedCourses.addAll(bundle.courses)
-                        bundle.courses.forEach { c ->
-                            c.schedules.forEach { s ->
-                                parsedOccurrences.add(
-                                    TimelineItem(
-                                        id = "occ_${System.currentTimeMillis()}_${s.id}",
-                                        courseId = c.id,
-                                        scheduleId = s.id,
-                                        title = c.name,
-                                        location = s.classroom,
-                                        date = "2026-10-14",
-                                        dayOfWeek = s.dayOfWeek,
-                                        startSection = s.startSection,
-                                        endSection = s.endSection,
-                                        startTime = "08:00",
-                                        endTime = "09:35",
-                                        weekNumber = 1,
-                                        color = c.color,
-                                        teacher = c.teacher
-                                    )
-                                )
-                            }
+        when {
+            text.isEmpty() -> errorMessage = "请先粘贴 JSON 内容"
+            text.length > maxImportChars -> errorMessage = "JSON 内容过长（上限 1600 万字符）"
+            isParsing -> Unit
+            else -> {
+                errorMessage = null
+                isParsing = true
+                parseScope.launch {
+                    val result = withContext(Dispatchers.Default) {
+                        runCatching {
+                            org.classflow.data.local.OpenFormatCourseImporter.parse(text, semesterId)
                         }
                     }
-                } else if (text.startsWith("[")) {
-                    val arr = JSONArray(text)
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.getJSONObject(i)
-                        val name = obj.optString("name", obj.optString("courseName", "课程 ${i + 1}"))
-                        val teacher = obj.optString("teacher", obj.optString("teacherName", "")).ifEmpty { null }
-                        val classroom = obj.optString("room", obj.optString("position", obj.optString("classroom", ""))).ifEmpty { null }
-                        val day = obj.optInt("day", obj.optInt("dayOfWeek", 1))
-                        val start = obj.optInt("startNode", obj.optInt("startSection", obj.optInt("start", 1)))
-                        val step = obj.optInt("step", obj.optInt("nodeCount", 2))
-                        val end = obj.optInt("endSection", obj.optInt("end", start + step - 1))
-                        val color = obj.optString("color", "#3F51B5")
-
-                        val courseId = "c_imported_${System.currentTimeMillis()}_$i"
-                        val schedId = "s_imported_${System.currentTimeMillis()}_$i"
-                        val course = Course(
-                            id = courseId,
-                            semesterId = semesterId,
-                            name = name,
-                            teacher = teacher,
-                            color = color,
-                            schedules = listOf(
-                                CourseSchedule(
-                                    id = schedId,
-                                    dayOfWeek = day,
-                                    startSection = start,
-                                    endSection = end,
-                                    classroom = classroom
-                                )
-                            )
-                        )
-                        parsedCourses.add(course)
-                        parsedOccurrences.add(
-                            TimelineItem(
-                                id = "occ_${System.currentTimeMillis()}_$i",
-                                courseId = courseId,
-                                scheduleId = schedId,
-                                title = name,
-                                location = classroom,
-                                date = "2026-10-14",
-                                dayOfWeek = day,
-                                startSection = start,
-                                endSection = end,
-                                startTime = "08:00",
-                                endTime = "09:35",
-                                weekNumber = 1,
-                                color = color,
-                                teacher = teacher
-                            )
-                        )
+                    isParsing = false
+                    result.onSuccess { imported ->
+                        if (imported.courses.isEmpty()) {
+                            errorMessage = "未能识别出课程数据，请检查 JSON 格式"
+                        } else {
+                            onImportSuccess(imported.courses, emptyList(), imported.parsedSections)
+                        }
+                    }.onFailure { e ->
+                        errorMessage = e.message ?: "解析失败，请检查 JSON 格式"
                     }
                 }
-
-                if (parsedCourses.isEmpty()) {
-                    errorMessage = "未能识别出课程数据，请检查 JSON 格式"
-                } else {
-                    onImportSuccess(parsedCourses, parsedOccurrences)
-                }
-            } catch (e: Exception) {
-                errorMessage = "解析失败: ${e.message}"
             }
         }
     }
@@ -309,33 +251,63 @@ fun PasteJSONImportDialog(
                             lineHeight = 17.sp,
                             color = secondary
                         )
-                        BasicTextField(
-                            value = jsonText,
-                            onValueChange = {
-                                jsonText = it
-                                errorMessage = null
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .heightIn(min = 160.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(inputBg)
-                                .border(0.6.dp, borderColor, RoundedCornerShape(8.dp))
-                                .padding(10.dp),
-                            textStyle = TextStyle(
-                                color = textPrimary,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                fontFamily = FontFamily.Monospace
-                            ),
-                            cursorBrush = SolidColor(accent),
-                            decorationBox = { innerTextField ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    innerTextField()
-                                }
+                        if (jsonText.length > maxEditableChars) {
+                            // Huge JSON files are parsed directly off the main thread; never put
+                            // multi-megabyte text into a BasicTextField layout.
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .heightIn(min = 160.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(inputBg)
+                                    .border(0.6.dp, borderColor, RoundedCornerShape(8.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "已载入 JSON 内容（${jsonText.length} 字符），内容较长，将直接解析并导入。",
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                    color = textPrimary
+                                )
+                                Text(
+                                    text = "清空重新粘贴",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { setImportText("") }
+                                        .padding(horizontal = 2.dp, vertical = 4.dp)
+                                )
                             }
-                        )
+                        } else {
+                            BasicTextField(
+                                value = jsonText,
+                                onValueChange = { setImportText(it) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .heightIn(min = 160.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(inputBg)
+                                    .border(0.6.dp, borderColor, RoundedCornerShape(8.dp))
+                                    .padding(10.dp),
+                                textStyle = TextStyle(
+                                    color = textPrimary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                    fontFamily = FontFamily.Monospace
+                                ),
+                                cursorBrush = SolidColor(accent),
+                                decorationBox = { innerTextField ->
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        }
                         errorMessage?.let { err ->
                             Text(
                                 text = err,
@@ -359,10 +331,7 @@ fun PasteJSONImportDialog(
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
-                                    clipboardManager.getText()?.text?.let {
-                                        jsonText = it
-                                        errorMessage = null
-                                    }
+                                    clipboardManager.getText()?.text?.let { setImportText(it) }
                                 }
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
@@ -389,7 +358,7 @@ fun PasteJSONImportDialog(
                             modifier = Modifier
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = canImport, onClick = parseAndImport)
+                                .clickable(enabled = canImport || isParsing, onClick = parseAndImport)
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -407,7 +376,7 @@ fun PasteJSONImportDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "解析并导入",
+                                    text = if (isParsing) "解析中…" else "解析并导入",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (canImport) palette.onAccent else textPrimary

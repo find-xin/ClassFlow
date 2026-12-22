@@ -73,7 +73,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.classflow.R
 import org.classflow.automation.ChatGPTConnection
 import org.classflow.automation.ChatGPTService
@@ -123,7 +125,13 @@ internal fun SyncSettingsView(
     val context = LocalContext.current
     val palette = settingsPalette()
     val scope = rememberCoroutineScope()
-    var creds by remember { mutableStateOf(SettingsManager.loadSyncCredentials(context)) }
+    var creds by remember { mutableStateOf(SettingsManager.SyncCredentials()) }
+    LaunchedEffect(Unit) {
+        creds = withContext(Dispatchers.IO) {
+            runCatching { SettingsManager.loadSyncCredentials(context) }
+                .getOrDefault(SettingsManager.SyncCredentials())
+        }
+    }
     var isTesting by remember { mutableStateOf(false) }
     var savedNotice by remember { mutableStateOf<String?>(null) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -136,10 +144,41 @@ internal fun SyncSettingsView(
         )
     }
 
+    var pendingCredentialSave by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val latestCreds by rememberUpdatedState(creds)
+    fun persistCredsNow() {
+        pendingCredentialSave?.cancel()
+        pendingCredentialSave = null
+        val snapshot = creds
+        scope.launch { withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, snapshot) } }
+    }
+    suspend fun persistCredsAndWait() {
+        pendingCredentialSave?.cancel()
+        pendingCredentialSave = null
+        val snapshot = creds
+        withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, snapshot) }
+    }
     fun updateCreds(transform: (SettingsManager.SyncCredentials) -> SettingsManager.SyncCredentials) {
         val updated = transform(creds)
         creds = updated
-        SettingsManager.saveSyncCredentials(context, updated)
+        // Publish the draft immediately so re-entering the category cannot race the pending
+        // encrypted write and load stale values.
+        SettingsManager.cacheSyncCredentialsDraft(updated)
+        pendingCredentialSave?.cancel()
+        pendingCredentialSave = scope.launch {
+            delay(350)
+            withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, updated) }
+            pendingCredentialSave = null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingCredentialSave?.cancel()
+            val snapshot = latestCreds
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                SettingsManager.saveSyncCredentials(context, snapshot)
+            }
+        }
     }
 
     val isWebDAV = creds.providerType != "s3"
@@ -158,6 +197,7 @@ internal fun SyncSettingsView(
     fun triggerFullSync() {
         if (isSyncing || isForcePulling) return
         scope.launch {
+            persistCredsAndWait()
             isSyncing = true
             syncStatusText = "正在连接并双向同步..."
             val res = FullSyncManager.executeFullSync(context)
@@ -184,6 +224,7 @@ internal fun SyncSettingsView(
     fun triggerForcePull() {
         if (isSyncing || isForcePulling) return
         scope.launch {
+            persistCredsAndWait()
             isForcePulling = true
             syncStatusText = "正在从云端拉取全量快照并覆盖本地..."
             val res = FullSyncManager.executeForcePullFromCloud(context)
@@ -457,7 +498,7 @@ internal fun SyncSettingsView(
                             label = "保存配置",
                             enabled = isConfigReady,
                             onClick = {
-                                SettingsManager.saveSyncCredentials(context, creds)
+                                persistCredsNow()
                                 savedNotice = "配置已保存"
                             }
                         )

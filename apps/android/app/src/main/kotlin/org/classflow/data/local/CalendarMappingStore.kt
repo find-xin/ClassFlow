@@ -28,7 +28,8 @@ object CalendarMappingStore {
                     endSection = obj.optInt("endSection"),
                     externalEventId = obj.optString("externalEventId"),
                     contentHash = obj.optString("contentHash"),
-                    lastSyncedAt = obj.optString("lastSyncedAt")
+                    lastSyncedAt = obj.optString("lastSyncedAt"),
+                    calendarId = if (obj.has("calendarId") && !obj.isNull("calendarId")) obj.optLong("calendarId") else null
                 )
             }
         }.getOrDefault(emptyList())
@@ -48,6 +49,7 @@ object CalendarMappingStore {
                 put("externalEventId", m.externalEventId)
                 put("contentHash", m.contentHash)
                 put("lastSyncedAt", m.lastSyncedAt)
+                m.calendarId?.let { put("calendarId", it) }
             })
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

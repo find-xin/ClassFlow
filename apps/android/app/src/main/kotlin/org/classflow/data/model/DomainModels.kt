@@ -178,7 +178,8 @@ data class CalendarMapping(
     val endSection: Int,
     val externalEventId: String,
     val contentHash: String,
-    val lastSyncedAt: String
+    val lastSyncedAt: String,
+    val calendarId: Long? = null
 )
 
 data class CalendarEvent(
@@ -223,7 +224,7 @@ data class StudyTask(
     val title: String,
     val courseName: String? = null,
     val courseId: String? = null,
-    val targetMinutes: Int = 45,
+    val targetMinutes: Int? = null,
     val completedMinutes: Int = 0,
     val isCompleted: Boolean = false,
     val startDate: String? = null,
@@ -235,8 +236,26 @@ data class StudyTask(
     val endRepeatUntil: String? = null,
     val endRepeatCount: Int? = null,
     val priority: String = "medium",
-    val notes: String? = null
-)
+    val notes: String? = null,
+    /** Swift PomodoroTask.estimatedPomodoros (nil on legacy Android rows until derived). */
+    val estimatedPomodoros: Int? = null,
+    val completedPomodoros: Int = 0,
+    /** Epoch millis of completion (Swift completedAt). */
+    val completedAt: Long? = null,
+    /** Epoch millis used for recurrence anchoring and merge (Swift createdAt). */
+    val createdAt: Long? = null,
+    /** Epoch millis used for cross-device field-level task merge (Swift updatedAt). */
+    val updatedAt: Long? = null
+) {
+    val resolvedEstimatedPomodoros: Int
+        get() = estimatedPomodoros?.takeIf { it > 0 }
+            ?: targetMinutes?.takeIf { it > 0 }?.let { maxOf(1, (it + 24) / 25) }
+            ?: 2
+
+    /** Matches Swift `PomodoroTask.effectiveTargetMinutes`: explicit target, else estimated × 25 (min 15). */
+    val effectiveTargetMinutes: Int
+        get() = targetMinutes?.takeIf { it > 0 } ?: maxOf(15, resolvedEstimatedPomodoros * 25)
+}
 
 data class FocusRecord(
     val id: String = UUID.randomUUID().toString(),

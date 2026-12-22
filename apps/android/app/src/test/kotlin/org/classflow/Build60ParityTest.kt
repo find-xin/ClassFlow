@@ -175,8 +175,8 @@ class Build60ParityTest {
             ByteArrayInputStream(content.toByteArray(Charsets.UTF_8)),
             ZoneId.of("Asia/Shanghai")
         )
-        val utc = result.schedules.single { it.id == "utc-event" }
-        assertEquals("UTC 跨日会议", utc.title)
+        val utc = result.schedules.single { it.title == "UTC 跨日会议" }
+        assertEquals(org.classflow.data.local.CourseDataManager.ensureValidUuid("utc-event"), utc.id)
         assertEquals("2026-10-19", utc.startDate)
         assertEquals("04:00", utc.startTime)
         assertEquals("05:00", utc.endTime)

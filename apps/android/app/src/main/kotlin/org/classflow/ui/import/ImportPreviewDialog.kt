@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -483,7 +484,7 @@ private fun ImportSummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(17.dp),
+            .heightIn(min = 17.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -492,6 +493,8 @@ private fun ImportSummaryRow(
             fontSize = 13.sp,
             lineHeight = 16.sp,
             color = secondaryColor,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -502,6 +505,8 @@ private fun ImportSummaryRow(
             fontWeight = FontWeight.SemiBold,
             color = titleColor,
             textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
     }

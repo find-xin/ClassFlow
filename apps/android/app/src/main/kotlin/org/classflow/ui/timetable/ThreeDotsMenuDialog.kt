@@ -50,7 +50,6 @@ import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.LocalMacPopoverAnchor
 import org.classflow.ui.components.frostPopoverColor
-import org.classflow.ui.components.glassSheenBrush
 import org.classflow.ui.components.rememberMacPopoverPosition
 import org.classflow.ui.theme.ClassFlowTheme
 
@@ -114,7 +113,6 @@ fun ThreeDotsMenuDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(glassSheenBrush(dark))
                         .padding(horizontal = 22.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {

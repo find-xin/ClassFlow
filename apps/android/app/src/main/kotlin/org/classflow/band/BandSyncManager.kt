@@ -77,22 +77,34 @@ class BandSyncManager(private val context: Context) {
     suspend fun pushToAstroBox(jsonPayload: String): Result<File> = withContext(Dispatchers.IO) {
         try {
             val targetDir = File(context.getExternalFilesDir(null), "band_exports")
-            if (!targetDir.exists()) {
-                targetDir.mkdirs()
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                return@withContext Result.failure(IllegalStateException("Cannot create $targetDir"))
             }
             val targetFile = File(targetDir, "classflow_band_schedule.json")
-            targetFile.writeText(jsonPayload, Charsets.UTF_8)
+            writeAtomically(targetFile, jsonPayload)
 
-            // Also attempt writing to common AstroBox shared directory if accessible
+            // Legacy AstroBox shared path is best-effort only: direct /sdcard writes are
+            // blocked by scoped storage on Android 11+, and a failure there must not
+            // invalidate the export that already landed in the app's external files.
             val astroBoxDir = File("/sdcard/AstroBox/apps/org.classflow.band")
-            if (astroBoxDir.exists()) {
-                val astroFile = File(astroBoxDir, "data.json")
-                astroFile.writeText(jsonPayload, Charsets.UTF_8)
+            if (astroBoxDir.isDirectory) {
+                runCatching {
+                    writeAtomically(File(astroBoxDir, "data.json"), jsonPayload)
+                }
             }
 
             Result.success(targetFile)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        temp.writeText(content, Charsets.UTF_8)
+        if (!temp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            temp.delete()
         }
     }
 }

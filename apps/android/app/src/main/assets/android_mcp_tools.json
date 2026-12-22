@@ -301,15 +301,16 @@
                       "maxLength": 16000
                     },
                     "timeMode": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "enum": [
-                        "clock",
-                        "sections"
-                      ]
-                    },
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "time",
+            "clock",
+            "sections"
+          ]
+        },
                     "startSection": {
                       "type": [
                         "integer",
@@ -334,7 +335,7 @@
                         "weekly",
                         "biweekly",
                         "monthly",
-                        "weekdays",
+                        "workdays",
                         "weekends",
                         "customDays",
                         "customWeeks"
@@ -370,6 +371,7 @@
                       "enum": [
                         "never",
                         "until",
+                        "untilDate",
                         "count"
                       ]
                     },
@@ -617,15 +619,16 @@
         "pattern": "^#[0-9a-fA-F]{6}$"
       },
       "timeMode": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "enum": [
-          "clock",
-          "sections"
-        ]
-      },
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "time",
+            "clock",
+            "sections"
+          ]
+        },
       "startSection": {
         "type": [
           "integer",
@@ -650,7 +653,7 @@
           "weekly",
           "biweekly",
           "monthly",
-          "weekdays",
+          "workdays",
           "weekends",
           "customDays",
           "customWeeks"
@@ -686,6 +689,7 @@
         "enum": [
           "never",
           "until",
+          "untilDate",
           "count"
         ]
       },

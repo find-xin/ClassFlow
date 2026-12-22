@@ -387,8 +387,7 @@ class TodayClassesGlanceWidget : GlanceAppWidget() {
                 Calendar.SATURDAY -> 6
                 else -> 7
             }
-            val todayDateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            val todayDateStr = todayDateFormat.format(cal.time)
+            val todayDateStr = java.time.LocalDate.now().toString()
             val month = cal.get(Calendar.MONTH) + 1
             val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
             val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -423,7 +422,7 @@ class TodayClassesGlanceWidget : GlanceAppWidget() {
                     .appWidgetBackground()
                     .cornerRadius(20.dp)
                     .background(cardBg)
-                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)))
                     .padding(pad)
             ) {
                 Row(
@@ -812,7 +811,7 @@ class ExtraLargeWeekTimetableGlanceWidget : GlanceAppWidget() {
                 else -> 0
             }
             val todayWeekday = todayIdx + 1
-            val todayDateStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(nowCal.time)
+            val todayDateStr = java.time.LocalDate.now().toString()
             val todayMonth = nowCal.get(Calendar.MONTH) + 1
             val todayDay = nowCal.get(Calendar.DAY_OF_MONTH)
             val todayWeekdayName = weekdayFullName(todayIdx)
@@ -865,7 +864,7 @@ class ExtraLargeWeekTimetableGlanceWidget : GlanceAppWidget() {
                     .appWidgetBackground()
                     .cornerRadius(24.dp)
                     .background(containerBg)
-                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)))
                     .padding(8.dp)
             ) {
                 if (useDualPane) {
@@ -1311,21 +1310,26 @@ internal fun SmartTodayPane(
             }
         } else {
             val visible = todayItems.take(maxRows)
-            visible.forEachIndexed { index, occurrence ->
-                if (index > 0) Spacer(GlanceModifier.height(3.dp))
-                SmartTodayRow(
-                    context = context,
-                    occurrence = occurrence,
-                    sectionTimes = sectionTimes,
-                    nowMinutes = nowMinutes,
-                    isDark = isDark,
-                    titleColor = titleColor,
-                    subtextColor = subtextColor,
-                    containerBg = containerBg,
-                    cornerRadius = cornerRadius,
-                    showAtPrefixForRoom = showAtPrefixForRoom,
-                    compact = compact
-                )
+            visible.chunked(3).forEachIndexed { chunkIndex, chunk ->
+                if (chunkIndex > 0) Spacer(GlanceModifier.height(3.dp))
+                Column(modifier = GlanceModifier.fillMaxWidth()) {
+                    chunk.forEachIndexed { index, occurrence ->
+                        if (index > 0) Spacer(GlanceModifier.height(3.dp))
+                        SmartTodayRow(
+                            context = context,
+                            occurrence = occurrence,
+                            sectionTimes = sectionTimes,
+                            nowMinutes = nowMinutes,
+                            isDark = isDark,
+                            titleColor = titleColor,
+                            subtextColor = subtextColor,
+                            containerBg = containerBg,
+                            cornerRadius = cornerRadius,
+                            showAtPrefixForRoom = showAtPrefixForRoom,
+                            compact = compact
+                        )
+                    }
+                }
             }
             if (todayItems.size > visible.size) {
                 Spacer(GlanceModifier.height(2.dp))
@@ -1582,55 +1586,74 @@ internal fun WeekTimelineBoard(
     val isDenseWidth = width < 420f
 
     Box(modifier = GlanceModifier.fillMaxWidth().height(height.coerceAtLeast(1f).dp)) {
-        // Faint two-hour guide lines sit behind the course cards.
-        hourTicks.forEach { minute ->
+        // Faint two-hour guide lines sit behind the course cards (chunked to Glance's 10-child limit).
+        hourTicks.filter { minute ->
             val y = yForMinute(minute)
-            if (y > 0.5f && y < height - 0.5f) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .padding(top = y.dp)
-                        .padding(start = axisWidth.dp)
-                ) {
+            y > 0.5f && y < height - 0.5f
+        }.chunked(6).forEach { tickChunk ->
+            Box(modifier = GlanceModifier.fillMaxSize()) {
+                tickChunk.forEach { minute ->
+                    val y = yForMinute(minute)
                     Box(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .height(1.dp)
-                            .background(
-                                WidgetPalette.gridLine(
-                                    isDark = isDark,
-                                    edge = minute == hourTicks.first() || minute == hourTicks.last()
+                            .padding(top = y.dp)
+                            .padding(start = axisWidth.dp)
+                    ) {
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(
+                                    WidgetPalette.gridLine(
+                                        isDark = isDark,
+                                        edge = minute == hourTicks.first() || minute == hourTicks.last()
+                                    )
                                 )
-                            )
-                    ) {}
+                        ) {}
+                    }
                 }
             }
         }
         Column(modifier = GlanceModifier.fillMaxWidth()) {
-            bands.forEachIndexed { index, band ->
-                val bandHeight = bandHeights[index]
-                Row(modifier = GlanceModifier.fillMaxWidth().height(bandHeight.dp)) {
-                    Box(modifier = GlanceModifier.width(axisWidth.dp).fillMaxHeight()) {}
-                    for (day in 1..7) {
-                        val cellBase = GlanceModifier.defaultWeight().fillMaxHeight()
-                        val cellModifier = cellBase.background(
-                            if (day - 1 == todayIdx) todayColumnTint else columnTint
-                        )
-                        Box(modifier = cellModifier) {
-                            BoardCards(
-                                context = context,
-                                cards = band.cards.filter { it.occurrence.dayOfWeek == day },
-                                layout = layout,
-                                band = band,
-                                dayWidth = dayWidth,
-                                isDark = isDark,
-                                containerBg = containerBg,
-                                scale = scale,
-                                isDenseWidth = isDenseWidth,
-                                cardOpacity = cardOpacity,
-                                cardCornerRadius = cardCornerRadius,
-                                showAtPrefixForRoom = showAtPrefixForRoom
-                            )
+            val bandChunkSize = when {
+                bands.size <= 60 -> 6
+                else -> ((bands.size + 99) / 100).coerceIn(1, 10)
+            }
+            bands.withIndex().chunked(bandChunkSize).chunked(10).forEach { chunkGroup ->
+                Column(modifier = GlanceModifier.fillMaxWidth()) {
+                    chunkGroup.forEach { bandChunk ->
+                        Column(modifier = GlanceModifier.fillMaxWidth()) {
+                            bandChunk.forEach { indexedBand ->
+                                val index = indexedBand.index
+                                val band = indexedBand.value
+                                val bandHeight = bandHeights[index]
+                                Row(modifier = GlanceModifier.fillMaxWidth().height(bandHeight.dp)) {
+                                    Box(modifier = GlanceModifier.width(axisWidth.dp).fillMaxHeight()) {}
+                                    for (day in 1..7) {
+                                        val cellBase = GlanceModifier.defaultWeight().fillMaxHeight()
+                                        val cellModifier = cellBase.background(
+                                            if (day - 1 == todayIdx) todayColumnTint else columnTint
+                                        )
+                                        Box(modifier = cellModifier) {
+                                            BoardCards(
+                                                context = context,
+                                                cards = band.cards.filter { it.occurrence.dayOfWeek == day },
+                                                layout = layout,
+                                                band = band,
+                                                dayWidth = dayWidth,
+                                                isDark = isDark,
+                                                containerBg = containerBg,
+                                                scale = scale,
+                                                isDenseWidth = isDenseWidth,
+                                                cardOpacity = cardOpacity,
+                                                cardCornerRadius = cardCornerRadius,
+                                                showAtPrefixForRoom = showAtPrefixForRoom
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1960,17 +1983,19 @@ internal fun widgetOccurrenceIntent(context: Context, occurrence: WidgetOccurren
 
 internal fun widgetOccurrenceIntent(context: Context, id: String, week: Int): Intent =
     Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         .setAction("org.classflow.WIDGET_OCCURRENCE")
         .setData(android.net.Uri.parse("classflow://widget/" + android.net.Uri.encode(id)))
         .putExtra("widget_occurrence_id", id)
         .putExtra("widget_week", week)
+        .putExtra("open_tab", "timetable")
 
 // Glance Receivers
 class NextClassWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NextClassGlanceWidget()
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextClassWidgetRefresh.invalidate()
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        val pending = goAsync()
+        NextClassWidgetRefresh.request(context) { pending.finish() }
     }
 
     override fun onDisabled(context: Context) {
@@ -1982,9 +2007,8 @@ class NextClassWidgetReceiver : GlanceAppWidgetReceiver() {
 class TodayClassesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayClassesGlanceWidget()
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextClassWidgetRefresh.invalidate()
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
-        NextClassWidgetRefresh.request(context)
+        val pending = goAsync()
+        NextClassWidgetRefresh.request(context) { pending.finish() }
     }
 
     override fun onDisabled(context: Context) {
@@ -1996,9 +2020,8 @@ class TodayClassesWidgetReceiver : GlanceAppWidgetReceiver() {
 class WeekTimetableWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = LargeWeekTimetableGlanceWidget()
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextClassWidgetRefresh.invalidate()
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
-        NextClassWidgetRefresh.request(context)
+        val pending = goAsync()
+        NextClassWidgetRefresh.request(context) { pending.finish() }
     }
 
     override fun onDisabled(context: Context) {
@@ -2010,9 +2033,8 @@ class WeekTimetableWidgetReceiver : GlanceAppWidgetReceiver() {
 class ExtraLargeWeekTimetableWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ExtraLargeWeekTimetableGlanceWidget()
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        NextClassWidgetRefresh.invalidate()
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
-        NextClassWidgetRefresh.request(context)
+        val pending = goAsync()
+        NextClassWidgetRefresh.request(context) { pending.finish() }
     }
 
     override fun onDisabled(context: Context) {

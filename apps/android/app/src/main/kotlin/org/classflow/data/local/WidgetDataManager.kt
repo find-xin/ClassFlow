@@ -24,7 +24,8 @@ data class WidgetOccurrence(
     val isCurrentWeek: Boolean = true,
     val isSchedule: Boolean = false,
     val date: String = "",
-    val weekNumber: Int = 1
+    val weekNumber: Int = 1,
+    val isCancelled: Boolean = false
 )
 
 data class WidgetData(
@@ -33,7 +34,8 @@ data class WidgetData(
     val isDark: Boolean = false,
     val themeMode: String = "system",
     val items: List<WidgetOccurrence> = emptyList(),
-    val sectionTimes: List<Pair<String, String>> = emptyList()
+    val sectionTimes: List<Pair<String, String>> = emptyList(),
+    val dataFingerprint: String = ""
 )
 
 object WidgetDataManager {
@@ -41,23 +43,45 @@ object WidgetDataManager {
     private const val KEY_WIDGET_DATA = "widget_data_json"
     private const val KEY_WIDGET_UPDATED_AT = "widget_data_updated_at"
 
+    internal fun computeDataFingerprint(context: Context): String {
+        val prefs = context.getSharedPreferences("classflow_courses_prefs", Context.MODE_PRIVATE)
+        return listOf("courses_json", "schedules_json", "exceptions_json", "sections_json", "semesters_json")
+            .joinToString("|") { key ->
+                val raw = prefs.getString(key, "") ?: ""
+                "${raw.length}:${raw.hashCode()}"
+            }
+    }
+
     fun loadWidgetData(context: Context): WidgetData {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_WIDGET_DATA, null)
         val cached = jsonStr?.let { parseWidgetDataJson(it) }
         val liveSemesters = CourseDataManager.loadSemesters(context)
         val liveSemester = liveSemesters.find { it.isCurrent } ?: liveSemesters.firstOrNull()
-        val realWeek = TimelineProjection.calculateCurrentWeek(liveSemester?.startDate, liveSemester?.totalWeeks ?: 20)
-        if (cached == null || cached.currentWeek != realWeek || cached.semesterName != (liveSemester?.name ?: "ClassFlow")) {
+        val realWeek = TimelineProjection.calculateCurrentWeek(liveSemester?.startDate, liveSemester?.totalWeeks ?: 20, timeZoneId = TimelineProjection.deviceTimeZoneId())
+        val fingerprint = computeDataFingerprint(context)
+        if (cached == null || cached.currentWeek != realWeek ||
+            cached.semesterName != (liveSemester?.name ?: "ClassFlow") ||
+            cached.dataFingerprint != fingerprint
+        ) {
             val semesters = CourseDataManager.loadSemesters(context)
             val currentSem = semesters.find { it.isCurrent } ?: semesters.firstOrNull()
-            val courses = CourseDataManager.loadCourses(context)
-            val schedules = CourseDataManager.loadSchedules(context)
+            val defaultSemId = semesters.firstOrNull()?.id ?: "sem_1"
+            val courses = CourseDataManager.loadCourses(context).filter {
+                it.semesterId == currentSem?.id || (it.semesterId.isNullOrBlank() && currentSem?.id == defaultSemId)
+            }
+            val schedules = CourseDataManager.loadSchedules(context).filter {
+                it.semesterId == currentSem?.id || (it.semesterId.isNullOrBlank() && currentSem?.id == defaultSemId)
+            }
             val sections = CourseDataManager.loadSectionTimes(context)
-            val exceptions = CourseDataManager.loadExceptions(context)
+            val scheduleIds = courses.flatMap { c -> c.schedules.map { it.id.lowercase() } }.toSet() +
+                schedules.map { it.id.lowercase() }
+            val exceptions = CourseDataManager.loadExceptions(context).filter { ex ->
+                ex.scheduleId.lowercase() in scheduleIds
+            }
             val startDate = currentSem?.startDate
             val totalWeeks = currentSem?.totalWeeks ?: 20
-            val curWeek = TimelineProjection.calculateCurrentWeek(startDate, totalWeeks)
+            val curWeek = TimelineProjection.calculateCurrentWeek(startDate, totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
             val semName = currentSem?.name ?: "ClassFlow"
 
             val projected = TimelineProjection.projectOccurrences(
@@ -67,7 +91,7 @@ object WidgetDataManager {
                 currentWeek = curWeek,
                 sectionTimes = sections,
                 totalWeeks = totalWeeks,
-                showNonCurrentWeekCourses = true,
+                showNonCurrentWeekCourses = false,
                 semesterStartDate = startDate,
                 exceptions = exceptions
             )
@@ -89,6 +113,13 @@ object WidgetDataManager {
             return parseWidgetDataJson(newJson)
         }
         return cached
+    }
+
+    /** Read-only cache access for UI previews; never rebuilds or writes widget snapshots. */
+    fun peekWidgetData(context: Context): WidgetData {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_WIDGET_DATA, null) ?: return WidgetData()
+        return parseWidgetDataJson(raw)
     }
 
     private fun parseWidgetDataJson(jsonStr: String): WidgetData {
@@ -118,7 +149,8 @@ object WidgetDataManager {
                         isCurrentWeek = obj.optBoolean("isCurrentWeek", true),
                         isSchedule = obj.optBoolean("isSchedule", false),
                         date = obj.optString("date", ""),
-                        weekNumber = obj.optInt("weekNumber", currentWeek)
+                        weekNumber = obj.optInt("weekNumber", currentWeek),
+                        isCancelled = obj.optBoolean("isCancelled", false)
                     )
                 )
             }
@@ -136,7 +168,8 @@ object WidgetDataManager {
                 isDark = isDark,
                 themeMode = themeMode,
                 items = itemsList,
-                sectionTimes = secTimesList
+                sectionTimes = secTimesList,
+                dataFingerprint = root.optString("dataFingerprint", "")
             )
         } catch (_: Throwable) {
             WidgetData()
@@ -155,10 +188,14 @@ object WidgetDataManager {
         sectionTimes: List<SectionTime>,
         semesterStartDate: String? = null,
         totalWeeks: Int = 20,
-        exceptions: List<ScheduleException> = emptyList()
+        exceptions: List<ScheduleException> = emptyList(),
+        notifyWidgets: Boolean = false
     ) {
-        val effectiveWeek = if (semesterStartDate != null) TimelineProjection.calculateCurrentWeek(semesterStartDate, totalWeeks) else currentWeek
+        val effectiveWeek = if (semesterStartDate != null) {
+            TimelineProjection.calculateCurrentWeek(semesterStartDate, totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
+        } else currentWeek
         val root = JSONObject()
+        root.put("dataFingerprint", computeDataFingerprint(context))
         root.put("semesterName", semesterName)
         root.put("currentWeek", effectiveWeek)
         root.put("isDark", isDark)
@@ -177,7 +214,7 @@ object WidgetDataManager {
                 currentWeek = effectiveWeek,
                 sectionTimes = sectionTimes,
                 totalWeeks = totalWeeks,
-                showNonCurrentWeekCourses = true,
+                showNonCurrentWeekCourses = false,
                 semesterStartDate = semesterStartDate,
                 exceptions = exceptions
             )
@@ -196,7 +233,7 @@ object WidgetDataManager {
                 currentWeek = effectiveWeek,
                 sectionTimes = sectionTimes,
                 totalWeeks = totalWeeks,
-                showNonCurrentWeekCourses = true,
+                showNonCurrentWeekCourses = false,
                 semesterStartDate = semesterStartDate,
                 exceptions = exceptions
             )
@@ -204,6 +241,7 @@ object WidgetDataManager {
         }
 
         for (occ in allProjected) {
+            if (!occ.isCurrentWeek || occ.status == org.classflow.data.model.OccurrenceStatus.CANCELLED) continue
             widgetItems.add(
                 WidgetOccurrence(
                     id = occ.id,
@@ -219,7 +257,8 @@ object WidgetDataManager {
                     isCurrentWeek = occ.isCurrentWeek,
                     isSchedule = occ.calendarEventId != null || occ.isTask,
                     date = occ.date,
-                    weekNumber = occ.weekNumber
+                    weekNumber = occ.weekNumber,
+                    isCancelled = occ.status == org.classflow.data.model.OccurrenceStatus.CANCELLED
                 )
             )
         }
@@ -240,6 +279,7 @@ object WidgetDataManager {
             obj.put("isSchedule", item.isSchedule)
             obj.put("date", item.date)
             obj.put("weekNumber", item.weekNumber)
+            obj.put("isCancelled", item.isCancelled)
             itemsArr.put(obj)
         }
         root.put("items", itemsArr)
@@ -259,7 +299,9 @@ object WidgetDataManager {
             .putLong(KEY_WIDGET_UPDATED_AT, System.currentTimeMillis())
             .apply()
 
-        triggerWidgetUpdate(context)
+        // Callers that are already inside a widget refresh/composition must not enqueue
+        // another full refresh via the prefs listener.
+        if (notifyWidgets) triggerWidgetUpdate(context)
     }
 
     fun lastUpdatedAt(context: Context): Long? {

@@ -22,7 +22,9 @@ data class PlannedReminder(
     val colorHex: String? = null,
     val startTimeText: String = "",
     val eventStartAt: Long? = null,
-    val allowsSnooze: Boolean = true
+    val allowsSnooze: Boolean = true,
+    val occurrenceId: String? = null,
+    val scheduleId: String? = null
 )
 
 data class ReminderOptions(

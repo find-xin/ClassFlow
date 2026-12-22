@@ -94,4 +94,46 @@ class AndroidAutomationTest {
         assertThrows(IllegalArgumentException::class.java) { executor.call("apply_calendar_cancellation_cleanup", apply) }
         assertEquals(0, store.commits)
     }
+
+    @Test fun eventsAcceptAndNormalizeLegacyUntilEndType() {
+        val store = Store()
+        val executor = executor(store)
+        val payload = batch("until")
+        payload.getJSONArray("operations").getJSONObject(0).getJSONObject("changes")
+            .put("endRepeatType", "until")
+            .put("endRepeatUntil", "2026-10-30")
+        executor.call("batch_edit_items", payload)
+        assertEquals("untilDate", store.data.getJSONArray("events").getJSONObject(0).getString("endRepeatType"))
+
+        val untilDatePayload = batch("untilDate")
+        untilDatePayload.getJSONArray("operations").getJSONObject(0).getJSONObject("changes")
+            .put("endRepeatType", "untilDate")
+            .put("endRepeatUntil", "2026-10-30")
+        executor.call("batch_edit_items", untilDatePayload)
+        assertEquals(2, store.data.getJSONArray("events").length())
+    }
+
+    @Test fun eventsAcceptModelTimeModeAndDatetimeStrings() {
+        val store = Store()
+        val executor = executor(store)
+        val create = JSONObject("""{"batch_id":"time","operations":[{"kind":"events","action":"create","changes":{"semesterId":"sem","title":"Timed","startDate":"2026-10-22","startTime":"2026-10-22 09:00","endTime":"2026-10-22 10:00","timeMode":"time"}}]}""")
+        executor.call("batch_edit_items", create)
+        val stored = store.data.getJSONArray("events").getJSONObject(0)
+        assertEquals("time", stored.getString("timeMode"))
+        val readBack = executor.call("get_editing_context", JSONObject().put("kind", "events"))
+        val event = readBack.getJSONArray("items").getJSONObject(0)
+        val update = JSONObject("""{"batch_id":"time-update","operations":[{"kind":"events","action":"update","id":"${event.getString("id")}","changes":{"timeMode":"clock"}}]}""")
+        executor.call("batch_edit_items", update)
+        assertEquals("time", store.data.getJSONArray("events").getJSONObject(0).getString("timeMode"))
+    }
+
+    @Test fun allDayEventCreateDefaultsTimes() {
+        val store = Store()
+        val executor = executor(store)
+        val create = JSONObject("""{"batch_id":"allday","operations":[{"kind":"events","action":"create","changes":{"semesterId":"sem","title":"Holiday","startDate":"2026-10-23","endDate":"2026-10-24","isAllDay":true}}]}""")
+        executor.call("batch_edit_items", create)
+        val event = store.data.getJSONArray("events").getJSONObject(0)
+        assertEquals("00:00", event.getString("startTime"))
+        assertEquals("23:59", event.getString("endTime"))
+    }
 }

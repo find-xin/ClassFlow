@@ -116,17 +116,19 @@ object ReminderSounds {
             val manager = RingtoneManager(context)
             manager.setType(RingtoneManager.TYPE_NOTIFICATION)
             val cursor = manager.cursor
-            val seen = mutableSetOf<String>()
-            var added = 0
-            while (cursor != null && cursor.moveToNext() && added < 6) {
-                val uri = runCatching { manager.getRingtoneUri(cursor.position) }.getOrNull() ?: continue
-                val id = uri.toString()
-                val title = runCatching {
-                    cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX)
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "系统提示音 ${added + 1}"
-                if (seen.add(id)) {
-                    choices.add(ReminderSoundChoice(id, title))
-                    added++
+            cursor?.use { c ->
+                val seen = mutableSetOf<String>()
+                var added = 0
+                while (c.moveToNext() && added < 6) {
+                    val uri = runCatching { manager.getRingtoneUri(c.position) }.getOrNull() ?: continue
+                    val id = uri.toString()
+                    val title = runCatching {
+                        c.getString(RingtoneManager.TITLE_COLUMN_INDEX)
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "系统提示音 ${added + 1}"
+                    if (seen.add(id)) {
+                        choices.add(ReminderSoundChoice(id, title))
+                        added++
+                    }
                 }
             }
         }

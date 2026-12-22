@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -35,7 +37,6 @@ import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.LocalMacPopoverAnchor
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.frostPopoverColor
-import org.classflow.ui.components.glassSheenBrush
 import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.parseHexColor
 import org.classflow.ui.components.rememberMacPopoverPosition
@@ -129,6 +130,7 @@ fun CourseDetailBottomSheet(
             anchor = resolvedPoint,
             anchorRect = resolvedRect
         )
+        val maxPopoverHeight = (LocalConfiguration.current.screenHeightDp.dp - 24.dp).coerceAtLeast(240.dp)
         Popup(
             popupPositionProvider = popoverPosition,
             onDismissRequest = onDismiss,
@@ -143,12 +145,12 @@ fun CourseDetailBottomSheet(
                 color = sheetBg,
                 shadowElevation = 16.dp,
                 border = BorderStroke(0.5.dp, frostPopoverBorder(isDark)),
-                modifier = Modifier.width(popupWidth)
+                modifier = Modifier.width(popupWidth).heightIn(max = maxPopoverHeight)
             ) {
                 content(
                     Modifier
                         .fillMaxWidth()
-                        .background(glassSheenBrush(isDark))
+                        .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 )
             }
@@ -166,6 +168,7 @@ fun CourseDetailBottomSheet(
                     .widthIn(max = sheetMaxWidth)
                     .fillMaxWidth()
                     .align(Alignment.CenterHorizontally)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = 4.dp, bottom = 12.dp)
                     .navigationBarsPadding()
@@ -489,11 +492,17 @@ private fun CourseDetailContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onStartFocus),
+                contentAlignment = Alignment.Center
+            ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .height(30.dp)
                     .shadow(2.dp, focusShape, clip = false)
                     .clip(focusShape)
                     .background(Brush.linearGradient(colors = focusGradient))
-                    .clickable(onClick = onStartFocus)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -530,6 +539,7 @@ private fun CourseDetailContent(
                     }
                 }
             }
+            }
         }
 
         HorizontalDivider(
@@ -537,26 +547,33 @@ private fun CourseDetailContent(
             modifier = Modifier.padding(vertical = 10.dp)
         )
 
-        // 5. Bottom action bar
+        // 5. Bottom action bar: compact macOS visuals inside 48dp touch targets
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                onClick = onRequestDelete,
-                shape = RoundedCornerShape(6.dp),
-                color = pillBg,
-                border = BorderStroke(0.75.dp, pillBorder),
-                shadowElevation = 1.dp,
-                modifier = Modifier.size(28.dp)
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
+                    .clickable(onClick = onRequestDelete),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = if (isEvent) "删除该日程" else "删除该课程",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(14.dp)
-                    )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = pillBg,
+                    border = BorderStroke(0.75.dp, pillBorder),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = if (isEvent) "删除该日程" else "删除该课程",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 
@@ -568,123 +585,129 @@ private fun CourseDetailContent(
             ) {
                 if (!isEvent) {
                     if (isCancelled) {
-                        Surface(
-                            onClick = onRestore,
-                            shape = RoundedCornerShape(6.dp),
-                            color = pillBg,
-                            border = BorderStroke(0.75.dp, pillBorder),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier.height(28.dp)
+                        Box(
+                            modifier = Modifier.height(48.dp).clickable(onClick = onRestore),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = pillBg,
+                                border = BorderStroke(0.75.dp, pillBorder),
+                                shadowElevation = 1.dp,
+                                modifier = Modifier.height(28.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Restore,
-                                    contentDescription = null,
-                                    tint = primary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "恢复本次上课",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = primary,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Restore,
+                                        contentDescription = null,
+                                        tint = primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "恢复本次上课",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = primary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     } else {
-                        Surface(
-                            onClick = onReschedule,
-                            shape = RoundedCornerShape(6.dp),
-                            color = pillBg,
-                            border = BorderStroke(0.75.dp, pillBorder),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier.height(28.dp)
+                        Box(
+                            modifier = Modifier.height(48.dp).clickable(onClick = onReschedule),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = pillBg,
+                                border = BorderStroke(0.75.dp, pillBorder),
+                                shadowElevation = 1.dp,
+                                modifier = Modifier.height(28.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = onSurface,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "临时调课",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = onSurface,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = onSurface,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "临时调课",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = onSurface,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        Surface(
-                            onClick = onRequestCancel,
-                            shape = RoundedCornerShape(6.dp),
-                            color = pillBg,
-                            border = BorderStroke(0.75.dp, pillBorder),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier.height(28.dp)
+                        Box(
+                            modifier = Modifier.height(48.dp).clickable(onClick = onRequestCancel),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 13.dp),
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = pillBg,
+                                border = BorderStroke(0.75.dp, pillBorder),
+                                shadowElevation = 1.dp,
+                                modifier = Modifier.height(28.dp)
                             ) {
-                                Text(
-                                    text = "本次停课",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = onSurface,
-                                    maxLines = 1
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxHeight().padding(horizontal = 13.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "本次停课",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = onSurface,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Surface(
-                    onClick = onEdit,
-                    shape = RoundedCornerShape(6.dp),
-                    color = primary,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.height(28.dp)
+                Box(
+                    modifier = Modifier.height(48.dp).clickable(onClick = onEdit),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = primary,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.height(28.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = if (isEvent) "编辑日程" else "编辑",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isEvent) "编辑日程" else "编辑",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

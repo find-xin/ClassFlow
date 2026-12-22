@@ -37,7 +37,8 @@ object CalendarCancellationCleanup {
             if (cancellations.isEmpty()) continue
             val owner = owners[first.scheduleId.lowercase()]
             val validDate = runCatching { LocalDate.parse(first.originalDate).toString() == first.originalDate }.getOrDefault(false)
-            if (owner?.size != 1 || first.scheduleId.lowercase() in protected || events[owner.first()].frequency in listOf("none", "不重复") ||
+            if (owner?.size != 1 || first.scheduleId.lowercase() in protected ||
+                TimelineProjection.normalizeFrequency(events[owner.first()].frequency) == "none" ||
                 cancellations.size != indices.size || !validDate || cancellations.any { index ->
                     val record = exceptions[index]
                     record.targetDate != null || record.targetDayOfWeek != null || record.targetStartSection != null || record.targetEndSection != null || record.targetClassroom != null ||

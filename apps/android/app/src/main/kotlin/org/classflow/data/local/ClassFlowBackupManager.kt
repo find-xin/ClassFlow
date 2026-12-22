@@ -29,7 +29,12 @@ data class ClassFlowImportResult(
     val schedules: List<CalendarEvent> = emptyList(),
     val exceptions: List<ScheduleException> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
-    val formatVersion: Int = 2
+    val formatVersion: Int = 2,
+    val studyTasks: List<StudyTask> = emptyList(),
+    val focusRecords: List<FocusRecord> = emptyList(),
+    val dailyMinutes: Map<String, Int> = emptyMap(),
+    val timetableProfiles: List<TimetableProfile> = emptyList(),
+    val hasExtendedData: Boolean = false
 )
 
 /**
@@ -63,7 +68,11 @@ object ClassFlowBackupManager {
         courses: List<Course>,
         exceptions: List<ScheduleException> = emptyList(),
         settings: Map<String, String> = emptyMap(),
-        schedules: List<CalendarEvent> = emptyList()
+        schedules: List<CalendarEvent> = emptyList(),
+        studyTasks: List<StudyTask>? = null,
+        focusRecords: List<FocusRecord>? = null,
+        dailyMinutes: Map<String, Int>? = null,
+        timetableProfiles: List<TimetableProfile>? = null
     ): ByteArray {
         val semestersJson = CourseDataManager.serializeSemesters(semesters)
         val coursesJson = CourseDataManager.serializeCourses(courses)
@@ -85,6 +94,17 @@ object ClassFlowBackupManager {
         // Concatenate bytes to compute SHA-256 checksum matching ClassFlowBackup.swift
         val checksumHex = sha256Hex(semBytes + crsBytes + excBytes + eventBytes)
 
+        // Optional Android extras are checksummed separately so macOS/CachyOS still validate the core v2 archive.
+        val includeExtras = studyTasks != null || focusRecords != null || dailyMinutes != null || timetableProfiles != null
+        val extrasTasks = studyTasks ?: emptyList()
+        val extrasFocus = focusRecords ?: emptyList()
+        val extrasDaily = dailyMinutes ?: emptyMap()
+        val extrasProfiles = timetableProfiles ?: emptyList()
+        val taskBytes = if (includeExtras) CourseDataManager.serializeStudyTasks(extrasTasks).toByteArray(StandardCharsets.UTF_8) else null
+        val focusBytes = if (includeExtras) CourseDataManager.serializeFocusRecords(extrasFocus).toByteArray(StandardCharsets.UTF_8) else null
+        val dailyBytes = if (includeExtras) CourseDataManager.serializeDailyMinutes(extrasDaily).toByteArray(StandardCharsets.UTF_8) else null
+        val profileBytes = if (includeExtras) CourseDataManager.serializeTimetableProfiles(extrasProfiles).toByteArray(StandardCharsets.UTF_8) else null
+
         // Manifest JSON
         val manifestObj = JSONObject()
         manifestObj.put("formatVersion", 2)
@@ -95,6 +115,13 @@ object ClassFlowBackupManager {
         manifestObj.put("coursesCount", courses.size)
         manifestObj.put("exceptionsCount", exceptions.size)
         manifestObj.put("calendarEventsCount", schedules.size)
+        if (includeExtras) {
+            val extrasChecksumHex = sha256Hex(taskBytes!! + focusBytes!! + dailyBytes!! + profileBytes!!)
+            manifestObj.put("extrasChecksum", extrasChecksumHex)
+            manifestObj.put("studyTasksCount", extrasTasks.size)
+            manifestObj.put("focusRecordsCount", extrasFocus.size)
+            manifestObj.put("timetableProfilesCount", extrasProfiles.size)
+        }
         val manifestBytes = manifestObj.toString(2).toByteArray(StandardCharsets.UTF_8)
 
         val bos = ByteArrayOutputStream()
@@ -111,6 +138,12 @@ object ClassFlowBackupManager {
             writeEntry("exceptions.json", excBytes)
             writeEntry("settings.json", setBytes)
             writeEntry("calendarEvents.json", eventBytes)
+            if (includeExtras) {
+                writeEntry("studyTasks.json", taskBytes!!)
+                writeEntry("focusRecords.json", focusBytes!!)
+                writeEntry("dailyMinutes.json", dailyBytes!!)
+                writeEntry("timetableProfiles.json", profileBytes!!)
+            }
         }
         return bos.toByteArray()
     }
@@ -124,6 +157,12 @@ object ClassFlowBackupManager {
         maxTotalBytes: Long = MAX_ARCHIVE_TOTAL_BYTES
     ): ClassFlowImportResult {
         val entryMap = mutableMapOf<String, ByteArray>()
+        val seenNames = mutableSetOf<String>()
+        val keepNames = setOf(
+            "manifest.json", "semesters.json", "courses.json",
+            "exceptions.json", "settings.json", "calendarEvents.json",
+            "studyTasks.json", "focusRecords.json", "dailyMinutes.json", "timetableProfiles.json"
+        )
         var entryCount = 0
         var totalBytes = 0L
         ZipInputStream(inputStream).use { zis ->
@@ -133,16 +172,14 @@ object ClassFlowBackupManager {
                     throw IllegalArgumentException("备份包条目数超过上限 ($maxEntries)")
                 }
                 val name = entry.name
-                if (entryMap.containsKey(name)) {
+                if (!seenNames.add(name)) {
                     throw IllegalArgumentException("备份包包含重复条目: $name")
-                }
-                if (entry.method == ZipEntry.STORED && entry.crc == 0L && entry.size > 0L) {
-                    // CRC is still verified below; keep STORE size consistency explicit.
                 }
                 if (entry.method == ZipEntry.STORED && entry.size >= 0 && entry.compressedSize >= 0 && entry.size != entry.compressedSize) {
                     throw IllegalArgumentException("备份包 STORE 条目大小不一致: $name")
                 }
-                val out = ByteArrayOutputStream()
+                val keep = name in keepNames
+                val out = if (keep) ByteArrayOutputStream() else null
                 val buffer = ByteArray(8192)
                 val crc = CRC32()
                 var readTotal = 0L
@@ -153,11 +190,13 @@ object ClassFlowBackupManager {
                     if (readTotal > maxEntryBytes) {
                         throw IllegalArgumentException("备份包条目过大: $name")
                     }
-                    if (totalBytes + n > maxTotalBytes) {
+                    // Include bytes already read in the current entry so multiple near-limit
+                    // entries cannot bypass the cumulative cap.
+                    if (totalBytes + readTotal > maxTotalBytes) {
                         throw IllegalArgumentException("备份包解压体积超过上限")
                     }
                     crc.update(buffer, 0, n)
-                    out.write(buffer, 0, n)
+                    out?.write(buffer, 0, n)
                 }
                 totalBytes += readTotal
                 if (entry.size >= 0 && readTotal != entry.size) {
@@ -166,7 +205,7 @@ object ClassFlowBackupManager {
                 if (entry.crc >= 0 && crc.value != entry.crc) {
                     throw IllegalArgumentException("备份包条目 CRC 校验失败: $name")
                 }
-                entryMap[name] = out.toByteArray()
+                if (out != null) entryMap[name] = out.toByteArray()
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
@@ -186,11 +225,11 @@ object ClassFlowBackupManager {
         require(expectedChecksum.equals(actualChecksum, ignoreCase = true)) { "备份校验失败，未导入数据" }
 
         val semesters = if (semBytes.isNotEmpty()) {
-            CourseDataManager.deserializeSemesters(String(semBytes, StandardCharsets.UTF_8))
+            CourseDataManager.deserializeSemesters(String(semBytes, StandardCharsets.UTF_8), strict = true)
         } else emptyList()
 
         val courses = if (crsBytes.isNotEmpty()) {
-            CourseDataManager.deserializeCourses(String(crsBytes, StandardCharsets.UTF_8))
+            CourseDataManager.deserializeCourses(String(crsBytes, StandardCharsets.UTF_8), strict = true)
         } else emptyList()
 
         val settings = mutableMapOf<String, String>()
@@ -206,18 +245,68 @@ object ClassFlowBackupManager {
             } catch (_: Exception) {}
         }
 
-        val calendarEvents = CourseDataManager.deserializeSchedules(String(eventBytes, StandardCharsets.UTF_8))
-        val exceptions = CourseDataManager.deserializeExceptions(String(excBytes, StandardCharsets.UTF_8))
+        val calendarEvents = CourseDataManager.deserializeSchedules(String(eventBytes, StandardCharsets.UTF_8), strict = true)
+        val exceptions = CourseDataManager.deserializeExceptions(String(excBytes, StandardCharsets.UTF_8), strict = true)
         require(calendarEvents.size == JSONArray(String(eventBytes, StandardCharsets.UTF_8)).length() &&
             exceptions.size == JSONArray(String(excBytes, StandardCharsets.UTF_8)).length()) { "备份业务数据无法完整读取" }
+        if (manifestObj.has("semestersCount") || version >= 2) {
+            require(manifestObj.optInt("semestersCount", -1) == semesters.size) { "学期数量不匹配" }
+        }
+        if (manifestObj.has("coursesCount") || version >= 2) {
+            require(manifestObj.optInt("coursesCount", -1) == courses.size) { "课程数量不匹配" }
+        }
+        if (manifestObj.has("exceptionsCount") || version >= 2) {
+            require(manifestObj.optInt("exceptionsCount", -1) == exceptions.size) { "调课记录数量不匹配" }
+        }
         require(version != 2 || manifestObj.optInt("calendarEventsCount", -1) == calendarEvents.size) { "日程系列数量不匹配" }
+        val taskBytes = entryMap["studyTasks.json"]
+        val focusBytesImport = entryMap["focusRecords.json"]
+        val dailyBytesImport = entryMap["dailyMinutes.json"]
+        val profileBytesImport = entryMap["timetableProfiles.json"]
+        val extrasPresent = taskBytes != null && focusBytesImport != null && dailyBytesImport != null && profileBytesImport != null
+        val extrasDeclared = manifestObj.has("extrasChecksum")
+        require(extrasDeclared == extrasPresent) { if (extrasDeclared) "备份扩展数据缺失" else "备份扩展数据未声明校验值" }
+        if (extrasDeclared) {
+            val expectedExtras = manifestObj.optString("extrasChecksum", "")
+            require(expectedExtras.isNotEmpty()) { "备份扩展数据缺失" }
+            val actualExtras = sha256Hex(taskBytes!! + focusBytesImport!! + dailyBytesImport!! + profileBytesImport!!)
+            require(expectedExtras.equals(actualExtras, ignoreCase = true)) { "备份扩展数据校验失败，未导入数据" }
+        }
+        val studyTasks = if (extrasPresent) {
+            CourseDataManager.deserializeStudyTasks(String(taskBytes!!, StandardCharsets.UTF_8), strict = true)
+        } else emptyList()
+        val focusRecords = if (extrasPresent) {
+            CourseDataManager.deserializeFocusRecords(String(focusBytesImport!!, StandardCharsets.UTF_8), strict = true)
+        } else emptyList()
+        val dailyMinutes = if (extrasPresent) {
+            CourseDataManager.deserializeDailyMinutes(String(dailyBytesImport!!, StandardCharsets.UTF_8))
+        } else emptyMap()
+        val timetableProfiles = if (extrasPresent) {
+            CourseDataManager.deserializeTimetableProfiles(String(profileBytesImport!!, StandardCharsets.UTF_8))
+        } else emptyList()
+        if (extrasPresent) {
+            if (manifestObj.has("studyTasksCount")) {
+                require(manifestObj.optInt("studyTasksCount", -1) == studyTasks.size) { "待办数量不匹配" }
+            }
+            if (manifestObj.has("focusRecordsCount")) {
+                require(manifestObj.optInt("focusRecordsCount", -1) == focusRecords.size) { "专注记录数量不匹配" }
+            }
+            if (manifestObj.has("timetableProfilesCount")) {
+                require(manifestObj.optInt("timetableProfilesCount", -1) == timetableProfiles.size) { "作息方案数量不匹配" }
+            }
+        }
         return ClassFlowImportResult(
             semesters = semesters,
             courses = courses,
             schedules = calendarEvents,
             exceptions = exceptions,
             settings = settings,
-            formatVersion = version
+            formatVersion = version,
+            studyTasks = studyTasks,
+            focusRecords = focusRecords,
+            dailyMinutes = dailyMinutes,
+            timetableProfiles = timetableProfiles,
+            hasExtendedData = extrasPresent
         )
     }
 
@@ -330,11 +419,131 @@ object ClassFlowBackupManager {
         return match.groupValues.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-    fun importICS(inputStream: InputStream, targetZone: ZoneId = ZoneId.systemDefault()): ClassFlowImportResult {
+    private data class ParsedIcsEvent(
+        val uid: String,
+        val summary: String,
+        val location: String?,
+        val description: String?,
+        val date: String,
+        val endDate: String?,
+        val startTime: String,
+        val endTime: String,
+        val dayOfWeek: Int,
+        val isAllDay: Boolean,
+        val rrule: String?
+    )
+
+    private data class IcsRruleInfo(
+        val frequency: String = "none",
+        val intervalWeeks: Int = 1,
+        val customDaysOfWeek: List<Int> = emptyList(),
+        val endRepeatType: String = "never",
+        val endRepeatUntil: String? = null,
+        val endRepeatCount: Int? = null
+    )
+
+    private fun parseIcsRrule(raw: String?, startDayOfWeek: Int): IcsRruleInfo {
+        if (raw.isNullOrBlank()) return IcsRruleInfo()
+        val parts = raw.split(';').mapNotNull { part ->
+            val eq = part.indexOf('=')
+            if (eq <= 0) null else part.substring(0, eq).trim().uppercase() to part.substring(eq + 1).trim()
+        }.toMap()
+        val frequency = when (parts["FREQ"]?.uppercase()) {
+            "DAILY" -> "daily"
+            "WEEKLY" -> "weekly"
+            "MONTHLY" -> "monthly"
+            else -> "none"
+        }
+        val dayMap = mapOf("MO" to 1, "TU" to 2, "WE" to 3, "TH" to 4, "FR" to 5, "SA" to 6, "SU" to 7)
+        val byDay = parts["BYDAY"]?.split(',')?.mapNotNull { token ->
+            dayMap[token.takeLast(2).uppercase()]
+        }?.filter { it in 1..7 }?.distinct()?.sorted().orEmpty()
+        val interval = (parts["INTERVAL"]?.toIntOrNull() ?: 1).coerceIn(1, 52)
+        val untilRaw = parts["UNTIL"]?.filter { it.isDigit() }.orEmpty()
+        val until = if (untilRaw.length >= 8) {
+            "${untilRaw.substring(0, 4)}-${untilRaw.substring(4, 6)}-${untilRaw.substring(6, 8)}"
+        } else null
+        val count = parts["COUNT"]?.toIntOrNull()?.coerceAtLeast(1)
+        return IcsRruleInfo(
+            frequency = frequency,
+            intervalWeeks = if (frequency == "weekly") interval else 1,
+            customDaysOfWeek = if (frequency == "weekly" && byDay.isNotEmpty() && byDay != listOf(startDayOfWeek)) byDay else emptyList(),
+            endRepeatType = when {
+                until != null -> "untilDate"
+                count != null -> "count"
+                else -> "never"
+            },
+            endRepeatUntil = until,
+            endRepeatCount = if (until == null) count else null
+        )
+    }
+
+    private fun isIcsCourseEvent(event: ParsedIcsEvent): Boolean {
+        val description = event.description.orEmpty()
+        if (description.contains("任课教师")) return true
+        if (description.contains("周次:") || description.contains("周次：")) return true
+        if (Regex("(^|\\n)\\s*教师\\s*[:：]").containsMatchIn(description) && description.contains("节)")) return true
+        // A bare "课" in the title (党课/网课/听课记录 etc.) is not enough evidence of a course; without
+        // course metadata the entry stays a standalone calendar event.
+        return false
+    }
+
+    private fun expandCourseRruleDates(
+        event: ParsedIcsEvent,
+        semesterStartDate: String,
+        totalWeeks: Int
+    ): List<String> {
+        val startDate = parseSemesterDate(event.date) ?: return listOf(event.date)
+        val semesterStart = parseSemesterDate(semesterStartDate) ?: return listOf(event.date)
+        val rule = parseIcsRrule(event.rrule, event.dayOfWeek)
+        if (rule.frequency == "none") return listOf(event.date)
+        val firstMonday = semesterStart.minusDays((semesterStart.dayOfWeek.value - 1).toLong())
+        val lastDate = firstMonday.plusWeeks(totalWeeks.coerceAtLeast(1).toLong()).minusDays(1)
+        val until = if (rule.endRepeatType == "untilDate") parseSemesterDate(rule.endRepeatUntil) else null
+        val maxCount = if (rule.endRepeatType == "count") rule.endRepeatCount ?: 0 else Int.MAX_VALUE
+        if (maxCount <= 0) return emptyList()
+        val baseWeek = icsWeekIndex(semesterStartDate, event.date) ?: 1
+        val days = rule.customDaysOfWeek.ifEmpty { listOf(event.dayOfWeek) }
+        val out = mutableListOf<String>()
+        var cursor = startDate
+        while (!cursor.isAfter(lastDate) && (until == null || !cursor.isAfter(until))) {
+            val week = icsWeekIndex(semesterStartDate, cursor.toString()) ?: baseWeek
+            val matches = when (rule.frequency) {
+                "daily" -> true
+                "weekly" -> cursor.dayOfWeek.value in days &&
+                    (rule.intervalWeeks <= 1 || Math.floorMod(week - baseWeek, rule.intervalWeeks) == 0)
+                "monthly" -> cursor.dayOfMonth == startDate.dayOfMonth
+                else -> false
+            }
+            if (matches) {
+                if (out.size >= maxCount) break
+                out.add(cursor.toString())
+            }
+            cursor = cursor.plusDays(1)
+        }
+        return out
+    }
+
+    private fun icsWeekIndex(semesterStartDate: String, dateStr: String): Int? {
+        val start = parseSemesterDate(semesterStartDate) ?: return null
+        val date = parseSemesterDate(dateStr) ?: return null
+        val firstMonday = start.minusDays((start.dayOfWeek.value - 1).toLong())
+        val targetMonday = date.minusDays((date.dayOfWeek.value - 1).toLong())
+        return (java.time.temporal.ChronoUnit.DAYS.between(firstMonday, targetMonday) / 7L).toInt() + 1
+    }
+
+    fun importICS(
+        inputStream: InputStream,
+        targetZone: ZoneId = ZoneId.systemDefault(),
+        semesterStartDate: String? = null,
+        totalWeeks: Int = 20,
+        semesterId: String? = null,
+        semesterSections: List<SectionTime> = emptyList()
+    ): ClassFlowImportResult {
         val reader = BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8))
         val lines = unfoldIcsLines(reader.readLines())
-        val schedules = CalendarEventICSMetadata.events(lines.joinToString("\n")).toMutableList()
-        val courses = mutableListOf<Course>()
+        val schedules = CalendarEventICSMetadata.eventsFromUnfoldedLines(lines).toMutableList()
+        val parsedEvents = mutableListOf<ParsedIcsEvent>()
 
         var inVEvent = false
         var inAlarm = false
@@ -345,6 +554,7 @@ object ClassFlowBackupManager {
         var dtStartLine = ""
         var dtEndLine = ""
         var uid = ""
+        var rrule: String? = null
 
         for (rawLine in lines) {
             val line = rawLine.trim()
@@ -358,6 +568,7 @@ object ClassFlowBackupManager {
                 dtStartLine = ""
                 dtEndLine = ""
                 uid = UUID.randomUUID().toString()
+                rrule = null
                 continue
             }
             if (line.equals("END:VEVENT", ignoreCase = true)) {
@@ -371,57 +582,33 @@ object ClassFlowBackupManager {
                             startProp.value.trim().filter { it.isDigit() }.length <= 8
                         val end = endProp?.let { parseIcsDateTime(it.value, it.params["TZID"], targetZone) }
                         val endLocal = end?.withZoneSameInstant(targetZone)
-                        val eventDate = startLocal.toLocalDate().toString()
-                        val dayOfWeek = startLocal.toLocalDate().dayOfWeek.value
-                        val startTime = if (isDateOnly) "00:00" else formatClock(startLocal)
-                        val endTime = when {
+                        val startDate = startLocal.toLocalDate()
+                        val endDate = when {
+                            endLocal == null -> null
+                            isDateOnly -> endLocal.toLocalDate().minusDays(1).takeIf { it.isAfter(startDate) }?.toString()
+                            else -> endLocal.toLocalDate().takeIf { it.isAfter(startDate) }?.toString()
+                        }
+                        val startClock = if (isDateOnly) "00:00" else formatClock(startLocal)
+                        val endClock = when {
                             isDateOnly -> "23:59"
                             endLocal != null -> formatClock(endLocal)
                             else -> "09:35"
                         }
-
-                        // Determine if course or calendar event
-                        if (description?.contains("任课教师") == true || summary.contains("课") || location != null) {
-                            val courseId = "c_ics_${UUID.randomUUID().toString().take(8)}"
-                            val schedId = "s_ics_${UUID.randomUUID().toString().take(8)}"
-                            val teacherName = extractIcsTeacher(description)
-                            courses.add(
-                                Course(
-                                    id = courseId,
-                                    semesterId = "sem_1",
-                                    name = summary,
-                                    teacher = teacherName,
-                                    color = "#4F46E5",
-                                    notes = description,
-                                    schedules = listOf(
-                                        CourseSchedule(
-                                            id = schedId,
-                                            courseId = courseId,
-                                            dayOfWeek = dayOfWeek,
-                                            startSection = 1,
-                                            endSection = 2,
-                                            classroom = location,
-                                            teacher = teacherName,
-                                            customStartTime = startTime,
-                                            customEndTime = endTime
-                                        )
-                                    )
-                                )
+                        parsedEvents.add(
+                            ParsedIcsEvent(
+                                uid = uid.ifBlank { UUID.randomUUID().toString() },
+                                summary = summary.trim(),
+                                location = location,
+                                description = description,
+                                date = startDate.toString(),
+                                endDate = endDate,
+                                startTime = startClock,
+                                endTime = endClock,
+                                dayOfWeek = startDate.dayOfWeek.value,
+                                isAllDay = isDateOnly,
+                                rrule = rrule
                             )
-                        } else {
-                            schedules.add(
-                                CalendarEvent(
-                                    id = uid,
-                                    title = summary,
-                                    startTime = startTime,
-                                    endTime = endTime,
-                                    location = location,
-                                    description = description,
-                                    startDate = eventDate,
-                                    color = "#039BE5"
-                                )
-                            )
-                        }
+                        )
                     }
                 }
                 inVEvent = false
@@ -451,12 +638,100 @@ object ClassFlowBackupManager {
                 "DESCRIPTION" -> description = unescapeIcsText(prop.value).ifEmpty { null }
                 "DTSTART" -> dtStartLine = line
                 "DTEND" -> dtEndLine = line
+                "RRULE" -> rrule = prop.value.trim()
             }
+        }
+
+        val courses = mutableListOf<Course>()
+        val colors = listOf("#4F46E5", "#0D9488", "#0284C7", "#E11D48", "#D97706", "#059669", "#7C3AED")
+        var colorIdx = 0
+        val groupedCourses = LinkedHashMap<String, MutableList<ParsedIcsEvent>>()
+        for (event in parsedEvents) {
+            val isCourse = isIcsCourseEvent(event)
+            if (isCourse) {
+                val key = "${event.summary.trim()}_${event.dayOfWeek}_${event.startTime}_${event.endTime}_${event.isAllDay}"
+                groupedCourses.getOrPut(key) { mutableListOf() }.add(event)
+            } else {
+                val rule = parseIcsRrule(event.rrule, event.dayOfWeek)
+                schedules.add(
+                    CalendarEvent(
+                        id = CourseDataManager.ensureValidUuid(event.uid),
+                        calendarId = UUID.randomUUID().toString(),
+                        semesterId = semesterId,
+                        title = event.summary,
+                        startTime = event.startTime,
+                        endTime = event.endTime,
+                        isAllDay = event.isAllDay,
+                        location = event.location,
+                        description = event.description,
+                        color = "#039BE5",
+                        frequency = rule.frequency,
+                        intervalWeeks = rule.intervalWeeks,
+                        customDaysOfWeek = rule.customDaysOfWeek,
+                        endRepeatType = rule.endRepeatType,
+                        endRepeatUntil = rule.endRepeatUntil,
+                        endRepeatCount = rule.endRepeatCount,
+                        startDate = event.date,
+                        endDate = event.endDate,
+                        reminderConfigured = null
+                    )
+                )
+            }
+        }
+
+        val safeTotalWeeks = maxOf(1, totalWeeks)
+        for ((_, cluster) in groupedCourses) {
+            val first = cluster.first()
+            val activeWeeks = if (semesterStartDate != null) {
+                cluster.flatMap { event ->
+                    if (event.rrule.isNullOrBlank()) listOf(event.date)
+                    else expandCourseRruleDates(event, semesterStartDate, safeTotalWeeks)
+                }.mapNotNull { icsWeekIndex(semesterStartDate, it) }
+                    .filter { it in 1..safeTotalWeeks }.distinct().sorted()
+            } else emptyList()
+            if (semesterStartDate != null && activeWeeks.isEmpty()) continue
+            val pattern = when {
+                semesterStartDate == null -> WeekPatternRules.CanonicalWeekPattern(WeekPatternType.ALL, 1, safeTotalWeeks, emptyList())
+                activeWeeks == (1..safeTotalWeeks).toList() -> WeekPatternRules.CanonicalWeekPattern(WeekPatternType.ALL, 1, safeTotalWeeks, emptyList())
+                else -> WeekPatternRules.CanonicalWeekPattern(WeekPatternType.CUSTOM, activeWeeks.first(), activeWeeks.last(), activeWeeks)
+            }
+            val startSec = semesterSections.firstOrNull { it.startTime == first.startTime }?.section?.coerceIn(1, 60) ?: 1
+            val endSec = semesterSections.firstOrNull { it.endTime == first.endTime }?.section?.coerceIn(startSec, 60) ?: startSec
+            val courseId = UUID.randomUUID().toString()
+            val teacherName = extractIcsTeacher(first.description)
+            courses.add(
+                Course(
+                    id = courseId,
+                    semesterId = semesterId ?: "sem_1",
+                    name = first.summary.trim(),
+                    teacher = teacherName,
+                    color = colors[colorIdx % colors.size],
+                    notes = first.description,
+                    schedules = listOf(
+                        CourseSchedule(
+                            id = UUID.randomUUID().toString(),
+                            courseId = courseId,
+                            dayOfWeek = first.dayOfWeek.coerceIn(1, 7),
+                            startSection = startSec,
+                            endSection = maxOf(startSec, endSec),
+                            classroom = first.location,
+                            teacher = teacherName,
+                            weekPattern = pattern.type,
+                            customWeeks = pattern.customWeeks,
+                            customStartTime = first.startTime,
+                            customEndTime = first.endTime,
+                            startWeek = pattern.startWeek,
+                            endWeek = pattern.endWeek
+                        )
+                    )
+                )
+            )
+            colorIdx++
         }
 
         return ClassFlowImportResult(
             courses = courses,
-            schedules = schedules
+            schedules = schedules.distinctBy { it.id.lowercase() }
         )
     }
 
@@ -575,9 +850,8 @@ object ClassFlowBackupManager {
                 val cr = if (item.credit % 1.0 == 0.0) "${item.credit.toInt()} 学分" else "${item.credit} 学分"
                 descParts.add("学分：$cr")
             }
-            if (descParts.isNotEmpty()) {
-                sb.append("DESCRIPTION:${escapeIcsText(descParts.joinToString("\n"))}\r\n")
-            }
+            descParts.add("周次: 第 ${item.weekNumber.coerceAtLeast(1)} 周 (第 ${item.startSection}-${item.endSection} 节)")
+            sb.append("DESCRIPTION:${escapeIcsText(descParts.joinToString("\n"))}\r\n")
 
             val dateClean = (item.date ?: "2026-10-14").replace("-", "")
             val startClean = (item.startTime ?: "08:00").replace(":", "") + "00"
@@ -588,6 +862,14 @@ object ClassFlowBackupManager {
             } else {
                 sb.append("DTSTART:${dateClean}T$startClean\r\n")
                 sb.append("DTEND:${dateClean}T$endClean\r\n")
+            }
+            val alertMinutes = if (item.calendarEventId == null) 15 else event?.alertMinutes
+            if (alertMinutes != null && alertMinutes >= 0 && event?.reminderConfigured != false) {
+                sb.append("BEGIN:VALARM\r\n")
+                sb.append("ACTION:DISPLAY\r\n")
+                sb.append("DESCRIPTION:${escapeIcsText(item.title)}\r\n")
+                sb.append("TRIGGER:-PT${alertMinutes}M\r\n")
+                sb.append("END:VALARM\r\n")
             }
             sb.append("END:VEVENT\r\n")
         }
@@ -603,7 +885,7 @@ object ClassFlowBackupManager {
         schedules: List<CalendarEvent>,
         sectionTimes: List<SectionTime> = semester.sections,
         exceptions: List<ScheduleException> = emptyList(),
-        currentWeek: Int = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks)
+        currentWeek: Int = TimelineProjection.calculateCurrentWeek(semester.startDate, semester.totalWeeks, timeZoneId = semester.timeZone)
     ): String {
         val totalWeeks = semester.totalWeeks.coerceAtLeast(1)
         val occurrences = mutableListOf<TimelineItem>()

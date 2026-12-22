@@ -47,13 +47,24 @@ fun CalendarCancellationMaintenanceView(onSaved: () -> Unit) {
                     label = "预览批量清理",
                     enabled = !busy,
                     onClick = {
-                        plan = CalendarCancellationCleanup.preview(
-                            CourseDataManager.loadSchedules(context),
-                            CourseDataManager.loadExceptions(context),
-                            CourseDataManager.loadCourses(context).flatMap { it.schedules }.map { it.id }.toSet(),
-                            removeRedundant = removeRedundant
-                        )
-                        message = null
+                        if (!busy) {
+                            busy = true
+                            scope.launch {
+                                val preview = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        CalendarCancellationCleanup.preview(
+                                            CourseDataManager.loadSchedules(context),
+                                            CourseDataManager.loadExceptions(context),
+                                            CourseDataManager.loadCourses(context).flatMap { it.schedules }.map { it.id }.toSet(),
+                                            removeRedundant = removeRedundant
+                                        )
+                                    }.getOrNull()
+                                }
+                                plan = preview
+                                message = if (preview == null) "预览失败，请重试。" else null
+                                busy = false
+                            }
+                        }
                     }
                 )
                 val preview = plan

@@ -28,12 +28,13 @@ object CourseDataManager {
 
     // MARK: - Courses Persistence & Serialization
 
-    fun deserializeCourses(jsonStr: String): List<Course> {
-        return try {
-            val courses = mutableListOf<Course>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+    fun deserializeCourses(jsonStr: String, strict: Boolean = false): List<Course> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return emptyList() }
+        val courses = mutableListOf<Course>()
+        for (i in 0 until arr.length()) {
+            try {
                 val cObj = arr.getJSONObject(i)
+                val courseId = cObj.optNullableString("id").orEmpty().ifBlank { UUID.randomUUID().toString() }
                 val schedList = mutableListOf<CourseSchedule>()
                 val schedArr = cObj.optJSONArray("schedules")
                 if (schedArr != null) {
@@ -46,15 +47,13 @@ object CourseDataManager {
 
                         val wpRaw = sObj.opt("weekPattern")
                         if (wpRaw is JSONObject) {
-                            val typeStr = wpRaw.optString("type", "all").uppercase()
+                            val typeStr = wpRaw.optStringOr("type", "all").uppercase()
                             wp = try { WeekPatternType.valueOf(typeStr) } catch (_: Exception) { WeekPatternType.ALL }
                             startW = wpRaw.optInt("startWeek", 1)
                             endW = wpRaw.optInt("endWeek", 30)
                             val cwArr = wpRaw.optJSONArray("customWeeks")
                             if (cwArr != null) {
-                                for (w in 0 until cwArr.length()) {
-                                    customWeeks.add(cwArr.getInt(w))
-                                }
+                                for (w in 0 until cwArr.length()) customWeeks.add(cwArr.getInt(w))
                             }
                         } else if (wpRaw is String) {
                             wp = try { WeekPatternType.valueOf(wpRaw.uppercase()) } catch (_: Exception) { WeekPatternType.ALL }
@@ -63,31 +62,29 @@ object CourseDataManager {
                         if (customWeeks.isEmpty()) {
                             val weeksArr = sObj.optJSONArray("customWeeks")
                             if (weeksArr != null) {
-                                for (w in 0 until weeksArr.length()) {
-                                    customWeeks.add(weeksArr.getInt(w))
-                                }
+                                for (w in 0 until weeksArr.length()) customWeeks.add(weeksArr.getInt(w))
                             }
                         }
-                        val customStart = sObj.optString("customStartTime").ifEmpty { null }
-                        val customEnd = sObj.optString("customEndTime").ifEmpty { null }
+                        val customStart = sObj.optNonEmptyString("customStartTime")
+                        val customEnd = sObj.optNonEmptyString("customEndTime")
                         val safeStartWeek = startW.coerceIn(1, 60)
                         val safeEndWeek = endW.coerceIn(safeStartWeek, 60)
                         val safeCustomWeeks = customWeeks.filter { it in 1..60 }.distinct().sorted()
                         val safeDay = sObj.optInt("dayOfWeek", 1).coerceIn(1, 7)
-                        val safeStartSection = sObj.optInt("startSection", 1).coerceAtLeast(1)
-                        val safeEndSection = sObj.optInt("endSection", safeStartSection + 1).coerceAtLeast(safeStartSection)
+                        val safeStartSection = sObj.optInt("startSection", 1).coerceIn(1, 60)
+                        val safeEndSection = sObj.optInt("endSection", safeStartSection + 1).coerceIn(safeStartSection, 60)
 
                         schedList.add(
                             CourseSchedule(
-                                id = sObj.optString("id").ifBlank { UUID.randomUUID().toString() },
-                                courseId = cObj.optString("id"),
+                                id = sObj.optNullableString("id").orEmpty().ifBlank { UUID.randomUUID().toString() },
+                                courseId = courseId,
                                 dayOfWeek = safeDay,
                                 startSection = safeStartSection,
                                 endSection = safeEndSection,
-                                classroom = sObj.optString("classroom").ifEmpty { null },
-                                teacher = sObj.optString("teacher").ifEmpty { null },
+                                classroom = sObj.optNonEmptyString("classroom"),
+                                teacher = sObj.optNonEmptyString("teacher"),
                                 weekPattern = wp,
-                                customWeeks = if (safeCustomWeeks.isNotEmpty()) safeCustomWeeks else (1..16).toList(),
+                                customWeeks = safeCustomWeeks,
                                 customStartTime = customStart,
                                 customEndTime = customEnd,
                                 startWeek = safeStartWeek,
@@ -99,25 +96,26 @@ object CourseDataManager {
 
                 courses.add(
                     Course(
-                        id = cObj.optString("id").ifBlank { UUID.randomUUID().toString() },
-                        semesterId = cObj.optString("semesterId", "sem_1"),
-                        name = cObj.optString("name", "未命名课程"),
-                        teacher = cObj.optString("teacher").ifEmpty { null },
+                        id = courseId,
+                        semesterId = cObj.optStringOr("semesterId", "sem_1"),
+                        name = cObj.optStringOr("name", "未命名课程"),
+                        teacher = cObj.optNonEmptyString("teacher"),
                         credit = if (cObj.has("credit") && !cObj.isNull("credit")) {
                             val num = cObj.optDouble("credit")
                             if (num.isNaN()) null else num
                         } else null,
-                        color = cObj.optString("color", "#4F46E5"),
-                        notes = cObj.optString("notes").ifEmpty { null },
+                        color = cObj.optStringOr("color", "#4F46E5"),
+                        notes = cObj.optNonEmptyString("notes"),
                         schedules = schedList
                     )
                 )
+            } catch (e: Exception) {
+                if (strict) throw e
             }
-            courses
-        } catch (_: Exception) {
-            emptyList()
         }
+        return courses
     }
+
 
     fun ensureValidUuid(rawId: String?): String {
         if (rawId.isNullOrBlank()) return UUID.randomUUID().toString()
@@ -144,6 +142,7 @@ object CourseDataManager {
             for (s in c.schedules) {
                 val sObj = JSONObject()
                 sObj.put("id", s.id)
+                sObj.put("courseId", s.courseId ?: c.id)
                 sObj.put("dayOfWeek", s.dayOfWeek)
                 sObj.put("startSection", s.startSection)
                 sObj.put("endSection", s.endSection)
@@ -206,11 +205,11 @@ object CourseDataManager {
 
     // MARK: - Schedules (Calendar Events) Persistence & Serialization
 
-    fun deserializeSchedules(jsonStr: String): List<CalendarEvent> {
-        return try {
-            val list = mutableListOf<CalendarEvent>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+    fun deserializeSchedules(jsonStr: String, strict: Boolean = false): List<CalendarEvent> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return emptyList() }
+        val list = mutableListOf<CalendarEvent>()
+        for (i in 0 until arr.length()) {
+            try {
                 val obj = arr.getJSONObject(i)
                 val daysList = mutableListOf<Int>()
                 val daysArr = obj.optJSONArray("customDaysOfWeek")
@@ -228,26 +227,26 @@ object CourseDataManager {
 
                 list.add(
                     CalendarEvent(
-                        id = obj.optString("id", UUID.randomUUID().toString()),
-                        calendarId = obj.optString("calendarId", UUID.randomUUID().toString()),
-                        semesterId = obj.optString("semesterId").ifEmpty { null },
-                        title = obj.optString("title", "未命名日程"),
-                        startTime = obj.optString("startTime", "08:00"),
-                        endTime = obj.optString("endTime", "09:00"),
+                        id = obj.optNullableString("id").orEmpty().ifBlank { UUID.randomUUID().toString() },
+                        calendarId = obj.optNullableString("calendarId").orEmpty().ifBlank { UUID.randomUUID().toString() },
+                        semesterId = obj.optNonEmptyString("semesterId"),
+                        title = obj.optStringOr("title", "未命名日程"),
+                        startTime = obj.optStringOr("startTime", "08:00"),
+                        endTime = obj.optStringOr("endTime", "09:00"),
                         isAllDay = obj.optBoolean("isAllDay", false),
                         isTask = obj.optBoolean("isTask", false),
                         isCompleted = obj.optBoolean("isCompleted", false),
-                        courseId = obj.optString("courseId").ifEmpty { null },
-                        courseName = obj.optString("courseName").ifEmpty { null },
-                        priority = obj.optString("priority", "medium"),
-                        dueDate = obj.optString("dueDate").ifEmpty { null },
+                        courseId = obj.optNonEmptyString("courseId"),
+                        courseName = obj.optNonEmptyString("courseName"),
+                        priority = TaskRecurrence.normalizePriority(obj.optStringOr("priority", "medium")),
+                        dueDate = obj.optNonEmptyString("dueDate"),
                         targetMinutes = if (obj.has("targetMinutes") && !obj.isNull("targetMinutes")) obj.getInt("targetMinutes") else null,
-                        location = obj.optString("location").ifEmpty { null },
-                        description = obj.optString("description").ifEmpty { null },
-                        color = obj.optString("color", "#039BE5"),
-                        frequency = obj.optString("frequency", "none"),
-                        timeMode = obj.optString("timeMode").takeIf { it == "sections" || it == "time" },
-                        reminderConfigured = if (obj.has("reminderConfigured")) obj.optBoolean("reminderConfigured") else if (obj.has("alertMinutesBefore")) true else null,
+                        location = obj.optNonEmptyString("location"),
+                        description = obj.optNonEmptyString("description"),
+                        color = obj.optStringOr("color", "#039BE5"),
+                        frequency = obj.optStringOr("frequency", "none"),
+                        timeMode = obj.optNullableString("timeMode")?.takeIf { it == "sections" || it == "time" },
+                        reminderConfigured = if (obj.has("reminderConfigured") && !obj.isNull("reminderConfigured")) obj.optBoolean("reminderConfigured") else if (obj.has("alertMinutesBefore") && !obj.isNull("alertMinutesBefore")) true else null,
                         alertMinutes = if (obj.has("alertMinutesBefore") && !obj.isNull("alertMinutesBefore")) obj.getInt("alertMinutesBefore") else if (obj.has("alertMinutes") && !obj.isNull("alertMinutes")) obj.getInt("alertMinutes") else null,
                         intervalWeeks = obj.optInt("intervalWeeks", 1),
                         startSection = rawStartSection,
@@ -255,19 +254,20 @@ object CourseDataManager {
                         customDaysOfWeek = daysList.filter { it in 1..7 }.distinct().sorted(),
                         customWeeks = weeksList.filter { it in 1..60 }.distinct().sorted(),
                         excludedDates = obj.optJSONArray("excludedDates")?.let { dates -> (0 until dates.length()).map { dates.getString(it) }.distinct().sorted() } ?: emptyList(),
-                        endRepeatType = TaskRecurrence.normalizeEndRepeatType(obj.optString("endRepeatType", "never")),
-                        endRepeatUntil = obj.optString("endRepeatUntil").ifEmpty { null },
+                        endRepeatType = TaskRecurrence.normalizeEndRepeatType(obj.optStringOr("endRepeatType", "never")),
+                        endRepeatUntil = obj.optNonEmptyString("endRepeatUntil"),
                         endRepeatCount = if (obj.has("endRepeatCount") && !obj.isNull("endRepeatCount")) obj.getInt("endRepeatCount") else null,
-                        startDate = obj.optString("startDate").ifEmpty { null },
-                        endDate = obj.optString("endDate").ifEmpty { null }
+                        startDate = obj.optNonEmptyString("startDate"),
+                        endDate = obj.optNonEmptyString("endDate")
                     )
                 )
+            } catch (e: Exception) {
+                if (strict) throw e
             }
-            list
-        } catch (_: Exception) {
-            emptyList()
         }
+        return list
     }
+
 
     fun serializeSchedules(schedules: List<CalendarEvent>): String {
         val arr = JSONArray()
@@ -322,16 +322,16 @@ object CourseDataManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.contains(KEY_SCHEDULES)) {
             val defaults = defaultSchedules()
-            val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-            val filtered = defaults.filterNot { it.id in tombstones }
+            val tombstones = loadTombstones(context).map { it.entityId.lowercase() }.toSet()
+            val filtered = defaults.filterNot { it.id.lowercase() in tombstones }
             saveSchedules(context, filtered)
             return filtered
         }
         val jsonStr = prefs.getString(KEY_SCHEDULES, "[]") ?: "[]"
         val schedules = deserializeSchedules(jsonStr)
         val consolidated = schedules
-        val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-        return if (tombstones.isEmpty()) consolidated else consolidated.filterNot { it.id in tombstones }
+        val tombstones = loadTombstones(context).map { it.entityId.lowercase() }.toSet()
+        return if (tombstones.isEmpty()) consolidated else consolidated.filterNot { it.id.lowercase() in tombstones }
     }
 
     @Synchronized
@@ -400,13 +400,13 @@ object CourseDataManager {
 
     // MARK: - Semesters Persistence & Serialization
 
-    fun deserializeSemesters(jsonStr: String): List<Semester> {
-        return try {
-            val list = mutableListOf<Semester>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+    fun deserializeSemesters(jsonStr: String, strict: Boolean = false): List<Semester> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return defaultSemesters() }
+        val list = mutableListOf<Semester>()
+        for (i in 0 until arr.length()) {
+            try {
                 val obj = arr.getJSONObject(i)
-                val rawId = obj.optString("id", "")
+                val rawId = obj.optStringOr("id", "")
                 val validId = if (rawId.isBlank()) UUID.randomUUID().toString() else rawId
                 val secList = mutableListOf<SectionTime>()
                 val secArr = obj.optJSONArray("sections")
@@ -416,8 +416,8 @@ object CourseDataManager {
                         secList.add(
                             SectionTime(
                                 section = secObj.optInt("section", k + 1).coerceAtLeast(1),
-                                startTime = secObj.optString("startTime", "08:00"),
-                                endTime = secObj.optString("endTime", "08:45")
+                                startTime = secObj.optStringOr("startTime", "08:00"),
+                                endTime = secObj.optStringOr("endTime", "08:45")
                             )
                         )
                     }
@@ -425,21 +425,22 @@ object CourseDataManager {
                 list.add(
                     Semester(
                         id = validId,
-                        name = obj.optString("name", "新学期"),
-                        startDate = obj.optString("startDate", "2026-09-01"),
-                        endDate = obj.optString("endDate", "2027-01-20"),
+                        name = obj.optStringOr("name", "新学期"),
+                        startDate = obj.optStringOr("startDate", "2026-09-01"),
+                        endDate = obj.optStringOr("endDate", "2027-01-20"),
                         totalWeeks = obj.optInt("totalWeeks", 16).coerceIn(1, 60),
                         isCurrent = obj.optBoolean("isCurrent", false),
-                        timeZone = obj.optString("timeZone", "Asia/Shanghai"),
+                        timeZone = obj.optStringOr("timeZone", "Asia/Shanghai"),
                         sections = secList
                     )
                 )
+            } catch (e: Exception) {
+                if (strict) throw e
             }
-            if (list.isEmpty()) defaultSemesters() else list
-        } catch (_: Exception) {
-            defaultSemesters()
         }
+        return if (list.isEmpty() && !strict) defaultSemesters() else list
     }
+
 
     fun serializeSemesters(semesters: List<Semester>): String {
         val arr = JSONArray()
@@ -508,14 +509,14 @@ object CourseDataManager {
                     val s = secArr.optJSONObject(j) ?: return@mapNotNull null
                     SectionTime(
                         section = s.optInt("section", j + 1).coerceAtLeast(1),
-                        startTime = s.optString("startTime", "08:00"),
-                        endTime = s.optString("endTime", "08:45")
+                        startTime = s.optStringOr("startTime", "08:00"),
+                        endTime = s.optStringOr("endTime", "08:45")
                     )
                 }.sortedBy { it.section }
                 if (sections.isEmpty()) return@mapNotNull null
                 TimetableProfile(
-                    id = ensureValidUuid(obj.optString("id")),
-                    name = obj.optString("name", "默认").trim().ifEmpty { "默认" },
+                    id = ensureValidUuid(obj.optNullableString("id")),
+                    name = obj.optStringOr("name", "默认").trim().ifEmpty { "默认" },
                     sections = sections,
                     fixedDuration = obj.optBoolean("fixedDuration", true),
                     sectionDurationMinutes = obj.optInt("sectionDurationMinutes", 45).coerceIn(1, 180)
@@ -596,30 +597,67 @@ object CourseDataManager {
 
     // MARK: - Focus Records Persistence & Serialization
 
-    fun deserializeFocusRecords(jsonStr: String): List<FocusRecord> {
-        return try {
-            val list = mutableListOf<FocusRecord>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                list.add(
-                    FocusRecord(
-                        id = obj.optString("id", UUID.randomUUID().toString()),
-                        taskTitle = obj.optString("taskTitle", "自由专注"),
-                        courseName = obj.optString("courseName").ifEmpty { null },
-                        durationMinutes = obj.optInt("durationMinutes", 25),
-                        completedAt = obj.optString("completedAt", ""),
-                        taskId = obj.optString("taskId").takeIf { it.isNotBlank() },
-                        focusMode = FocusRecord.normalizeFocusMode(obj.optString("focusMode", "番茄钟")),
-                        tag = obj.optString("tag", "日常自习").ifBlank { "日常自习" }
-                    )
-                )
+    /** Swift JSONEncoder dates are seconds since 2001-01-01; Android uses strings or epoch millis. */
+    internal fun parseSyncTimestamp(raw: Any?): Long? {
+        if (raw == null || raw == JSONObject.NULL) return null
+        return when (raw) {
+            is Number -> {
+                val value = raw.toDouble()
+                if (value.isNaN() || value.isInfinite()) null
+                else if (kotlin.math.abs(value) < 100_000_000_000.0) {
+                    ((value + 978_307_200.0) * 1000.0).toLong()
+                } else value.toLong()
             }
-            list
-        } catch (_: Exception) {
-            defaultFocusRecords()
+            is String -> {
+                val text = raw.trim()
+                if (text.isEmpty()) return null
+                text.toDoubleOrNull()?.let { return parseSyncTimestamp(it) }
+                runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()
+                    ?: runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
+                    ?: listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd").firstNotNullOfOrNull { pattern ->
+                        runCatching {
+                            java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { isLenient = false }.parse(text)?.time
+                        }.getOrNull()
+                    }
+            }
+            else -> null
         }
     }
+
+    internal fun formatFocusTimestamp(millis: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(millis))
+
+    fun deserializeFocusRecords(jsonStr: String, strict: Boolean = false): List<FocusRecord> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return defaultFocusRecords() }
+        val list = mutableListOf<FocusRecord>()
+        for (i in 0 until arr.length()) {
+            try {
+                val obj = arr.getJSONObject(i)
+                val rawCompleted = obj.opt("completedAt")
+                val completedAt = when (rawCompleted) {
+                    is Number -> parseSyncTimestamp(rawCompleted)?.let(::formatFocusTimestamp) ?: ""
+                    is String -> rawCompleted
+                    else -> ""
+                }
+                list.add(
+                    FocusRecord(
+                        id = obj.optNullableString("id").orEmpty().ifBlank { UUID.randomUUID().toString() },
+                        taskTitle = obj.optStringOr("taskTitle", "自由专注"),
+                        courseName = obj.optNonEmptyString("courseName"),
+                        durationMinutes = obj.optInt("durationMinutes", 25),
+                        completedAt = completedAt,
+                        taskId = obj.optNullableString("taskId")?.takeIf { it.isNotBlank() },
+                        focusMode = FocusRecord.normalizeFocusMode(obj.optStringOr("focusMode", "番茄钟")),
+                        tag = obj.optStringOr("tag", "日常自习").ifBlank { "日常自习" }
+                    )
+                )
+            } catch (e: Exception) {
+                if (strict) throw e
+            }
+        }
+        return list
+    }
+
 
     fun serializeFocusRecords(records: List<FocusRecord>): String {
         val arr = JSONArray()
@@ -656,11 +694,11 @@ object CourseDataManager {
 
     // MARK: - Study Tasks Persistence & Serialization
 
-    fun deserializeStudyTasks(jsonStr: String): List<StudyTask> {
-        return try {
-            val tasks = mutableListOf<StudyTask>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+    fun deserializeStudyTasks(jsonStr: String, strict: Boolean = false): List<StudyTask> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return emptyList() }
+        val tasks = mutableListOf<StudyTask>()
+        for (i in 0 until arr.length()) {
+            try {
                 val o = arr.getJSONObject(i)
                 val daysArr = o.optJSONArray("customDaysOfWeek")
                 val customDays = mutableListOf<Int>()
@@ -672,33 +710,45 @@ object CourseDataManager {
                 if (weeksArr != null) {
                     for (j in 0 until weeksArr.length()) customWeeks.add(weeksArr.getInt(j))
                 }
+                val rawCompleted = if (o.has("completedMinutes") && !o.isNull("completedMinutes")) o.getInt("completedMinutes") else null
+                val rawTotalFocus = if (o.has("totalFocusMinutes") && !o.isNull("totalFocusMinutes")) o.getInt("totalFocusMinutes") else null
                 val parsedTask = StudyTask(
-                        id = o.optString("id", UUID.randomUUID().toString()),
-                        semesterId = o.optString("semesterId").ifEmpty { null },
-                        title = o.optString("title", "自习任务"),
-                        courseName = o.optString("courseName").ifEmpty { null },
-                        courseId = o.optString("courseId").ifEmpty { null },
-                        targetMinutes = o.optInt("targetMinutes", 25),
-                        completedMinutes = o.optInt("completedMinutes", 0),
-                        isCompleted = o.optBoolean("isCompleted", false),
-                        startDate = o.optString("startDate").ifEmpty { null },
-                        dueDate = o.optString("dueDate").ifEmpty { null },
-                        frequency = o.optString("frequency", "none"),
-                        customDaysOfWeek = customDays,
-                        customWeeks = customWeeks,
-                        endRepeatType = o.optString("endRepeatType", "never"),
-                        endRepeatUntil = o.optString("endRepeatUntil").ifEmpty { null },
-                        endRepeatCount = if (o.has("endRepeatCount")) o.optInt("endRepeatCount") else null,
-                        priority = o.optString("priority", "medium"),
-                        notes = o.optString("notes").ifEmpty { null }
-                    )
-                tasks.add(TaskRecurrence.normalizeTask(parsedTask.copy(targetMinutes = parsedTask.targetMinutes.coerceAtLeast(1))))
+                    id = o.optNullableString("id").orEmpty().ifBlank { UUID.randomUUID().toString() },
+                    semesterId = o.optNonEmptyString("semesterId"),
+                    title = o.optStringOr("title", "自习任务"),
+                    courseName = o.optNonEmptyString("courseName"),
+                    courseId = o.optNonEmptyString("courseId"),
+                    targetMinutes = if (o.has("targetMinutes") && !o.isNull("targetMinutes")) {
+                        o.getInt("targetMinutes")
+                    } else null,
+                    completedMinutes = maxOf(rawCompleted ?: 0, rawTotalFocus ?: 0),
+                    isCompleted = o.optBoolean("isCompleted", false),
+                    startDate = o.optNonEmptyString("startDate"),
+                    dueDate = o.optNonEmptyString("dueDate"),
+                    frequency = o.optStringOr("frequency", "none"),
+                    customDaysOfWeek = customDays,
+                    customWeeks = customWeeks,
+                    endRepeatType = o.optStringOr("endRepeatType", "never"),
+                    endRepeatUntil = o.optNonEmptyString("endRepeatUntil"),
+                    endRepeatCount = if (o.has("endRepeatCount") && !o.isNull("endRepeatCount")) o.optInt("endRepeatCount") else null,
+                    priority = TaskRecurrence.normalizePriority(o.optStringOr("priority", "medium")),
+                    notes = o.optNonEmptyString("notes"),
+                    estimatedPomodoros = if (o.has("estimatedPomodoros") && !o.isNull("estimatedPomodoros")) {
+                        o.getInt("estimatedPomodoros").takeIf { it > 0 }
+                    } else null,
+                    completedPomodoros = if (o.has("completedPomodoros") && !o.isNull("completedPomodoros")) o.getInt("completedPomodoros") else 0,
+                    completedAt = parseSyncTimestamp(o.opt("completedAt")),
+                    createdAt = parseSyncTimestamp(o.opt("createdAt")),
+                    updatedAt = parseSyncTimestamp(o.opt("updatedAt"))
+                )
+                tasks.add(TaskRecurrence.normalizeTask(parsedTask))
+            } catch (e: Exception) {
+                if (strict) throw e
             }
-            tasks
-        } catch (_: Exception) {
-            emptyList()
         }
+        return tasks
     }
+
 
     fun serializeStudyTasks(tasks: List<StudyTask>): String {
         val arr = JSONArray()
@@ -709,9 +759,13 @@ object CourseDataManager {
             o.put("title", t.title)
             o.put("courseName", t.courseName ?: "")
             if (t.courseId != null) o.put("courseId", t.courseId)
-            o.put("targetMinutes", t.targetMinutes)
+            if (t.targetMinutes != null) o.put("targetMinutes", t.targetMinutes)
+            if (t.estimatedPomodoros != null && t.estimatedPomodoros > 0) o.put("estimatedPomodoros", t.estimatedPomodoros)
+            o.put("completedPomodoros", t.completedPomodoros)
             o.put("completedMinutes", t.completedMinutes)
+            o.put("totalFocusMinutes", t.completedMinutes)
             o.put("isCompleted", t.isCompleted)
+            t.completedAt?.let { o.put("completedAt", java.time.Instant.ofEpochMilli(it).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()) }
             if (t.startDate != null) o.put("startDate", t.startDate)
             if (t.dueDate != null) o.put("dueDate", t.dueDate)
             o.put("frequency", t.frequency)
@@ -724,8 +778,10 @@ object CourseDataManager {
             o.put("endRepeatType", t.endRepeatType)
             if (t.endRepeatUntil != null) o.put("endRepeatUntil", t.endRepeatUntil)
             if (t.endRepeatCount != null) o.put("endRepeatCount", t.endRepeatCount)
-            o.put("priority", t.priority)
+            o.put("priority", TaskRecurrence.normalizePriority(t.priority))
             if (t.notes != null) o.put("notes", t.notes)
+            t.createdAt?.let { o.put("createdAt", java.time.Instant.ofEpochMilli(it).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()) }
+            t.updatedAt?.let { o.put("updatedAt", java.time.Instant.ofEpochMilli(it).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()) }
             arr.put(o)
         }
         return arr.toString()
@@ -737,15 +793,15 @@ object CourseDataManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.contains(KEY_STUDY_TASKS)) {
             val defaults = defaultStudyTasks()
-            val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-            val filtered = defaults.filterNot { it.id in tombstones }
+            val tombstones = loadTombstones(context).map { it.entityId.lowercase() }.toSet()
+            val filtered = defaults.filterNot { it.id.lowercase() in tombstones }
             saveStudyTasks(context, filtered)
             return filtered
         }
         val jsonStr = prefs.getString(KEY_STUDY_TASKS, "[]") ?: "[]"
         val tasks = deserializeStudyTasks(jsonStr)
-        val tombstones = loadTombstones(context).map { it.entityId }.toSet()
-        return if (tombstones.isEmpty()) tasks else tasks.filterNot { it.id in tombstones }
+        val tombstones = loadTombstones(context).map { it.entityId.lowercase() }.toSet()
+        return if (tombstones.isEmpty()) tasks else tasks.filterNot { it.id.lowercase() in tombstones }
     }
 
     fun saveStudyTasks(context: Context, tasks: List<StudyTask>) {
@@ -778,6 +834,18 @@ object CourseDataManager {
         return obj.toString()
     }
 
+    /** Derives daily focus minutes from focus records (Swift uses records as the single source of truth). */
+    fun deriveDailyMinutes(records: List<FocusRecord>): Map<String, Int> {
+        val map = mutableMapOf<String, Int>()
+        for (record in records) {
+            val day = record.completedAt.trim().take(10)
+            if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(day)) continue
+            val minutes = record.durationMinutes.coerceAtLeast(0)
+            if (minutes > 0) map[day] = (map[day] ?: 0) + minutes
+        }
+        return map
+    }
+
     fun loadDailyMinutes(context: Context): Map<String, Int> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jsonStr = prefs.getString(KEY_DAILY_MINUTES, null)
@@ -796,13 +864,13 @@ object CourseDataManager {
 
     // MARK: - Schedule Exceptions Persistence & Serialization
 
-    fun deserializeExceptions(jsonStr: String): List<ScheduleException> {
-        return try {
-            val list = mutableListOf<ScheduleException>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+    fun deserializeExceptions(jsonStr: String, strict: Boolean = false): List<ScheduleException> {
+        val arr = try { JSONArray(jsonStr) } catch (e: Exception) { if (strict) throw e; return emptyList() }
+        val list = mutableListOf<ScheduleException>()
+        for (i in 0 until arr.length()) {
+            try {
                 val obj = arr.getJSONObject(i)
-                val typeRaw = obj.optString("type").ifEmpty { obj.optString("exceptionType", "") }
+                val typeRaw = obj.optNonEmptyString("type") ?: obj.optNonEmptyString("exceptionType").orEmpty()
                 val type = try {
                     ExceptionType.valueOf(typeRaw.uppercase())
                 } catch (_: Exception) {
@@ -810,25 +878,26 @@ object CourseDataManager {
                 }
                 list.add(
                     ScheduleException(
-                        id = obj.optString("id").ifEmpty { UUID.randomUUID().toString() },
-                        scheduleId = obj.optString("scheduleId"),
-                        originalDate = obj.optString("originalDate"),
+                        id = obj.optNullableString("id").orEmpty().ifEmpty { UUID.randomUUID().toString() },
+                        scheduleId = obj.optNullableString("scheduleId").orEmpty(),
+                        originalDate = obj.optNullableString("originalDate").orEmpty(),
                         type = type,
                         unrecognizedType = if (ExceptionType.entries.none { it.name.equals(typeRaw, true) }) typeRaw else null,
-                        targetDate = obj.optString("targetDate").ifEmpty { null },
-                        targetDayOfWeek = if (obj.has("targetDayOfWeek")) obj.optInt("targetDayOfWeek") else null,
-                        targetStartSection = if (obj.has("targetStartSection")) obj.optInt("targetStartSection") else null,
-                        targetEndSection = if (obj.has("targetEndSection")) obj.optInt("targetEndSection") else null,
-                        targetClassroom = obj.optString("targetClassroom").ifEmpty { null },
-                        reason = obj.optString("reason").ifEmpty { null }
+                        targetDate = obj.optNonEmptyString("targetDate"),
+                        targetDayOfWeek = if (obj.has("targetDayOfWeek") && !obj.isNull("targetDayOfWeek")) obj.optInt("targetDayOfWeek") else null,
+                        targetStartSection = if (obj.has("targetStartSection") && !obj.isNull("targetStartSection")) obj.optInt("targetStartSection") else null,
+                        targetEndSection = if (obj.has("targetEndSection") && !obj.isNull("targetEndSection")) obj.optInt("targetEndSection") else null,
+                        targetClassroom = obj.optNonEmptyString("targetClassroom"),
+                        reason = obj.optNonEmptyString("reason")
                     )
                 )
+            } catch (e: Exception) {
+                if (strict) throw e
             }
-            list
-        } catch (_: Exception) {
-            emptyList()
         }
+        return list
     }
+
 
     fun serializeExceptions(exceptions: List<ScheduleException>): String {
         val arr = JSONArray()
@@ -898,24 +967,23 @@ object CourseDataManager {
     // MARK: - Tombstones Persistence & Serialization
 
     fun deserializeTombstones(jsonStr: String): List<SyncTombstone> {
-        return try {
-            val list = mutableListOf<SyncTombstone>()
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
+        val arr = try { JSONArray(jsonStr) } catch (_: Exception) { return emptyList() }
+        val list = mutableListOf<SyncTombstone>()
+        for (i in 0 until arr.length()) {
+            try {
                 val obj = arr.getJSONObject(i)
                 list.add(
                     SyncTombstone(
-                        entityId = obj.optString("entityId"),
-                        entityType = obj.optString("entityType"),
+                        entityId = obj.optNullableString("entityId").orEmpty(),
+                        entityType = obj.optNullableString("entityType").orEmpty(),
                         deletedAt = obj.optLong("deletedAt", System.currentTimeMillis())
                     )
                 )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
+            } catch (_: Exception) { /* skip malformed tombstone */ }
         }
+        return list
     }
+
 
     const val TOMBSTONE_RETENTION_DAYS = 90
     const val MAX_TOMBSTONES_COUNT = 1000
@@ -961,10 +1029,31 @@ object CourseDataManager {
     }
 
     fun addTombstone(context: Context, entityId: String, entityType: String) {
+        addTombstones(context, listOf(entityId to entityType))
+    }
+
+    /** Batch tombstone insert with a single serialize+apply (avoids O(n²) churn on cascades). */
+    @Synchronized
+    fun addTombstones(context: Context, entries: List<Pair<String, String>>) {
+        if (entries.isEmpty()) return
         val current = loadTombstones(context).toMutableList()
-        current.removeAll { it.entityId == entityId }
-        current.add(SyncTombstone(entityId = entityId, entityType = entityType, deletedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        for ((entityId, entityType) in entries) {
+            if (entityId.isBlank()) continue
+            current.removeAll { it.entityId.equals(entityId, ignoreCase = true) }
+            current.add(SyncTombstone(entityId = entityId, entityType = entityType, deletedAt = now))
+        }
         saveTombstones(context, current)
+    }
+
+    /** Clears tombstones for entities restored by an explicit import/merge. */
+    @Synchronized
+    fun clearTombstonesForIds(context: Context, entityIds: Collection<String>) {
+        if (entityIds.isEmpty()) return
+        val ids = entityIds.filter { it.isNotBlank() }.map { it.lowercase() }.toSet()
+        val current = loadTombstones(context)
+        val remaining = current.filterNot { it.entityId.lowercase() in ids }
+        if (remaining.size != current.size) saveTombstones(context, remaining)
     }
 
     // MARK: - Default Data Providers

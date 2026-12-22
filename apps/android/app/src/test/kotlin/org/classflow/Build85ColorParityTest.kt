@@ -6,12 +6,30 @@ import org.classflow.ui.theme.DarkClassFlowPalette
 import org.classflow.ui.theme.LightClassFlowPalette
 import org.classflow.ui.theme.darkClassFlowColorScheme
 import org.classflow.ui.theme.lightClassFlowColorScheme
+import org.classflow.ui.theme.preferredForeground
 import org.classflow.widgets.WidgetPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Build85ColorParityTest {
+
+    @Test
+    fun preferredForegroundUsesWcagGamma24LikeMac() {
+        val pastelInk = Color(0xFF56A3A6).preferredForeground()
+        assertEquals(0f, pastelInk.red, 0.0001f)
+        assertEquals(0f, pastelInk.green, 0.0001f)
+        assertEquals(0f, pastelInk.blue, 0.0001f)
+        assertEquals(0.88f, pastelInk.alpha, 0.01f)
+
+        val darkInk = Color(0xFF1F1F1F).preferredForeground()
+        assertEquals(Color.White, darkInk)
+        val defaultEvent = Color(0xFFFF5A5F).preferredForeground()
+        assertEquals(0f, defaultEvent.red, 0.0001f)
+        assertEquals(0f, defaultEvent.green, 0.0001f)
+        assertEquals(0f, defaultEvent.blue, 0.0001f)
+        assertEquals(0.88f, defaultEvent.alpha, 0.01f)
+    }
 
     @Test
     fun widgetPaletteMatchesMacNeutralTones() {

@@ -11,22 +11,32 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 /** Outbound-only implementation of OpenAI's published tunnel poll/response protocol. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatGPTService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var active: HttpsURLConnection? = null
+    @Volatile private var startupFailureReported = false
     private var job: Job? = null
     private val instanceId = java.util.UUID.randomUUID().toString()
     override fun onBind(intent: Intent?): IBinder? = null
+    private val automationDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
-        if (job?.isActive == true) return START_NOT_STICKY
+        ChatGPTConnection.reportRunning(true)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("chatgpt", "ChatGPT 连接", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 1, Intent(this, javaClass).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        // Every startForegroundService() request must call startForeground(), even when already running.
         startForeground(4201, NotificationCompat.Builder(this, "chatgpt").setSmallIcon(android.R.drawable.ic_menu_my_calendar)
             .setContentTitle("ClassFlow · ChatGPT 独立连接").setContentText("正在连接；可随时停止")
             .setContentIntent(open).setOngoing(true).addAction(0, "停止", stop).build())
+        if (job?.isActive == true) return START_NOT_STICKY
         job = scope.launch {
             try {
                 val (tunnel, key) = ChatGPTConnection.load(this@ChatGPTService)
@@ -35,20 +45,31 @@ class ChatGPTService : Service() {
                 var failures = 0
                 while (isActive) {
                     try {
+                        val pollStartedAt = System.nanoTime()
                         val poll = request(tunnel, key, "poll?channel=main&limit=1&timeout_ms=15000")
                         ChatGPTConnection.report("云端轮询正常 · 等待 ChatGPT 调用")
-                        failures = 0
                         val receivedAt = System.nanoTime()
                         val commands = poll?.optJSONArray("commands")
+                        val commandCount = commands?.length() ?: 0
                         if (commands != null) for (i in 0 until commands.length()) {
                             val command = commands.getJSONObject(i)
                             if (command.optString("channel", "main") != "main" || command.optString("command_type", "jsonrpc") !in setOf("jsonrpc", "session_termination")) continue
                             val deadline = timeoutNanos(command.opt("response_timeout"))?.let { receivedAt + it }
                             if (deadline != null && System.nanoTime() >= deadline) continue
-                            val result = withContext(Dispatchers.Main.immediate) {
+                            val result = withContext(automationDispatcher) {
                                 if (deadline != null && System.nanoTime() >= deadline) null
                                 else when (command.optString("command_type", "jsonrpc")) {
-                                    "jsonrpc" -> AutomationGate.execute { executor.rpc(command.getJSONObject("jsonrpc")) }
+                                    "jsonrpc" -> {
+                                        val rpcRequest = command.getJSONObject("jsonrpc")
+                                        try {
+                                            AutomationGate.execute { executor.rpc(rpcRequest) }
+                                        } catch (e: IllegalArgumentException) {
+                                            JSONObject().put("jsonrpc", "2.0")
+                                                .put("id", rpcRequest.opt("id") ?: JSONObject.NULL)
+                                                .put("error", JSONObject().put("code", -32000)
+                                                    .put("message", e.message ?: "正在云同步，请稍后重试"))
+                                        }
+                                    }
                                     "session_termination" -> null
                                     else -> null
                                 }
@@ -62,6 +83,15 @@ class ChatGPTService : Service() {
                             request(tunnel, key, "response", response, command.getString("shard_token"))
                             ChatGPTConnection.report("已响应 ChatGPT 调用")
                         }
+                        if (commandCount == 0) {
+                            // A fast 204/empty long-poll must not spin the CPU/network; a normal
+                            // 15s long-poll returns immediately to the next poll without extra delay.
+                            val elapsedMs = (System.nanoTime() - pollStartedAt) / 1_000_000L
+                            if (elapsedMs < 1000L) delay(1000L - elapsedMs)
+                        }
+                        // Only a fully completed poll + command execution + all response POSTs
+                        // resets backoff; failed responses keep the failure counter growing.
+                        failures = 0
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) {
                         failures++
@@ -70,7 +100,10 @@ class ChatGPTService : Service() {
                     }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { ChatGPTConnection.report("无法启动：请检查安全连接配置") }
+            catch (_: Exception) {
+                startupFailureReported = true
+                ChatGPTConnection.report("无法启动：请检查安全连接配置")
+            }
             finally { stopSelf() }
         }
         return START_NOT_STICKY
@@ -108,7 +141,11 @@ class ChatGPTService : Service() {
         return out.toByteArray()
     }
     override fun onDestroy() {
-        active?.disconnect(); scope.cancel(); ChatGPTConnection.report("已停止"); super.onDestroy()
+        ChatGPTConnection.reportRunning(false)
+        active?.disconnect(); scope.cancel()
+        // Keep the concrete startup failure visible instead of overwriting it with “已停止”.
+        if (!startupFailureReported) ChatGPTConnection.report("已停止")
+        super.onDestroy()
     }
     companion object {
         fun timeoutNanos(value: Any?): Long? {

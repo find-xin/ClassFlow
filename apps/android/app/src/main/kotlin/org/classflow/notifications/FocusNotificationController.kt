@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import org.classflow.ui.MainActivity
+import org.classflow.ui.state.FocusTickResult
 import org.classflow.ui.state.FocusTimerState
 import org.classflow.ui.state.StudyFocusMode
 import org.classflow.ui.state.TimerPhase
@@ -113,6 +114,23 @@ object FocusNotificationPlan {
     }
 }
 
+data class FocusPendingCompletion(
+    val minutes: Int,
+    val title: String?,
+    val taskId: String? = null,
+    val sessionId: String? = null,
+    val focusMode: String? = null,
+    /** "complete" for a finished pomodoro, "settle" for a manual stop that must not enter break. */
+    val kind: String = "complete"
+)
+
+internal data class FocusSessionSnapshot(
+    val state: FocusTimerState,
+    val taskTitle: String?,
+    val completedMinutes: Int = 0,
+    val completedBreak: Boolean = false
+)
+
 object FocusNotificationController {
     const val CHANNEL = "classflow_focus_timer"
     const val NOTIFICATION_ID = 40961
@@ -120,33 +138,129 @@ object FocusNotificationController {
     const val ACTION_SETTLE = "org.classflow.FOCUS_SETTLE"
     const val CMD_TOGGLE = "toggle"
     const val CMD_SETTLE = "settle"
+    const val CMD_COMPLETE = "complete"
+    const val CMD_BREAK_FINISHED = "break_finished"
 
     private const val SESSION_PREFS = "classflow_focus_session"
     private const val KEY_SESSION = "session_json"
+    private const val KEY_PENDING_COMPLETION = "pending_completion_json"
     private const val ALARM_REQUEST_CODE = 40963
     private const val ACTION_COMPLETE = "org.classflow.FOCUS_COMPLETE"
+    private const val EXTRA_SESSION_ID = "focus_session_id"
+    private const val EXTRA_EXPECTED_AT = "focus_expected_at"
+    private const val EXTRA_TASK_ID = "focus_task_id"
+    private const val EXTRA_MINUTES = "focus_minutes"
+    private const val EXTRA_TITLE = "focus_title"
 
     @Volatile
     var actionListener: ((String) -> Unit)? = null
 
     private var lastSignature: String? = null
+    private var lastAlarmKey: String? = null
+    private var lastPersistedState: FocusTimerState? = null
+    private var lastPersistedTitle: String? = null
+    private var lastPersistAt: Long = 0L
 
-    fun sync(context: Context, state: FocusTimerState, taskTitle: String?) {
+    @Synchronized
+    fun markExternalCompletion(
+        minutes: Int,
+        title: String?,
+        taskId: String? = null,
+        sessionId: String? = null,
+        focusMode: String? = null,
+        kind: String = "complete"
+    ) {
+        val app = currentAppContext ?: return
+        val json = JSONObject().apply {
+            put("minutes", minutes.coerceAtLeast(1))
+            if (title != null) put("title", title)
+            if (taskId != null) put("taskId", taskId)
+            if (sessionId != null) put("sessionId", sessionId)
+            if (focusMode != null) put("focusMode", focusMode)
+            put("kind", kind)
+        }
+        app.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PENDING_COMPLETION, json.toString()).apply()
+    }
+
+    @Synchronized
+    fun consumeExternalCompletion(): FocusPendingCompletion? {
+        val app = currentAppContext ?: return null
+        val prefs = app.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PENDING_COMPLETION, null) ?: return null
+        prefs.edit().remove(KEY_PENDING_COMPLETION).apply()
+        return runCatching {
+            val json = JSONObject(raw)
+            FocusPendingCompletion(
+                minutes = json.optInt("minutes", 25).coerceAtLeast(1),
+                title = json.optString("title").takeIf { json.has("title") && !json.isNull("title") },
+                taskId = json.optString("taskId").takeIf { json.has("taskId") && !json.isNull("taskId") },
+                sessionId = json.optString("sessionId").takeIf { json.has("sessionId") && !json.isNull("sessionId") },
+                focusMode = json.optString("focusMode").takeIf {
+                    json.has("focusMode") && !json.isNull("focusMode") && it.isNotBlank()
+                },
+                kind = json.optString("kind", "complete").takeIf { it == "settle" } ?: "complete"
+            )
+        }.getOrNull()
+    }
+
+    // Application context is installed by ClassFlowApplication so BroadcastReceivers can persist
+    // completion results even when no Activity/ViewModel exists in the process.
+    @Volatile
+    private var currentAppContext: Context? = null
+
+    fun installContext(context: Context) {
+        currentAppContext = context.applicationContext
+    }
+
+    fun sync(context: Context, state: FocusTimerState, taskTitle: String?, force: Boolean = false) {
         val app = context.applicationContext
-        saveSession(app, state, taskTitle)
-        val enabled = ReminderPreferences.read(app).focusNotification
-        val model = FocusNotificationPlan.build(state, taskTitle, System.currentTimeMillis())
+        currentAppContext = app
+        val now = System.currentTimeMillis()
+        val prev = lastPersistedState
+        val significantChange = force || prev == null ||
+            state.mode != prev.mode || state.phase != prev.phase || state.isRunning != prev.isRunning ||
+            state.durationMinutes != prev.durationMinutes || state.activeTaskId != prev.activeTaskId ||
+            state.completedPomodoroCount != prev.completedPomodoroCount ||
+            state.sessionId != prev.sessionId || taskTitle != lastPersistedTitle ||
+            (!state.isRunning && state != prev)
+        val duePeriodicPersist = prev != null && state.isRunning && now - lastPersistAt >= 15_000L
+        // While running, unchanged states need no work between the 15s persistence/permission checks.
+        if (!significantChange && !duePeriodicPersist) return
+        if (significantChange || duePeriodicPersist) {
+            saveSession(app, state, taskTitle)
+            lastPersistedState = state
+            lastPersistedTitle = taskTitle
+            lastPersistAt = now
+        }
+        // Completion alarm is required for background/Doze completion regardless of whether the
+        // ongoing focus notification card is enabled.
+        val alarmKey = when {
+            state.isRunning && state.phase == TimerPhase.FOCUSING && state.mode == StudyFocusMode.POMODORO ->
+                "arm:${state.sessionId ?: state.durationMinutes}"
+            state.isRunning && state.isBreakPhase ->
+                "break:${state.sessionId ?: state.secondsRemaining}"
+            else -> "off"
+        }
+        if (alarmKey != lastAlarmKey) {
+            lastAlarmKey = alarmKey
+            if (alarmKey == "off") cancelCompletionAlarm(app) else scheduleCompletionAlarm(app, state, taskTitle)
+        }
+        val enabled = runCatching { ReminderPreferences.read(app).focusNotification }.getOrDefault(false)
+        val model = FocusNotificationPlan.build(state, taskTitle, now)
         if (!enabled || !model.isActive) {
+            // Always clear stale ongoing cards (including ones left by a dead process).
             cancelOngoing(app)
-            cancelCompletionAlarm(app)
             lastSignature = null
             return
         }
-        scheduleCompletionAlarm(app, state, taskTitle)
+        val permissionEnabled = runCatching {
+            androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()
+        }.getOrDefault(true)
         val signature = buildString {
             append(state.mode.name).append('|').append(state.phase.name).append('|')
             append(state.isRunning).append('|').append(state.durationMinutes).append('|')
-            append(taskTitle.orEmpty()).append('|')
+            append(permissionEnabled).append('|').append(taskTitle.orEmpty()).append('|')
             if (!state.isRunning) {
                 append(state.secondsRemaining).append('|').append(state.countUpSeconds)
             }
@@ -158,12 +272,26 @@ object FocusNotificationController {
 
     fun refreshFromStore(context: Context) {
         val app = context.applicationContext
+        installContext(app)
         val stored = loadSession(app) ?: return
-        sync(app, stored.first, stored.second)
+        if (stored.completedMinutes > 0) {
+            markExternalCompletion(
+                stored.completedMinutes,
+                stored.taskTitle,
+                stored.state.activeTaskId,
+                stored.state.sessionId,
+                focusMode = "番茄钟"
+            )
+            actionListener?.invoke(CMD_COMPLETE)
+        } else if (stored.completedBreak) {
+            actionListener?.invoke(CMD_BREAK_FINISHED)
+        }
+        sync(app, stored.state, stored.taskTitle, force = true)
     }
 
     fun onSessionCompleted(context: Context, taskTitle: String?, minutes: Int) {
         val app = context.applicationContext
+        lastAlarmKey = "off"
         cancelCompletionAlarm(app)
         val title = taskTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "自由专注"
         ReminderScheduler.notifyImmediate(
@@ -174,6 +302,63 @@ object FocusNotificationController {
             targetTab = "study",
             tag = "focus_complete"
         )
+    }
+
+    internal fun handleCompletionAlarm(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        installContext(app)
+        if (intent.action != ACTION_COMPLETE) return
+        val expectedSession = intent.getStringExtra(EXTRA_SESSION_ID)
+        val snapshot = loadSession(app) ?: return
+        val currentSession = snapshot.state.sessionId
+        if (expectedSession != null && currentSession != null && expectedSession != currentSession) return
+        val expectedAt = intent.getLongExtra(EXTRA_EXPECTED_AT, 0L)
+        val earlyForRunning = snapshot.state.isRunning &&
+            (snapshot.state.phase == TimerPhase.FOCUSING || snapshot.state.isBreakPhase) &&
+            expectedAt > 0L && System.currentTimeMillis() < expectedAt - 2_000L
+        if (earlyForRunning) {
+            // Clock moved backwards: keep the session alive and re-arm the one-shot alarm.
+            scheduleCompletionAlarmAt(app, snapshot.state, snapshot.taskTitle, expectedAt)
+            return
+        }
+        if (snapshot.completedMinutes <= 0 && (snapshot.completedBreak ||
+                (snapshot.state.isRunning && snapshot.state.isBreakPhase))
+        ) {
+            runCatching {
+                app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+            }
+            clearSession(app)
+            lastPersistedState = null
+            lastAlarmKey = "off"
+            actionListener?.invoke(CMD_BREAK_FINISHED)
+            return
+        }
+        val minutes: Int
+        val title: String?
+        var taskIdFallback: String? = null
+        when {
+            snapshot.completedMinutes > 0 -> {
+                minutes = snapshot.completedMinutes
+                title = snapshot.taskTitle
+            }
+            snapshot.state.isRunning && snapshot.state.phase == TimerPhase.FOCUSING &&
+                snapshot.state.mode == StudyFocusMode.POMODORO -> {
+                minutes = intent.getIntExtra(EXTRA_MINUTES, snapshot.state.durationMinutes).coerceAtLeast(1)
+                title = snapshot.taskTitle ?: intent.getStringExtra(EXTRA_TITLE)
+                taskIdFallback = intent.getStringExtra(EXTRA_TASK_ID)
+            }
+            else -> return
+        }
+        markExternalCompletion(
+            minutes, title, snapshot.state.activeTaskId ?: taskIdFallback, snapshot.state.sessionId,
+            focusMode = "番茄钟"
+        )
+        onSessionCompleted(context, title, minutes)
+        runCatching {
+            app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        }
+        clearSession(app)
+        actionListener?.invoke(CMD_COMPLETE)
     }
 
     private fun postOngoing(context: Context, model: FocusNotificationModel) {
@@ -204,6 +389,7 @@ object FocusNotificationController {
             context,
             40966,
             Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .setAction("org.classflow.FOCUS_OPEN")
                 .putExtra("open_tab", "study"),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -242,25 +428,54 @@ object FocusNotificationController {
         }
     }
 
-    private fun completionIntent(context: Context, title: String?, minutes: Int): PendingIntent =
+    private fun completionIntent(
+        context: Context,
+        title: String?,
+        minutes: Int,
+        sessionId: String?,
+        taskId: String?,
+        expectedAt: Long
+    ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             ALARM_REQUEST_CODE,
             Intent(context, FocusCompletionReceiver::class.java)
                 .setAction(ACTION_COMPLETE)
-                .putExtra("focus_title", title)
-                .putExtra("focus_minutes", minutes),
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_MINUTES, minutes)
+                .putExtra(EXTRA_SESSION_ID, sessionId)
+                .putExtra(EXTRA_TASK_ID, taskId)
+                .putExtra(EXTRA_EXPECTED_AT, expectedAt),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+    private fun needsCompletionAlarm(state: FocusTimerState): Boolean =
+        state.isRunning && (
+            (state.phase == TimerPhase.FOCUSING && state.mode == StudyFocusMode.POMODORO) ||
+                state.isBreakPhase
+            )
+
     private fun scheduleCompletionAlarm(context: Context, state: FocusTimerState, taskTitle: String?) {
         val manager = context.getSystemService(AlarmManager::class.java)
-        if (!(state.isRunning && state.phase == TimerPhase.FOCUSING && state.mode == StudyFocusMode.POMODORO)) {
-            manager.cancel(completionIntent(context, taskTitle, state.durationMinutes))
+        if (!needsCompletionAlarm(state)) {
+            manager.cancel(completionIntent(context, null, 0, null, null, 0L))
             return
         }
-        val triggerAt = System.currentTimeMillis() + state.secondsRemaining.coerceAtLeast(0) * 1000L + 2500L
-        val pending = completionIntent(context, taskTitle, state.durationMinutes)
+        val expectedAt = System.currentTimeMillis() + state.secondsRemaining.coerceAtLeast(0) * 1000L
+        scheduleCompletionAlarmAt(context, state, taskTitle, expectedAt)
+    }
+
+    private fun scheduleCompletionAlarmAt(
+        context: Context,
+        state: FocusTimerState,
+        taskTitle: String?,
+        expectedAt: Long
+    ) {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val triggerAt = expectedAt + 2500L
+        val pending = completionIntent(
+            context, taskTitle, state.durationMinutes, state.sessionId, state.activeTaskId, expectedAt
+        )
         try {
             if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
                 manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
@@ -272,9 +487,58 @@ object FocusNotificationController {
         }
     }
 
+    /** Re-arms the one-shot completion alarm after reboot or a system clock/timezone change. */
+    @Synchronized
+    fun rescheduleAfterClockChange(context: Context) {
+        val app = context.applicationContext
+        installContext(app)
+        val stored = loadSession(app)
+        if (stored != null && stored.completedMinutes > 0) {
+            markExternalCompletion(
+                stored.completedMinutes,
+                stored.taskTitle,
+                stored.state.activeTaskId,
+                stored.state.sessionId,
+                focusMode = "番茄钟"
+            )
+            onSessionCompleted(app, stored.taskTitle, stored.completedMinutes)
+            clearSession(app)
+            lastAlarmKey = "off"
+            lastPersistedState = null
+            cancelCompletionAlarm(app)
+            runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+            return
+        }
+        if (stored != null && stored.completedBreak) {
+            clearSession(app)
+            lastAlarmKey = "off"
+            lastPersistedState = null
+            cancelCompletionAlarm(app)
+            runCatching { app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+            actionListener?.invoke(CMD_BREAK_FINISHED)
+            return
+        }
+        if (stored != null && needsCompletionAlarm(stored.state)) {
+            val now = System.currentTimeMillis()
+            saveSession(app, stored.state, stored.taskTitle)
+            lastPersistedState = stored.state
+            lastPersistedTitle = stored.taskTitle
+            lastPersistAt = now
+            lastAlarmKey = if (stored.state.isBreakPhase) {
+                "break:${stored.state.sessionId ?: stored.state.secondsRemaining}"
+            } else {
+                "arm:${stored.state.sessionId ?: stored.state.durationMinutes}"
+            }
+            scheduleCompletionAlarm(app, stored.state, stored.taskTitle)
+        } else {
+            lastAlarmKey = "off"
+            cancelCompletionAlarm(app)
+        }
+    }
+
     private fun cancelCompletionAlarm(context: Context) {
         val manager = context.getSystemService(AlarmManager::class.java)
-        manager.cancel(completionIntent(context, null, 0))
+        manager.cancel(completionIntent(context, null, 0, null, null, 0L))
     }
 
     internal fun saveSession(context: Context, state: FocusTimerState, taskTitle: String?) {
@@ -286,18 +550,21 @@ object FocusNotificationController {
             put("countUpSeconds", state.countUpSeconds)
             put("isRunning", state.isRunning)
             put("completedPomodoroCount", state.completedPomodoroCount)
+            put("savedAtEpochMs", System.currentTimeMillis())
             if (state.activeTaskId != null) put("activeTaskId", state.activeTaskId)
+            if (state.sessionId != null) put("sessionId", state.sessionId)
             if (taskTitle != null) put("taskTitle", taskTitle)
         }
         context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_SESSION, json.toString()).apply()
     }
 
-    internal fun loadSession(context: Context): Pair<FocusTimerState, String?>? = runCatching {
+    internal fun loadSession(context: Context): FocusSessionSnapshot? = runCatching {
         val raw = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SESSION, null) ?: return null
         val json = JSONObject(raw)
-        val state = FocusTimerState(
+        val running = json.optBoolean("isRunning", false)
+        val rawState = FocusTimerState(
             mode = runCatching { StudyFocusMode.valueOf(json.optString("mode", "POMODORO")) }
                 .getOrDefault(StudyFocusMode.POMODORO),
             phase = runCatching { TimerPhase.valueOf(json.optString("phase", "IDLE")) }
@@ -305,13 +572,29 @@ object FocusNotificationController {
             durationMinutes = json.optInt("durationMinutes", 25).coerceIn(1, 360),
             secondsRemaining = json.optInt("secondsRemaining", 25 * 60).coerceAtLeast(0),
             countUpSeconds = json.optInt("countUpSeconds", 0).coerceAtLeast(0),
-            isRunning = json.optBoolean("isRunning", false),
+            isRunning = running,
             completedPomodoroCount = json.optInt("completedPomodoroCount", 0),
             activeTaskId = json.optString("activeTaskId").takeIf {
                 json.has("activeTaskId") && !json.isNull("activeTaskId")
-            }
+            },
+            sessionId = json.optString("sessionId").takeIf {
+                json.has("sessionId") && !json.isNull("sessionId") && it.isNotBlank()
+            } ?: if (running) java.util.UUID.randomUUID().toString() else null
         )
-        state to json.optString("taskTitle").takeIf { json.has("taskTitle") && !json.isNull("taskTitle") }
+        val savedAt = json.optLong("savedAtEpochMs", 0L)
+        val now = System.currentTimeMillis()
+        val elapsedSeconds = if (running && savedAt > 0L && now > savedAt) {
+            ((now - savedAt) / 1000L).coerceAtLeast(1L).coerceAtMost(60L * 24L * 3600L).toInt()
+        } else 0
+        val wasBreakRunning = running && rawState.isBreakPhase
+        val advanced = if (elapsedSeconds > 0) rawState.advance(elapsedSeconds) else FocusTickResult(rawState)
+        FocusSessionSnapshot(
+            state = advanced.state,
+            taskTitle = json.optString("taskTitle").takeIf { json.has("taskTitle") && !json.isNull("taskTitle") },
+            completedMinutes = advanced.completedMinutes,
+            completedBreak = wasBreakRunning && advanced.completedMinutes == 0 &&
+                advanced.state.phase == TimerPhase.IDLE && !advanced.state.isRunning
+        )
     }.getOrNull()
 
     internal fun clearSession(context: Context) {
@@ -320,14 +603,56 @@ object FocusNotificationController {
 
     /** Fallback when no ViewModel listener is attached (process restarted by notification action). */
     internal fun applyCommandFromStore(context: Context, command: String) {
+        installContext(context.applicationContext)
         val stored = loadSession(context) ?: return
-        val (state, title) = stored
+        if (stored.completedMinutes > 0) {
+            markExternalCompletion(
+                stored.completedMinutes,
+                stored.taskTitle,
+                stored.state.activeTaskId,
+                stored.state.sessionId,
+                focusMode = "番茄钟"
+            )
+            onSessionCompleted(context, stored.taskTitle, stored.completedMinutes)
+            runCatching {
+                context.applicationContext.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+            }
+            clearSession(context)
+            return
+        }
+        if (stored.completedBreak) {
+            runCatching {
+                context.applicationContext.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+            }
+            clearSession(context)
+            return
+        }
+        val state = stored.state
+        if (state.isBreakPhase && command == CMD_SETTLE) {
+            val next = state.settle().state
+            sync(context, next, stored.taskTitle, force = true)
+            return
+        }
+        if (command == CMD_SETTLE) {
+            val result = state.settle()
+            if (result.earnedMinutes > 0) {
+                markExternalCompletion(
+                    result.earnedMinutes,
+                    stored.taskTitle,
+                    state.activeTaskId,
+                    state.sessionId,
+                    focusMode = if (state.mode == StudyFocusMode.COUNT_UP) "正向计时" else "番茄钟",
+                    kind = "settle"
+                )
+            }
+            sync(context, result.state, stored.taskTitle, force = true)
+            return
+        }
         val next = when (command) {
             CMD_TOGGLE -> state.toggleRunning()
-            CMD_SETTLE -> if (state.isBreakPhase) state.skipBreak() else state.reset()
             else -> state
         }
-        sync(context, next, title)
+        sync(context, next, stored.taskTitle, force = true)
     }
 }
 
@@ -349,14 +674,6 @@ class FocusActionReceiver : BroadcastReceiver() {
 
 class FocusCompletionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != "org.classflow.FOCUS_COMPLETE") return
-        val title = intent.getStringExtra("focus_title")
-        val minutes = intent.getIntExtra("focus_minutes", 25).coerceAtLeast(1)
-        FocusNotificationController.onSessionCompleted(context, title, minutes)
-        runCatching {
-            context.getSystemService(NotificationManager::class.java)
-                .cancel(FocusNotificationController.NOTIFICATION_ID)
-        }
-        FocusNotificationController.clearSession(context)
+        FocusNotificationController.handleCompletionAlarm(context, intent)
     }
 }

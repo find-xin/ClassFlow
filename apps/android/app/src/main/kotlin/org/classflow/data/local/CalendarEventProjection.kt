@@ -91,6 +91,9 @@ object CalendarEventProjection {
 
         val interval = if (frequency == "biweekly") 2 else event.intervalWeeks.coerceAtLeast(1)
         val baseWeek = ChronoUnit.WEEKS.between(baseMonday, start.minusDays((start.dayOfWeek.value - 1).toLong())).toInt() + 1
+        val end = if (frequency == "none") cap ?: parseDate(event.endTime) ?: start else parseDate(event.endTime) ?: start
+        val durationStart = if (frequency == "none") start else parseDate(event.startTime) ?: start
+        val span = ChronoUnit.DAYS.between(durationStart, end).coerceAtLeast(0)
         val origins = ArrayList<LocalDate>()
         if (frequency == "none") {
             if (start <= weekEnd) {
@@ -104,8 +107,11 @@ object CalendarEventProjection {
             val applyDayFilter = frequency in DAY_FILTERED_FREQUENCIES
             val startDow = start.dayOfWeek.value
             val startDom = start.dayOfMonth
-            var cursor = start
-            while (cursor <= effectiveLast) {
+            // Only origins whose occurrence span can reach this week need to be enumerated.
+            val windowStart = maxOf(start, monday.minusDays(span))
+            val windowEnd = minOf(effectiveLast, weekEnd)
+            var cursor = if (isCountLimited) start else windowStart
+            while (cursor <= windowEnd) {
                 if (isCountLimited && origins.size >= maxCount) break
                 val day = cursor.dayOfWeek.value
                 var matches = when (frequency) {
@@ -131,9 +137,6 @@ object CalendarEventProjection {
         }
         if (origins.isEmpty()) return
 
-        val end = if (frequency == "none") cap ?: parseDate(event.endTime) ?: start else parseDate(event.endTime) ?: start
-        val durationStart = if (frequency == "none") start else parseDate(event.startTime) ?: start
-        val span = ChronoUnit.DAYS.between(durationStart, end).coerceAtLeast(0)
         val startClock = if (event.timeMode == "sections") {
             sectionByNumber[event.startSection]?.startTime ?: parseClock(event.startTime, "08:00")
         } else {

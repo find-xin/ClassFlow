@@ -18,6 +18,10 @@ object CalendarEventICSMetadata {
             if ((line.startsWith(" ") || line.startsWith("\t")) && unfolded.isNotEmpty()) unfolded[unfolded.lastIndex] += line.drop(1)
             else unfolded.add(line)
         }
+        return eventsFromUnfoldedLines(unfolded)
+    }
+
+    fun eventsFromUnfoldedLines(unfolded: List<String>): List<CalendarEvent> {
         val result = linkedMapOf<String, CalendarEvent>()
         for (line in unfolded.filter { it.startsWith(PREFIX) }) {
             val json = String(Base64.getDecoder().decode(line.removePrefix(PREFIX)), Charsets.UTF_8)

@@ -74,7 +74,7 @@ internal fun weekWidgetFrame(nowCal: Calendar = Calendar.getInstance()): WeekWid
         weekRange = "${weekDates.first().first}/${weekDates.first().second} – ${weekDates.last().first}/${weekDates.last().second}",
         todayIdx = todayIdx,
         todayWeekday = todayIdx + 1,
-        todayDateStr = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(nowCal.time),
+        todayDateStr = java.time.LocalDate.now().toString(),
         todayMonth = todayMonth,
         todayDay = todayDay,
         todayWeekdayName = weekdayFullName(todayIdx),
@@ -160,7 +160,7 @@ class LargeWeekTimetableGlanceWidget : GlanceAppWidget() {
                     .appWidgetBackground()
                     .cornerRadius(24.dp)
                     .background(containerBg)
-                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)))
                     .padding(10.dp)
             ) {
                 if (displayMode == WidgetDisplayMode.SMART) {

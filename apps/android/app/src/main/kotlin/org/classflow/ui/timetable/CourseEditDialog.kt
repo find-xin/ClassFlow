@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +29,7 @@ import org.classflow.data.model.Course
 import org.classflow.data.model.EditingScope
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.TimelineItem
+import org.classflow.data.local.WeekPatternRules
 import org.classflow.data.model.WeekPatternType
 import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.parseHexColor
@@ -59,35 +61,37 @@ fun CourseEditDialog(
     initialMode: CourseEditMode = CourseEditMode.FULL_COURSE,
     onApplyMutation: ((EditingScope, Int, Int, Int, String?) -> Unit)? = null
 ) {
-    var courseName by remember { mutableStateOf(course.name) }
-    var creditString by remember { mutableStateOf(course.credit?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
-    var notes by remember { mutableStateOf(course.notes ?: "") }
-    var colorHex by remember { mutableStateOf(course.color) }
+    var courseName by rememberSaveable { mutableStateOf(course.name) }
+    var creditString by rememberSaveable { mutableStateOf(course.credit?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
+    var notes by rememberSaveable { mutableStateOf(course.notes ?: "") }
+    var colorHex by rememberSaveable { mutableStateOf(course.color) }
 
-    var editMode by remember(occurrence?.id, initialMode) {
+    var editMode by rememberSaveable(occurrence?.id) {
         mutableStateOf(
             if (occurrence != null) initialMode else CourseEditMode.FULL_COURSE
         )
     }
 
-    var mutationScope by remember(occurrence?.id) { mutableStateOf(EditingScope.THIS_ONLY) }
-    var mutationDayOfWeek by remember(occurrence?.id) { mutableIntStateOf(occurrence?.dayOfWeek ?: 1) }
-    var mutationStartSection by remember(occurrence?.id) {
+    var mutationScope by rememberSaveable(occurrence?.id) { mutableStateOf(EditingScope.THIS_ONLY) }
+    var mutationDayOfWeek by rememberSaveable(occurrence?.id) { mutableIntStateOf(occurrence?.dayOfWeek ?: 1) }
+    var mutationStartSection by rememberSaveable(occurrence?.id) {
         mutableIntStateOf(maxOf(1, occurrence?.startSection ?: 1))
     }
-    var mutationEndSection by remember(occurrence?.id) {
+    var mutationEndSection by rememberSaveable(occurrence?.id) {
         val start = maxOf(1, occurrence?.startSection ?: 1)
         mutableIntStateOf(maxOf(start, occurrence?.endSection ?: start))
     }
-    var mutationClassroom by remember(occurrence?.id) { mutableStateOf(occurrence?.location ?: "") }
+    var mutationClassroom by rememberSaveable(occurrence?.id) { mutableStateOf(occurrence?.location ?: "") }
 
-    val schedules = remember {
+    val schedules = rememberSaveable(saver = ScheduleDraftListSaver) {
         mutableStateListOf<ScheduleDraft>().apply {
             if (course.schedules.isEmpty()) {
                 add(ScheduleDraft(customWeeks = (1..maxOf(1, totalWeeks)).toSet()))
             } else {
                 course.schedules.forEach { s ->
-                    val customSet = if (!s.customWeeks.isNullOrEmpty()) s.customWeeks.toSet() else (1..maxOf(1, totalWeeks)).toSet()
+                    val customSet = WeekPatternRules.expandedWeeks(
+                        s.weekPattern, s.startWeek, s.endWeek, s.customWeeks, maxOf(1, totalWeeks)
+                    )
                     add(
                         ScheduleDraft(
                             id = s.id,
@@ -99,7 +103,11 @@ fun CourseEditDialog(
                             customEndTime = s.customEndTime ?: "09:35",
                             classroom = s.classroom ?: "",
                             teacher = s.teacher ?: "",
-                            customWeeks = customSet
+                            customWeeks = customSet,
+                            originalPattern = s.weekPattern,
+                            originalStartWeek = s.startWeek,
+                            originalEndWeek = s.endWeek,
+                            originalCustomWeeks = s.customWeeks
                         )
                     )
                 }
@@ -173,8 +181,7 @@ fun CourseEditDialog(
                             val primaryTeacher = schedules.firstOrNull { it.teacher.isNotBlank() }?.teacher?.trim()?.ifEmpty { null } ?: course.teacher
                             val creditVal = creditString.trim().toDoubleOrNull()
                             val courseSchedules = schedules.map { draft ->
-                                val weeks = draft.customWeeks.sorted()
-                                val pattern = if (weeks.size >= 25) WeekPatternType.ALL else WeekPatternType.CUSTOM
+                                val pattern = resolveDraftWeekPattern(draft, totalWeeks)
                                 val customStart = if (draft.timeMode == "byCustomTime") draft.customStartTime else null
                                 val customEnd = if (draft.timeMode == "byCustomTime") draft.customEndTime else null
 
@@ -182,14 +189,16 @@ fun CourseEditDialog(
                                     id = draft.id,
                                     courseId = course.id,
                                     dayOfWeek = draft.dayOfWeek,
-                                    startSection = draft.startSection,
-                                    endSection = maxOf(draft.startSection, draft.endSection),
+                                    startSection = draft.startSection.coerceIn(1, 60),
+                                    endSection = draft.endSection.coerceIn(draft.startSection.coerceIn(1, 60), 60),
                                     classroom = draft.classroom.trim().ifEmpty { null },
                                     teacher = draft.teacher.trim().ifEmpty { null },
-                                    weekPattern = pattern,
-                                    customWeeks = weeks,
+                                    weekPattern = pattern.type,
+                                    customWeeks = pattern.customWeeks,
                                     customStartTime = customStart,
-                                    customEndTime = customEnd
+                                    customEndTime = customEnd,
+                                    startWeek = pattern.startWeek,
+                                    endWeek = pattern.endWeek
                                 )
                             }
 

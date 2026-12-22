@@ -8,7 +8,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +48,8 @@ private fun decodeSampledWallpaper(file: java.io.File, maxDimension: Int): andro
     return BitmapFactory.decodeFile(file.absolutePath, opts)
 }
 
+private val wallpaperLuminanceCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
 fun isWallpaperDark(
     preset: String,
     isSystemDark: Boolean,
@@ -54,16 +61,18 @@ fun isWallpaperDark(
         try {
             val file = java.io.File(customWallpaperUri)
             if (file.exists() && file.canRead()) {
+                val cacheKey = "${file.absolutePath}:${file.lastModified()}:${file.length()}:${if (isSystemDark) "dark" else "light"}"
+                wallpaperLuminanceCache[cacheKey]?.let { return it }
                 val bmp = decodeSampledWallpaper(file, 256)
                 if (bmp != null) {
                     var totalLum = 0.0
                     var count = 0
                     val w = bmp.width
                     val h = bmp.height
-                    val startY = (h * 0.65).toInt()
-                    val stepY = maxOf(1, (h - startY) / 10)
-                    val stepX = maxOf(1, w / 10)
-                    for (y in startY until h step stepY) {
+                    // Sample across the whole photo (headers and cards live over both top and bottom).
+                    val stepY = maxOf(1, h / 12)
+                    val stepX = maxOf(1, w / 12)
+                    for (y in 0 until h step stepY) {
                         for (x in 0 until w step stepX) {
                             val pixel = bmp.getPixel(x, y)
                             val r = (pixel shr 16 and 0xFF) / 255.0
@@ -75,7 +84,14 @@ fun isWallpaperDark(
                     }
                     bmp.recycle()
                     if (count > 0) {
-                        return (totalLum / count) < 0.55
+                        // WallpaperBackground applies a black scrim (35% dark theme / 12% light);
+                        // judge readability against the actually rendered background.
+                        val scrim = if (isSystemDark) 0.35 else 0.12
+                        val renderedLum = (totalLum / count) * (1.0 - scrim)
+                        val dark = renderedLum < 0.55
+                        if (wallpaperLuminanceCache.size > 8) wallpaperLuminanceCache.clear()
+                        wallpaperLuminanceCache[cacheKey] = dark
+                        return dark
                     }
                 }
             }
@@ -85,6 +101,24 @@ fun isWallpaperDark(
     // Gradient presets follow the active light/dark palette; only custom photos
     // need luminance sampling to decide whether wallpaper chrome is dark.
     return isSystemDark
+}
+
+/** Computes wallpaper luminance off the main thread so startup/recomposition never decodes bitmaps. */
+@Composable
+fun rememberWallpaperDark(
+    preset: String,
+    isSystemDark: Boolean,
+    usePureColor: Boolean = false,
+    customWallpaperUri: String? = null
+): Boolean {
+    val key = listOf(preset, isSystemDark, usePureColor, customWallpaperUri)
+    var dark by remember(key) { mutableStateOf(isSystemDark) }
+    LaunchedEffect(key) {
+        dark = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            isWallpaperDark(preset, isSystemDark, usePureColor, customWallpaperUri)
+        }
+    }
+    return dark
 }
 
 @Composable
@@ -98,34 +132,36 @@ fun WallpaperBackground(
 ) {
     val context = LocalContext.current
 
-    // Safely load a downsampled custom image (bounds memory to ~2048px instead of full camera resolution)
-    val customBitmap = remember(customWallpaperUri) {
-        if (!customWallpaperUri.isNullOrBlank()) {
-            try {
-                val file = java.io.File(customWallpaperUri)
-                if (file.exists() && file.canRead()) {
-                    decodeSampledWallpaper(file, 2048)
-                } else {
-                    val uri = Uri.parse(customWallpaperUri)
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream, null, bounds)
-                    }
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@remember null
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(
-                            stream, null,
-                            BitmapFactory.Options().apply { inSampleSize = sample }
-                        )
-                    }
-                }
-            } catch (e: Throwable) {
-                null
-            }
+    // Load a downsampled custom image off the main thread (bounds memory to ~2048px).
+    val customBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = customWallpaperUri) {
+        if (customWallpaperUri.isNullOrBlank()) {
+            value = null
         } else {
-            null
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val file = java.io.File(customWallpaperUri)
+                    if (file.exists() && file.canRead()) {
+                        decodeSampledWallpaper(file, 2048)
+                    } else {
+                        val uri = Uri.parse(customWallpaperUri)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream, null, bounds)
+                        }
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(
+                                stream, null,
+                                BitmapFactory.Options().apply { inSampleSize = sample }
+                            )
+                        }
+                    }
+                } catch (e: Throwable) {
+                    null
+                }
+            }
         }
     }
 
@@ -167,9 +203,10 @@ fun WallpaperBackground(
             .fillMaxSize()
             .background(brush = backgroundBrush)
     ) {
-        if (!usePureColorBackground && customBitmap != null) {
+        val bitmap = customBitmap
+        if (!usePureColorBackground && bitmap != null) {
             Image(
-                bitmap = customBitmap.asImageBitmap(),
+                bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

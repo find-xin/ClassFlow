@@ -13,6 +13,10 @@
 -keep class org.classflow.widgets.** { *; }
 -keep class androidx.glance.** { *; }
 
+# Missing compile-time annotations referenced by Tink (androidx.security-crypto)
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+
 # Keep Kotlin reflection metadata
 -keepclassmembers class * {
     @androidx.compose.runtime.Composable *;

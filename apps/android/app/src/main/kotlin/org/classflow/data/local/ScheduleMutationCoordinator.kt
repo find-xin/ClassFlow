@@ -32,7 +32,7 @@ object ScheduleMutationCoordinator {
         updatedEndSection: Int,
         updatedClassroom: String?
     ): MutationResult {
-        val scheduleIndex = course.schedules.indexOfFirst { it.id == scheduleId }
+        val scheduleIndex = course.schedules.indexOfFirst { it.id.equals(scheduleId, ignoreCase = true) }
         if (scheduleIndex < 0) {
             return MutationResult(updatedCourse = course, newExceptions = emptyList())
         }
@@ -155,30 +155,37 @@ object ScheduleMutationCoordinator {
         return MutationResult(updatedCourse = updatedCourse, newExceptions = exceptions)
     }
 
+    /** Returns the schedule limited to active weeks strictly before [week], preserving ODD/EVEN/CUSTOM semantics. */
+    fun truncateBefore(schedule: CourseSchedule, week: Int, totalWeeks: Int): CourseSchedule? {
+        val safeTotal = maxOf(1, totalWeeks)
+        val cutoff = week.coerceAtLeast(1)
+        val remaining = WeekPatternRules.expandedWeeks(
+            schedule.weekPattern,
+            schedule.startWeek,
+            schedule.endWeek,
+            schedule.customWeeks,
+            safeTotal
+        ).filter { it in 1 until cutoff }.sorted()
+        if (remaining.isEmpty()) return null
+        val canonical = WeekPatternRules.canonicalize(remaining)
+        return schedule.copy(
+            weekPattern = canonical.type,
+            startWeek = canonical.startWeek,
+            endWeek = canonical.endWeek,
+            customWeeks = canonical.customWeeks
+        )
+    }
+
     private fun isWeekActive(
         schedule: CourseSchedule,
         week: Int,
         totalWeeks: Int
-    ): Boolean {
-        if (week < 1 || week > totalWeeks) return false
-        if (schedule.weekPattern == WeekPatternType.CUSTOM) {
-            return schedule.customWeeks.contains(week)
-        }
-        if (week < schedule.startWeek || week > minOf(schedule.endWeek, totalWeeks)) return false
-        val customWeeks = schedule.customWeeks
-        return when (schedule.weekPattern) {
-            WeekPatternType.ALL -> {
-                if (customWeeks.isNotEmpty()) customWeeks.contains(week) else true
-            }
-            WeekPatternType.ODD -> {
-                val isOdd = week % 2 == 1
-                if (customWeeks.isNotEmpty()) customWeeks.contains(week) && isOdd else isOdd
-            }
-            WeekPatternType.EVEN -> {
-                val isEven = week % 2 == 0
-                if (customWeeks.isNotEmpty()) customWeeks.contains(week) && isEven else isEven
-            }
-            WeekPatternType.CUSTOM -> customWeeks.contains(week)
-        }
-    }
+    ): Boolean = WeekPatternRules.isActive(
+        type = schedule.weekPattern,
+        startWeek = schedule.startWeek,
+        endWeek = schedule.endWeek,
+        customWeeks = schedule.customWeeks,
+        weekNumber = week,
+        totalWeeks = totalWeeks
+    )
 }

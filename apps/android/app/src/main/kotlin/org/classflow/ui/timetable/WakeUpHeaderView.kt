@@ -52,14 +52,16 @@ import org.classflow.data.model.SectionTime
 import org.classflow.data.model.Semester
 import org.classflow.data.model.TimetableProfile
 import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.rememberTodayLocalDate
 import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.LocalMacPopoverAnchor
 import org.classflow.ui.components.frostPopoverColor
-import org.classflow.ui.components.glassSheenBrush
 import org.classflow.ui.components.rememberMacPopoverPosition
 import org.classflow.ui.components.showDatePicker
 import org.classflow.ui.theme.ClassFlowTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
@@ -88,6 +90,8 @@ fun WakeUpHeaderView(
     onCreateSemester: (Semester) -> Unit = {},
     onUpdateSemester: (Semester) -> Unit = {},
     onDeleteSemester: (Semester) -> Unit = {},
+    onUpdateSections: ((List<SectionTime>) -> Unit)? = null,
+    onUpdateSectionsForSemester: ((String, List<SectionTime>) -> Unit)? = null,
     onAddCourseClick: () -> Unit,
     onAddScheduleClick: () -> Unit,
     onImportClick: (ImportType) -> Unit,
@@ -107,6 +111,7 @@ fun WakeUpHeaderView(
     var showCreateSemesterDialog by remember { mutableStateOf(false) }
     var showManageSemestersDialog by remember { mutableStateOf(false) }
     var showSectionTimesDialog by remember { mutableStateOf(false) }
+    var sectionTargetSemester by remember { mutableStateOf<Semester?>(null) }
     var editingSemester by remember { mutableStateOf<Semester?>(null) }
     var semesterToDelete by remember { mutableStateOf<Semester?>(null) }
     var showDeleteSemesterConfirm by remember { mutableStateOf(false) }
@@ -114,23 +119,25 @@ fun WakeUpHeaderView(
     val context = LocalContext.current
     val palette = ClassFlowTheme.colors
     val accent = MaterialTheme.colorScheme.primary
-    val fallbackSemesters = remember {
-        mutableStateListOf<Semester>().apply {
-            addAll(CourseDataManager.loadSemesters(context))
+    val fallbackSemesters = remember { mutableStateListOf<Semester>() }
+    LaunchedEffect(semestersList.isEmpty()) {
+        if (semestersList.isEmpty() && fallbackSemesters.isEmpty()) {
+            val loaded = withContext(Dispatchers.IO) { CourseDataManager.loadSemesters(context) }
+            fallbackSemesters.addAll(loaded)
         }
     }
     val semesters = if (semestersList.isNotEmpty()) semestersList else fallbackSemesters
     val effectiveActiveSemId = if (activeSemesterId.isNotBlank()) activeSemesterId else (semesters.firstOrNull()?.id ?: "sem_main")
 
-    val textPrimary = if (isWallpaperDark) Color.White else palette.textPrimary
-    val textSecondary = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else palette.textSecondary
-    val iconTint = if (isWallpaperDark) Color.White.copy(alpha = 0.92f) else palette.textPrimary.copy(alpha = 0.85f)
+    // Header ink follows the rendered wallpaper luminance, not the app theme palette, so
+    // dark-theme + light custom photos and light-theme + dark photos both stay readable.
+    val textPrimary = if (isWallpaperDark) Color.White else Color(0xFF1D1D1F)
+    val textSecondary = if (isWallpaperDark) Color.White.copy(alpha = 0.75f) else Color(0xFF6E6E73)
+    val iconTint = if (isWallpaperDark) Color.White.copy(alpha = 0.92f) else Color(0xFF1D1D1F).copy(alpha = 0.85f)
+    val headerAccent = if (isWallpaperDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
     val menuBg = frostPopoverColor(isDark)
 
-    val todayWeekday = remember {
-        val w = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
-        if (w == Calendar.SUNDAY) 7 else w - 1
-    }
+    val todayWeekday = rememberTodayLocalDate().dayOfWeek.value
     val weekdayNames = listOf("一", "二", "三", "四", "五", "六", "日")
     val todayWeekdayShort = weekdayNames.getOrElse(todayWeekday - 1) { "一" }
     val displayedWeekdayShort = selectedDayOfWeek?.let { weekdayNames.getOrNull(it - 1) } ?: todayWeekdayShort
@@ -162,7 +169,9 @@ fun WakeUpHeaderView(
     }
 
     val tabletHeader = LocalAdaptiveLayout.current.isTabletLayout
-    val compactHeader = LocalAdaptiveLayout.current.isCompact
+    // Medium portrait/landscape windows stack the tool row under the title so enlarged
+    // touch targets never clip the overflow (设置与快捷功能) button.
+    val compactHeader = LocalAdaptiveLayout.current.let { it.isCompact || it.isMedium }
     val isDayMode = displayMode == "day"
     val showJumpPill = selectedWeek != currentWeek ||
         (isDayMode && selectedDayOfWeek != null && selectedDayOfWeek != todayWeekday)
@@ -177,7 +186,7 @@ fun WakeUpHeaderView(
                 IconButton(
                     onClick = { onWeekChange(selectedWeek - 1) },
                     enabled = selectedWeek > 1,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(Icons.Default.ChevronLeft, contentDescription = "上一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
@@ -185,7 +194,7 @@ fun WakeUpHeaderView(
                     onClick = { onWeekChange(currentWeek) },
                     enabled = selectedWeek != currentWeek,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp).widthIn(min = 40.dp)
+                    modifier = Modifier.height(40.dp).widthIn(min = 44.dp)
                 ) {
                     Text(
                         "本周",
@@ -197,7 +206,7 @@ fun WakeUpHeaderView(
                 IconButton(
                     onClick = { onWeekChange(selectedWeek + 1) },
                     enabled = selectedWeek < totalWeeks,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(Icons.Default.ChevronRight, contentDescription = "下一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
@@ -213,16 +222,16 @@ fun WakeUpHeaderView(
                         }
                     },
                     shape = RoundedCornerShape(50),
-                    color = accent.copy(alpha = 0.13f),
+                    color = headerAccent.copy(alpha = 0.13f),
                     tonalElevation = 0.dp,
-                    border = BorderStroke(0.5.dp, accent.copy(alpha = 0.22f))
+                    border = BorderStroke(0.5.dp, headerAccent.copy(alpha = 0.22f))
                 ) {
                     Text(
                         text = if (isDayMode) "今天" else "本周",
                         fontSize = 11.5.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = accent,
+                        color = headerAccent,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp)
                     )
@@ -230,14 +239,15 @@ fun WakeUpHeaderView(
             }
 
             // Week / Day segmented control: 88x28, radius 7, selected block 40x22 radius 6
-            val trackBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
-            val selectedSegmentBg = if (isDark) Color.White.copy(alpha = 0.20f) else Color.White
-            val unselectedSegmentText = if (isDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.68f)
+            val chromeDark = isWallpaperDark
+            val trackBg = if (chromeDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
+            val selectedSegmentBg = if (chromeDark) Color.White.copy(alpha = 0.20f) else Color.White
+            val unselectedSegmentText = if (chromeDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.68f)
             Surface(
                 shape = RoundedCornerShape(7.dp),
                 color = trackBg,
                 tonalElevation = 0.dp,
-                modifier = Modifier.width(88.dp).height(28.dp)
+                modifier = Modifier.width(96.dp).height(36.dp)
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     listOf("week" to "周", "day" to "日").forEach { (mode, label) ->
@@ -251,11 +261,11 @@ fun WakeUpHeaderView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 40.dp, height = 22.dp)
+                                    .size(width = 42.dp, height = 28.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (selected) selectedSegmentBg else Color.Transparent)
                                     .then(
-                                        if (selected && !isDark) {
+                                        if (selected && !chromeDark) {
                                             Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
                                         } else Modifier
                                     ),
@@ -267,7 +277,7 @@ fun WakeUpHeaderView(
                                     lineHeight = 14.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) {
-                                        if (isDark) Color.White else Color(0xFF1D1D1F)
+                                        if (chromeDark) Color.White else Color(0xFF1D1D1F)
                                     } else unselectedSegmentText
                                 )
                             }
@@ -319,7 +329,7 @@ fun WakeUpHeaderView(
                     DropdownMenu(
                         expanded = showImportMenu,
                         onDismissRequest = { showImportMenu = false },
-                        modifier = Modifier.background(menuBg).background(glassSheenBrush(isDark))
+                        modifier = Modifier.background(menuBg)
                     ) {
                         DropdownMenuItem(
                             text = { Text("从 .classflow 备份包导入...", fontSize = 13.5.sp) },
@@ -369,7 +379,7 @@ fun WakeUpHeaderView(
                     DropdownMenu(
                         expanded = showExportMenu,
                         onDismissRequest = { showExportMenu = false },
-                        modifier = Modifier.background(menuBg).background(glassSheenBrush(isDark))
+                        modifier = Modifier.background(menuBg)
                     ) {
                         DropdownMenuItem(
                             text = { Text("导出当前课表为日历 (.ics)...", fontSize = 13.5.sp) },
@@ -394,12 +404,12 @@ fun WakeUpHeaderView(
                 IconButton(
                     onClick = {
                         moreButtonRect?.let { rect ->
-                            popoverAnchorState?.boundsById?.set("header_quick_menu", rect)
+                            popoverAnchorState?.updateBounds("header_quick_menu", rect)
                         }
                         onOpenThreeDotsMenu()
                     },
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .onGloballyPositioned { moreButtonRect = it.boundsInRoot() }
                 ) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "设置与快捷功能", tint = iconTint, modifier = Modifier.size(18.dp))
@@ -495,7 +505,9 @@ fun WakeUpHeaderView(
     if (showWeekDrawer) {
         val dialogTextPrimary = palette.textPrimary
         val dialogTextSecondary = palette.textSecondary
-        val screenWidthDp = LocalConfiguration.current.screenWidthDp
+        val configuration = LocalConfiguration.current
+        val screenWidthDp = configuration.screenWidthDp
+        val screenHeightDp = configuration.screenHeightDp
         val dialogWidth = minOf(360, (screenWidthDp - 24).coerceAtLeast(240)).dp
         val titleAnchor = weekTitleRect
         val weekPopoverPosition = if (titleAnchor != null) {
@@ -528,12 +540,13 @@ fun WakeUpHeaderView(
                     shadowElevation = 16.dp,
                     tonalElevation = 0.dp,
                     border = BorderStroke(0.5.dp, frostPopoverBorder(isDark)),
-                    modifier = Modifier.width(dialogWidth)
+                    modifier = Modifier
+                        .width(dialogWidth)
+                        .heightIn(max = (screenHeightDp * 0.72f).dp.coerceAtLeast(240.dp))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(glassSheenBrush(isDark))
                             .verticalScroll(rememberScrollState())
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -660,7 +673,7 @@ fun WakeUpHeaderView(
 
                         // 3. Quick Week Jump Grid: only 1..totalWeeks (capped at 25)
                         val totalWeeksSafe = totalWeeks.coerceAtLeast(1)
-                        val maxDisplayWeeks = totalWeeksSafe
+                        val maxDisplayWeeks = minOf(totalWeeksSafe, 25)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -676,7 +689,7 @@ fun WakeUpHeaderView(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(28.dp)
+                                                .height(40.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(
                                                     if (isSel) accent
@@ -885,21 +898,42 @@ fun WakeUpHeaderView(
                     showDeleteSemesterConfirm = true
                 }
             },
-            onEditSections = { showSectionTimesDialog = true }
+            onEditSections = { sem ->
+                showManageSemestersDialog = false
+                sectionTargetSemester = sem
+                showSectionTimesDialog = true
+            }
         )
     }
 
     // Section times editor launched from "上课时间" action
     if (showSectionTimesDialog) {
-        val sectionsForEditor = remember(initialSections) {
-            if (initialSections.isNotEmpty()) initialSections else CourseDataManager.loadSectionTimes(context)
+        val targetSemester = sectionTargetSemester
+        val targetSections = targetSemester?.sections
+        val sectionsForEditor = remember(targetSemester?.id, targetSections, initialSections) {
+            when {
+                !targetSections.isNullOrEmpty() -> targetSections
+                targetSemester == null || targetSemester.id == activeSemesterId ->
+                    if (initialSections.isNotEmpty()) initialSections else CourseDataManager.loadSectionTimes(context)
+                else -> CourseDataManager.defaultSectionTimes()
+            }
         }
         SectionTimesDialog(
             sections = sectionsForEditor,
             onUpdateSections = { updated ->
-                CourseDataManager.saveSectionTimes(context, updated)
+                val target = sectionTargetSemester
+                if (target != null && target.id != activeSemesterId && onUpdateSectionsForSemester != null) {
+                    onUpdateSectionsForSemester(target.id, updated)
+                } else if (onUpdateSections != null) {
+                    onUpdateSections(updated)
+                } else {
+                    CourseDataManager.saveSectionTimes(context, updated)
+                }
             },
-            onDismiss = { showSectionTimesDialog = false }
+            onDismiss = {
+                showSectionTimesDialog = false
+                sectionTargetSemester = null
+            }
         )
     }
 
@@ -1003,10 +1037,12 @@ private fun ManageSemestersDialog(
     val textSecondary = palette.textSecondary
     val compact = LocalAdaptiveLayout.current.isCompact
     val context = LocalContext.current
-    val courseCounts = remember(semesters) {
-        runCatching {
-            CourseDataManager.loadCourses(context).groupingBy { it.semesterId }.eachCount()
-        }.getOrDefault(emptyMap())
+    val courseCounts by produceState<Map<String, Int>>(initialValue = emptyMap(), key1 = semesters) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                CourseDataManager.loadCourses(context).groupingBy { it.semesterId }.eachCount()
+            }.getOrDefault(emptyMap())
+        }
     }
 
     SemesterDialogFrame(
@@ -1177,7 +1213,7 @@ private fun BorderedMiniIconButton(
         color = Color.Transparent,
         tonalElevation = 0.dp,
         border = BorderStroke(0.8.dp, borderColor),
-        modifier = Modifier.size(26.dp)
+        modifier = Modifier.size(36.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(
@@ -1222,7 +1258,7 @@ private fun SemesterManageRow(
     val selectIndicator: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .clickable(enabled = !isCurrent, onClick = onSelect),
             contentAlignment = Alignment.Center
@@ -1506,7 +1542,8 @@ private fun EditSemesterDialog(
     SemesterDialogFrame(
         onDismissRequest = onDismiss,
         dialogMaxWidth = 440.dp,
-        dialogMaxHeight = 270.dp
+        dialogMaxHeight = 360.dp,
+        fixedHeight = false
     ) {
         FormHeader(
             title = "编辑课表信息",
@@ -1552,7 +1589,7 @@ private fun EditSemesterDialog(
                 FormFieldRow(label = "开学日期", labelWidth = 110.dp, verticalPadding = 9.dp) {
                         Row(
                             modifier = Modifier
-                                .height(28.dp)
+                                .heightIn(min = 28.dp)
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White)
                                 .border(
@@ -1766,7 +1803,7 @@ private fun CreateSemesterDialog(
                     FormFieldRow(label = "开学日期", labelWidth = 80.dp, verticalPadding = 9.dp) {
                         Row(
                             modifier = Modifier
-                                .height(28.dp)
+                                .heightIn(min = 28.dp)
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.White)
                                 .border(
@@ -1910,9 +1947,9 @@ private fun WeekStepper(
         )
         Column(
             modifier = Modifier
-                .width(20.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .width(28.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(cardBg)
                 .border(0.6.dp, palette.separator.copy(alpha = 0.9f), RoundedCornerShape(5.dp))
         ) {

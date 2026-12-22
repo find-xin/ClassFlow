@@ -1,6 +1,7 @@
 package org.classflow.automation
 
 import org.classflow.data.local.CourseDataManager
+import org.classflow.data.local.optNullableString
 import org.classflow.data.local.CalendarCancellationCleanup
 import org.classflow.data.local.TimelineProjection
 import org.json.JSONArray
@@ -12,12 +13,14 @@ import java.util.UUID
 interface AutomationStore {
     /** Detached snapshot. Invalid storage must throw, never turn into an empty database. */
     fun read(): JSONObject
+    /** Clears per-call read baseline so a later call starts from fresh data. */
+    fun finishCall() {}
     /** Commit business data and replay receipts together, or throw. */
     fun applyCleanup(plan: CalendarCancellationCleanup.Plan): Unit = error("维护存储不可用")
     fun commit(snapshot: JSONObject)
 }
 
-/** Transport-independent executor; production invokes it serially on the Android main thread. */
+/** Transport-independent executor; production invokes it serially on a dedicated single-thread dispatcher. */
 class AndroidAutomation(private val store: AutomationStore, val contract: AutomationContract) {
     fun rpc(request: JSONObject): JSONObject? {
         val id = request.opt("id") ?: JSONObject.NULL
@@ -58,6 +61,7 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
     fun call(name: String, args: JSONObject): JSONObject {
         contract.validate(args, contract.schema(name))
         val data = store.read()
+        try {
         return when (name) {
             "preview_calendar_cancellation_cleanup" -> {
                 val removeRedundant = args.optBoolean("remove_redundant", true)
@@ -102,6 +106,9 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
             "batch_edit_items" -> batch(data, args)
             else -> throw IllegalArgumentException("未知工具")
         }
+        } finally {
+            store.finishCall()
+        }
     }
 
     private fun cleanupFingerprint(data: JSONObject): String {
@@ -132,12 +139,17 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
         val sem = if (args.has("semester_id")) semesters.find { it.id == args.getString("semester_id") }
             else semesters.find { it.isCurrent } ?: semesters.firstOrNull()
         requireNotNull(sem) { "学期不存在，请先在 App 创建学期" }
-        val currentWeek = TimelineProjection.calculateCurrentWeek(sem.startDate, sem.totalWeeks)
+        val currentWeek = TimelineProjection.calculateCurrentWeek(sem.startDate, sem.totalWeeks, timeZoneId = TimelineProjection.deviceTimeZoneId())
         val week = args.optInt("week", currentWeek)
         require(week in 1..sem.totalWeeks) { "周次超出学期范围" }
+        val isDefaultSemester = semesters.firstOrNull()?.id == sem.id
         val items = TimelineProjection.projectOccurrences(
-            courses = CourseDataManager.deserializeCourses(data.getJSONArray("courses").toString()).filter { it.semesterId == sem.id },
-            schedules = CourseDataManager.deserializeSchedules(data.getJSONArray("events").toString()).filter { it.semesterId == sem.id || it.semesterId.isNullOrBlank() },
+            courses = CourseDataManager.deserializeCourses(data.getJSONArray("courses").toString()).filter {
+                it.semesterId == sem.id || (it.semesterId.isBlank() && isDefaultSemester)
+            },
+            schedules = CourseDataManager.deserializeSchedules(data.getJSONArray("events").toString()).filter {
+                it.semesterId == sem.id || (it.semesterId.isNullOrBlank() && isDefaultSemester)
+            },
             selectedWeek = week, currentWeek = currentWeek,
             sectionTimes = sem.sections.ifEmpty { CourseDataManager.deserializeSectionTimes(data.getJSONArray("sections").toString()) },
             totalWeeks = sem.totalWeeks, showNonCurrentWeekCourses = false, semesterStartDate = sem.startDate,
@@ -193,11 +205,11 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
             contract.validate(changes, contract.fields(kind), "changes")
             val entity = previous?.let { JSONObject(it.toString()) } ?: JSONObject().put("id", id).put("color", if (kind == "courses") "#4F46E5" else "#FF5A5F")
             changes.keys().forEach { key -> entity.put(key, changes.get(key)) }
-            require(entity.optString("semesterId").isNotBlank()) { "必须指定 semesterId" }
+            require(entity.optNullableString("semesterId").orEmpty().isNotBlank()) { "必须指定 semesterId" }
             val semesters = data.getJSONArray("semesters")
             val sem = (0 until semesters.length()).map { semesters.getJSONObject(it) }.find { it.getString("id") == entity.getString("semesterId") }
             requireNotNull(sem) { "学期不存在" }
-            if (kind == "events" && (previous == null || changes.has("alertMinutesBefore"))) entity.put("reminderConfigured", true)
+            if (kind == "events" && changes.has("alertMinutesBefore")) entity.put("reminderConfigured", true)
             if (kind == "courses") validateCourse(entity, previous, sem) else validateEvent(entity, sem)
             if (index == null) values.put(entity) else values.put(index, entity)
         }
@@ -217,7 +229,7 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
     }
 
     private fun validateCourse(entity: JSONObject, previous: JSONObject?, sem: JSONObject) {
-        require(entity.optString("name").isNotBlank()) { "课程名称不能为空" }
+        require(entity.optNullableString("name").orEmpty().isNotBlank()) { "课程名称不能为空" }
         val slots = entity.optJSONArray("schedules") ?: JSONArray().also { entity.put("schedules", it) }
         val prior = previous?.optJSONArray("schedules") ?: JSONArray()
         val priorIds = (0 until prior.length()).map { prior.getJSONObject(it).getString("id") }.toSet()
@@ -228,8 +240,8 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
             else require(slot.getString("id") in priorIds) { "时段 ID 必须属于当前课程；新时段请省略 ID" }
             require(seen.add(slot.getString("id"))) { "重复时段 ID" }
             require(slot.getInt("endSection") >= slot.getInt("startSection")) { "结束节次早于开始节次" }
-            val customStart = slot.optString("customStartTime", "")
-            val customEnd = slot.optString("customEndTime", "")
+            val customStart = slot.optNullableString("customStartTime").orEmpty()
+            val customEnd = slot.optNullableString("customEndTime").orEmpty()
             require(customStart.isBlank() == customEnd.isBlank()) { "具体起止时间须同时填写" }
             if (customStart.isNotBlank()) require(customEnd > customStart) { "结束时间须晚于开始时间" }
             val rule = slot.optJSONObject("weekPattern") ?: continue
@@ -240,22 +252,31 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
     }
 
     private fun validateEvent(entity: JSONObject, sem: JSONObject) {
-        require(entity.optString("title").isNotBlank()) { "日程标题不能为空" }
+        require(entity.optNullableString("title").orEmpty().isNotBlank()) { "日程标题不能为空" }
+        if (entity.optBoolean("isAllDay", false)) {
+            if (entity.optNullableString("startTime").isNullOrBlank()) entity.put("startTime", "00:00")
+            if (entity.optNullableString("endTime").isNullOrBlank()) entity.put("endTime", "23:59")
+        }
         require(entity.has("startDate") && entity.has("startTime") && entity.has("endTime")) { "日程必须包含日期及起止时间" }
         val startDate = entity.getString("startDate")
-        val endDate = entity.optString("endDate", startDate)
+        val endDate = entity.optNullableString("endDate")?.takeIf { it.isNotBlank() } ?: startDate
         require(endDate >= startDate) { "结束日期早于开始日期" }
-        if (!entity.optBoolean("isAllDay") && endDate == startDate && entity.optString("timeMode") != "sections")
+        if (entity.optNullableString("timeMode") == "clock") entity.put("timeMode", "time")
+        val timeMode = entity.optNullableString("timeMode")
+        if (!entity.optBoolean("isAllDay") && endDate == startDate && timeMode != "sections")
             require(entity.getString("endTime") > entity.getString("startTime")) { "结束时间须晚于开始时间" }
-        if (entity.optString("timeMode") == "sections") require(entity.optInt("startSection", 0) > 0 && entity.optInt("endSection", 0) >= entity.getInt("startSection")) { "节次范围无效" }
+        if (timeMode == "sections") require(entity.optInt("startSection", 0) > 0 && entity.optInt("endSection", 0) >= entity.getInt("startSection")) { "节次范围无效" }
         if (!entity.has("calendarId")) entity.put("calendarId", UUID.randomUUID().toString())
-        when (entity.optString("frequency")) {
+        when (entity.optNullableString("frequency").orEmpty()) {
             "customDays" -> require((entity.optJSONArray("customDaysOfWeek")?.length() ?: 0) > 0) { "自选星期不能为空" }
             "customWeeks" -> require((entity.optJSONArray("customWeeks")?.length() ?: 0) > 0) { "自选周次不能为空" }
         }
         entity.optJSONArray("customWeeks")?.let { weeks -> for (i in 0 until weeks.length()) require(weeks.getInt(i) <= sem.getInt("totalWeeks")) { "周次超出学期" } }
-        when (entity.optString("endRepeatType")) {
-            "until" -> require(!entity.isNull("endRepeatUntil") && entity.getString("endRepeatUntil") >= startDate) { "重复截止日期无效" }
+        when (org.classflow.data.local.TaskRecurrence.normalizeEndRepeatType(entity.optNullableString("endRepeatType").orEmpty())) {
+            "untilDate" -> {
+                require(!entity.isNull("endRepeatUntil") && entity.getString("endRepeatUntil") >= startDate) { "重复截止日期无效" }
+                entity.put("endRepeatType", "untilDate")
+            }
             "count" -> require(!entity.isNull("endRepeatCount") && entity.optInt("endRepeatCount") > 0) { "重复次数无效" }
         }
     }

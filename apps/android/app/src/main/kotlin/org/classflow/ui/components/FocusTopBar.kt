@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -88,9 +87,8 @@ fun FocusTopBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(top = 6.dp),
-        contentAlignment = Alignment.TopCenter
+            .padding(top = 4.dp, bottom = 2.dp),
+        contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
@@ -135,7 +133,7 @@ fun FocusTopBar(
             )
             IconButton(
                 onClick = { vm.toggleFocusTimer() },
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = if (state.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -146,7 +144,7 @@ fun FocusTopBar(
             }
             IconButton(
                 onClick = { vm.settleFocusTimer() },
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Stop,

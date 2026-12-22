@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -51,7 +52,7 @@ internal object NextClassWidgetRefresh {
         val semesters = CourseDataManager.loadSemesters(context)
         val semester = semesters.firstOrNull { it.isCurrent } ?: semesters.firstOrNull()
         val week = semester?.let {
-            TimelineProjection.calculateCurrentWeek(it.startDate, it.totalWeeks, Date.from(now.toInstant()))
+            TimelineProjection.calculateCurrentWeek(it.startDate, it.totalWeeks, Date.from(now.toInstant()), TimelineProjection.deviceTimeZoneId())
         } ?: 1
         val items = if (semester == null) emptyList() else {
             val isDefaultSemester = semesters.firstOrNull()?.id == semester.id
@@ -101,11 +102,52 @@ internal object NextClassWidgetRefresh {
         }
     }
 
-    fun request(context: Context) {
+    private val requestLock = Any()
+    private var refreshJob: Job? = null
+    private var refreshQueued = false
+    private val completionCallbacks = ArrayList<() -> Unit>()
+
+    /**
+     * Coalesces bursts from multiple widget receivers/data changes into one refresh plus at
+     * most one follow-up. [onComplete] runs after the final queued refresh finishes (used to
+     * hold BroadcastReceiver.goAsync() PendingResult until updateAll completes).
+     */
+    fun request(context: Context, onComplete: (() -> Unit)? = null) {
         val app = context.applicationContext
-        scope.launch {
-            try { refresh(app) } catch (error: Exception) {
-                android.util.Log.w("NextClassWidget", "Widget refresh failed", error)
+        synchronized(requestLock) {
+            if (onComplete != null) completionCallbacks.add(onComplete)
+            if (refreshJob?.isActive == true) {
+                refreshQueued = true
+                return
+            }
+            refreshJob = scope.launch {
+                try {
+                    while (true) {
+                        try {
+                            refresh(app)
+                        } catch (error: Exception) {
+                            android.util.Log.w("NextClassWidget", "Widget refresh failed", error)
+                        }
+                        val (again, callbacks) = synchronized(requestLock) {
+                            if (refreshQueued) {
+                                refreshQueued = false
+                                true to emptyList<() -> Unit>()
+                            } else {
+                                refreshJob = null
+                                false to completionCallbacks.toList().also { completionCallbacks.clear() }
+                            }
+                        }
+                        callbacks.forEach { callback -> runCatching { callback() } }
+                        if (!again) break
+                    }
+                } catch (_: Throwable) {
+                    val callbacks = synchronized(requestLock) {
+                        refreshJob = null
+                        refreshQueued = false
+                        completionCallbacks.toList().also { completionCallbacks.clear() }
+                    }
+                    callbacks.forEach { callback -> runCatching { callback() } }
+                }
             }
         }
     }
@@ -138,15 +180,14 @@ internal object NextClassWidgetRefresh {
     }
 
     fun receive(context: Context, action: String?, result: BroadcastReceiver.PendingResult) {
-        val app = context.applicationContext
-        scope.launch {
-            try {
-                if (action in setOf(BOUNDARY, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-                        Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-                        AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) refresh(app)
-            } catch (error: Exception) {
-                android.util.Log.w("NextClassWidget", "Widget clock refresh failed", error)
-            } finally { result.finish() }
+        if (action in setOf(BOUNDARY, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+                AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) {
+            // Share the coalesced queue with widget/data refreshes and hold the broadcast open
+            // until the refresh (including alarm re-arm) actually finishes.
+            request(context) { result.finish() }
+        } else {
+            result.finish()
         }
     }
 }

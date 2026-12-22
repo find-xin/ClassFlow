@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -52,7 +52,20 @@ class MacPopoverAnchorState {
     var preferBelow by mutableStateOf(false)
     var preferAbove by mutableStateOf(false)
     var forceSide by mutableStateOf(false)
-    val boundsById = mutableStateMapOf<String, Rect>()
+    // Layout coordinates change every scroll frame; keep them out of Snapshot state to avoid
+    // per-frame recomposition/invalidation, and bound the cache for long sessions.
+    val boundsById: MutableMap<String, Rect> = ConcurrentHashMap()
+
+    fun updateBounds(id: String, rect: Rect) {
+        if (boundsById[id] == rect) return
+        boundsById[id] = rect
+        if (boundsById.size > 512) {
+            val quickMenu = if (id == "header_quick_menu") rect else boundsById["header_quick_menu"]
+            boundsById.clear()
+            if (quickMenu != null) boundsById["header_quick_menu"] = quickMenu
+            if (id != "header_quick_menu") boundsById[id] = rect
+        }
+    }
 }
 
 val LocalMacPopoverAnchor = staticCompositionLocalOf<MacPopoverAnchorState?> { null }

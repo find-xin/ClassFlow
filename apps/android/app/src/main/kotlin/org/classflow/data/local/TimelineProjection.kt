@@ -1,6 +1,10 @@
 package org.classflow.data.local
 
 import org.classflow.data.model.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * Unified Timeline Projection Engine for Android:
@@ -15,56 +19,48 @@ import org.classflow.data.model.*
  */
 object TimelineProjection {
 
+    /** Device local zone: week / reminder / widget / calendar-sync civil dates follow the tablet clock (macOS TimelineEngine + Calendar.current). */
+    fun deviceTimeZoneId(): String = ZoneId.systemDefault().id
+
     fun calculateDateString(semesterStartDate: String?, selectedWeek: Int, dayOfWeek: Int): String {
         return try {
-            val df = isoDateFormat.get()!!
-            val baseDate = if (!semesterStartDate.isNullOrBlank()) {
-                df.parse(semesterStartDate) ?: java.util.Date()
-            } else {
-                java.util.Date()
-            }
-            val cal = java.util.Calendar.getInstance()
-            cal.time = baseDate
-            val startDayOfWeek = cal.get(java.util.Calendar.DAY_OF_WEEK)
-            val daysFromMon = if (startDayOfWeek == java.util.Calendar.SUNDAY) 6 else startDayOfWeek - java.util.Calendar.MONDAY
-            cal.add(java.util.Calendar.DAY_OF_YEAR, -daysFromMon)
-            cal.add(java.util.Calendar.DAY_OF_YEAR, (selectedWeek - 1) * 7 + (dayOfWeek - 1))
-            df.format(cal.time)
+            val base = parseCivilDate(semesterStartDate) ?: LocalDate.now()
+            val firstMonday = base.minusDays((base.dayOfWeek.value - 1).toLong())
+            firstMonday.plusDays((selectedWeek - 1).toLong() * 7L + (dayOfWeek.coerceIn(1, 7) - 1).toLong()).toString()
         } catch (_: Exception) {
-            val cal = java.util.Calendar.getInstance()
-            isoDateFormat.get()!!.format(cal.time)
+            LocalDate.now().toString()
         }
     }
 
+    /**
+     * DST-safe civil-day week index (mirrors Swift WeekCalculator). The target instant is
+     * resolved in the semester time zone when provided.
+     */
     fun calculateCurrentWeek(
         semesterStartDate: String?,
         totalWeeks: Int = 20,
-        targetDate: java.util.Date = java.util.Date()
+        targetDate: java.util.Date = java.util.Date(),
+        timeZoneId: String? = null
     ): Int {
-        if (semesterStartDate.isNullOrBlank()) return 1
+        val start = parseCivilDate(semesterStartDate) ?: return 1
         return try {
-            val df = isoDateFormat.get()!!
-            val startDate = df.parse(semesterStartDate) ?: return 1
-            val cal = java.util.Calendar.getInstance()
-            cal.time = startDate
-            val startDayOfWeek = cal.get(java.util.Calendar.DAY_OF_WEEK)
-            val daysFromMon = if (startDayOfWeek == java.util.Calendar.SUNDAY) 6 else startDayOfWeek - java.util.Calendar.MONDAY
-            cal.add(java.util.Calendar.DAY_OF_YEAR, -daysFromMon)
-            val firstMonday = cal.timeInMillis
-
-            val targetCal = java.util.Calendar.getInstance()
-            targetCal.time = targetDate
-            val targetDayOfWeek = targetCal.get(java.util.Calendar.DAY_OF_WEEK)
-            val targetDaysFromMon = if (targetDayOfWeek == java.util.Calendar.SUNDAY) 6 else targetDayOfWeek - java.util.Calendar.MONDAY
-            targetCal.add(java.util.Calendar.DAY_OF_YEAR, -targetDaysFromMon)
-            val targetMonday = targetCal.timeInMillis
-
-            val diffDays = (targetMonday - firstMonday) / (1000L * 60 * 60 * 24)
-            val weekIndex = (diffDays / 7).toInt() + 1
-            maxOf(1, minOf(weekIndex, totalWeeks))
+            val zone = runCatching { ZoneId.of(timeZoneId) }.getOrElse { ZoneId.systemDefault() }
+            val targetLocal = Instant.ofEpochMilli(targetDate.time).atZone(zone).toLocalDate()
+            val firstMonday = start.minusDays((start.dayOfWeek.value - 1).toLong())
+            val targetMonday = targetLocal.minusDays((targetLocal.dayOfWeek.value - 1).toLong())
+            val diffDays = ChronoUnit.DAYS.between(firstMonday, targetMonday)
+            val weekIndex = Math.floorDiv(diffDays, 7L).toInt() + 1
+            maxOf(1, minOf(weekIndex, totalWeeks.coerceAtLeast(1)))
         } catch (_: Exception) {
             1
         }
+    }
+
+    private fun parseCivilDate(raw: String?): LocalDate? {
+        if (raw.isNullOrBlank()) return null
+        val normalized = raw.trim().replace('/', '-')
+        val prefix = if (normalized.length >= 10 && normalized[4] == '-' && normalized[7] == '-') normalized.substring(0, 10) else normalized
+        return runCatching { LocalDate.parse(prefix) }.getOrNull()
     }
 
     internal fun exceptionPriority(exception: ScheduleException): Int = when (exception.type) {
@@ -84,7 +80,7 @@ object TimelineProjection {
 
     internal fun resolveExceptionIndex(exceptions: List<ScheduleException>): Map<Pair<String, String>, ScheduleException> =
         exceptions.filter { it.unrecognizedType == null }
-            .groupBy { it.scheduleId to it.originalDate }
+            .groupBy { it.scheduleId.lowercase() to it.originalDate }
             .mapNotNull { (key, list) -> resolveException(list)?.let { key to it } }
             .toMap()
 
@@ -107,45 +103,26 @@ object TimelineProjection {
         // 1. Project Course Schedules
         for (course in safeCourses) {
             for (sched in course.schedules) {
-                // Determine whether this schedule applies to selectedWeek
-                val isWeekActive = when (sched.weekPattern) {
-                    WeekPatternType.ALL -> {
-                        if (sched.customWeeks.isNotEmpty()) sched.customWeeks.contains(selectedWeek) else true
-                    }
-                    WeekPatternType.ODD -> {
-                        if (sched.customWeeks.isNotEmpty()) {
-                            sched.customWeeks.contains(selectedWeek) && (selectedWeek % 2 == 1)
-                        } else {
-                            selectedWeek % 2 == 1
-                        }
-                    }
-                    WeekPatternType.EVEN -> {
-                        if (sched.customWeeks.isNotEmpty()) {
-                            sched.customWeeks.contains(selectedWeek) && (selectedWeek % 2 == 0)
-                        } else {
-                            selectedWeek % 2 == 0
-                        }
-                    }
-                    WeekPatternType.CUSTOM -> {
-                        sched.customWeeks.contains(selectedWeek)
-                    }
-                }
-
-                if (selectedWeek < sched.startWeek || selectedWeek > sched.endWeek) continue
                 if (sched.weekPattern == WeekPatternType.CUSTOM && sched.customWeeks.isEmpty()) continue
+                val isWeekActive = WeekPatternRules.isActive(
+                    type = sched.weekPattern,
+                    startWeek = sched.startWeek,
+                    endWeek = sched.endWeek,
+                    customWeeks = sched.customWeeks,
+                    weekNumber = selectedWeek,
+                    totalWeeks = totalWeeks.coerceAtLeast(1)
+                )
 
-                // If non-current week courses are disabled and this course is inactive this week, skip
+                // If non-current week courses are disabled and this course is inactive this week, skip.
                 if (!isWeekActive) {
                     if (!showNonCurrentWeekCourses) {
                         continue
                     }
-                    // A course schedule that has custom weeks (e.g. truncated via thisAndFuture deletion)
-                    // must not linger as a ghost card in weeks past its last active custom week.
-                    if (sched.customWeeks.isNotEmpty()) {
+                    // A custom-week schedule (e.g. truncated by thisAndFuture deletion) must not
+                    // linger as a ghost card past its last active week.
+                    if (sched.weekPattern == WeekPatternType.CUSTOM) {
                         val maxCustom = sched.customWeeks.maxOrNull() ?: sched.endWeek
-                        if (selectedWeek > maxCustom) {
-                            continue
-                        }
+                        if (selectedWeek > maxCustom) continue
                     }
                 }
 
@@ -167,7 +144,7 @@ object TimelineProjection {
                 // rows resolve deterministically (single delete > cancel > reschedule > room change > makeup)
                 // so sync order can never resurrect a cancelled class.
                 var shouldSkipCourse = false
-                val ex = resolvedExceptions[sched.id to dateStr]
+                val ex = resolvedExceptions[sched.id.lowercase() to dateStr]
                 if (ex != null) {
                     when (ex.type) {
                         ExceptionType.CANCEL -> {
@@ -230,9 +207,16 @@ object TimelineProjection {
             for (d in 1..7) {
                 weekDateToDay[calculateDateString(semesterStartDate, selectedWeek, d)] = d
             }
+            val courseByScheduleId = HashMap<String, Pair<Course, CourseSchedule>>()
+            for (course in safeCourses) {
+                for (schedule in course.schedules) {
+                    courseByScheduleId[schedule.id.lowercase()] = course to schedule
+                }
+            }
             for (exception in arrivalExceptions) {
-                val course = safeCourses.firstOrNull { c -> c.schedules.any { it.id == exception.scheduleId } } ?: continue
-                val slot = course.schedules.first { it.id == exception.scheduleId }
+                val matched = courseByScheduleId[exception.scheduleId.lowercase()] ?: continue
+                val course = matched.first
+                val slot = matched.second
                 val day = weekDateToDay[exception.targetDate] ?: continue
                 val first = exception.targetStartSection ?: slot.startSection
                 val last = exception.targetEndSection ?: slot.endSection
@@ -293,21 +277,21 @@ object TimelineProjection {
         occurrences.distinctBy { it.id }
 
     fun normalizeFrequency(freq: String?): String {
-        if (freq.isNullOrBlank()) return "none"
-        val lower = freq.trim().lowercase()
-        return when {
-            lower.contains("none") || lower.contains("不重复") || lower.contains("一次性") -> "none"
-            lower.contains("workday") || lower.contains("工作日") -> "workdays"
-            lower.contains("weekend") || lower.contains("周末") -> "weekends"
-            lower.contains("daily") || lower.contains("每天") || lower == "日" -> "daily"
-            lower.contains("customdays") || lower.contains("自定义每周某几天") || lower.contains("自定义星期") -> "customDays"
-            lower.contains("customweeks") || lower.contains("自定义周数") || lower.contains("按周次重复") || lower.contains("周次") -> "customWeeks"
-            lower.contains("biweekly") || lower.contains("每两周") || lower.contains("两周") -> "biweekly"
-            lower.contains("custom") || lower.contains("自定义") -> "customDays"
-            lower.contains("weekly") || lower.contains("每周") || lower == "周" -> "weekly"
-            lower.contains("monthly") || lower.contains("每月") || lower == "月" -> "monthly"
-            else -> "none"
-        }
+        val raw = (freq ?: "none").trim()
+        if (raw.isEmpty()) return "none"
+        val aliases = mapOf(
+            "none" to "none", "不重复" to "none", "一次性" to "none",
+            "daily" to "daily", "每天" to "daily", "日" to "daily",
+            "workdays" to "workdays", "workday" to "workdays", "weekdays" to "workdays", "工作日" to "workdays",
+            "weekends" to "weekends", "weekend" to "weekends", "周末" to "weekends",
+            "weekly" to "weekly", "每周" to "weekly", "周" to "weekly",
+            "biweekly" to "biweekly", "每两周" to "biweekly", "两周" to "biweekly",
+            "monthly" to "monthly", "每月" to "monthly", "月" to "monthly",
+            "customdays" to "customDays", "customDays" to "customDays",
+            "自定义" to "customDays", "自定义星期" to "customDays", "自定义每周某几天" to "customDays",
+            "customweeks" to "customWeeks", "customWeeks" to "customWeeks", "自定义周次" to "customWeeks", "按周次重复" to "customWeeks"
+        )
+        return aliases[raw] ?: aliases[raw.lowercase()] ?: raw
     }
 
     private val isoDateFormat = ThreadLocal.withInitial {

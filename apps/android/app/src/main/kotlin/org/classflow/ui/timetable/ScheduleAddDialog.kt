@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,25 @@ private fun slashDate(raw: String): String {
     return if (parts.size > 1) "$datePart ${parts.drop(1).joinToString(" ")}" else datePart
 }
 
+/** Accepts HH:mm, yyyy-MM-dd HH:mm and yyyy-MM-ddTHH:mm(:ss), mirroring macOS parser tolerance. */
+private fun extractEditorClock(raw: String?): String? {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val timePart = when {
+        text.contains(' ') -> text.substringAfter(' ').trim()
+        text.contains('T') -> text.substringAfter('T').trim()
+        else -> text
+    }.take(5)
+    return ScheduleFormLogic.normalizeClock(timePart)
+}
+
+private fun extractEditorDate(raw: String?): String? {
+    val text = raw?.trim().orEmpty()
+    if (text.length < 10) return null
+    val prefix = text.substring(0, 10).replace('/', '-')
+    return runCatching { java.time.LocalDate.parse(prefix).toString() }.getOrNull()
+}
+
 /**
  * Unified Schedule & Task Creation Dialog matching macOS ScheduleItemCreateSheet:
  * - Three-part header: 取消 | [日程|待办] segmented | 添加
@@ -108,7 +128,7 @@ fun ScheduleAddDialog(
     val isEditing = initialEvent != null || initialTask != null
     val maxSemesterWeeks = maxOf(1, maxWeeks)
     val nowMillis = remember { System.currentTimeMillis() }
-    var mode by remember {
+    var mode by rememberSaveable {
         mutableStateOf(
             when {
                 isPomodoroCreateSheet -> ScheduleItemMode.TASK
@@ -119,43 +139,53 @@ fun ScheduleAddDialog(
         )
     }
 
+    val sectionNumbers = remember(availableSections) {
+        availableSections.map { it.section }.filter { it in 1..60 }.distinct().sorted()
+            .ifEmpty { (1..12).toList() }
+    }
+    val safeInitialSection = remember(initialSection, sectionNumbers) {
+        if (initialSection in sectionNumbers) initialSection
+        else sectionNumbers.minByOrNull { kotlin.math.abs(it - initialSection) } ?: 1
+    }
+    fun nextSectionAfter(section: Int): Int =
+        sectionNumbers.firstOrNull { it > section } ?: section
+
     // MARK: - Event States
-    var eventTitle by remember { mutableStateOf(initialEvent?.title ?: "") }
-    var startDateStr by remember {
-        mutableStateOf(initialEvent?.startDate ?: initialEvent?.startTime?.split(" ")?.firstOrNull() ?: initialDate)
-    }
-    var endDateStr by remember {
-        mutableStateOf(initialEvent?.endDate ?: startDateStr)
-    }
-    var isAllDay by remember { mutableStateOf(initialEvent?.isAllDay ?: false) }
-    var timeMode by remember {
+    var eventTitle by rememberSaveable { mutableStateOf(initialEvent?.title ?: "") }
+    val initialStartDateStr = extractEditorDate(initialEvent?.startDate)
+        ?: extractEditorDate(initialEvent?.startTime)
+        ?: initialDate
+    var startDateStr by rememberSaveable { mutableStateOf(initialStartDateStr) }
+    val initialEndDateStr = extractEditorDate(initialEvent?.endDate) ?: initialStartDateStr
+    var endDateStr by rememberSaveable { mutableStateOf(initialEndDateStr) }
+    var endDateManuallyEdited by rememberSaveable { mutableStateOf(initialEndDateStr != initialStartDateStr) }
+    var isAllDay by rememberSaveable { mutableStateOf(initialEvent?.isAllDay ?: false) }
+    var timeMode by rememberSaveable {
         val sectionsMode = when {
             initialEvent == null -> true
             initialEvent.timeMode == "sections" -> true
-            initialEvent.timeMode == "byTime" || initialEvent.timeMode == "custom" -> false
+            !initialEvent.timeMode.isNullOrBlank() -> false
             else -> initialEvent.startSection != null
         }
         mutableStateOf(if (sectionsMode) "bySection" else "byTime")
     }
-    var startSection by remember { mutableIntStateOf(initialEvent?.startSection ?: initialSection) }
-    var endSection by remember { mutableIntStateOf(initialEvent?.endSection ?: maxOf(initialSection, initialSection + 1)) }
-    var startTimeStr by remember {
-        mutableStateOf(
-            if (initialEvent != null && initialEvent.startTime.contains(" ")) {
-                initialEvent.startTime.substringAfter(" ").take(5)
-            } else "09:00"
+    val initialStart = initialEvent?.startSection?.takeIf { it in 1..60 } ?: safeInitialSection
+    var startSection by rememberSaveable { mutableIntStateOf(initialStart) }
+    var endSection by rememberSaveable {
+        mutableIntStateOf(
+            initialEvent?.endSection?.takeIf { it in 1..60 && it >= initialStart }
+                ?: nextSectionAfter(initialStart)
         )
     }
-    var endTimeStr by remember {
-        mutableStateOf(
-            if (initialEvent != null && initialEvent.endTime.contains(" ")) {
-                initialEvent.endTime.substringAfter(" ").take(5)
-            } else "10:30"
-        )
+    var startTimeStr by rememberSaveable {
+        mutableStateOf(extractEditorClock(initialEvent?.startTime) ?: "09:00")
+    }
+    var endTimeStr by rememberSaveable {
+        mutableStateOf(extractEditorClock(initialEvent?.endTime) ?: "10:30")
     }
 
     // Recurrence states (shared by event/task forms, mirroring ScheduleItemCreateSheet)
-    var frequency by remember { mutableStateOf(ScheduleFormLogic.frequencyLabel(initialEvent?.frequency)) }
+    var frequency by rememberSaveable { mutableStateOf(ScheduleFormLogic.frequencyLabel(initialEvent?.frequency)) }
     val initialCustomDays = initialEvent?.customDaysOfWeek?.takeIf { it.isNotEmpty() }
         ?: initialTask?.customDaysOfWeek?.takeIf { it.isNotEmpty() }
     val initialCustomWeeks = (initialEvent?.customWeeks?.takeIf { it.isNotEmpty() }
@@ -166,46 +196,46 @@ fun ScheduleAddDialog(
     val initialEndRepeatType = initialEvent?.endRepeatType ?: initialTask?.endRepeatType
     val initialEndRepeatUntil = initialEvent?.endRepeatUntil ?: initialTask?.endRepeatUntil
     val initialEndRepeatCount = initialEvent?.endRepeatCount ?: initialTask?.endRepeatCount
-    var customDaysOfWeek by remember {
+    var customDaysOfWeek by rememberSaveable {
         mutableStateOf(initialCustomDays?.toSet() ?: setOf(1, 2, 3, 4, 5))
     }
-    var customWeeks by remember {
+    var customWeeks by rememberSaveable {
         mutableStateOf(initialCustomWeeks ?: (1..maxSemesterWeeks).toSet())
     }
-    var endRepeatType by remember {
+    var endRepeatType by rememberSaveable {
         mutableStateOf(TaskRecurrence.normalizeEndRepeatType(initialEndRepeatType ?: "never"))
     }
-    var endRepeatUntil by remember {
+    var endRepeatUntil by rememberSaveable {
         mutableStateOf(initialEndRepeatUntil ?: ScheduleFormLogic.defaultEndRepeatUntil(nowMillis))
     }
-    var endRepeatCount by remember { mutableIntStateOf(initialEndRepeatCount ?: 10) }
-    var excludedDates by remember { mutableStateOf(initialEvent?.excludedDates ?: emptyList()) }
+    var endRepeatCount by rememberSaveable { mutableIntStateOf(initialEndRepeatCount ?: 10) }
+    var excludedDates by rememberSaveable { mutableStateOf(initialEvent?.excludedDates ?: emptyList()) }
 
     val customAlertMinutes = initialEvent?.alertMinutes
-    var alertCode by remember {
+    var alertCode by rememberSaveable {
         mutableStateOf(
             if (initialEvent == null) "15"
             else ScheduleFormLogic.alertCodeForMinutes(initialEvent.alertMinutes)
         )
     }
-    var eventColor by remember { mutableStateOf(initialEvent?.color ?: "#FF5A5F") }
-    var location by remember { mutableStateOf(initialEvent?.location ?: "") }
-    var eventNotes by remember { mutableStateOf(initialEvent?.description ?: "") }
+    var eventColor by rememberSaveable { mutableStateOf(initialEvent?.color ?: "#FF5A5F") }
+    var location by rememberSaveable { mutableStateOf(initialEvent?.location ?: "") }
+    var eventNotes by rememberSaveable { mutableStateOf(initialEvent?.description ?: "") }
 
     // MARK: - Task States (Google Tasks Parity)
-    var taskTitle by remember { mutableStateOf(initialTask?.title ?: "") }
-    var selectedCourseId by remember {
+    var taskTitle by rememberSaveable { mutableStateOf(initialTask?.title ?: "") }
+    var selectedCourseId by rememberSaveable {
         mutableStateOf(
             initialTask?.courseId
                 ?: initialTask?.courseName?.let { cName -> courses.find { it.name == cName }?.id }
         )
     }
-    var taskPriority by remember { mutableStateOf(initialTask?.priority ?: "medium") }
-    var hasStartDate by remember { mutableStateOf(initialTask?.startDate != null) }
-    var taskStartDateStr by remember {
+    var taskPriority by rememberSaveable { mutableStateOf(initialTask?.priority ?: "medium") }
+    var hasStartDate by rememberSaveable { mutableStateOf(initialTask?.startDate != null) }
+    var taskStartDateStr by rememberSaveable {
         mutableStateOf(initialTask?.startDate?.take(10) ?: initialDate)
     }
-    var hasDueDate by remember {
+    var hasDueDate by rememberSaveable {
         mutableStateOf(
             when {
                 initialTask != null -> initialTask.dueDate != null
@@ -214,17 +244,17 @@ fun ScheduleAddDialog(
             }
         )
     }
-    var taskDueDateTimeStr by remember {
+    var taskDueDateTimeStr by rememberSaveable {
         mutableStateOf(
             initialTask?.dueDate
                 ?: if (isPomodoroCreateSheet) ScheduleFormLogic.defaultDueDateTime(nowMillis, 4)
                 else ScheduleFormLogic.defaultDueDateTime(nowMillis, 0)
         )
     }
-    var taskFrequency by remember { mutableStateOf(ScheduleFormLogic.frequencyLabel(initialTask?.frequency)) }
-    var targetMinutes by remember { mutableIntStateOf((initialTask?.targetMinutes ?: 45).coerceIn(5, 480)) }
-    var targetMinutesText by remember { mutableStateOf((initialTask?.targetMinutes ?: 45).coerceIn(5, 480).toString()) }
-    var taskNotes by remember { mutableStateOf(initialTask?.notes ?: "") }
+    var taskFrequency by rememberSaveable { mutableStateOf(ScheduleFormLogic.frequencyLabel(initialTask?.frequency)) }
+    var targetMinutes by rememberSaveable { mutableIntStateOf((initialTask?.targetMinutes ?: 45).coerceIn(5, 480)) }
+    var targetMinutesText by rememberSaveable { mutableStateOf((initialTask?.targetMinutes ?: 45).coerceIn(5, 480).toString()) }
+    var taskNotes by rememberSaveable { mutableStateOf(initialTask?.notes ?: "") }
 
     val effectiveSections = remember(availableSections) {
         if (availableSections.isNotEmpty()) availableSections
@@ -339,8 +369,8 @@ fun ScheduleAddDialog(
                             resolvedStartT = "00:00"
                             resolvedEndT = "23:59"
                         } else if (timeMode == "bySection") {
-                            resolvedStartSec = startSection
-                            resolvedEndSec = maxOf(startSection, endSection)
+                            resolvedStartSec = startSection.coerceIn(1, 60)
+                            resolvedEndSec = maxOf(resolvedStartSec, endSection.coerceIn(resolvedStartSec, 60))
                             resolvedStartT = effectiveSections.find { it.section == resolvedStartSec }?.startTime ?: "08:00"
                             resolvedEndT = effectiveSections.find { it.section == resolvedEndSec }?.endTime ?: "09:35"
                         } else {
@@ -384,7 +414,7 @@ fun ScheduleAddDialog(
                             startSection = resolvedStartSec,
                             endSection = resolvedEndSec,
                             frequency = eventFreqCode,
-                            intervalWeeks = 1,
+                            intervalWeeks = initialEvent?.intervalWeeks?.coerceAtLeast(1) ?: 1,
                             customDaysOfWeek = if (frequency == "自定义每周某几天") customDaysOfWeek.toList() else emptyList(),
                             customWeeks = if (frequency == "按周次重复") customWeeks.toList() else emptyList(),
                             endRepeatType = resolvedEndRepeatType,
@@ -409,7 +439,7 @@ fun ScheduleAddDialog(
                             startSection = resolvedStartSec,
                             endSection = resolvedEndSec,
                             frequency = eventFreqCode,
-                            intervalWeeks = 1,
+                            intervalWeeks = initialEvent?.intervalWeeks?.coerceAtLeast(1) ?: 1,
                             customDaysOfWeek = if (frequency == "自定义每周某几天") customDaysOfWeek.toList() else emptyList(),
                             customWeeks = if (frequency == "按周次重复") customWeeks.toList() else emptyList(),
                             endRepeatType = resolvedEndRepeatType,
@@ -449,6 +479,7 @@ fun ScheduleAddDialog(
                             courseId = matchedCourse?.id,
                             courseName = matchedCourse?.name,
                             targetMinutes = clampedMinutes,
+                            estimatedPomodoros = maxOf(1, (clampedMinutes + 24) / 25),
                             completedMinutes = 0,
                             isCompleted = false,
                             startDate = startDateValue,
@@ -460,13 +491,15 @@ fun ScheduleAddDialog(
                             endRepeatUntil = resolvedTaskEndUntil,
                             endRepeatCount = resolvedTaskEndCount,
                             priority = taskPriority,
-                            notes = taskNotes.trim().ifEmpty { null }
+                            notes = taskNotes.trim().ifEmpty { null },
+                            createdAt = System.currentTimeMillis()
                         )
                         val updatedTask = baseTask.copy(
                             title = taskTitle.trim(),
                             courseId = matchedCourse?.id,
                             courseName = matchedCourse?.name,
                             targetMinutes = clampedMinutes,
+                            estimatedPomodoros = maxOf(1, (clampedMinutes + 24) / 25),
                             startDate = startDateValue,
                             dueDate = dueDateValue,
                             frequency = taskFreqCode,
@@ -476,7 +509,8 @@ fun ScheduleAddDialog(
                             endRepeatUntil = resolvedTaskEndUntil,
                             endRepeatCount = resolvedTaskEndCount,
                             priority = taskPriority,
-                            notes = taskNotes.trim().ifEmpty { null }
+                            notes = taskNotes.trim().ifEmpty { null },
+                            createdAt = baseTask.createdAt ?: System.currentTimeMillis()
                         )
                         if (onSaveTask != null) {
                             onSaveTask(updatedTask)
@@ -687,6 +721,9 @@ fun ScheduleAddDialog(
                                     onClick = {
                                         showDatePicker(context, startDateStr) { picked ->
                                             startDateStr = picked
+                                            if (!endDateManuallyEdited || endDateStr < picked) {
+                                                endDateStr = picked
+                                            }
                                         }
                                     }
                                 ) {
@@ -743,7 +780,8 @@ fun ScheduleAddDialog(
                                     SheetControlBox(
                                         onClick = {
                                             showDatePicker(context, endDateStr) { picked ->
-                                                endDateStr = picked
+                                                endDateStr = if (picked < startDateStr) startDateStr else picked
+                                                endDateManuallyEdited = true
                                             }
                                         }
                                     ) {

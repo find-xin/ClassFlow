@@ -278,6 +278,25 @@ occurrences, and `FullSyncManager` serializes/merges `timetableProfiles` snapsho
 `widgetWeekDisplayMode` (`smart` dual-pane today list + week grid above 320dp width, `coursesOnly`
 course-only grid, `focusedGrid` active-window grid); `WidgetsInfoDialog` exposes the mode selector.
 
+
+Build 93 audit hardening isolates cross-platform rules into pure modules: `WeekPatternRules` (Swift-like
+ALL/ODD/EVEN range semantics; CUSTOM uses explicit weeks; canonicalization), `SyncMergeRules` (same-UUID
+schedule updates, guarded overlap merging, field-level `StudyTask.updatedAt` merges, monotonic progress,
+course/event metadata merge with legacy reminder preservation), `OpenFormatCourseImporter` (AISchedule /
+WakeUp grouping + clamping) and `CalendarSyncRules` (stable mapping keys, semester-timezone epochs,
+content hashes). `FullSyncManager` persists per-peer manifest cursors, only reads advanced peer snapshots,
+reloads local edits before peer merge, locks sync/force-pull with a mutex, preserves WebDAV/S3 read paths
+(recursive MKCOL + S3 list pagination/RFC3986 canonical URI), validates ZIP manifest counts with strict
+decoders and keeps force-pull tombstones until a snapshot is proven available. Study time recurrence uses
+startDate anchoring, deterministic successor UUIDs and count decrement; `FocusTimer` defaults to zero
+completed pomodoros, avoids per-second disk/alarm writes, derives ticker from wall clock and handles
+external completion idempotently. CalendarContract sync scopes mappings per semester and updates reminder
+rows/content hashes. Widget caches carry a data fingerprint, drop cancelled/ghost occurrences, use a
+dynamic full-day window (06:00–08:00 start to 24:00) and chunk Glance children to the 10-child limit.
+MainActivity is `singleTop` with Compose-handled configuration changes, dialogs/popovers stay inside the
+popover anchor provider, imports/exports and wallpaper decoding run off the main thread, and a shared
+`DateTicker` refreshes today/week at midnight.
+
 Build 47–49 is a full visual realignment against the 48 macOS reference images while keeping
 Android interaction: Preferences is a centered 530dp window with a horizontal capsule tab strip
 (6 macOS categories, old backup/maintenance ids mapped safely), `#ECECEC/#323232` surfaces,
@@ -480,3 +499,10 @@ boundaries. Local persistence remains JSON; this change does not imply a SQLite/
 - **Core & Sync**: `TimelineEngine`/`CalendarEventProjector` ignore unknown/future exception types and deterministically resolve duplicate exceptions (delete/cancel > reschedule > room_change > makeup); `ICSImporter` converts UTC/TZID timestamps into the target timezone and ignores nested VALARM lines; `ICSExporter` emits DST-aware VTIMEZONE components and proper escaped newlines; `SyncEngine` advertises only the uploaded batch sequence, does not advance peer cursors across failed snapshot/list reads, and publishes a fresh snapshot when a persisted sequence outruns the own manifest after restart; MCP current week uses the shared Monday-aligned `WeekCalculator` and widget deep links resolve only the embedded occurrence date's teaching week.
 - **Verification**: `ClassFlowCore` 98 tests and macOS 198 tests pass, including new regressions for widget timeline/link/storage/now-week behavior, MCP week alignment, contrast palettes, notification dedup, ICS UTC/TZID/VALARM/DST, sync retry/cursor/restart, and exception precedence/unknown types.
 
+### Android Build 94 audit round 2
+
+Build 94 adds `JsonExtensions` null-safe JSON reads, resilient per-element decoding, case-insensitive UUID entity merging, force-pull exclusion preservation, sync publish failure/concurrent-edit guards, macOS ICS course descriptions + RRULE expansion + stable event UUIDs, ZIP cumulative limit fixes, CalendarContract all-day UTC events and calendar migration, wall-clock/session-id anchored focus sessions with decoupled completion alarms and persistent pending completions, countdown boundary alarm separation, reminder deep-link routing, and an R8-minified release build (~3.8MB). App 215 + hyperos-adapter 2 unit tests pass; live cloud/calendar/Doze scenarios remain unverified.
+
+### Android Build 95–96 cross-audit fixes & acceptance
+
+Build 95–96 ports the CachyOS build 134 Android audit items: week-pattern-aware THIS_AND_FUTURE truncation + exception tombstones, nullable StudyTask.targetMinutes preserving explicit 45, focus task updatedAt stamping, single-pass numeric XML entity decoding, normalized cancellation cleanup, read-only real-data widget previews off the composition thread, legacy FullSyncBundle week/custom-time fields with case-insensitive patterns, blank-due/timestamp-clean TaskRecurrence successors, and section-based reminder overlap fallback. Page-by-page Y900 acceptance covered main tabs, six settings tabs, core dialogs/popovers and all four widget previews; the settings tab scroll-carryover bug was found and fixed. App 222 + hyperos-adapter 2 unit tests pass; build 96 APK verified on device.

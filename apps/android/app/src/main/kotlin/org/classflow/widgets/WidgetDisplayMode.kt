@@ -10,7 +10,7 @@ object WidgetDisplayMode {
     const val TIME_RANGE_AUTO = "auto"
     const val TIME_RANGE_FULL_DAY = "fullDay"
     const val FULL_DAY_START_MINUTE = 480
-    const val FULL_DAY_END_MINUTE = 1380
+    const val FULL_DAY_END_MINUTE = 1440
 
 
     fun normalize(raw: String?): String {
@@ -32,6 +32,18 @@ object WidgetDisplayMode {
             FULL_DAY_START_MINUTE..FULL_DAY_END_MINUTE
         } else null
 
+    /** Mirrors macOS WidgetWeekLayoutEngine fullDay: dynamic 06:00–08:00 start, fixed 24:00 end. */
+    fun fullDayWindow(
+        items: List<WidgetOccurrence>,
+        sectionTimes: List<Pair<String, String>> = emptyList()
+    ): IntRange {
+        val ranges = items.mapNotNull { resolveItemRange(it, sectionTimes) }
+        if (ranges.isEmpty()) return FULL_DAY_START_MINUTE..FULL_DAY_END_MINUTE
+        val earliest = ranges.minOf { it.first }
+        val startHour = maxOf(6, minOf(8, (earliest / 120) * 2))
+        return startHour * 60..FULL_DAY_END_MINUTE
+    }
+
     fun gridMinuteWindow(
         items: List<WidgetOccurrence>,
         mode: String,
@@ -42,7 +54,7 @@ object WidgetDisplayMode {
         // macOS focusedGrid always centers on the current 8-hour window and ignores the
         // auto/fullDay picker, which only affects Smart / CoursesOnly grids.
         if (normalize(mode) == FOCUSED_GRID) return focusedTimeWindow(resolveNow(nowMinutes))
-        timeRangeWindow(timeRangeMode)?.let { return it }
+        if (normalizeTimeRange(timeRangeMode) == TIME_RANGE_FULL_DAY) return fullDayWindow(items, sectionTimes)
         return autoTimeRangeWindow(items, sectionTimes)
     }
 
@@ -101,7 +113,8 @@ object WidgetDisplayMode {
     ): List<WidgetOccurrence> {
         val normalized = normalize(mode)
         val base = items.filter {
-            it.dayOfWeek in 1..7 && (it.weekNumber == currentWeek || it.weekNumber == 0)
+            it.dayOfWeek in 1..7 && it.isCurrentWeek && !it.isCancelled &&
+                (it.weekNumber == currentWeek || it.weekNumber == 0)
         }
         if (normalized == COURSES_ONLY) return base.filter { !it.isSchedule }
         val suppressed = suppressEventsOverlappingCourses(base, sectionTimes)
@@ -148,13 +161,13 @@ object WidgetDisplayMode {
     fun todayItems(data: WidgetData, todayDateStr: String, todayWeekday: Int): List<WidgetOccurrence> {
         val hasDatedItems = data.items.any { it.date.isNotBlank() }
         val raw = if (hasDatedItems) {
-            data.items.filter { it.date == todayDateStr && it.isCurrentWeek }
+            data.items.filter { it.date == todayDateStr && it.isCurrentWeek && !it.isCancelled }
         } else {
             data.items.filter {
                 it.dayOfWeek in 1..7 &&
                     (it.weekNumber == data.currentWeek || it.weekNumber == 0) &&
                     it.dayOfWeek == todayWeekday &&
-                    it.isCurrentWeek
+                    it.isCurrentWeek && !it.isCancelled
             }
         }
         return raw.sortedWith(

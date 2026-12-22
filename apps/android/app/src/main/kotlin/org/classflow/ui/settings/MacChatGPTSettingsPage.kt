@@ -72,6 +72,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.classflow.R
@@ -96,25 +98,46 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** In-memory draft so switching settings categories does not discard unsaved Tunnel/key input. */
+private object ChatGptSettingsDraft {
+    val tunnel = mutableStateOf("")
+    val key = mutableStateOf("")
+    val hasSavedKey = mutableStateOf(false)
+    val autoStartEnabled = mutableStateOf(false)
+    @Volatile var loaded = false
+}
+
 @Composable
 internal fun MacChatGPTSettingsView() {
     val context = LocalContext.current
     val palette = settingsPalette()
-    var tunnel by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
+    var tunnel by remember { ChatGptSettingsDraft.tunnel }
+    var key by remember { ChatGptSettingsDraft.key }
+    var hasSavedKey by remember { ChatGptSettingsDraft.hasSavedKey }
+    var autoStartEnabled by remember { ChatGptSettingsDraft.autoStartEnabled }
     var message by remember { mutableStateOf("") }
-    var hasSavedKey by remember { mutableStateOf(false) }
-    var autoStartEnabled by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
     var showRemoveKeyConfirm by remember { mutableStateOf(false) }
     val status by ChatGPTConnection.status.collectAsState()
 
     LaunchedEffect(Unit) {
-        runCatching { ChatGPTConnection.load(context) }.onSuccess { (savedTunnel, savedKey) ->
-            tunnel = savedTunnel
-            hasSavedKey = savedKey.isNotBlank()
+        val loadedOnce = ChatGptSettingsDraft.loaded
+        val loaded = withContext(Dispatchers.IO) {
+            val pair = runCatching { ChatGPTConnection.load(context) }.getOrNull()
+            val auto = runCatching { ChatGPTConnection.isAutoStartEnabled(context) }.getOrNull()
+            pair to auto
         }
-        runCatching { ChatGPTConnection.isAutoStartEnabled(context) }.onSuccess { autoStartEnabled = it }
+        if (!loadedOnce) {
+            loaded.first?.let { (savedTunnel, savedKey) ->
+                if (ChatGptSettingsDraft.tunnel.value.isEmpty()) ChatGptSettingsDraft.tunnel.value = savedTunnel
+                ChatGptSettingsDraft.hasSavedKey.value = savedKey.isNotBlank()
+                ChatGptSettingsDraft.loaded = true
+            }
+            loaded.second?.let {
+                ChatGptSettingsDraft.autoStartEnabled.value = it
+                ChatGptSettingsDraft.loaded = true
+            }
+        }
     }
 
     fun saveConfiguration(): Boolean {
@@ -122,8 +145,9 @@ internal fun MacChatGPTSettingsView() {
             val existingKey = runCatching { ChatGPTConnection.load(context).second }.getOrDefault("")
             val savedKey = if (key.isBlank()) existingKey else key.trim()
             ChatGPTConnection.save(context, tunnel.trim(), savedKey)
-            key = ""
-            hasSavedKey = true
+            ChatGptSettingsDraft.tunnel.value = tunnel.trim()
+            ChatGptSettingsDraft.key.value = ""
+            ChatGptSettingsDraft.hasSavedKey.value = true
             true
         }.getOrDefault(false)
     }
@@ -132,13 +156,15 @@ internal fun MacChatGPTSettingsView() {
         status.contains("正在连接隧道") ||
         status.contains("正在停止连接") ||
         status.contains("连接中")
-    val statusActive = statusConnecting ||
+    val serviceRunning by ChatGPTConnection.running.collectAsState()
+    val serviceActive = serviceRunning || statusConnecting ||
         status.contains("已连接") ||
         status.contains("运行") ||
         status.contains("在线") ||
         status.contains("隧道已就绪") ||
         status.contains("云端轮询正常") ||
         status.contains("已响应")
+    val statusActive = serviceActive
     val statusFailed = status.contains("失败") ||
         status.contains("错误") ||
         status.contains("未成功") ||
