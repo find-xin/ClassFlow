@@ -449,3 +449,43 @@
 - **上游 build 61 遗漏项移植**：`SyncEngine::executeSync` 在首次发布前读取自身 `device_manifest.json` 时，新增 `restoredLocalSequenceAhead` 判断——若持久化 `localSequence` 领先于云端 manifest 的最新序列（离线编辑跨进程重启保留），直接按未入队本地修改处理并重新发布快照，不再因缺少 fingerprint 或把旧快照当权威而丢失本地编辑；判断复用已有发布分支，不会额外递增序列。
 - **合并策略核对**：build 133 已移植 build 61 的同步合并矩阵（任务时间戳/进度、课程 UPDATE 合并课表、重叠课表约束、`WeekPattern` 规范化与去重、修订单/删除墓碑、PomodoroTask 更新合并等），本轮复核 `SyncEngine` 与 macOS 逐段差异后确认主路径一致；CachyOS 在应用层用 `payloadGeneration_` 整包丢弃同步期间的本地并发编辑（保留本地数据并提示重试），因此不接入 macOS 的 `LocalSyncRebase` 合并路径；peer snapshot 覆盖策略与 macOS 当前实现保持一致。
 - **测试与交付**：新增 `M2SyncEngineTest.PersistedLocalSequenceAheadOfManifestRepublishesSnapshot` 覆盖序列领先重启场景的 manifest/snapshot 重新发布；GUI/combined CTest **83/83**、Headless CTest **61/61**、`qmllint` 通过；`dist/classflow-1.2.0-136-x86_64.pkg.tar.zst`（SHA-256 `38ada8eaa5161f315cc1267f19e6254688292b7e67c8dbab3737364eae3ed151`）已本机安装为 `1.2.0-136`；未推送 / 未发布，未触碰 Android。
+
+### 13.24 CachyOS build 137：CachyOS 与 Android 弹窗样式统一（macOS 暂未改动）
+
+- **范围说明**：按用户要求先统一 CachyOS 与 Android 的弹窗/选择器样式；macOS 端本轮保持未改动（无 Mac 真机验证条件），后续推送 GitHub/Release Notes 时注明此边界。
+- **共享标题栏组件**：新增 `ui/components/SheetHeader.qml`（48px 高、透明背景、16px 粗体标题 + 可选 11px 副标题、右侧默认插槽操作区 + 1px 底部分隔线）与 `EditorSheetHeader.qml`（取消左 / 居中标题与副标题（或自定义居中内容，支持 ScheduleItemDialog 的 日程/待办分段）/ 主色 `PillButton` 确认右 + 分隔线）；注册到 `apps/cachyos/CMakeLists.txt` QML_FILES。
+- **弹窗底色/圆角/遮罩统一**：所有 `Dialog` 的 `SheetBackground` 改为 `sheetColor: Theme.windowBg`，去掉浅色模式下白色顶部条与 `#F2F2F7`/`#15161A` 内容底色；`Overlay.modal` 统一 `rgba(0,0,0,0.18)`；弹窗圆角统一由 `SheetBackground` 提供 14px 发丝描边；保留原有按内容设定的桌面宽度（设置 530、外观 520、小组件 640、事项管理 560 等）。
+- **逐弹窗统一**：
+  - `CourseEditDialog`、`ScheduleItemDialog`、`TimetableProfilesDialog`（含内嵌编辑弹窗）、`SemesterSectionsDialog`、`SemesterCreateDialog`、`SemesterManagerDialog`（含内嵌编辑弹窗）改用 `EditorSheetHeader`/`SheetHeader`，去掉底部重复按钮条（保留精简提示条）并同步修正滚动区高度（56/58/54→48）；
+  - `AppearanceDialog` 改为 `SheetHeader` + “恢复默认”（danger 胶囊）+“完成”主胶囊；`WidgetDialog`、`EntityManagerDialog` 头部改 `SheetHeader`（添加按钮统一 tinted 胶囊、完成主胶囊），事项管理删除确认 Popup 增加 `SheetHeader`；
+  - `ImportPreviewDialog`、`PasteJsonDialog` 头部改 `SheetHeader`，粘贴 JSON 底部操作改标准胶囊按钮；`ConfirmDialog` 改为 `SheetHeader`+正文+底部胶囊操作（圆角 14/窗口底色）；`ColorPickerDialog` 去掉渐变圆角 18 自绘面板，改 `SheetBackground` 窗口底色 + `SheetHeader`（取消/保存）+ 内容缩放适配；`DatePickerField` 日历弹层改用 `SheetBackground` + 0.18 遮罩；
+  - `SettingsDialog` 已是 48px 标题 + 窗口底色 + 主胶囊，保持不变。
+- **弹出菜单圆角**：`MenuPopup` 10→12px，`CoursePopover` 与 `MainToolbar` 弹层 16→14px，`TimetableGridView` 槽位菜单 10→12px，与 Android `ClassFlowDropdownMenu` 12px 对齐。
+- **验证/产物**：`qmllint` 通过；CMake 全量构建成功；`QT_QPA_PLATFORM=offscreen ctest --test-dir apps/cachyos/build` GUI CTest **83/83** 通过（含 QML 引擎加载与小组件测试）；`scripts/package_cachyos.sh` 生成并校验 `dist/classflow-1.2.0-137-x86_64.pkg.tar.zst`（SHA-256 `545abf7f81285ef9765f68abcbe7b262e9fedbe6f2c66db25a202081d53fe236`），MCP 30 工具/桌面文件校验通过；已通过 `sudo -n /usr/local/bin/classflow-update` 安装为 `classflow 1.2.0-137`；`dist/SHA256SUMS.txt` 已追加。
+- **限制**：未对全部弹窗逐屏截图/桌面真机点击验收（仅 QML 引擎与组件级测试通过）`[UNVERIFIED]`；macOS 未改动；未 commit/push/发布。
+
+### 13.25 CachyOS build 138：弹窗标题栏与内容边距对齐修正
+
+- **问题**：build 137 统一 48px 标题栏（标题左边距 20px）后，部分弹窗正文仍沿用旧的 16/18/22/24px 水平内边距，导致顶部标题与下方内容在视觉上相差 2–4px。
+- **修复**：`CourseEditDialog` 编辑列 16→20（宽 -32→-40）、`PasteJsonDialog` 错误提示 22→20、`SemesterCreateDialog` 表单列 24→20（-48→-40）、`SemesterManagerDialog` 内嵌编辑框 18→20（-36→-40）与底部提示 22→20、`SemesterSectionsDialog` / `TimetableProfilesDialog` 内嵌编辑列与模板行/提示 22→20（-44→-40）；`EditorSheetHeader` 的“取消”点击区左偏移 12→8，使文字视觉起点也对齐正文 20px；其余弹窗（设置/外观/小组件/事项管理/日程与待办编辑器/确认框/颜色选择器）已为 20px。
+- **验证/交付**：`qmllint`、CMake 构建、offscreen GUI CTest **83/83** 通过；`dist/classflow-1.2.0-138-x86_64.pkg.tar.zst`（SHA-256 `7fe2d0ce136f938d897f6ecb673ce06bd9c7557faa2b58fe823a49b6ce35d6e5`）打包校验并安装为 `classflow 1.2.0-138`，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+
+### 13.26 CachyOS build 139：滚动条宽度导致的弹窗错位修复与设置时间表编辑按钮恢复
+
+- **错位根因**：`ScrollView` 在内容超出出现 `SlimScrollBar`（宽 12px）时，`availableWidth` 会缩小 12px；外观/偏好设置/上课时间等弹窗的 `contentWidth` 与内部容器宽度仍绑定 `availableWidth`，导致右侧卡片比顶部标题栏按钮内缩约 10–12px（左侧保持 20px 对齐，视觉上"顶部与下边内容错位"）。
+- **修复**：将 `SettingsDialog`、`AppearanceDialog`、`WidgetDialog`、`TimetableProfilesDialog`（主列表与内嵌编辑弹窗）、`SemesterSectionsDialog`、`CourseEditDialog`、`ScheduleItemDialog`、`SemesterManagerDialog` 的 ScrollView 内容宽度统一改为绑定 `scroll.width`（`contentWidth: width`），滚动条仍叠加在 20px 右边距内，不再挤压正文卡片。
+- **设置时间表编辑/新建按钮无响应**：此前统一弹窗底部时误删文件末尾的 `openNewProfile()` / `openEditProfile(profile)` 两个函数，点击铅笔与新建只触发未定义函数。已恢复并置于根 Dialog 作用域内；隔离实例实际打开“编辑课表信息”内嵌弹窗验证通过，日志无 TypeError。
+- **验证/产物**：隔离实例渲染截图实测：课表外观标题/右侧胶囊/白色卡片左缘 25 raw px（20px 逻辑）、右缘 624（右侧内缩 25 raw px）完全对齐；`设置时间表` 主卡片与标题/右侧胶囊同为 20px 内缩；`交叉编译`构建通过，offscreen GUI CTest **83/83**；`dist/classflow-1.2.0-139-x86_64.pkg.tar.zst`（SHA-256 `f513109b3fbf636494feda7454a9552a6c45f99006b61cd5b0bfea7890b3faee`）打包校验并安装为 `classflow 1.2.0-139`，`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+
+### 13.27 CachyOS build 140：弹窗内容区覆盖圆角边框导致顶部/正文 1px 错位修复
+
+- **用户截图定位**：偏好设置、设置时间表、课表外观的左右上角边框处可见 1px 台阶，正文区域比顶部标题区每侧宽约 1 个物理像素，同时盖住了 `SheetBackground` 的 0.5px 边框与圆角。
+- **根因**：`Dialog` 的 `contentItem` 是 `SheetBackground` 的兄弟节点，不随 sheet 面板 `clip: true` 裁切；其中 `ScrollView` 自带的 `background: Rectangle { color: Theme.windowBg }` 以及 `ImportPreviewDialog` 的全幅背景 `Rectangle` 以方形铺满内容区，覆盖了圆角外缘与描边，造成"窗口顶部和下边内容错位"。
+- **修复**：移除 `SettingsDialog`、`AppearanceDialog`、`TimetableProfilesDialog`、`CourseEditDialog`、`ScheduleItemDialog` 中 ScrollView 的不透明全幅 `background`（改 `background: null`，由 `SheetBackground { sheetColor: Theme.windowBg }` 统一提供底色），移除 `ImportPreviewDialog` 的全幅背景 Rectangle；其余弹窗（WidgetDialog/SemesterSectionsDialog/SemesterManagerDialog/PasteJsonDialog）本身无全幅底色，圆角边框保持完整。
+- **验证/交付**：隔离实例重新渲染偏好设置与课表外观，逐行检测 sheet 左右边缘在全高一致（无 1px 台阶），圆角与描边完整；offscreen GUI CTest **83/83** 通过；`dist/classflow-1.2.0-140-x86_64.pkg.tar.zst`（SHA-256 `d983bde81e534f2f23b0c75dcd8d3ad0205f911572e5e42176f3ade124f309d0`）打包校验并通过 `classflow-update` 安装为 1.2.0-140；`dist/SHA256SUMS.txt` 已追加；未 commit/push/发布。
+
+### 13.28 CachyOS build 141：云同步设置合并与日视图今日高亮修正
+
+- **云同步设置合并**：`SettingsSyncTab.qml` 将“云同步服务 (BYOC) / WebDAV 与 S3 配置 / 连接测试”合并为单张 `syncServiceCard`（`syncServiceColumn` 自适应高度）：同步驱动、服务商字段、保存连接配置/测试云端连接/清除钥匙串凭据同一卡片；`自动同步` 与 `多端同步` 保持独立。同步更新 `test_platform_ui.cpp` 检查 `syncServiceCard` / `syncEndpointRow` / `pathStyleEndpointRow` 的可见性，替换已移除的 `webdavConfigHeading`。
+- **日视图今日高亮**：`TimetableGridView.qml` 日视图（`dayMode`）不再绘制今日列的 accent 透明底、描边与槽位浅色覆盖，仅周视图保留今日列高亮；当前时间红线保持。
+- **验证/产物**：增量构建通过；`ctest -R M4AppStateTest.DomainMutations...` 通过（含设置弹窗 QML 加载与同步页检查）；`dist/classflow-1.2.0-141-x86_64.pkg.tar.zst`（SHA-256 `2a152b48dc438f1fd8ebb5b5d8e04f3a482870c73b5c08474a8add7a5c79524e`）打包、桌面文件与 MCP 30 工具校验通过；`dist/SHA256SUMS.txt` 已更新。macOS 未改动（提交 GitHub 时注明）；未 commit/push/发布。

@@ -156,22 +156,27 @@ fun CourseDetailBottomSheet(
             }
         }
     } else {
-        val sheetMaxWidth = if (adaptiveLayout.supportsTwoPane) 560.dp else 720.dp
-        ModalBottomSheet(
+        org.classflow.ui.components.ClassFlowDialogFrame(
             onDismissRequest = onDismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = sheetBg,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            maxWidth = 420.dp
         ) {
+            org.classflow.ui.components.ClassFlowDialogHeader(
+                title = if (isEvent) "日程详情" else "课程详情",
+                isDark = isDark,
+                trailing = {
+                    org.classflow.ui.components.ClassFlowPillButton(
+                        text = "完成",
+                        onClick = onDismiss,
+                        style = org.classflow.ui.components.ClassFlowPillStyle.Primary
+                    )
+                }
+            )
             content(
                 Modifier
-                    .widthIn(max = sheetMaxWidth)
                     .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 4.dp, bottom = 12.dp)
-                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             )
         }
     }
@@ -179,120 +184,64 @@ fun CourseDetailBottomSheet(
     // Confirm Delete Dialog (Google Calendar style 3 options for recurring items)
     if (showDeleteConfirm) {
         if (item.isRecurring) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirm = false },
-                title = { Text(if (isEvent) "删除循环日程" else "删除循环课程", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            org.classflow.ui.components.ClassFlowChoiceDialog(
+                title = if (isEvent) "删除循环日程" else "删除循环课程",
+                message = if (isEvent) "该日程为周期性重复安排，请选择要删除的范围：" else "该课程在学期中多次上课，请选择要删除的课时范围：",
+                options = listOf(
+                    org.classflow.ui.components.ClassFlowChoiceOption(
+                        label = if (isEvent) "仅删除此日程" else "仅删除本次课时"
                     ) {
-                        Text(
-                            text = if (isEvent) "该日程为周期性重复安排，请选择要删除的范围：" else "该课程在学期中多次上课，请选择要删除的课时范围：",
-                            fontSize = 13.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        // Option 1: THIS_ONLY
-                        OutlinedButton(
-                            onClick = {
-                                showDeleteConfirm = false
-                                onDeleteCourse(EditingScope.THIS_ONLY)
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (isEvent) "仅删除此日程" else "仅删除本次课时")
-                        }
-
-                        // Option 2: THIS_AND_FUTURE
-                        OutlinedButton(
-                            onClick = {
-                                showDeleteConfirm = false
-                                onDeleteCourse(EditingScope.THIS_AND_FUTURE)
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (isEvent) "删除此日程及随后的所有日程" else "删除本次及随后所有课时")
-                        }
-
-                        // Option 3: ALL
-                        Button(
-                            onClick = {
-                                showDeleteConfirm = false
-                                onDeleteCourse(EditingScope.ALL)
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (isEvent) "删除所有日程" else "彻底删除整个课程", color = Color.White)
-                        }
+                        showDeleteConfirm = false
+                        onDeleteCourse(EditingScope.THIS_ONLY)
+                        onDismiss()
+                    },
+                    org.classflow.ui.components.ClassFlowChoiceOption(
+                        label = if (isEvent) "删除此日程及随后的所有日程" else "删除本次及随后所有课时"
+                    ) {
+                        showDeleteConfirm = false
+                        onDeleteCourse(EditingScope.THIS_AND_FUTURE)
+                        onDismiss()
+                    },
+                    org.classflow.ui.components.ClassFlowChoiceOption(
+                        label = if (isEvent) "删除所有日程" else "彻底删除整个课程",
+                        destructive = true
+                    ) {
+                        showDeleteConfirm = false
+                        onDeleteCourse(EditingScope.ALL)
+                        onDismiss()
                     }
-                },
-                confirmButton = {},
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text("取消")
-                    }
-                }
+                ),
+                onDismiss = { showDeleteConfirm = false }
             )
         } else {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirm = false },
-                title = { Text(if (isEvent) "删除日程" else "删除课程", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-                text = { Text("确定要删除「${item.title}」吗？此操作无法撤销。") },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showDeleteConfirm = false
-                            onDeleteCourse(EditingScope.ALL)
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("删除", color = Color.White)
-                    }
+            org.classflow.ui.components.ClassFlowConfirmDialog(
+                title = if (isEvent) "删除日程" else "删除课程",
+                message = "确定要删除「${item.title}」吗？此操作无法撤销。",
+                confirmText = "删除",
+                destructive = true,
+                onConfirm = {
+                    showDeleteConfirm = false
+                    onDeleteCourse(EditingScope.ALL)
+                    onDismiss()
                 },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirm = false }) {
-                        Text("取消")
-                    }
-                }
+                onDismiss = { showDeleteConfirm = false }
             )
         }
     }
 
     // Confirm Cancel Dialog
     if (showCancelConfirm) {
-        AlertDialog(
-            onDismissRequest = { showCancelConfirm = false },
-            title = { Text(if (isEvent) "确定停掉本次日程吗？" else "确定停掉本次课程吗？", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = { Text("停课仅影响本次课时，您可以在详情卡片中随时点击「恢复本次上课」改回。") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showCancelConfirm = false
-                        onCancelCourse(EditingScope.THIS_ONLY)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("确认停课 (可随时恢复)", color = Color.White)
-                }
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = if (isEvent) "确定停掉本次日程吗？" else "确定停掉本次课程吗？",
+            message = "停课仅影响本次课时，您可以在详情卡片中随时点击「恢复本次上课」改回。",
+            confirmText = "确认停课",
+            destructive = false,
+            onConfirm = {
+                showCancelConfirm = false
+                onCancelCourse(EditingScope.THIS_ONLY)
+                onDismiss()
             },
-            dismissButton = {
-                TextButton(onClick = { showCancelConfirm = false }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { showCancelConfirm = false }
         )
     }
 }

@@ -49,6 +49,7 @@ import org.classflow.data.model.AppSettings
 import org.classflow.ui.components.MacPopoverPlacement
 import org.classflow.ui.components.frostPopoverBorder
 import org.classflow.ui.components.LocalMacPopoverAnchor
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.frostPopoverColor
 import org.classflow.ui.components.rememberMacPopoverPosition
 import org.classflow.ui.theme.ClassFlowTheme
@@ -74,21 +75,26 @@ fun ThreeDotsMenuDialog(
     val palette = ClassFlowTheme.colors
     val dark = isDark || palette.isDark
     val cardColor = frostPopoverColor(dark)
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val menuWidth = minOf(300, (screenWidthDp - 24).coerceAtLeast(220)).dp
+    val menuWidth = if (phoneCompact) {
+        minOf(248, (screenWidthDp - 24).coerceAtLeast(210)).dp
+    } else {
+        minOf(300, (screenWidthDp - 24).coerceAtLeast(220)).dp
+    }
     val quickAnchor = LocalMacPopoverAnchor.current?.boundsById?.get("header_quick_menu")
     val menuPosition = if (quickAnchor != null) {
         rememberMacPopoverPosition(
             placement = MacPopoverPlacement.BELOW_RECT_CENTER,
-            marginDp = 18.dp,
-            gapDp = 6.dp,
+            marginDp = if (phoneCompact) 12.dp else 18.dp,
+            gapDp = if (phoneCompact) 4.dp else 6.dp,
             anchorRect = quickAnchor
         )
     } else {
         rememberMacPopoverPosition(
             placement = MacPopoverPlacement.TOP_RIGHT_UNDER_HEADER,
-            headerHeightDp = 58.dp,
-            marginDp = 18.dp
+            headerHeightDp = if (phoneCompact) 48.dp else 58.dp,
+            marginDp = if (phoneCompact) 12.dp else 18.dp
         )
     }
 
@@ -101,7 +107,7 @@ fun ThreeDotsMenuDialog(
             dismissOnClickOutside = true
         )
     ) {
-        Box(modifier = Modifier.padding(12.dp)) {
+        Box(modifier = Modifier.padding(if (phoneCompact) 6.dp else 12.dp)) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = cardColor,
@@ -113,28 +119,34 @@ fun ThreeDotsMenuDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(
+                            horizontal = if (phoneCompact) 12.dp else 22.dp,
+                            vertical = if (phoneCompact) 10.dp else 18.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (phoneCompact) 8.dp else 16.dp)
                 ) {
                     // 3 x 2 quick grid matching the macOS / CachyOS popover
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (phoneCompact) 8.dp else 24.dp)
                     ) {
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = Icons.Outlined.AccessTime,
                             title = "上课时间",
                             onClick = { onOpenAction(QuickActionSheetType.SECTION_TIMES) }
                         )
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = Icons.Outlined.Tune,
                             title = "偏好设置",
                             onClick = { onOpenAction(QuickActionSheetType.TIMETABLE_SETTINGS) }
                         )
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = Icons.Outlined.Inventory2,
                             title = "事项管理",
                             onClick = { onOpenAction(QuickActionSheetType.COURSE_LIST) }
@@ -143,22 +155,25 @@ fun ThreeDotsMenuDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (phoneCompact) 8.dp else 24.dp)
                     ) {
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = Icons.Outlined.Brush,
                             title = "课表外观",
                             onClick = { onOpenAction(QuickActionSheetType.APPEARANCE) }
                         )
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = Icons.Outlined.Widgets,
                             title = "桌面小组件",
                             onClick = { onOpenAction(QuickActionSheetType.WIDGETS) }
                         )
                         QuickGridItem(
                             modifier = Modifier.weight(1f),
+                            compact = phoneCompact,
                             icon = if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                             title = if (dark) "浅色模式" else "夜间模式",
                             onClick = onToggleTheme
@@ -175,6 +190,7 @@ fun QuickGridItem(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     title: String,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val palette = ClassFlowTheme.colors
@@ -196,21 +212,21 @@ fun QuickGridItem(
 
     Column(
         modifier = modifier
-            .heightIn(min = 76.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = if (compact) 60.dp else 76.dp)
+            .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
             .background(itemBackground)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = if (compact) 2.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(if (compact) 34.dp else 44.dp)
                 .clip(CircleShape)
                 .background(circleColor),
             contentAlignment = Alignment.Center
@@ -219,13 +235,13 @@ fun QuickGridItem(
                 imageVector = icon,
                 contentDescription = title,
                 tint = iconColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
             )
         }
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(if (compact) 4.dp else 7.dp))
         Text(
             text = title,
-            fontSize = 11.sp,
+            fontSize = if (compact) 10.5.sp else 11.sp,
             fontWeight = FontWeight.Normal,
             color = if (dark) Color(0xFFF5F5F7).copy(alpha = 0.9f) else Color(0xFF1C1C1E).copy(alpha = 0.88f),
             maxLines = 1,

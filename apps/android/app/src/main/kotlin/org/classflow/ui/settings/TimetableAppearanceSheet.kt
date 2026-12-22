@@ -1,5 +1,10 @@
 package org.classflow.ui.settings
 
+import org.classflow.ui.components.ClassFlowDialogFrame
+import org.classflow.ui.components.ClassFlowConfirmDialog
+import org.classflow.ui.components.ClassFlowPillStyle
+import org.classflow.ui.components.ClassFlowPillButton
+import org.classflow.ui.components.ClassFlowDialogHeader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,42 +105,12 @@ internal fun ClassFlowSheetHeader(
     subtitle: String? = null,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
-    val textPrimary = MaterialTheme.colorScheme.onSurface
-    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (isDark) Color(0xFF2C2C2E) else Color.White)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary,
-                    maxLines = 1
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 11.sp,
-                        color = textSecondary,
-                        maxLines = 1
-                    )
-                }
-            }
-            trailing()
-        }
-        HorizontalDivider(
-            color = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5EA),
-            thickness = 0.5.dp
-        )
-    }
+    ClassFlowDialogHeader(
+        title = title,
+        subtitle = subtitle,
+        isDark = isDark,
+        trailing = trailing
+    )
 }
 
 @Composable
@@ -144,23 +119,12 @@ internal fun ClassFlowTintedPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(accent.copy(alpha = 0.13f))
-            .border(0.5.dp, accent.copy(alpha = 0.22f), CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = accent
-        )
-    }
+    ClassFlowPillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        style = ClassFlowPillStyle.Tinted
+    )
 }
 
 @Composable
@@ -169,23 +133,12 @@ internal fun ClassFlowPrimaryPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val onAccent = MaterialTheme.colorScheme.onPrimary
-    Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(accent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = onAccent
-        )
-    }
+    ClassFlowPillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        style = ClassFlowPillStyle.Primary
+    )
 }
 
 /**
@@ -203,7 +156,7 @@ fun TimetableAppearanceDialog(
     val textPrimary = palette.textPrimary
     val textSecondary = palette.textSecondary
     val compact = LocalAdaptiveLayout.current.isCompact
-    val bodyPadding = if (compact) 14.dp else 20.dp
+    val bodyPadding = if (compact) 16.dp else 20.dp
     val cardBg = if (palette.isDark) palette.card else Color(0xFFFAFAFA)
     val hairline = if (palette.isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.09f)
     val dangerRed = Color(0xFFFF3B30)
@@ -233,44 +186,20 @@ fun TimetableAppearanceDialog(
         }
     }
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = palette.windowBg,
-            border = BorderStroke(0.6.dp, hairline),
-            shadowElevation = 16.dp,
-            modifier = Modifier
-                .widthIn(max = 553.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = 680.dp)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 ClassFlowSheetHeader(
                     title = "课表外观",
                     isDark = palette.isDark,
                     trailing = {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { showResetConfirm = true }
-                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "恢复默认",
-                                fontSize = 13.sp,
-                                color = dangerRed
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
+                        ClassFlowPillButton(
+                            text = "恢复默认",
+                            onClick = { showResetConfirm = true },
+                            style = ClassFlowPillStyle.Plain,
+                            tint = dangerRed
+                        )
                         ClassFlowPrimaryPill(text = "完成", onClick = onDismiss)
                     }
                 )
@@ -291,15 +220,15 @@ fun TimetableAppearanceDialog(
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
                                 .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)
                         ) {
                             skinPresets.forEach { preset ->
                                 val isSelected = settings.wallpaperPreset == preset.id &&
                                     settings.customWallpaperUri.isNullOrBlank() &&
                                     !settings.usePureColorBackground
                                 val colors = if (isDark) preset.darkColors else preset.lightColors
-                                val cardWidth = if (compact) 120.dp else 140.dp
-                                val cardHeight = if (compact) 180.dp else 210.dp
+                                val cardWidth = if (compact) 108.dp else 140.dp
+                                val cardHeight = if (compact) 162.dp else 210.dp
 
                                 Column(
                                     modifier = Modifier
@@ -712,76 +641,50 @@ fun TimetableAppearanceDialog(
                         }
                     )
                 }
-            }
-        }
     }
 
     if (showResetConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = cardBg,
-            title = {
-                Text(
-                    text = "恢复默认外观",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "将重置皮肤预设、背景与课程格子样式为默认值，确定继续吗？",
-                    fontSize = 13.sp,
-                    color = textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val defaults = AppSettings()
-                        onUpdateSettings(
-                            settings.copy(
-                                wallpaperPreset = defaults.wallpaperPreset,
-                                customWallpaperUri = null,
-                                usePureColorBackground = defaults.usePureColorBackground,
-                                headerColorHex = defaults.headerColorHex,
-                                showGridGuideLines = defaults.showGridGuideLines,
-                                showSectionTimeInAxis = defaults.showSectionTimeInAxis,
-                                showSaturday = defaults.showSaturday,
-                                showSunday = defaults.showSunday,
-                                showWeekends = defaults.showWeekends,
-                                showNonCurrentWeekCourses = defaults.showNonCurrentWeekCourses,
-                                cardTextColorMode = defaults.cardTextColorMode,
-                                cardBorderColorMode = defaults.cardBorderColorMode,
-                                gridHeight = defaults.gridHeight,
-                                cardCornerRadius = defaults.cardCornerRadius,
-                                cardOpacity = defaults.cardOpacity,
-                                nonCurrentWeekOpacityRatio = defaults.nonCurrentWeekOpacityRatio,
-                                cardFontSize = defaults.cardFontSize,
-                                showTimeInCard = defaults.showTimeInCard,
-                                showLocationInCard = defaults.showLocationInCard,
-                                showAtPrefixForRoom = defaults.showAtPrefixForRoom,
-                                showTeacherInCard = defaults.showTeacherInCard,
-                                showNotesInCard = defaults.showNotesInCard,
-                                cardTextHorizontalCenter = defaults.cardTextHorizontalCenter,
-                                cardTextVerticalCenter = defaults.cardTextVerticalCenter,
-                                cardUseDottedBorder = defaults.cardUseDottedBorder,
-                                cardBorderUseCardColor = defaults.cardBorderUseCardColor,
-                                cardTextBlendCardColor = defaults.cardTextBlendCardColor
-                            )
+        ClassFlowConfirmDialog(
+            title = "恢复默认外观",
+            message = "将重置皮肤预设、背景与课程格子样式为默认值，确定继续吗？",
+            confirmText = "确认恢复",
+            destructive = true,
+            onConfirm = {
+                    val defaults = AppSettings()
+                    onUpdateSettings(
+                        settings.copy(
+                            wallpaperPreset = defaults.wallpaperPreset,
+                            customWallpaperUri = null,
+                            usePureColorBackground = defaults.usePureColorBackground,
+                            headerColorHex = defaults.headerColorHex,
+                            showGridGuideLines = defaults.showGridGuideLines,
+                            showSectionTimeInAxis = defaults.showSectionTimeInAxis,
+                            showSaturday = defaults.showSaturday,
+                            showSunday = defaults.showSunday,
+                            showWeekends = defaults.showWeekends,
+                            showNonCurrentWeekCourses = defaults.showNonCurrentWeekCourses,
+                            cardTextColorMode = defaults.cardTextColorMode,
+                            cardBorderColorMode = defaults.cardBorderColorMode,
+                            gridHeight = defaults.gridHeight,
+                            cardCornerRadius = defaults.cardCornerRadius,
+                            cardOpacity = defaults.cardOpacity,
+                            nonCurrentWeekOpacityRatio = defaults.nonCurrentWeekOpacityRatio,
+                            cardFontSize = defaults.cardFontSize,
+                            showTimeInCard = defaults.showTimeInCard,
+                            showLocationInCard = defaults.showLocationInCard,
+                            showAtPrefixForRoom = defaults.showAtPrefixForRoom,
+                            showTeacherInCard = defaults.showTeacherInCard,
+                            showNotesInCard = defaults.showNotesInCard,
+                            cardTextHorizontalCenter = defaults.cardTextHorizontalCenter,
+                            cardTextVerticalCenter = defaults.cardTextVerticalCenter,
+                            cardUseDottedBorder = defaults.cardUseDottedBorder,
+                            cardBorderUseCardColor = defaults.cardBorderUseCardColor,
+                            cardTextBlendCardColor = defaults.cardTextBlendCardColor
                         )
-                        showResetConfirm = false
-                    }
-                ) {
-                    Text("确认恢复", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = dangerRed)
-                }
+                    )
+                    showResetConfirm = false
             },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) {
-                    Text("取消", fontSize = 14.sp, color = textSecondary)
-                }
-            }
+            onDismiss = { showResetConfirm = false }
         )
     }
 }
@@ -884,35 +787,82 @@ private fun AppearanceChoiceRow(
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
-        Row(
-            modifier = Modifier
-                .width(segmentWidth)
-                .height(if (compact) 28.dp else 30.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(trackBg)
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
-            options.forEach { (value, label) ->
-                val isSelected = selected == value
-                Box(
+        if (compact) {
+            Box(modifier = Modifier.width(segmentWidth).height(48.dp)) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(if (isSelected) selectedBg else Color.Transparent)
-                        .clickable { onSelect(value) }
-                        .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(trackBg)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    options.forEach { (value, label) ->
+                        val isSelected = selected == value
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSelected) selectedBg else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.matchParentSize()) {
+                    options.forEach { (value, _) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelect(value) }
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .width(segmentWidth)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(trackBg)
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                options.forEach { (value, label) ->
+                    val isSelected = selected == value
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(if (isSelected) selectedBg else Color.Transparent)
+                            .clickable { onSelect(value) }
+                            .padding(horizontal = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

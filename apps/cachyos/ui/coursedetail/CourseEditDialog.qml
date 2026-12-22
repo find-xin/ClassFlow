@@ -361,7 +361,7 @@ Dialog {
     }
 
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -377,62 +377,13 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            // Sheet header
-            Item {
+            EditorSheetHeader {
                 width: parent.width
-                height: 56
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "取消"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    color: Theme.textSecondary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: dlg.sheetTitle
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 18
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: mode === "reschedule" ? "保存" : (isEdit ? "保存" : "创建")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    color: fTitle.trim().length > 0 ? Theme.accent : Theme.textSecondary
-                    opacity: fTitle.trim().length > 0 ? 1.0 : 0.45
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        enabled: dlg.fTitle.trim().length > 0 || dlg.mode === "reschedule"
-                        onClicked: dlg.save()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
-                }
+                title: dlg.sheetTitle
+                confirmText: mode === "reschedule" ? "保存" : (isEdit ? "保存" : "创建")
+                confirmEnabled: dlg.fTitle.trim().length > 0 || dlg.mode === "reschedule"
+                onCanceled: dlg.close()
+                onConfirmed: dlg.save()
             }
 
             // Full course / temporary tabs
@@ -469,27 +420,25 @@ Dialog {
             ScrollView {
                 id: editorScroll
                 width: parent.width
-                height: parent.height - 56 - (dlg.canReschedule ? 46 : 0)
+                height: parent.height - 48 - (dlg.canReschedule ? 48 : 0)
                 clip: true
-                background: Rectangle {
-                    color: Theme.windowBg
-                }
-                contentWidth: availableWidth
+                background: null
+                contentWidth: width
                 contentHeight: editorColumn.implicitHeight + 28
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: editorScroll.availableWidth
+                    implicitWidth: editorScroll.width
                     implicitHeight: editorColumn.implicitHeight + 28
-                    width: editorScroll.availableWidth
+                    width: editorScroll.width
                     height: editorColumn.implicitHeight + 28
 
                     Column {
                         id: editorColumn
-                        x: 16
+                        x: 20
                         y: 12
-                        width: parent.width - 32
+                        width: parent.width - 40
                         spacing: 10
 
                         // ===== Reschedule panel =====

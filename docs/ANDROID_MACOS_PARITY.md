@@ -249,3 +249,44 @@
 - **时间表编辑（设置时间表）**：`TimetableProfilesDialog` 的编辑目标改用 `TimetableProfileDraftSaver`，`TimetableProfileEditDialog` 的名称、固定时长、单节分钟数与全部 `ProfileSectionDraft` 行改用 `rememberSaveable` + `ProfileSectionDraftListSaver`，进程重建后继续编辑。
 - **验证/产物**：app **238** + adapter **2**（240 项）JUnit 通过；`:app:assembleRelease` 成功（versionCode 103 / 1.2.0，R8，3,829,509 字节）；Y900 `HA2KJP88` 安装 build 103 启动与页面切换冒烟无 FATAL/ANR；`dist/ClassFlow-Android-1.2.0-build103-preview.apk`（SHA-256 `1c4f1f6ab5f25dedab119d8db518e50728a327a3ab7c0db21da75c926a8dec22`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；已推送并更新 Release（详见 `docs/PROJECT_HANDOVER.md`）。
 - **保留边界**：快捷六宫格内的 WebDAV/S3 临时配置弹窗与偏好设置内未点“保存”的其他瞬时校验文本仍不跨进程保留；`[UNVERIFIED]` 真实 BYOC/系统日历/ChatGPT 隧道/Doze/字体缩放/旋转/软键盘/手机端小组件。
+
+## 第八轮 手机端统一悬浮胶囊与紧凑布局修复（build 104，2026-12-22）
+
+- **确认方向**：用户确认手机端统一使用悬浮胶囊、课表默认仍保持周视图、编辑类界面继续使用居中弹窗；允许覆盖安装红米 K90 至尊版做真机验收。
+- **导航统一**：`AdaptiveLayout.usesFloatingCapsule` 固定为 `true`，`AdaptiveAppShell` 移除 Compact Material `NavigationBar` 分支，手机/平板/桌面宽度全部复用同一悬浮胶囊（浅 `#F1F1F1`/深 `#232323` + 发丝边 + accent 选中胶囊，外 48dp）；内容安全区改用 `WindowInsets.systemBars.union(displayCutout)`，横屏挖孔与系统栏均可避让；系统栏图标跟随壁纸亮度。
+- **日程页手机紧凑布局**：16dp 页边距，Compact 顶栏拆为三行（日期/回到今日/新建、周切换、整宽 7 日条）；短横屏/大字体窗口使用两行（日期行 + 周切换与七日条同行）；七日条高度 52dp、单格 48dp 触控高度、字号 11/10sp；宽屏 ≥800dp 容器使用 352dp 七日条；周次弹窗宽度扩展至 320dp 并改用 48dp 周格；空态/课程头部“全周课表”与新建操作补齐 48dp 热区；日程待办标签横向滚动、标题 Compact 允许两行。
+- **学习页手机修复**：16dp 页边距、子页签整宽 48dp 触控层；Compact 待办行改为上下两层（标题 2 行 + 可横滑标签；时长胶囊/开始/删除在底行 48dp 热区），彻底解除标题被固定控件挤没的问题；卡片内边距 14dp、新建按钮 48dp 热区、筛选分段 144dp；专注模式/目标/时长预设/自定义时长/结算/跳过休息/重置/目标选择行补齐 48dp 热区；最近专注记录在手机端改为标题+清空操作（48dp 热区）+计数副行，记录行时间 12sp。
+- **课表页顶栏触控**：周/日切换 104×48dp（视觉内胶囊 46×34）、添加/导入/导出/更多按钮 48dp、周步进 48dp；回到本周胶囊移至标题行右侧，Compact/Medium 第二行仅保留工具按钮；周次抽屉快捷周格 48dp、“回到本周”48dp；课表日期头/左侧轴高 48dp。默认显示模式保持周视图。
+- **设置与居中编辑弹窗**：偏好设置分类标签 48dp 高，开关行/快捷链接/菜单行 48dp，紧凑按钮与主按钮 48dp 触控（内部视觉 32–34dp），分段控件 48dp，表单输入框 48dp；“课表外观/时间表配置”分段、按钮与编辑/删除圆钮补齐 48dp；日程编辑器复选框/输入控件/分段/星期开关按手机放大到 48dp；`ScheduleAddDialog`、`CourseAddDialog`、`CourseEditDialog` 保持居中 `Dialog`，外层改为 `BoxWithConstraints` + `imePadding/navigationBarsPadding/statusBarsPadding`，按可用高度收缩，修复键盘弹出时固定高度被吃掉与横屏状态栏重叠。
+- **验证/产物**：240 项 JUnit（app 238 + adapter 2）通过；`:app:assembleRelease` 成功（versionCode 104 / versionName 1.2.0，R8，3,813,125 字节）；`dist/ClassFlow-Android-1.2.0-build104-preview.apk`（SHA-256 `0103c1229e45c5075b07db8622cc6f6c05b4930fe7f8e9c80782b57a4a2c3b00`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加，保留旧产物。验证期间红米 K90 至尊版（`M332BF` / `96f15296`）从 USB 断开且 `adb devices` 为空，覆盖安装未执行（手机仍为旧 build 25），手机端视觉效果与触控/键盘/横屏真机表现全部标 **`[UNVERIFIED]`**，待重新连接后执行 `adb install -r` 与逐页验收。
+
+## 第九轮 弹窗样式统一、手机端信息降噪与周次弹窗对齐（build 105，2026-12-22）
+
+- **范围说明**：按用户要求本轮统一 Android 与 CachyOS 的弹窗/选择器样式；macOS 端未做改动（无 Mac 真机验证条件），后续提交 GitHub 时需注明此边界。
+- **统一弹窗基础组件（新增 `ui/components/ClassFlowDialogChrome.kt`）**：
+  - `ClassFlowDialogSurface` / `ClassFlowDialogFrame`：全部弹窗统一 14dp 圆角、`palette.windowBg` 背景、0.6dp 发丝描边、16dp 阴影；手机统一左右 8dp 边距全宽填充（约 378dp）、上下 16dp，高度上限按屏高自适应（默认 660dp）。偏好设置、时间表、课表外观、事项管理、小组件、课程/日程/待办编辑器、片段/表单、导入预览、粘贴 JSON、忽略重复确认、颜色/删除/清空确认、通知提示音选择器全部迁入该框架。
+  - `ClassFlowDialogHeader`：48dp 高、透明背景（彻底移除手机与平板弹窗的白色顶部条，统一为偏好设置风格）、16sp 粗体标题 + 11sp 副标题、右侧操作区、0.5dp 分隔线；`ClassFlowEditorHeader`：48dp 高、取消（左）/ 居中标题（支持副标题或调度模式分段）/ 主色胶囊保存（右）+ 分隔线。
+  - `ClassFlowPillButton`：Primary / Tinted / Plain / Danger 统一胶囊按钮，手机 44dp 触控高度；`ClassFlowConfirmDialog`、`ClassFlowChoiceDialog`（循环删除范围）、`ClassFlowFormDialog` 替换所有 Material `AlertDialog`（设置页/学习页/课程详情/导入导出/同步页/日历页/实事项管理等）；新增 `ClassFlowDropdownMenu` 统一所有下拉菜单为毛玻璃弹层背景 + 12dp 圆角 + 发丝描边。
+  - 手机课程详情由 `ModalBottomSheet` 改为居中标准弹窗（相同头部与圆角）；删除未被引用的旧 `AppearanceSettingsDialog`。
+- **手机端移除巨幕周表 (XL)**：小组件设置页在手机端只保留 下节 (S) / 今日 (M) / 周课表 (L) 预览选项，隐藏 XL 设置卡与 XL 引导文案，并强制 `previewTab` 不进入 XL；平板端继续保留 XL。因 Android Lint 禁止 Manifest 资源随 `sw600dp` 变化，改为 `ClassFlowApplication` 启动时按 `smallestScreenWidthDp < 600` 通过 `PackageManager.setComponentEnabledSetting` 关闭 `ExtraLargeWeekTimetableWidgetReceiver`，平板保持启用（公开 API，不伪造能力）。
+- **周次选择弹窗对齐**：课程顶栏周次抽屉与日程日期弹窗统一为手机 280dp 宽（`min(280, screenWidth-24)`）、外层 6dp 内边距 + 12dp 卡片内边距 + 36dp 周格；课程抽屉 `marginDp` 20→12、间距 8dp，实测两者文本左缘均为原始 `x=98`（约 12dp 左对齐）。
+- **手机“日程”页降噪**：`NoUpcomingHeroCard` 手机端改为 1 行紧凑状态条（图标 + 状态 + “添加安排”，去掉大号空态卡片）；页边距内卡片内边距 14→12dp、区块间距 20→10dp、底部滚动留白 88→98dp；课程/待办行改为单层卡片 + 细分隔线（去掉嵌套卡片与边框），标签简化为：课程蓝色浅胶囊、优先级小圆点+彩色文字、截止时间图标+纯文字（去灰底胶囊）；课程/待办行内边距与元数据间距收紧；分隔卡片头部链接触控高度手机 36dp。
+- **手机“学习”页降噪**：专注卡片收紧（内边距 14dp、间距 10dp、手机隐藏标语与空闲重复提示胶囊、时钟环 196→144dp、字号 42→32sp、开始按钮收紧）；任务区采用单层分隔卡片（去掉行内嵌套卡片），任务标题/备注/操作行收紧；标签与日程页一致（优先级圆点、截止日期纯文字并手机省略年份、类型文字无胶囊）；开始按钮视觉 32dp（40dp 热区）、删除按钮 40dp、筛选分段 132dp、任务卡间距收紧。
+- **验证/产物**：`:app:testDebugUnitTest :hyperos-adapter:testDebugUnitTest` 通过（app **238** + adapter **2** = 240 项，0 失败）；`:app:assembleRelease` 成功（versionCode 105 / versionName 1.2.0，R8 + LintVital，3,747,813 字节）；`dist/ClassFlow-Android-1.2.0-build105-preview.apk`（SHA-256 `510fbb8e9bab589f1c8eb4cc9ffcb71b17f02467759c1ade37c59772db35796e`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加，保留旧产物。
+  - 真机验证（红米 K90 至尊版 `M332BF` / `96f15296`）：通过隔离预览包 `org.classflow.preview`（debug build 104 临时 `.preview` 后缀，含本轮全部 UI 改动）用系统安装器安装并逐页截图：设置时间表、桌面与通知中心小组件（仅三项预览）、新建日程、偏好设置、课程周次弹窗、日程周次弹窗、日程页、学习页。手机端软件包更新需再次指纹确认，旧 `org.classflow` build 25 数据保持未动。
+- **限制/未验证**：最终 build 105 release APK 为 `org.classflow`，因旧安装包签名不一致未覆盖安装；手机桌面小组件选择器中 XL 入口已关闭的运行期状态 `[UNVERIFIED]`；课表外观/事项管理/课程编辑/导入导出/确认弹窗等其余弹窗虽共用同一框架并通过编译，但未逐屏截图 `[UNVERIFIED]`；横屏物理旋转/分屏/大字体/IME/深色全量复验仍 `[UNVERIFIED]`；本轮未 commit/push/发布。
+
+## 第十轮手机端上课时间显示、日视图今日高亮与云同步模块合并（build 106，2026-12-22）
+
+- **手机卡片上课时间**：`TimetableScreen.kt` 的 `CourseCard` 不再用 `!compactPhone` 屏蔽 `showTimeInCard`；手机紧凑卡片在 `cardHeight >= 48dp`（日历事件 `>= 44dp`）时显示开始时间（避免 45dp 窄列中完整时间段被截断成省略号），并限制开启时间后的标题行数；平板/宽屏维持完整 `start-end` 起止时间与原阈值。
+- **日视图今日高亮**：`TimetableCanvas` 识别单日视图（`visibleDaysOverride` 单日），不再对今日槽位绘制周视图的透明 `todaySlotTint`；周视图今日列浅色提示保持。
+- **云同步设置合并**：`SyncSettingsPage.kt` 将“云同步服务 (BYOC) / WebDriver 与 S3 配置 / 访问密钥 / 连接测试 / 云同步凭据”合并为单一“云同步服务 (BYOC)”卡片：同步驱动、动态服务商字段（WebDAV 或 S3）、`保存配置` 与 `测试云端连接` 按钮、保存/测试结果状态均在同一卡片内；`自动同步` 与 `多端同步` 仍独立。
+- **真机验证**：红米 K90 至尊版（`M332BF` / `96f15296`）`org.classflow.preview` build 106 覆盖安装保留真实云端数据；截图核对周视图卡片显示 `08:00 / 09:00 / 10:15` 等开始时间、日视图无今日列透明底纹、偏好设置云同步页为单卡片合并布局。旧 `org.classflow` build 25 未动。
+- **产物**：`dist/ClassFlow-Android-1.2.0-build106-preview.apk`（versionCode 106 / 1.2.0，3,731,429 字节，SHA-256 `519a3c120e026a913a244b44a769b56e92d07532d4660ce8093a2997b72a5324`）及 `.sha256`、`dist/SHA256SUMS.txt` 已更新。未 commit/push/发布。
+
+## 第十一轮手机横屏课表顶栏对齐平板（build 107，2026-12-22）
+
+- **问题**：红米 K90 至尊版横屏窗口约 853dp 宽、394dp 高，Material WindowWidthSizeClass 为 Expanded 但被短期高度保护逻辑降为 Medium；`WakeUpHeaderView` 依据 `layout.isMedium` 进入 `stackedHeader` 两行布局，同时因 `!phone && layout.isMedium` 显示 `< 本周 >` 内联步进器，而 `headerControls` 内部又因 `layout.isCompact` 误用紧凑图标尺寸，与平板单行顶栏不一致。
+- **修复**：`WakeUpHeaderView` 使用实际 `screenWidthDp >= 840` 判定宽顶栏：横屏手机采用与平板相同的单行结构（标题/日期/学期在左，周/日切换与图标在右）；`stackedHeader` 与内联周步进器都增加 `!wideHeaderLayout` 条件；`headerControls` 的紧凑控件尺寸改为跟随 `phoneCompact`，宽顶栏统一使用平板尺寸（104dp 切换、48dp 触控与 48dp 步进/图标）。
+- **真机验证**：通过 `cmd window user-rotation lock 1` 临时旋转手机至 2772×1280 横屏，`org.classflow.preview` build 107 截图确认顶栏为单行平板样式、移除 `< 本周 >` 两行堆叠；随后已恢复自动旋转与竖屏设置（`accelerometer_rotation=1/user_rotation=0/ROTATION_0`）。
+- **产物**：`dist/ClassFlow-Android-1.2.0-build107-preview.apk`（versionCode 107 / 1.2.0，3,731,429 字节，SHA-256 `0f2c49b112fb9b6e8ffafd9ac5e7341eb8002f257c9816c4d3b68a46f43de8ad`）及 `.sha256`、`dist/SHA256SUMS.txt` 已更新。未 commit/push/发布。

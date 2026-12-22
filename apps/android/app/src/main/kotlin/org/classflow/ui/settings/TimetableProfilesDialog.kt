@@ -1,5 +1,8 @@
 package org.classflow.ui.settings
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
+import org.classflow.ui.components.ClassFlowDialogFrame
+import org.classflow.ui.components.ClassFlowConfirmDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,16 +116,17 @@ private fun ProfileRoundIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     Box(
         modifier = modifier
-            .size(30.dp)
+            .size(if (phoneCompact) 48.dp else 30.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(if (phoneCompact) 32.dp else 24.dp)
                 .clip(CircleShape)
                 .background(background),
             contentAlignment = Alignment.Center
@@ -131,7 +135,7 @@ private fun ProfileRoundIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
-                modifier = Modifier.size(12.5.dp)
+                modifier = Modifier.size(if (phoneCompact) 15.dp else 12.5.dp)
             )
         }
     }
@@ -213,29 +217,10 @@ fun TimetableProfilesDialog(
     val textTertiary = palette.textTertiary
     val dangerRed = if (palette.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
 
-    val availableDialogHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(240.dp)
-    val listMaxHeight = minOf(560.dp, availableDialogHeight)
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 530.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = pageBg,
-            border = BorderStroke(0.6.dp, hairline),
-            shadowElevation = 12.dp,
-            modifier = Modifier
-                .widthIn(max = 511.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(min = minOf(if (compact) 360.dp else 560.dp, listMaxHeight), max = listMaxHeight)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 ClassFlowSheetHeader(
                     title = "设置时间表",
                     isDark = palette.isDark,
@@ -252,9 +237,8 @@ fun TimetableProfilesDialog(
                                 editingProfile = newProfile
                             }
                         )
-                        Spacer(modifier = Modifier.width(2.dp))
                         ClassFlowPrimaryPill(
-                            text = "关闭",
+                            text = "完成",
                             onClick = onDismiss
                         )
                     }
@@ -367,8 +351,6 @@ fun TimetableProfilesDialog(
                         }
                     }
                 }
-            }
-        }
     }
 
     editingProfile?.let { profile ->
@@ -383,42 +365,15 @@ fun TimetableProfilesDialog(
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = cardBg,
-            title = {
-                Text(
-                    text = "删除时间表「${target.name}」？",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = textPrimary
-                )
+        ClassFlowConfirmDialog(
+            title = "删除时间表「${target.name}」？",
+            message = "删除后不可恢复，已使用该时间表的学期课表节次将保持现状。",
+            confirmText = "删除",
+            onConfirm = {
+                onDeleteProfile(target)
+                deleteTarget = null
             },
-            text = {
-                Text(
-                    text = "删除后不可恢复，已使用该时间表的学期课表节次将保持现状。",
-                    fontSize = 13.sp,
-                    color = textSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteProfile(target)
-                        deleteTarget = null
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = dangerRed)
-                ) {
-                    Text("删除", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text("取消", color = textSecondary, fontSize = 14.sp)
-                }
-            }
+            onDismiss = { deleteTarget = null }
         )
     }
 }
@@ -467,30 +422,10 @@ private fun TimetableProfileEditDialog(
         }
     }
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = pageBg,
-            border = BorderStroke(0.6.dp, hairline),
-            shadowElevation = 12.dp,
-            modifier = Modifier
-                .widthIn(max = 511.dp)
-                .fillMaxWidth(0.94f)
-                .heightIn(
-                    min = minOf(if (layout.isExpanded) 600.dp else 360.dp, minOf(600.dp, editAvailableHeight)),
-                    max = minOf(600.dp, editAvailableHeight)
-                )
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 CourseEditorHeader(
                     title = "编辑时间表",
                     canSave = canSave,
@@ -509,10 +444,6 @@ private fun TimetableProfileEditDialog(
                             )
                         )
                     }
-                )
-                HorizontalDivider(
-                    color = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE5E5EA),
-                    thickness = 0.5.dp
                 )
 
                 Column(
@@ -649,7 +580,7 @@ private fun TimetableProfileEditDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
-                                DropdownMenu(
+                                ClassFlowDropdownMenu(
                                     expanded = showDurationMenu,
                                     onDismissRequest = { showDurationMenu = false }
                                 ) {
@@ -791,7 +722,5 @@ private fun TimetableProfileEditDialog(
                         )
                     }
                 }
-            }
-        }
     }
 }

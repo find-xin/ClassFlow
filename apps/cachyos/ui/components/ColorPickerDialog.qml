@@ -17,13 +17,13 @@ Dialog {
     signal colorSelected(string hex)
 
     width: 340
-    height: 470
+    height: 404
     padding: 0
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     parent: Overlay.overlay
     anchors.centerIn: Overlay.overlay
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.16) }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
     function clamp01(v) { return Math.max(0, Math.min(1, v)) }
 
@@ -96,40 +96,38 @@ Dialog {
     onSaturationChanged: hsvField.requestPaint()
     onValueChanged: hsvField.requestPaint()
 
-    background: Item {
-        RectangularShadow {
-            anchors.fill: panel
-            radius: panel.radius
-            blur: 50
-            color: Qt.rgba(0, 0, 0, 0.32)
-            offset: Qt.point(0, 14)
-        }
-
-        Rectangle {
-            id: panel
-            anchors.fill: parent
-            radius: 18
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.darkMode ? Qt.rgba(0.17, 0.18, 0.21, 1.0) : Qt.rgba(0.977, 0.977, 0.985, 1.0) }
-                GradientStop { position: 1.0; color: Theme.darkMode ? Qt.rgba(0.13, 0.14, 0.17, 1.0) : Qt.rgba(0.925, 0.925, 0.940, 1.0) }
-            }
-            border.width: 0.5
-            border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
-        }
-    }
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: root.width
         implicitHeight: root.height
 
-        Text {
-            x: 20
-            y: 20
-            text: "选择自定义颜色"
-            font.family: Theme.fontFamily
-            font.pixelSize: 21
-            font.weight: Font.Bold
-            color: Theme.textPrimary
+        SheetHeader {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            title: "选择自定义颜色"
+
+            PillButton {
+                text: "取消"
+                variant: "material"
+                fontSize: 13
+                horizontalPadding: 14
+                verticalPadding: 5
+                onClicked: root.close()
+            }
+
+            PillButton {
+                text: "保存"
+                variant: "primary"
+                fontSize: 13
+                horizontalPadding: 14
+                verticalPadding: 5
+                onClicked: {
+                    root.colorSelected(root.hsvToHex())
+                    root.close()
+                }
+            }
         }
 
         Canvas {
@@ -313,50 +311,5 @@ Dialog {
             }
         }
 
-        Rectangle {
-            x: 20
-            y: 398
-            width: parent.width - 40
-            height: 1
-            color: Theme.separator
-        }
-
-        Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 20
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 18
-            text: "取消"
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            color: Theme.textSecondary
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -8
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.close()
-            }
-        }
-
-        Text {
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 18
-            text: "保存"
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            font.weight: Font.Bold
-            color: Theme.accent
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -8
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    root.colorSelected(root.hsvToHex())
-                    root.close()
-                }
-            }
-        }
     }
 }

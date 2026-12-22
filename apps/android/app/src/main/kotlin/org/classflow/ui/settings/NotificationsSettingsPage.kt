@@ -715,61 +715,60 @@ internal fun NotificationsSettingsView() {
 
     if (showSoundPicker) {
         val soundChoices = remember { ReminderSounds.catalog(context) }
-        Dialog(onDismissRequest = { showSoundPicker = false }) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.card,
-                tonalElevation = 0.dp,
-                shadowElevation = 18.dp,
-                modifier = Modifier.widthIn(max = 340.dp)
-            ) {
-                Column(modifier = Modifier.padding(vertical = 12.dp)) {
-                    Text(
-                        text = "提示音",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+        org.classflow.ui.components.ClassFlowDialogFrame(
+            onDismissRequest = { showSoundPicker = false },
+            maxWidth = 380.dp
+        ) {
+            org.classflow.ui.components.ClassFlowDialogHeader(
+                title = "提示音",
+                isDark = palette.isDark,
+                trailing = {
+                    org.classflow.ui.components.ClassFlowPillButton(
+                        text = "完成",
+                        onClick = { showSoundPicker = false },
+                        style = org.classflow.ui.components.ClassFlowPillStyle.Primary
                     )
-                    Column(
+                }
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                soundChoices.forEach { choice ->
+                    Row(
                         modifier = Modifier
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        soundChoices.forEach { choice ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        soundId = choice.id
-                                        reminderPrefs.edit().putString("sound_id", choice.id).apply()
-                                        refreshChannelState()
-                                        ReminderScheduler.requestRebuild(context)
-                                        showSoundPicker = false
-                                        if (choice.id != ReminderSounds.SILENT_ID) {
-                                            ReminderSounds.playPreview(context, choice.id)
-                                        }
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = choice.label,
-                                    fontSize = 13.5.sp,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (choice.id == soundId) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            .fillMaxWidth()
+                            .clickable {
+                                soundId = choice.id
+                                reminderPrefs.edit().putString("sound_id", choice.id).apply()
+                                refreshChannelState()
+                                ReminderScheduler.requestRebuild(context)
+                                showSoundPicker = false
+                                if (choice.id != ReminderSounds.SILENT_ID) {
+                                    ReminderSounds.playPreview(context, choice.id)
                                 }
                             }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = choice.label,
+                            fontSize = 13.5.sp,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (choice.id == soundId) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }

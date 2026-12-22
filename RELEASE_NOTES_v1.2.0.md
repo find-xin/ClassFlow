@@ -1,3 +1,25 @@
+## 2026-12-22 追加修订（Android build 104–107、CachyOS build 137–141；macOS 未改动）
+
+- **下载**：
+  - Android 最新：[build 107 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build107-preview.apk)（SHA-256 `0f2c49b112fb9b6e8ffafd9ac5e7341eb8002f257c9816c4d3b68a46f43de8ad`，versionCode 107 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名）；同时保留 build 104–106 与历史预览包。
+  - CachyOS / Arch Linux 最新：[build 141 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-141-x86_64.pkg.tar.zst)（SHA-256 `2a152b48dc438f1fd8ebb5b5d8e04f3a482870c73b5c08474a8add7a5c79524e`）；同时保留 build 137–140 与历史安装包。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **Android build 104–107（手机端统一与精修）**：
+  - build 104：手机端统一悬浮胶囊底部导航并移除竖屏侧栏；日程/学习页紧凑降噪与 48dp 触控热区；编辑类弹窗保持居中并按键盘/系统栏收缩；手机端隐藏巨幕周表 (XL) 入口。
+  - build 105：新增 `ClassFlowDialogChrome.kt` 统一全部弹窗框架、标题栏、胶囊操作、确认/选择/表单弹窗与下拉菜单，移除白色顶部条；手机端组件设置仅保留 下节/今日/周课表 预览，周次弹窗与日程日期弹窗统一 280dp 左对齐。
+  - build 106：手机课表卡片启用“格子内显示上课时间”（紧凑卡片显示开始时间，宽屏保留完整起止时间）；日视图不再绘制周视图的今日列透明高亮；云同步服务、WebDAV/S3 配置、访问密钥、保存与连接测试合并为单张“云同步服务 (BYOC)”卡片。
+  - build 107：修复手机横屏课表顶栏与平板不一致——横屏窗口约 853dp 宽时改用平板单行顶栏（标题左侧、周/日切换与工具右侧），移除 `< 本周 >` 内联步进器与两行堆叠，控件统一平板尺寸。
+  - 真机验证：红米 K90 至尊版（`M332BF` / `96f15296`）安装隔离预览包 `org.classflow.preview` build 106/107（保留真实云端数据）并截图核对周/日视图、云同步单卡片与横屏顶栏；旧 `org.classflow` build 25 保持未动。
+- **CachyOS build 137–141（弹窗统一与细节修复）**：
+  - build 137–140：统一弹窗标题栏、背景、圆角与胶囊操作；修复 `ScrollView` 滚动条导致的标题/内容错位与 `SheetBackground` 圆角边框覆盖；恢复设置时间表中编辑/新建入口；相关 QML 加载与交互测试通过。
+  - build 141：云同步设置合并为单张 `syncServiceCard`（同步驱动、WebDAV/S3 字段、保存/测试/清除凭据按钮同卡）；日视图移除今日列透明底色与描边；相关 UI 测试与打包校验通过，已安装为 `classflow 1.2.0-141`。
+- **验证与边界**：
+  - Android：build 104/105 记录 app 238 + adapter 2（240 项）JUnit 通过及 R8 release 构建成功；build 106/107 完成 debug/release 构建与上述真机截图验证，未重跑全量单元测试。`[UNVERIFIED]` 长期后台通知送达、Doze、系统日历写入、其他 Android 设备与横竖屏全量弹窗复验。
+  - CachyOS：build 137–140 记录 GUI CTest 83/83 通过；build 141 运行设置/QML 加载针对性 ctest 通过；安装包内置桌面文件与 MCP 30 工具校验通过。
+  - macOS 端本轮未改动（无 Mac 真机验证条件），后续单独提交与验收。
+
+---
+
 ## 2026-12-22 追加修订（Android build 103：设置输入草稿跨进程保存）
 
 - **下载**：Android build 103 [预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build103-preview.apk)（SHA-256 `1c4f1f6ab5f25dedab119d8db518e50728a327a3ab7c0db21da75c926a8dec22`，versionCode 103 / versionName 1.2.0）；历史 build 92–102、CachyOS build 134–136 与 macOS build 61 继续保留；完整校验见 `SHA256SUMS.txt`。

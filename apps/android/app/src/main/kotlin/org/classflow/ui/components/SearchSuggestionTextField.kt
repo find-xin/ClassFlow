@@ -1,5 +1,6 @@
 package org.classflow.ui.components
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*

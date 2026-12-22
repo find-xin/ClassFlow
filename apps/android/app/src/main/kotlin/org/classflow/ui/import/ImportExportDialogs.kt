@@ -164,78 +164,22 @@ fun PasteJSONImportDialog(
         }
     }
 
-    Dialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp,
+        fixedHeight = 480.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = pageBg,
-                border = BorderStroke(0.5.dp, borderColor),
-                shadowElevation = 18.dp,
-                modifier = Modifier
-                    .widthIn(max = 480.dp)
-                    .fillMaxWidth()
-                    .height(420.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(headerBg)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "粘贴导入教务脚本 JSON",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onDismiss)
-                                .padding(horizontal = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(24.dp)
-                                    .clip(CircleShape)
-                                    .background(accent)
-                                    .padding(horizontal = 13.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "取消",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.onAccent
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = borderColor)
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = "粘贴导入教务脚本 JSON",
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Plain
+                )
+            }
+        )
 
                     // Body
                     Column(
@@ -384,9 +328,6 @@ fun PasteJSONImportDialog(
                             }
                         }
                     }
-                }
-            }
-        }
     }
 }
 
@@ -397,63 +338,69 @@ fun FileImportDialog(
     onPickFile: () -> Unit = {},
     onImportDemo: () -> Unit
 ) {
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val palette = ClassFlowTheme.colors
+    val textPrimary = palette.textPrimary
+    val secondary = palette.textSecondary
 
-    AlertDialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White,
-        title = {
-            Text("从文件导入", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = textPrimary)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ClassFlow 支持导入以下两类格式文件：", fontSize = 13.sp, color = textPrimary)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF2C2C2E) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("1. .classflow 完整备份包", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = textPrimary)
-                        Text("包含所有课程、日程、待办清单、专注记录及配置，无损跨设备全量迁移。", fontSize = 11.sp, color = if (isDark) Color(0xFFA1A1A6) else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF2C2C2E) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("2. .ics 通用日历文件", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = textPrimary)
-                        Text("兼容苹果日历、Google Calendar、Outlook 的日历行程与课程。", fontSize = 11.sp, color = if (isDark) Color(0xFFA1A1A6) else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                OutlinedButton(
-                    onClick = onImportDemo,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("加载示例数据", fontSize = 12.sp)
-                }
+        maxWidth = 440.dp
+    ) {
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = "从文件导入",
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Plain
+                )
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "选择系统文件",
+                    onClick = onPickFile,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Primary
+                )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onPickFile,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("ClassFlow 支持导入以下两类格式文件：", fontSize = 13.sp, color = secondary)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = palette.card,
+                border = BorderStroke(0.6.dp, palette.separator),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("选择系统文件", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("1. .classflow 完整备份包", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = textPrimary)
+                    Text("包含所有课程、日程、待办清单、专注记录及配置，无损跨设备全量迁移。", fontSize = 11.sp, color = secondary)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭", color = if (isDark) Color(0xFFA1A1A6) else Color(0xFF6E6E73))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = palette.card,
+                border = BorderStroke(0.6.dp, palette.separator),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("2. .ics 通用日历文件", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = textPrimary)
+                    Text("兼容苹果日历、Google Calendar、Outlook 的日历行程与课程。", fontSize = 11.sp, color = secondary)
+                }
             }
+            org.classflow.ui.components.ClassFlowPillButton(
+                text = "加载示例数据",
+                onClick = onImportDemo,
+                style = org.classflow.ui.components.ClassFlowPillStyle.Tinted,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    )
+    }
 }
 
 @Composable
@@ -465,65 +412,68 @@ fun ExportContentDialog(
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val palette = ClassFlowTheme.colors
+    val textPrimary = palette.textPrimary
+    val secondary = palette.textSecondary
 
-    AlertDialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White,
-        title = {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = textPrimary)
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("已成功生成导出数据，您可以复制至剪贴板或通过系统分享：", fontSize = 12.sp, color = if (isDark) Color(0xFFA1A1A6) else MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isDark) Color(0xFF2C2C2E) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(10.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        text = content,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = textPrimary
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onCopy,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("复制内容", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = onShare,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("系统分享", fontSize = 12.sp)
-                    }
-                }
+        maxWidth = 520.dp
+    ) {
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = title,
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Primary
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("完成")
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("已成功生成导出数据，您可以复制至剪贴板或通过系统分享：", fontSize = 12.sp, color = secondary)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.card)
+                    .padding(10.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = content,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = textPrimary
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "复制内容",
+                    onClick = onCopy,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Tinted,
+                    leadingIcon = Icons.Default.ContentCopy,
+                    modifier = Modifier.weight(1f)
+                )
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "系统分享",
+                    onClick = onShare,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Primary,
+                    leadingIcon = Icons.Default.Share,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
-    )
+    }
 }

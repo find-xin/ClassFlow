@@ -218,7 +218,7 @@ internal fun StudySegmentedControl(
                 ) {
                     Text(
                         text = label,
-                        fontSize = if (compact) 10.5.sp else 11.5.sp,
+                        fontSize = if (compact) 11.5.sp else 11.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) {
                             MaterialTheme.colorScheme.onSurface
@@ -314,6 +314,9 @@ fun StudyScreen(
     val actualDailyMinutesMap: MutableMap<String, Int> = dailyMinutesMap ?: fallbackDailyMinutesMap
 
     val quote = STUDY_QUOTES.first()
+    val compactLayout = LocalAdaptiveLayout.current.isCompact
+    val pageHorizontalPadding = if (compactLayout) 16.dp else 24.dp
+    val sectionInnerPadding = if (compactLayout) 12.dp else 18.dp
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 1. Left-aligned sub-tab segmented switch matching macOS StudyFocusView (56dp bar)
@@ -325,38 +328,57 @@ fun StudyScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.CenterStart
+                .height(if (compactLayout) 52.dp else 56.dp)
+                .padding(horizontal = pageHorizontalPadding),
+            contentAlignment = if (compactLayout) Alignment.Center else Alignment.CenterStart
         ) {
             val selectorShape = RoundedCornerShape(8.dp)
-            Row(
-                modifier = Modifier
-                    .widthIn(min = 240.dp, max = 320.dp)
-                    .height(40.dp)
-                    .clip(selectorShape)
-                    .background(segmentTrackColor, selectorShape)
-                    .padding(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf("专注时钟", "统计与热力图").forEachIndexed { index, label ->
-                    val selected = selectedSubTab == index
-                    val itemShape = RoundedCornerShape(6.dp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(itemShape)
-                            .background(if (selected) segmentSelectedFill else Color.Transparent, itemShape)
-                            .clickable { onSelectSubTab(index) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) segmentSelectedText else segmentIdleText,
-                            maxLines = 1
+            val selectorModifier = if (compactLayout) {
+                Modifier.widthIn(min = 244.dp, max = 276.dp)
+            } else {
+                Modifier.widthIn(min = 240.dp, max = 320.dp)
+            }
+            Box(modifier = selectorModifier.height(if (compactLayout) 44.dp else 48.dp)) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .height(if (compactLayout) 38.dp else 40.dp)
+                        .clip(selectorShape)
+                        .background(segmentTrackColor, selectorShape)
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val tabLabels = listOf("专注时钟", "统计与热力图")
+                    tabLabels.forEachIndexed { index, label ->
+                        val selected = selectedSubTab == index
+                        val itemShape = RoundedCornerShape(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(itemShape)
+                                .background(if (selected) segmentSelectedFill else Color.Transparent, itemShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) segmentSelectedText else segmentIdleText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.matchParentSize()) {
+                    listOf("专注时钟", "统计与热力图").forEachIndexed { index, _ ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(selectorShape)
+                                .clickable { onSelectSubTab(index) }
                         )
                     }
                 }
@@ -396,7 +418,7 @@ fun StudyScreen(
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = pageHorizontalPadding),
             contentPadding = PaddingValues(
                 top = 4.dp,
                 bottom = if (floatingCapsuleNavigation) 96.dp else 12.dp
@@ -406,7 +428,7 @@ fun StudyScreen(
                 item(key = "focus") { focusCard() }
                 if (filteredTasks.isEmpty()) {
                     item(key = "task_card") {
-                        Box(modifier = Modifier.padding(top = 20.dp)) {
+                        Box(modifier = Modifier.padding(top = if (compactLayout) 12.dp else 20.dp)) {
                             FocusTaskListCard(
                                 tasks = effectiveTasks,
                                 taskFilter = taskFilter,
@@ -440,10 +462,15 @@ fun StudyScreen(
                             onFilterChange = { taskFilter = it },
                             onNewTaskClick = { showCreateTaskDialog = true },
                             modifier = Modifier
-                                .padding(top = 20.dp)
+                                .padding(top = if (compactLayout) 12.dp else 20.dp)
                                 .fillMaxWidth()
                                 .sectionCardSegment(isFirst = true, isLast = false, fill = fill, border = border)
-                                .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)
+                                .padding(
+                                    start = sectionInnerPadding,
+                                    end = sectionInnerPadding,
+                                    top = if (compactLayout) 10.dp else sectionInnerPadding,
+                                    bottom = if (compactLayout) 4.dp else 12.dp
+                                )
                         )
                     }
                     itemsIndexed(filteredTasks, key = { _, task -> task.id }) { index, task ->
@@ -454,33 +481,46 @@ fun StudyScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .sectionCardSegment(isFirst = false, isLast = last, fill = fill, border = border)
-                                .padding(start = 18.dp, end = 18.dp, bottom = if (last) 18.dp else 10.dp)
+                                .padding(
+                                    start = sectionInnerPadding,
+                                    end = sectionInnerPadding,
+                                    bottom = if (last) sectionInnerPadding else if (compactLayout) 0.dp else 10.dp
+                                )
                         ) {
-                            StudyTaskRowItem(
-                                task = task,
-                                activeTaskId = activeTaskId,
-                                isRunning = isRunning,
-                                sessionActive = timerPhase != TimerPhase.IDLE || isRunning,
-                                onToggleTask = { t ->
-                                    val updated = t.copy(isCompleted = !t.isCompleted)
-                                    onToggleTask?.invoke(updated) ?: run {
-                                        localTasks.indexOfFirst { it.id == t.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
-                                    }
-                                },
-                                onStartTask = { t ->
-                                    val sessionActiveHere = t.id == activeTaskId &&
-                                        (timerPhase != TimerPhase.IDLE || isRunning)
-                                    if (sessionActiveHere) onToggleTimer() else onStartFocusForTask(t.id)
-                                },
-                                onDeleteTask = { t -> pendingDeleteTask = t },
-                                onEditTask = { t -> onEditTask?.invoke(t) }
-                            )
+                            androidx.compose.foundation.layout.Column {
+                                StudyTaskRowItem(
+                                    task = task,
+                                    activeTaskId = activeTaskId,
+                                    isRunning = isRunning,
+                                    sessionActive = timerPhase != TimerPhase.IDLE || isRunning,
+                                    onToggleTask = { t ->
+                                        val updated = t.copy(isCompleted = !t.isCompleted)
+                                        onToggleTask?.invoke(updated) ?: run {
+                                            localTasks.indexOfFirst { it.id == t.id }.takeIf { it >= 0 }?.let { localTasks[it] = updated }
+                                        }
+                                    },
+                                    onStartTask = { t ->
+                                        val sessionActiveHere = t.id == activeTaskId &&
+                                            (timerPhase != TimerPhase.IDLE || isRunning)
+                                        if (sessionActiveHere) onToggleTimer() else onStartFocusForTask(t.id)
+                                    },
+                                    onDeleteTask = { t -> pendingDeleteTask = t },
+                                    onEditTask = { t -> onEditTask?.invoke(t) }
+                                )
+                                if (!last && compactLayout) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 if (actualFocusRecords.isNotEmpty()) {
                     item(key = "records") {
-                        Box(modifier = Modifier.padding(top = 20.dp)) { recordsCard() }
+                        Box(modifier = Modifier.padding(top = if (compactLayout) 12.dp else 20.dp)) { recordsCard() }
                     }
                 }
             } else {
@@ -576,7 +616,7 @@ fun StudyScreen(
                                             onSelectActiveTask(task.id)
                                             showGoalDropdown = false
                                         }
-                                        .heightIn(min = 40.dp)
+                                        .heightIn(min = 48.dp)
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
@@ -605,55 +645,36 @@ fun StudyScreen(
     }
 
     pendingDeleteTask?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteTask = null },
-            title = { Text("删除待办", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-            text = { Text("确定删除待办「${target.title}」吗？", fontSize = 13.5.sp) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDeleteTask = null
-                    onDeleteTask?.invoke(target) ?: run {
-                        localTasks.removeAll { it.id == target.id }
-                    }
-                    if (activeTaskId == target.id) onSelectActiveTask(null)
-                }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "删除待办",
+            message = "确定删除待办「${target.title}」吗？",
+            confirmText = "删除",
+            destructive = true,
+            onConfirm = {
+                pendingDeleteTask = null
+                onDeleteTask?.invoke(target) ?: run {
+                    localTasks.removeAll { it.id == target.id }
                 }
+                if (activeTaskId == target.id) onSelectActiveTask(null)
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteTask = null }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { pendingDeleteTask = null }
         )
     }
 
     if (showClearHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryConfirm = false },
-            title = { Text("清空专注历史", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "将清空全部 ${actualFocusRecords.size} 条专注记录并同步至云端，此操作无法撤销。",
-                    fontSize = 13.5.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showClearHistoryConfirm = false
-                    onClearFocusHistory?.invoke() ?: run {
-                        actualFocusRecords.clear()
-                        actualDailyMinutesMap.clear()
-                    }
-                }) {
-                    Text("确认清空", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "清空专注历史",
+            message = "将清空全部 ${actualFocusRecords.size} 条专注记录并同步至云端，此操作无法撤销。",
+            confirmText = "确认清空",
+            destructive = true,
+            onConfirm = {
+                showClearHistoryConfirm = false
+                onClearFocusHistory?.invoke() ?: run {
+                    actualFocusRecords.clear()
+                    actualDailyMinutesMap.clear()
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { showClearHistoryConfirm = false }
         )
     }
 
@@ -738,14 +759,14 @@ private fun FocusArenaCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp),
+                .padding(if (compact) 14.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp)
         ) {
             // 1. Arena Top Controls (mode switch, goal pill, phase badge)
             val narrowHeader = compact || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
             if (narrowHeader) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -763,18 +784,23 @@ private fun FocusArenaCard(
                         Spacer(Modifier.weight(1f))
                         FocusPhaseBadge(phaseBadgeText, phaseBadgeColor, compact = true)
                     }
-                    FocusGoalPill(
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        activeTask = activeTask,
-                        compact = true,
-                        accent = accent,
-                        isDark = isDark,
-                        onSurface = onSurface,
-                        secondary = secondary,
-                        sessionActive = sessionActive,
-                        onGoalBoundsChanged = onGoalBoundsChanged,
-                        onOpenGoalSelector = onOpenGoalSelector
-                    )
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FocusGoalPill(
+                            modifier = Modifier.widthIn(max = 290.dp),
+                            activeTask = activeTask,
+                            compact = true,
+                            accent = accent,
+                            isDark = isDark,
+                            onSurface = onSurface,
+                            secondary = secondary,
+                            sessionActive = sessionActive,
+                            onGoalBoundsChanged = onGoalBoundsChanged,
+                            onOpenGoalSelector = onOpenGoalSelector
+                        )
+                    }
                 }
             } else {
                 Row(
@@ -830,37 +856,53 @@ private fun FocusArenaCard(
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(15, 25, 45, 60).forEach { mins ->
                         val isSelected = (focusDurationMinutes == mins)
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 40.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isSelected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                                    CircleShape
-                                )
-                                .clickable { onDurationSelect(mins) }
-                                .heightIn(min = 36.dp)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .clickable { onDurationSelect(mins) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "${mins}m",
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else onSurface,
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${mins}m",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) accent else onSurface.copy(alpha = 0.86f),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
-                    // Inline custom duration input: 38×24 rounded 6 + trailing "m"
+                    // Inline custom duration input: rounded field with trailing "m"
+                    val customShape = RoundedCornerShape(8.dp)
                     Row(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(customShape)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), customShape)
+                            .border(
+                                0.6.dp,
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                                customShape
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         BasicTextField(
                             value = customInput,
@@ -869,8 +911,8 @@ private fun FocusArenaCard(
                             },
                             singleLine = true,
                             textStyle = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 fontFamily = FontFamily.Monospace,
                                 color = onSurface,
                                 textAlign = TextAlign.Center
@@ -881,10 +923,8 @@ private fun FocusArenaCard(
                                 focusManager.clearFocus()
                             }),
                             modifier = Modifier
-                                .width(48.dp)
+                                .width(38.dp)
                                 .height(40.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                                 .onFocusChanged { state ->
                                     if (!state.isFocused) applyCustomDuration()
                                 },
@@ -901,25 +941,28 @@ private fun FocusArenaCard(
                             text = "m",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = secondary
+                            color = secondary,
+                            modifier = Modifier.padding(end = 8.dp)
                         )
                     }
                 }
             }
 
-            // Slogan
-            Text(
-                text = quote,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = FontFamily.Serif,
-                color = secondary.copy(alpha = 0.85f),
-                modifier = Modifier.padding(vertical = 2.dp)
-            )
+            // Slogan (desktop/tablet only; keeps the compact phone arena focused)
+            if (!compact) {
+                Text(
+                    text = quote,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.Serif,
+                    color = secondary.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
 
             // 4. Action Buttons (gradient primary CTA + settlement / reset)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Start / Pause Primary Button
@@ -935,7 +978,7 @@ private fun FocusArenaCard(
                         )
                         .clickable { onToggleRunning() }
                         .heightIn(min = 48.dp)
-                        .padding(horizontal = 32.dp, vertical = 12.dp),
+                        .padding(horizontal = if (compact) 26.dp else 32.dp, vertical = if (compact) 10.dp else 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -956,7 +999,7 @@ private fun FocusArenaCard(
                         )
                         Text(
                             text = primaryLabel,
-                            fontSize = 15.sp,
+                            fontSize = if (compact) 14.5.sp else 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1
@@ -968,11 +1011,11 @@ private fun FocusArenaCard(
                 if (isBreakPhase) {
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onReset() }
-                            .heightIn(min = 44.dp)
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -997,11 +1040,11 @@ private fun FocusArenaCard(
                 } else if (isRunning || isPausedPhase) {
                     Box(
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onHarvest() }
-                            .heightIn(min = 44.dp)
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -1027,7 +1070,7 @@ private fun FocusArenaCard(
                     // Reset Circle
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .glassPill(CircleShape, isDark)
                             .clickable { onReset() },
@@ -1073,23 +1116,23 @@ private fun FocusModeSwitcher(
                 modifier = Modifier
                     .alpha(if (sessionActive) 0.55f else 1f)
                     .clip(CircleShape)
-                    .background(if (isSelected) accent else Color.Transparent, CircleShape)
+                    .background(if (isSelected) accent.copy(alpha = 0.16f) else Color.Transparent, CircleShape)
                     .clickable(enabled = !sessionActive) { onModeChange(mode) }
-                    .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 9.dp),
+                    .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 8.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = if (mode == StudyFocusMode.POMODORO) Icons.Outlined.Timer else Icons.Outlined.Timelapse,
                     contentDescription = null,
-                    tint = if (isSelected) Color.White else onSurface,
+                    tint = if (isSelected) accent else onSurface.copy(alpha = 0.82f),
                     modifier = Modifier.size(11.dp)
                 )
                 Text(
                     text = mode.label,
                     fontSize = 12.5.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else onSurface,
+                    color = if (isSelected) accent else onSurface.copy(alpha = 0.86f),
                     maxLines = 1
                 )
             }
@@ -1277,18 +1320,21 @@ private fun FocusClockLeaf(
         else -> "计划专注 $focusDurationMinutes 分钟"
     }
 
+    val compactClock = LocalAdaptiveLayout.current.isCompact
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val clockFontSize = (minOf(46f * fontScale, 70f) / fontScale).sp
+    val baseClockFont = if (compactClock) 32f else 46f
+    val clockFontSize = (minOf(baseClockFont * fontScale, if (compactClock) 46f else 70f) / fontScale).sp
+    val clockSize = if (compactClock) 144.dp else 220.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compactClock) 8.dp else 18.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(220.dp)
+            modifier = Modifier.size(clockSize)
         ) {
-            Canvas(modifier = Modifier.size(220.dp)) {
-                val strokeWidth = 14.dp.toPx()
+            Canvas(modifier = Modifier.size(clockSize)) {
+                val strokeWidth = (if (compactClock) 10.dp else 14.dp).toPx()
                 val arcSize = size.width - strokeWidth
                 val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
                 val ringBrush = Brush.linearGradient(
@@ -1341,16 +1387,18 @@ private fun FocusClockLeaf(
                 )
             }
         }
-        Text(
-            text = detailText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = secondary,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), CircleShape)
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-        )
+        if (!compactClock || sessionHasProgress) {
+            Text(
+                text = detailText,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = secondary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+        }
     }
 }
 
@@ -1374,7 +1422,7 @@ private fun FocusTaskListHeader(
     ) {
             Text(
                 text = "待办清单",
-                fontSize = 16.sp,
+                fontSize = if (compact) 15.sp else 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1392,32 +1440,47 @@ private fun FocusTaskListHeader(
             Spacer(modifier = Modifier.width(8.dp))
 
             val pillShape = CircleShape
-            Row(
+            val newAccent = MaterialTheme.colorScheme.primary
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .clip(pillShape)
-                    .glassPill(pillShape, isDark)
-                    .clickable { onNewTaskClick() }
-                    .heightIn(min = 36.dp)
-                    .padding(
-                        horizontal = if (compact) 10.dp else 12.dp,
-                        vertical = 9.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .clickable { onNewTaskClick() },
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = if (compact) "新建" else "新建待办",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .then(
+                            if (compact) {
+                                Modifier
+                                    .background(newAccent.copy(alpha = 0.14f), pillShape)
+                                    .border(0.5.dp, newAccent.copy(alpha = 0.22f), pillShape)
+                            } else {
+                                Modifier.glassPill(pillShape, isDark)
+                            }
+                        )
+                        .padding(
+                            horizontal = if (compact) 11.dp else 12.dp,
+                            vertical = if (compact) 7.dp else 9.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        tint = if (compact) newAccent else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (compact) "新建" else "新建待办",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (compact) newAccent else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
             }
         }
 }
@@ -1437,183 +1500,248 @@ private fun StudyTaskRowItem(
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val compact = LocalAdaptiveLayout.current.isCompact
     val isActive = (task.id == activeTaskId)
-                    val runningHere = isActive && isRunning
-                    val sessionActiveHere = isActive && sessionActive
-                    val titleText: @Composable () -> Unit = {
+    val runningHere = isActive && isRunning
+    val sessionActiveHere = isActive && sessionActive
+
+    val titleText: @Composable (Int) -> Unit = { maxLines ->
+        Text(
+            text = task.title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+            color = if (task.isCompleted) {
+                secondary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+
+    val checkbox: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable { onToggleTask(task) },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent
+                    )
+                    .border(
+                        width = if (task.isCompleted) 0.dp else 1.5.dp,
+                        color = if (task.isCompleted) Color.Transparent else secondary.copy(alpha = 0.55f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (task.isCompleted) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    val durationCapsule: @Composable () -> Unit = {
+        Row(
+            modifier = if (compact) {
+                Modifier
+            } else {
+                Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                Icons.Default.Schedule,
+                contentDescription = null,
+                tint = secondary,
+                modifier = Modifier.size(if (compact) 10.5.dp else 11.dp)
+            )
+            Text(
+                text = "${task.completedMinutes}/${task.effectiveTargetMinutes}m",
+                fontSize = if (compact) 11.sp else 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                color = secondary,
+                maxLines = 1
+            )
+        }
+    }
+
+    val startButton: @Composable () -> Unit = {
+        if (!task.isCompleted) {
+            val actionShape = CircleShape
+            val actionLabel = when {
+                runningHere -> "计时中"
+                sessionActiveHere -> "继续"
+                else -> "开始"
+            }
+            Box(
+                modifier = Modifier
+                    .height(if (compact) 40.dp else 48.dp)
+                    .clip(actionShape)
+                    .clickable { onStartTask(task) },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(actionShape)
+                        .background(
+                            if (sessionActiveHere) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            actionShape
+                        )
+                        .height(if (compact) 32.dp else 36.dp)
+                        .padding(horizontal = if (compact) 10.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (runningHere) Icons.Default.Timer else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(10.dp)
+                    )
+                    Text(
+                        text = actionLabel,
+                        fontSize = if (compact) 11.sp else 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    val deleteButton: @Composable () -> Unit = {
+        IconButton(
+            onClick = { onDeleteTask(task) },
+            modifier = Modifier.size(if (compact) 40.dp else 48.dp)
+        ) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = "删除",
+                tint = secondary.copy(alpha = 0.6f),
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+
+    Surface(
+        shape = if (compact) RoundedCornerShape(0.dp) else RoundedCornerShape(11.dp),
+        color = if (compact) Color.Transparent else studyInnerRowFill(),
+        border = if (compact) null else BorderStroke(
+            0.6.dp,
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEditTask(task) }
+    ) {
+        if (compact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    checkbox()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        titleText(2)
+                        StudyTaskTags(
+                            task = task,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        )
+                        if (!task.notes.isNullOrBlank()) {
+                            Text(
+                                text = task.notes!!,
+                                fontSize = 11.sp,
+                                color = secondary.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    durationCapsule()
+                    Spacer(modifier = Modifier.weight(1f))
+                    startButton()
+                    deleteButton()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                checkbox()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            titleText(1)
+                        }
+                        StudyTaskTags(task)
+                    }
+                    if (!task.notes.isNullOrBlank()) {
                         Text(
-                            text = task.title,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                            color = if (task.isCompleted) {
-                                secondary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
+                            text = task.notes!!,
+                            fontSize = 11.sp,
+                            color = secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(11.dp),
-                        color = studyInnerRowFill(),
-                        border = BorderStroke(
-                            0.6.dp,
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onEditTask(task) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            // Circular Checkbox
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onToggleTask(task) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (task.isCompleted) Color(0xFF56A3A6) else Color.Transparent
-                                        )
-                                        .border(
-                                            width = if (task.isCompleted) 0.dp else 1.5.dp,
-                                            color = if (task.isCompleted) Color.Transparent else secondary.copy(alpha = 0.55f),
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (task.isCompleted) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                if (compact) {
-                                    titleText()
-                                    StudyTaskTags(task)
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(modifier = Modifier.weight(1f, fill = false)) {
-                                            titleText()
-                                        }
-                                        StudyTaskTags(task)
-                                    }
-                                }
-
-                                if (!task.notes.isNullOrBlank()) {
-                                    Text(
-                                        text = task.notes!!,
-                                        fontSize = 11.sp,
-                                        color = secondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            // Focus duration capsule
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), CircleShape)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Schedule,
-                                    contentDescription = null,
-                                    tint = secondary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = "${task.completedMinutes}/${task.effectiveTargetMinutes}m",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = secondary,
-                                    maxLines = 1
-                                )
-                            }
-
-                            if (!task.isCompleted) {
-                                val actionShape = CircleShape
-                                val actionLabel = when {
-                                    runningHere -> "计时中"
-                                    sessionActiveHere -> "继续"
-                                    else -> "开始"
-                                }
-                                Box(
-                                    modifier = Modifier.height(48.dp).clickable { onStartTask(task) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(actionShape)
-                                            .background(
-                                                if (sessionActiveHere) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                                actionShape
-                                            )
-                                            .height(36.dp)
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                    Icon(
-                                        imageVector = if (runningHere) Icons.Default.Timer else Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        tint = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(9.dp)
-                                    )
-                                    Text(
-                                        text = actionLabel,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (sessionActiveHere) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                }
-                                }
-                            }
-
-                            IconButton(
-                                onClick = { onDeleteTask(task) },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "删除",
-                                    tint = secondary.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
-                        }
-                    }
+                }
+                durationCapsule()
+                startButton()
+                deleteButton()
+            }
+        }
+    }
 }
 
 @Composable
@@ -1645,7 +1773,9 @@ private fun FocusTaskListCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(if (LocalAdaptiveLayout.current.isCompact) 14.dp else 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             FocusTaskListHeader(
@@ -1687,9 +1817,13 @@ private fun FocusTaskListCard(
 // Study Task Inline Tags (course / priority / due / recurrence)
 // -------------------------------------------------------------
 @Composable
-private fun StudyTaskTags(task: StudyTask) {
+private fun StudyTaskTags(
+    task: StudyTask,
+    modifier: Modifier = Modifier
+) {
     val accent = studyAccent()
     val isDark = ClassFlowTheme.colors.isDark
+    val compactTags = LocalAdaptiveLayout.current.isCompact
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val priorityLabel = when (task.priority) {
         "high" -> "重要且紧急"
@@ -1703,6 +1837,7 @@ private fun StudyTaskTags(task: StudyTask) {
     }
 
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1724,16 +1859,20 @@ private fun StudyTaskTags(task: StudyTask) {
         }
 
         if (task.priority.isNotBlank()) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(priorityColor.copy(alpha = 0.12f), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(priorityColor)
+                )
                 Text(
                     text = priorityLabel,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Medium,
                     color = priorityColor,
                     maxLines = 1
                 )
@@ -1742,22 +1881,23 @@ private fun StudyTaskTags(task: StudyTask) {
 
         if (!task.dueDate.isNullOrBlank()) {
             Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Icon(
                     Icons.Default.DateRange,
                     contentDescription = null,
-                    tint = secondary,
-                    modifier = Modifier.size(9.dp)
+                    tint = secondary.copy(alpha = 0.8f),
+                    modifier = Modifier.size(9.5.dp)
                 )
+                val dueRaw = task.dueDate!!.take(16)
                 Text(
-                    text = task.dueDate!!.take(16),
-                    fontSize = 9.sp,
+                    text = if (compactTags && dueRaw.length >= 16 && dueRaw[10] == ' ') {
+                        dueRaw.substring(5, 16)
+                    } else {
+                        dueRaw
+                    },
+                    fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace,
                     color = secondary,
                     maxLines = 1
@@ -1767,19 +1907,12 @@ private fun StudyTaskTags(task: StudyTask) {
 
         val fLabel = ScheduleFormLogic.recurrenceDisplayLabel(task.frequency)
         if (fLabel != null) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = fLabel,
-                    fontSize = 9.sp,
-                    color = secondary,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = fLabel,
+                fontSize = 9.5.sp,
+                color = secondary,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1849,41 +1982,83 @@ private fun RecentFocusRecordsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(if (compact) 14.dp else 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "最近专注记录",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (compact) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "最近专注记录",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (onClearRecords != null) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onClearRecords)
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "清空历史",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = "共记录 ${records.size} 次专注",
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (onClearRecords != null) {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "最近专注记录",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = "清空历史",
+                            text = "共记录 ${records.size} 次专注",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onClearRecords)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (onClearRecords != null) {
+                            Text(
+                                text = "清空历史",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onClearRecords)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1899,7 +2074,7 @@ private fun RecentFocusRecordsCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = if (compact) 10.dp else 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1920,7 +2095,7 @@ private fun RecentFocusRecordsCard(
                                 rec.courseName?.takeIf { it.isNotBlank() }?.let {
                                     Text(
                                         text = it,
-                                        fontSize = 10.sp,
+                                        fontSize = if (compact) 11.sp else 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1953,7 +2128,7 @@ private fun RecentFocusRecordsCard(
 
                             Text(
                                 text = formatRecordTimeLabel(rec.completedAt),
-                                fontSize = 11.sp,
+                                fontSize = if (compact) 12.sp else 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -1,25 +1,24 @@
 package org.classflow.ui.navigation
 
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.School
@@ -28,27 +27,18 @@ import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewWeek
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.classflow.ui.NavigationTab
-import org.classflow.ui.components.AdaptiveLayout
-import org.classflow.ui.components.LocalAdaptiveLayout
-import org.classflow.ui.theme.ClassFlowTheme
-import androidx.compose.ui.draw.shadow
 
 private data class TabSpec(
     val tab: NavigationTab,
@@ -65,7 +55,7 @@ private fun tabSpecs(showStudyTab: Boolean): List<TabSpec> = buildList {
     }
 }
 
-/** Android-native adaptive navigation: bottom bar on compact, rail on medium/portrait, floating capsule on expanded landscape. */
+/** ClassFlow adaptive shell: every window size keeps the same floating capsule navigation. */
 @Composable
 fun AdaptiveAppShell(
     selectedTab: NavigationTab,
@@ -76,88 +66,16 @@ fun AdaptiveAppShell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val layout = LocalAdaptiveLayout.current
     val tabs = tabSpecs(showStudyTab)
-
-    if (layout.usesFloatingCapsule) {
-        AdaptiveFloatingCapsuleShell(
-            tabs = tabs,
-            selectedTab = selectedTab,
-            onTabSelected = onTabSelected,
-            onOpenSettings = onOpenSettings,
-            isWallpaperDark = isWallpaperDark,
-            modifier = modifier,
-            content = content
-        )
-    } else {
-        AdaptiveBottomShell(
-            tabs = tabs,
-            selectedTab = selectedTab,
-            onTabSelected = onTabSelected,
-            modifier = modifier,
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun AdaptiveBottomShell(
-    tabs: List<TabSpec>,
-    selectedTab: NavigationTab,
-    onTabSelected: (NavigationTab) -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val colors = ClassFlowTheme.colors
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            NavigationBar(
-                containerColor = colors.card.copy(alpha = if (colors.isDark) 0.88f else 0.92f),
-                tonalElevation = 0.dp
-            ) {
-                tabs.forEach { spec ->
-                    val selected = selectedTab == spec.tab
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { onTabSelected(spec.tab) },
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) spec.selectedIcon else spec.icon,
-                                contentDescription = spec.label,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = spec.label,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.accent,
-                            selectedTextColor = colors.accent,
-                            indicatorColor = colors.fillStrong,
-                            unselectedIconColor = colors.textSecondary,
-                            unselectedTextColor = colors.textSecondary
-                        )
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .statusBarsPadding()
-        ) {
-            content()
-        }
-    }
+    AdaptiveFloatingCapsuleShell(
+        tabs = tabs,
+        selectedTab = selectedTab,
+        onTabSelected = onTabSelected,
+        onOpenSettings = onOpenSettings,
+        isWallpaperDark = isWallpaperDark,
+        modifier = modifier,
+        content = content
+    )
 }
 
 @Composable
@@ -170,7 +88,6 @@ private fun AdaptiveFloatingCapsuleShell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val colors = ClassFlowTheme.colors
     val darkChrome = isWallpaperDark
     val selectedColor = if (darkChrome) Color(0xFF0A84FF) else Color(0xFF007AFF)
     val idleTextColor = if (darkChrome) Color.White.copy(alpha = 0.78f) else Color(0xFF6E6E73)
@@ -183,8 +100,9 @@ private fun AdaptiveFloatingCapsuleShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                )
         ) {
             content()
         }

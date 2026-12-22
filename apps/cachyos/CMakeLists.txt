@@ -147,6 +147,8 @@ if(CLASSFLOW_BUILD_GUI)
             ui/components/ToggleSwitch.qml
             ui/components/SearchField.qml
             ui/components/SheetBackground.qml
+            ui/components/SheetHeader.qml
+            ui/components/EditorSheetHeader.qml
             ui/components/SlimScrollBar.qml
             ui/components/GlassPanel.qml
             ui/components/FrostedMaterial.qml

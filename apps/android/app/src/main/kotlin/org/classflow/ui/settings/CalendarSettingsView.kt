@@ -371,54 +371,31 @@ fun CalendarSettingsView(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            containerColor = palette.card,
-            shape = RoundedCornerShape(14.dp),
-            title = {
-                Text(
-                    text = "确认清空已同步日历？",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = palette.textPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "将从系统日历「${appSettings.calendarName}」中移除所有 ClassFlow 相关的课程日程。",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showClearConfirm = false
-                    if (!hasFullAccess) {
-                        message = "未获得日历权限，无法清理系统日历事件。"
-                    } else {
-                        scope.launch {
-                            val deleted = withContext(Dispatchers.IO) {
-                                val mappings = CalendarMappingStore.loadMappings(context)
-                                val count = service.deleteEvents(mappings)
-                                CalendarMappingStore.clear(context)
-                                count
-                            }
-                            mappingCount = 0
-                            lastSyncTime = null
-                            message = "已成功移除 $deleted 个已同步的日程。"
-                            onSyncSuccess()
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "确认清空已同步日历？",
+            message = "将从系统日历「${appSettings.calendarName}」中移除所有 ClassFlow 相关的课程日程。",
+            confirmText = "确认清空",
+            destructive = true,
+            onConfirm = {
+                showClearConfirm = false
+                if (!hasFullAccess) {
+                    message = "未获得日历权限，无法清理系统日历事件。"
+                } else {
+                    scope.launch {
+                        val deleted = withContext(Dispatchers.IO) {
+                            val mappings = CalendarMappingStore.loadMappings(context)
+                            val count = service.deleteEvents(mappings)
+                            CalendarMappingStore.clear(context)
+                            count
                         }
+                        mappingCount = 0
+                        lastSyncTime = null
+                        message = "已成功移除 $deleted 个已同步的日程。"
+                        onSyncSuccess()
                     }
-                }) {
-                    Text("确认清空", color = palette.red, fontWeight = FontWeight.SemiBold)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("取消", color = palette.textSecondary)
-                }
-            }
+            onDismiss = { showClearConfirm = false }
         )
     }
 }

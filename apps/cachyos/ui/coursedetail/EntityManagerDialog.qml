@@ -150,7 +150,7 @@ Dialog {
         confirmDeleteOpen = true
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -160,69 +160,33 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            // Header
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 64
+                title: "事项管理"
+                subtitle: "当前学期：" + (appState.currentSemester.name || "未指定")
 
-                Column {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-
-                    Text {
-                        text: "事项管理"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 20
-                        font.weight: Font.Bold
-                        color: Theme.textPrimary
-                    }
-                    Text {
-                        text: "当前学期：" + (appState.currentSemester.name || "未指定")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        color: Theme.textSecondary
+                PillButton {
+                    text: dlg.addTitle()
+                    iconName: "plus"
+                    iconSize: 12
+                    variant: "tinted"
+                    fontSize: 13
+                    horizontalPadding: 12
+                    verticalPadding: 5
+                    onClicked: {
+                        if (dlg.selectedTab === "courses") dlg.openAddCourse()
+                        else if (dlg.selectedTab === "events") dlg.openAddEvent()
+                        else dlg.openAddTask()
                     }
                 }
 
-                Row {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 14
-
-                    PillButton {
-                        text: dlg.addTitle()
-                        iconName: "plus"
-                        iconSize: 12
-                        variant: "primary"
-                        fontSize: 13
-                        horizontalPadding: 12
-                        verticalPadding: 6
-                        onClicked: {
-                            if (dlg.selectedTab === "courses") dlg.openAddCourse()
-                            else if (dlg.selectedTab === "events") dlg.openAddEvent()
-                            else dlg.openAddTask()
-                        }
-                    }
-
-                    PillButton {
-                        text: "完成"
-                        variant: "primary"
-                        fontSize: 14
-                        horizontalPadding: 16
-                        verticalPadding: 6
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
+                PillButton {
+                    text: "完成"
+                    variant: "primary"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
                 }
             }
 
@@ -281,7 +245,7 @@ Dialog {
             Item {
                 id: listArea
                 width: parent.width
-                height: parent.height - 64 - 52 - 54 - 1
+                height: parent.height - 48 - 52 - 54 - 1
                 clip: true
 
                 // Courses
@@ -823,7 +787,7 @@ Dialog {
     Popup {
         id: confirmPopup
         width: 360
-        height: dlg.pendingRecurringEvent ? 276 : 178
+        height: dlg.pendingRecurringEvent ? 326 : 228
         modal: true
         focus: true
         padding: 0
@@ -833,26 +797,25 @@ Dialog {
         visible: dlg.confirmDeleteOpen
         onClosed: dlg.confirmDeleteOpen = false
 
-        background: SheetBackground {}
+        background: SheetBackground { sheetColor: Theme.windowBg }
 
         contentItem: Item {
             implicitWidth: confirmPopup.width
             implicitHeight: confirmPopup.height
 
+            SheetHeader {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                title: dlg.pendingDeleteType === "course" ? "删除课程"
+                       : (dlg.pendingDeleteType === "event" ? "删除日程" : "删除待办")
+            }
+
             Column {
                 x: 20
-                y: 18
+                y: 64
                 width: parent.width - 40
                 spacing: 10
-
-                Text {
-                    text: dlg.pendingDeleteType === "course" ? "删除课程"
-                          : (dlg.pendingDeleteType === "event" ? "删除日程" : "删除待办")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
 
                 Text {
                     width: parent.width

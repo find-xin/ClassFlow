@@ -547,6 +547,7 @@ Item {
                                                         ? gridRoot.selectedDayObject
                                                         : gridRoot.visibleDays[index]
                         readonly property bool isToday: dayInfo ? !!dayInfo.isToday : false
+                        readonly property bool highlightToday: !gridRoot.dayMode && isToday
                         readonly property real colX: gridRoot.columnX(index)
                         readonly property real slotRadius: gridRoot.settings.cardCornerRadius !== undefined
                                                            ? gridRoot.settings.cardCornerRadius : 6
@@ -569,10 +570,10 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: dayColumn.slotRadius
-                            color: dayColumn.isToday
+                            color: dayColumn.highlightToday
                                    ? Theme.alpha(Theme.accent, 0.045)
                                    : "transparent"
-                            border.width: dayColumn.isToday ? 0.8 : 0
+                            border.width: dayColumn.highlightToday ? 0.8 : 0
                             border.color: Theme.alpha(Theme.accent, 0.16)
                         }
 
@@ -580,17 +581,17 @@ Item {
                         Column {
                             anchors.fill: parent
                             spacing: gridRoot.columnSpacing
-                            visible: !!gridRoot.settings.showGridGuideLines || dayColumn.isToday
+                            visible: !!gridRoot.settings.showGridGuideLines || dayColumn.highlightToday
 
                             Repeater {
-                                model: (!!gridRoot.settings.showGridGuideLines || dayColumn.isToday)
+                                model: (!!gridRoot.settings.showGridGuideLines || dayColumn.highlightToday)
                                        ? gridRoot.sections.length : 0
 
                                 delegate: Rectangle {
                                     width: dayColumn.width
                                     height: gridRoot.periodHeight
                                     radius: dayColumn.slotRadius
-                                    color: dayColumn.isToday ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                                    color: dayColumn.highlightToday ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
                                     border.width: gridRoot.settings.showGridGuideLines ? 0.5 : 0
                                     border.color: Qt.rgba(1, 1, 1, 0.12)
                                 }
@@ -756,7 +757,7 @@ Item {
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: GlassPanel { panelRadius: 10; shadowBlur: 18; shadowOffsetY: 6 }
+        background: GlassPanel { panelRadius: 12; shadowBlur: 18; shadowOffsetY: 6 }
         onAboutToShow: contentLoaded = true
 
         contentItem: Item {

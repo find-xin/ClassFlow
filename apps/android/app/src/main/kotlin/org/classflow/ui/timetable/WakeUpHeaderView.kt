@@ -1,5 +1,6 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -168,25 +169,68 @@ fun WakeUpHeaderView(
         "${monthDay(monday)} – ${monthDay(sunday)}"
     }
 
-    val tabletHeader = LocalAdaptiveLayout.current.isTabletLayout
-    // Medium portrait/landscape windows stack the tool row under the title so enlarged
-    // touch targets never clip the overflow (设置与快捷功能) button.
-    val compactHeader = LocalAdaptiveLayout.current.let { it.isCompact || it.isMedium }
+    val layout = LocalAdaptiveLayout.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    // A rotated phone is short, so the window class may demote to Medium even though
+    // its width is tablet-sized. Keep the single-row tablet header whenever width allows.
+    val phoneCompact = layout.isCompact && screenWidthDp < 600
+    val wideHeaderLayout = screenWidthDp >= 840
+    val stackedHeader = layout.isMedium && !wideHeaderLayout
+    val compactHeader = phoneCompact || stackedHeader
     val isDayMode = displayMode == "day"
     val showJumpPill = selectedWeek != currentWeek ||
         (isDayMode && selectedDayOfWeek != null && selectedDayOfWeek != todayWeekday)
 
+    val jumpPill: @Composable () -> Unit = {
+        if (showJumpPill) {
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        if (isDayMode) {
+                            onJumpToToday?.invoke() ?: onWeekChange(currentWeek)
+                        } else {
+                            onWeekChange(currentWeek)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = headerAccent.copy(alpha = 0.13f),
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(0.5.dp, headerAccent.copy(alpha = 0.22f))
+                ) {
+                    Text(
+                        text = if (isDayMode) "今天" else "本周",
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = headerAccent,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+
     val headerControls: @Composable () -> Unit = {
+        // Landscape phones switch to the tablet-style header via phoneCompact=false, so
+        // their controls must use the same tablet sizing instead of compact short-window sizes.
+        val phone = phoneCompact
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (phone) 2.dp else 6.dp)
         ) {
-            // Compact/medium-only inline week stepper (macOS desktop relies on the week popover).
-            if (LocalAdaptiveLayout.current.isMedium) {
+            // Medium-only inline week stepper (phone keeps the compact single-row header).
+            if (!phone && LocalAdaptiveLayout.current.isMedium && !wideHeaderLayout) {
                 IconButton(
                     onClick = { onWeekChange(selectedWeek - 1) },
                     enabled = selectedWeek > 1,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Default.ChevronLeft, contentDescription = "上一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
@@ -194,7 +238,7 @@ fun WakeUpHeaderView(
                     onClick = { onWeekChange(currentWeek) },
                     enabled = selectedWeek != currentWeek,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                    modifier = Modifier.height(40.dp).widthIn(min = 44.dp)
+                    modifier = Modifier.height(48.dp).widthIn(min = 48.dp)
                 ) {
                     Text(
                         "本周",
@@ -206,50 +250,29 @@ fun WakeUpHeaderView(
                 IconButton(
                     onClick = { onWeekChange(selectedWeek + 1) },
                     enabled = selectedWeek < totalWeeks,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Default.ChevronRight, contentDescription = "下一周", tint = iconTint, modifier = Modifier.size(20.dp))
                 }
             }
 
-            if (showJumpPill) {
-                Surface(
-                    onClick = {
-                        if (isDayMode) {
-                            onJumpToToday?.invoke() ?: onWeekChange(currentWeek)
-                        } else {
-                            onWeekChange(currentWeek)
-                        }
-                    },
-                    shape = RoundedCornerShape(50),
-                    color = headerAccent.copy(alpha = 0.13f),
-                    tonalElevation = 0.dp,
-                    border = BorderStroke(0.5.dp, headerAccent.copy(alpha = 0.22f))
-                ) {
-                    Text(
-                        text = if (isDayMode) "今天" else "本周",
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = headerAccent,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp)
-                    )
-                }
-            }
-
-            // Week / Day segmented control: 88x28, radius 7, selected block 40x22 radius 6
+            // Week / Day segmented control: 48dp touch height, macOS-style inner pill.
             val chromeDark = isWallpaperDark
             val trackBg = if (chromeDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
             val selectedSegmentBg = if (chromeDark) Color.White.copy(alpha = 0.20f) else Color.White
             val unselectedSegmentText = if (chromeDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.68f)
             Surface(
-                shape = RoundedCornerShape(7.dp),
+                shape = RoundedCornerShape(if (phone) 7.dp else 8.dp),
                 color = trackBg,
                 tonalElevation = 0.dp,
-                modifier = Modifier.width(96.dp).height(36.dp)
+                modifier = Modifier
+                    .width(if (phone) 76.dp else 104.dp)
+                    .height(if (phone) 36.dp else 48.dp)
             ) {
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     listOf("week" to "周", "day" to "日").forEach { (mode, label) ->
                         val selected = displayMode == mode
                         Box(
@@ -261,20 +284,23 @@ fun WakeUpHeaderView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 42.dp, height = 28.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .size(
+                                        width = if (phone) 34.dp else 46.dp,
+                                        height = if (phone) 28.dp else 34.dp
+                                    )
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(if (selected) selectedSegmentBg else Color.Transparent)
                                     .then(
                                         if (selected && !chromeDark) {
-                                            Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
+                                            Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(5.dp))
                                         } else Modifier
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
+                                    fontSize = if (phone) 11.5.sp else 13.sp,
+                                    lineHeight = if (phone) 13.sp else 15.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) {
                                         if (chromeDark) Color.White else Color(0xFF1D1D1F)
@@ -288,15 +314,15 @@ fun WakeUpHeaderView(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (phone) 1.dp else 4.dp)
             ) {
                 // (+) Add Action (popover menu anchored to button)
                 Box {
                     IconButton(
                         onClick = { showAddMenu = true },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (phone) 36.dp else 48.dp)
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "添加", tint = iconTint, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = "添加", tint = iconTint, modifier = Modifier.size(if (phone) 17.dp else 19.dp))
                     }
 
                     SlotActionMenu(
@@ -321,15 +347,14 @@ fun WakeUpHeaderView(
                 Box {
                     IconButton(
                         onClick = { showImportMenu = true },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (phone) 36.dp else 48.dp)
                     ) {
-                        Icon(Icons.Outlined.FileDownload, contentDescription = "导入", tint = iconTint, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.FileDownload, contentDescription = "导入", tint = iconTint, modifier = Modifier.size(if (phone) 17.dp else 19.dp))
                     }
 
-                    DropdownMenu(
+                    ClassFlowDropdownMenu(
                         expanded = showImportMenu,
-                        onDismissRequest = { showImportMenu = false },
-                        modifier = Modifier.background(menuBg)
+                        onDismissRequest = { showImportMenu = false }
                     ) {
                         DropdownMenuItem(
                             text = { Text("从 .classflow 备份包导入...", fontSize = 13.5.sp) },
@@ -371,15 +396,14 @@ fun WakeUpHeaderView(
                 Box {
                     IconButton(
                         onClick = { showExportMenu = true },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (phone) 36.dp else 48.dp)
                     ) {
-                        Icon(Icons.Outlined.IosShare, contentDescription = "导出", tint = iconTint, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.IosShare, contentDescription = "导出", tint = iconTint, modifier = Modifier.size(if (phone) 17.dp else 19.dp))
                     }
 
-                    DropdownMenu(
+                    ClassFlowDropdownMenu(
                         expanded = showExportMenu,
-                        onDismissRequest = { showExportMenu = false },
-                        modifier = Modifier.background(menuBg)
+                        onDismissRequest = { showExportMenu = false }
                     ) {
                         DropdownMenuItem(
                             text = { Text("导出当前课表为日历 (.ics)...", fontSize = 13.5.sp) },
@@ -409,40 +433,42 @@ fun WakeUpHeaderView(
                         onOpenThreeDotsMenu()
                     },
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(if (phone) 36.dp else 48.dp)
                         .onGloballyPositioned { moreButtonRect = it.boundsInRoot() }
                 ) {
-                    Icon(Icons.Default.MoreHoriz, contentDescription = "设置与快捷功能", tint = iconTint, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.MoreHoriz, contentDescription = "设置与快捷功能", tint = iconTint, modifier = Modifier.size(if (phone) 18.dp else 20.dp))
                 }
             }
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compactHeader) 4.dp else 0.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // 1. Left: Clickable Week Title & Date Range Subtitle (floats directly over wallpaper)
+    if (phoneCompact) {
+        // Phone: keep the macOS header order in one compact row (title/week pager left,
+        // week-day toggle + ghost actions right) so the week grid keeps its vertical space.
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 42.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { showWeekDrawer = true }
                     .padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Row(
                     modifier = Modifier.onGloballyPositioned { weekTitleRect = it.boundsInRoot() },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = if (selectedWeek == currentWeek) "第${selectedWeek}周 · 周$displayedWeekdayShort" else "第${selectedWeek}周",
-                        fontSize = 20.sp,
-                        lineHeight = 24.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 21.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold,
@@ -452,52 +478,137 @@ fun WakeUpHeaderView(
                         imageVector = if (showWeekDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
                         tint = textSecondary.copy(alpha = 0.70f),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = selectedWeekRange,
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = textSecondary.copy(alpha = 0.85f),
                         maxLines = 1
                     )
-                    if (semesterName.isNotBlank()) {
+                    if (showJumpPill) {
                         Text(
-                            text = "·",
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = textSecondary.copy(alpha = 0.50f)
-                        )
-                        Text(
-                            text = semesterName,
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = textSecondary.copy(alpha = 0.75f),
+                            text = if (isDayMode) "今天" else "本周",
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = headerAccent,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (isDayMode) {
+                                        onJumpToToday?.invoke() ?: onWeekChange(currentWeek)
+                                    } else {
+                                        onWeekChange(currentWeek)
+                                    }
+                                }
+                                .padding(horizontal = 5.dp)
                         )
                     }
                 }
             }
-
-            if (!compactHeader) { headerControls() }
+            headerControls()
         }
-        if (compactHeader) {
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(if (stackedHeader) 4.dp else 0.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) { headerControls() }
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // 1. Left: Clickable Week Title & Date Range Subtitle (floats directly over wallpaper)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showWeekDrawer = true }
+                        .padding(vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.onGloballyPositioned { weekTitleRect = it.boundsInRoot() },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (selectedWeek == currentWeek) "第${selectedWeek}周 · 周$displayedWeekdayShort" else "第${selectedWeek}周",
+                            fontSize = 20.sp,
+                            lineHeight = 24.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary
+                        )
+                        Icon(
+                            imageVector = if (showWeekDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = textSecondary.copy(alpha = 0.70f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = selectedWeekRange,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = textSecondary.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                        if (semesterName.isNotBlank()) {
+                            Text(
+                                text = "·",
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = textSecondary.copy(alpha = 0.50f)
+                            )
+                            Text(
+                                text = semesterName,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = textSecondary.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                jumpPill()
+                if (!stackedHeader) { headerControls() }
+            }
+            if (stackedHeader) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) { headerControls() }
+            }
         }
     }
 
@@ -508,13 +619,18 @@ fun WakeUpHeaderView(
         val configuration = LocalConfiguration.current
         val screenWidthDp = configuration.screenWidthDp
         val screenHeightDp = configuration.screenHeightDp
-        val dialogWidth = minOf(360, (screenWidthDp - 24).coerceAtLeast(240)).dp
+        val drawerPhoneCompact = phoneCompact
+        val dialogWidth = if (drawerPhoneCompact) {
+            minOf(280, (screenWidthDp - 24).coerceAtLeast(220)).dp
+        } else {
+            minOf(360, (screenWidthDp - 24).coerceAtLeast(240)).dp
+        }
         val titleAnchor = weekTitleRect
         val weekPopoverPosition = if (titleAnchor != null) {
             rememberMacPopoverPosition(
                 placement = MacPopoverPlacement.BELOW_RECT_LEFT,
-                marginDp = 20.dp,
-                gapDp = 6.dp,
+                marginDp = 12.dp,
+                gapDp = 8.dp,
                 anchorRect = titleAnchor
             )
         } else {
@@ -533,7 +649,7 @@ fun WakeUpHeaderView(
                 dismissOnClickOutside = true
             )
         ) {
-            Box(modifier = Modifier.padding(12.dp)) {
+            Box(modifier = Modifier.padding(if (drawerPhoneCompact) 6.dp else 12.dp)) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = frostPopoverColor(isDark),
@@ -548,28 +664,31 @@ fun WakeUpHeaderView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(if (drawerPhoneCompact) 12.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (drawerPhoneCompact) 8.dp else 14.dp)
                     ) {
                         // 1. Header: "周次选择" & "回到本周" / "当前正是本周"
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = if (drawerPhoneCompact) 32.dp else 48.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "周次选择",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                fontSize = if (drawerPhoneCompact) 13.sp else 14.sp,
                                 color = dialogTextPrimary
                             )
 
                             if (selectedWeek != currentWeek) {
                                 Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .heightIn(min = if (drawerPhoneCompact) 32.dp else 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .clickable { onWeekChange(currentWeek) }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        .padding(horizontal = if (drawerPhoneCompact) 4.dp else 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -577,12 +696,12 @@ fun WakeUpHeaderView(
                                         Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = null,
                                         tint = accent,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(if (drawerPhoneCompact) 11.dp else 13.dp)
                                     )
                                     Text(
                                         text = "回到本周",
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
+                                        fontSize = if (drawerPhoneCompact) 11.sp else 12.sp,
                                         color = accent
                                     )
                                 }
@@ -689,8 +808,8 @@ fun WakeUpHeaderView(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(40.dp)
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .height(if (drawerPhoneCompact) 36.dp else 48.dp)
+                                                .clip(RoundedCornerShape(if (drawerPhoneCompact) 6.dp else 8.dp))
                                                 .background(
                                                     if (isSel) accent
                                                     else if (isDark) Color.White.copy(alpha = 0.08f)
@@ -701,7 +820,7 @@ fun WakeUpHeaderView(
                                         ) {
                                             Text(
                                                 text = "$w",
-                                                fontSize = 12.sp,
+                                                fontSize = if (drawerPhoneCompact) 11.sp else 12.sp,
                                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSel) Color.White else dialogTextPrimary
                                             )
@@ -740,7 +859,7 @@ fun WakeUpHeaderView(
                             Text(
                                 text = "切换课表",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                fontSize = if (drawerPhoneCompact) 12.sp else 13.sp,
                                 color = dialogTextPrimary
                             )
 
@@ -787,19 +906,21 @@ fun WakeUpHeaderView(
                         ) {
                             semesters.forEach { sem ->
                                 val isSelected = (sem.id == effectiveActiveSemId)
+                                val tileWidth = if (drawerPhoneCompact) 64.dp else 78.dp
+                                val tileHeight = if (drawerPhoneCompact) 42.dp else 52.dp
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .width(78.dp)
+                                        .width(tileWidth)
                                         .clickable {
                                             onSelectSemester(sem)
                                             onSemesterChange(sem.name)
                                         }
                                 ) {
-                                    val tileShape = RoundedCornerShape(10.dp)
+                                    val tileShape = RoundedCornerShape(if (drawerPhoneCompact) 8.dp else 10.dp)
                                     Box(
                                         modifier = Modifier
-                                            .size(width = 78.dp, height = 52.dp)
+                                            .size(width = tileWidth, height = tileHeight)
                                             .clip(tileShape)
                                             .then(
                                                 if (isSelected) {
@@ -846,8 +967,8 @@ fun WakeUpHeaderView(
 
                                     Text(
                                         text = sem.name,
-                                        fontSize = 11.sp,
-                                        lineHeight = 13.sp,
+                                        fontSize = if (drawerPhoneCompact) 10.sp else 11.sp,
+                                        lineHeight = if (drawerPhoneCompact) 12.sp else 13.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) dialogTextPrimary else dialogTextSecondary,
                                         maxLines = 2,
@@ -978,45 +1099,13 @@ private fun SemesterDialogFrame(
     fixedHeight: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val palette = ClassFlowTheme.colors
-    val dialogBg = if (palette.isDark) Color(0xFF1E1E20) else Color(0xFFECECEE)
-    Dialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        GlassBackdropBlur(20.dp)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            val targetWidth = minOf(dialogMaxWidth, (maxWidth - 24.dp).coerceAtLeast(240.dp))
-            val targetMaxHeight = minOf(dialogMaxHeight, (maxHeight - 32.dp).coerceAtLeast(180.dp))
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = dialogBg,
-                shadowElevation = 16.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .width(targetWidth)
-                    .then(
-                        if (fixedHeight) Modifier.height(targetMaxHeight)
-                        else Modifier.heightIn(max = targetMaxHeight)
-                    )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    content = content
-                )
-            }
-        }
-    }
+        maxWidth = dialogMaxWidth,
+        fixedHeight = if (fixedHeight) dialogMaxHeight else null,
+        maxHeight = dialogMaxHeight,
+        content = content
+    )
 }
 
 @Composable
@@ -1050,69 +1139,23 @@ private fun ManageSemestersDialog(
         dialogMaxWidth = 600.dp,
         dialogMaxHeight = 440.dp
     ) {
-        // Header: title + tinted create pill + solid done pill
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.card)
-                .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "课表管理",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = textPrimary,
-                modifier = Modifier.weight(1f)
-            )
-
-            Surface(
-                onClick = onCreateClick,
-                shape = RoundedCornerShape(50),
-                color = accent.copy(alpha = 0.13f),
-                tonalElevation = 0.dp,
-                border = BorderStroke(0.5.dp, accent.copy(alpha = 0.22f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
-                    Text(
-                        text = "新建课表",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent,
-                        maxLines = 1
-                    )
-                }
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = "课表管理",
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "新建课表",
+                    onClick = onCreateClick,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Tinted,
+                    leadingIcon = Icons.Default.Add
+                )
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Primary
+                )
             }
-
-            Surface(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(50),
-                color = accent,
-                contentColor = Color.White,
-                tonalElevation = 0.dp
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "完成",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(color = palette.separator)
+        )
 
         Column(
             modifier = Modifier
@@ -1417,44 +1460,14 @@ private fun FormHeader(
     onConfirm: () -> Unit,
     confirmFontSize: Float = 14f
 ) {
-    val palette = ClassFlowTheme.colors
-    val accent = MaterialTheme.colorScheme.primary
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.card)
-            .height(54.dp)
-            .padding(horizontal = 10.dp)
-    ) {
-        TextButton(
-            onClick = onCancel,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            modifier = Modifier.align(Alignment.CenterStart)
-        ) {
-            Text(cancelText, fontSize = 14.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
-        }
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.align(Alignment.Center)
-        )
-        TextButton(
-            onClick = onConfirm,
-            enabled = confirmEnabled,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = accent,
-                disabledContentColor = palette.textTertiary.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            Text(confirmText, fontSize = confirmFontSize.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-    HorizontalDivider(color = palette.separator)
+    org.classflow.ui.components.ClassFlowEditorHeader(
+        title = title,
+        canSave = confirmEnabled,
+        onCancel = onCancel,
+        onSave = onConfirm,
+        confirmTitle = confirmText,
+        cancelTitle = cancelText
+    )
 }
 
 @Composable
@@ -1641,64 +1654,14 @@ private fun DeleteSemesterConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    val palette = ClassFlowTheme.colors
-    val errorColor = MaterialTheme.colorScheme.error
-    Dialog(onDismissRequest = onDismiss) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.card,
-            shadowElevation = 12.dp,
-            tonalElevation = 0.dp,
-            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "确定要删除课表「${semester.name}」吗？",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = palette.textPrimary
-                )
-                Text(
-                    text = "该课表下的所有课程安排与调课记录都将被移除，此操作不可撤销。",
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("取消", fontSize = 13.sp, color = palette.textSecondary)
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        onClick = onConfirm,
-                        shape = RoundedCornerShape(50),
-                        color = errorColor,
-                        contentColor = Color.White
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "删除课表及其全部课程",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    org.classflow.ui.components.ClassFlowConfirmDialog(
+        title = "确定要删除课表「${semester.name}」吗？",
+        message = "该课表下的所有课程安排与调课记录都将被移除，此操作不可撤销。",
+        confirmText = "删除课表及其全部课程",
+        destructive = true,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -1885,10 +1848,9 @@ private fun CreateSemesterDialog(
                                 )
                             }
 
-                            DropdownMenu(
+                            ClassFlowDropdownMenu(
                                 expanded = showTemplateMenu,
-                                onDismissRequest = { showTemplateMenu = false },
-                                modifier = Modifier.background(cardBg)
+                                onDismissRequest = { showTemplateMenu = false }
                             ) {
                                 templateOptions.forEachIndexed { index, option ->
                                     DropdownMenuItem(

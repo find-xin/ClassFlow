@@ -24,7 +24,7 @@ class AdaptiveLayoutTest {
         val compact = AdaptiveLayout.forWindow(393f, 1f, 800f)
         assertEquals(WindowClass.Compact, compact.windowClass)
         assertFalse(compact.usesNavigationRail)
-        assertFalse(compact.usesFloatingCapsule)
+        assertTrue(compact.usesFloatingCapsule)
         assertFalse(compact.supportsTwoPane)
 
         val portraitTablet = AdaptiveLayout.forWindow(800f, 1f, 1200f)

@@ -55,62 +55,42 @@ Column {
     }
 
     Rectangle {
+        objectName: "syncServiceCard"
         width: parent.width
-        height: 54
-        radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
-
-        SettingRow {
-            anchors.fill: parent
-            leftPadding: 18
-            rightPadding: 18
-            title: "同步驱动"
-            SelectField {
-                width: 210
-                fieldHeight: 28
-                fontSize: 12
-                options: ["关闭", "WebDAV (标准协议)", "S3 兼容"]
-                currentIndex: syncTab.providerIndex()
-                onActivated: function(index) { syncTab.setProviderIndex(index) }
-            }
-        }
-    }
-
-    Text {
-        visible: syncTab.syncProvider === "webdav"
-        objectName: "webdavConfigHeading"
-        text: "WebDAV 服务器配置"
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        font.weight: Font.DemiBold
-        color: Theme.textPrimary
-        leftPadding: 2
-        topPadding: 4
-    }
-
-    Text {
-        visible: syncTab.syncProvider === "s3"
-        text: "S3 对象存储配置"
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        font.weight: Font.DemiBold
-        color: Theme.textPrimary
-        leftPadding: 2
-        topPadding: 4
-    }
-
-    Rectangle {
-        visible: syncTab.syncProvider !== "none"
-        width: parent.width
-        height: s3FormColumn.implicitHeight
+        height: syncServiceColumn.implicitHeight
         radius: 12
         color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
 
         Column {
-            id: s3FormColumn
+            id: syncServiceColumn
             width: parent.width
 
             SettingRow {
+                width: parent.width
+                leftPadding: 18
+                rightPadding: 18
+                title: "同步驱动"
+                SelectField {
+                    width: 210
+                    fieldHeight: 28
+                    fontSize: 12
+                    options: ["关闭", "WebDAV (标准协议)", "S3 兼容"]
+                    currentIndex: syncTab.providerIndex()
+                    onActivated: function(index) { syncTab.setProviderIndex(index) }
+                }
+            }
+
+            Rectangle {
+                visible: syncTab.syncProvider !== "none"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
+
+            SettingRow {
+                objectName: "syncEndpointRow"
+                visible: syncTab.syncProvider !== "none"
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
@@ -124,7 +104,13 @@ Column {
                 }
             }
 
-            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+            Rectangle {
+                visible: syncTab.syncProvider === "s3"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
 
             SettingRow {
                 visible: syncTab.syncProvider === "s3"
@@ -141,8 +127,8 @@ Column {
 
             Rectangle {
                 visible: syncTab.syncProvider === "s3"
-                x: 16
-                width: parent.width - 16
+                x: 18
+                width: parent.width - 18
                 height: 1
                 color: Theme.separator
             }
@@ -160,9 +146,16 @@ Column {
                 }
             }
 
-            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+            Rectangle {
+                visible: syncTab.syncProvider !== "none"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
 
             SettingRow {
+                visible: syncTab.syncProvider !== "none"
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
@@ -174,9 +167,16 @@ Column {
                 }
             }
 
-            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+            Rectangle {
+                visible: syncTab.syncProvider !== "none"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
 
             SettingRow {
+                visible: syncTab.syncProvider !== "none"
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
@@ -191,9 +191,16 @@ Column {
                 }
             }
 
-            Rectangle { x: 18; width: parent.width - 18; height: 1; color: Theme.separator }
+            Rectangle {
+                visible: syncTab.syncProvider !== "none"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
 
             SettingRow {
+                visible: syncTab.syncProvider !== "none"
                 width: parent.width
                 leftPadding: 18
                 rightPadding: 18
@@ -212,7 +219,10 @@ Column {
 
             Rectangle {
                 visible: syncTab.syncProvider === "s3"
-                x: 18; width: parent.width - 18; height: 1; color: Theme.separator
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
             }
 
             Item {
@@ -240,62 +250,60 @@ Column {
                     }
                 }
             }
-        }
-    }
 
-    Text {
-        text: "连接测试"
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        font.weight: Font.DemiBold
-        color: Theme.textPrimary
-        leftPadding: 2
-        topPadding: 4
-    }
+            Rectangle {
+                visible: syncTab.syncProvider !== "none"
+                x: 18
+                width: parent.width - 18
+                height: 1
+                color: Theme.separator
+            }
 
-    Rectangle {
-        width: parent.width
-        height: 56
-        radius: 12
-        color: Theme.darkMode ? Theme.groupBg : "#FCFCFC"
+            Item {
+                objectName: "syncActionRow"
+                visible: syncTab.syncProvider !== "none"
+                width: parent.width
+                height: visible ? 56 : 0
 
-        Row {
-            anchors.left: parent.left
-            anchors.leftMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
 
-            PillButton {
-                text: "保存连接配置"
-                variant: "material"
-                fontSize: 12
-                onClicked: {
-                    appState.saveCloudSyncConfig({
-                        provider: syncTab.syncProvider,
-                        endpoint: syncTab.syncEndpoint,
-                        region: syncTab.syncRegion,
-                        bucket: syncTab.syncBucket,
-                        pathPrefix: syncTab.syncPathPrefix,
-                        username: syncTab.syncUsername,
-                        accessKey: syncTab.syncAccessKey,
-                        usePathStyle: syncTab.syncUsePathStyle,
-                        allowInsecureTls: false
-                    }, syncTab.syncSecretInput)
-                    syncTab.syncSecretInput = ""
+                    PillButton {
+                        text: "保存连接配置"
+                        variant: "material"
+                        fontSize: 12
+                        onClicked: {
+                            appState.saveCloudSyncConfig({
+                                provider: syncTab.syncProvider,
+                                endpoint: syncTab.syncEndpoint,
+                                region: syncTab.syncRegion,
+                                bucket: syncTab.syncBucket,
+                                pathPrefix: syncTab.syncPathPrefix,
+                                username: syncTab.syncUsername,
+                                accessKey: syncTab.syncAccessKey,
+                                usePathStyle: syncTab.syncUsePathStyle,
+                                allowInsecureTls: false
+                            }, syncTab.syncSecretInput)
+                            syncTab.syncSecretInput = ""
+                        }
+                    }
+                    PillButton {
+                        text: "测试云端连接"
+                        variant: "material"
+                        fontSize: 12
+                        enabled: syncTab.syncProvider !== "none"
+                        onClicked: appState.testCloudSyncConnection()
+                    }
+                    PillButton {
+                        text: "清除钥匙串凭据"
+                        variant: "material"
+                        fontSize: 12
+                        onClicked: appState.clearCloudCredentials()
+                    }
                 }
-            }
-            PillButton {
-                text: "测试云端连接"
-                variant: "material"
-                fontSize: 12
-                enabled: syncTab.syncProvider !== "none"
-                onClicked: appState.testCloudSyncConnection()
-            }
-            PillButton {
-                text: "清除钥匙串凭据"
-                variant: "material"
-                fontSize: 12
-                onClicked: appState.clearCloudCredentials()
             }
         }
     }

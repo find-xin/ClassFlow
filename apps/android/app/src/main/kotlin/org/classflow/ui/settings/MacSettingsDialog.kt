@@ -1,5 +1,10 @@
 package org.classflow.ui.settings
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
+import org.classflow.ui.components.classFlowDialogHairline
+import org.classflow.ui.components.ClassFlowPillStyle
+import org.classflow.ui.components.ClassFlowPillButton
+import org.classflow.ui.components.ClassFlowDialogHeader
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
@@ -91,6 +96,9 @@ import org.classflow.sync.S3StorageProvider
 import org.classflow.sync.WebDAVStorageProvider
 import org.classflow.ui.theme.ClassFlowTheme
 import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.ui.components.LocalAdaptiveLayout
+import org.classflow.ui.components.frostPopoverBorder
+import org.classflow.ui.components.frostPopoverColor
 import org.classflow.ui.timetable.ImportType
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -292,10 +300,14 @@ internal fun SettingsSwitch(
     compact: Boolean = false
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .size(width = 48.dp, height = if (compact) 24.dp else 34.dp)
+            .size(
+                width = 48.dp,
+                height = if (phoneCompact) 48.dp else if (compact) 24.dp else 34.dp
+            )
             .clickable(
                 enabled = onCheckedChange != null,
                 interactionSource = interactionSource,
@@ -310,7 +322,7 @@ internal fun SettingsSwitch(
             onCheckedChange = null,
             modifier = Modifier
                 .wrapContentSize(Alignment.Center, unbounded = true)
-                .scale(if (compact) 0.56f else 0.74f),
+                .scale(if (compact && !phoneCompact) 0.56f else 0.74f),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = palette.accent,
@@ -332,13 +344,14 @@ internal fun SettingsSwitchRow(
     modifier: Modifier = Modifier
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val compact = LocalSettingsFormMode.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 28.dp else 38.dp)
+            .heightIn(min = if (phoneCompact) 48.dp else if (compact) 28.dp else 38.dp)
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 2.dp),
+            .padding(horizontal = 16.dp, vertical = if (phoneCompact) 6.dp else 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -350,15 +363,15 @@ internal fun SettingsSwitchRow(
         ) {
             Text(
                 text = title,
-                fontSize = 14.sp,
+                fontSize = if (phoneCompact) 14.5.sp else 14.sp,
                 fontWeight = FontWeight.Normal,
                 color = palette.textPrimary
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    fontSize = if (phoneCompact) 12.sp else 11.sp,
+                    lineHeight = if (phoneCompact) 15.sp else 14.sp,
                     color = palette.textSecondary
                 )
             }
@@ -473,12 +486,13 @@ internal fun SettingsQuickLinkRow(
     modifier: Modifier = Modifier
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = if (phoneCompact) 48.dp else 44.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = if (phoneCompact) 10.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -521,6 +535,8 @@ internal fun SettingsCompactButton(
     contentColorOverride: Color? = null
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
+    val shape = RoundedCornerShape(if (phoneCompact) 8.dp else 6.dp)
     val containerColor = when (style) {
         SettingsButtonStyle.Primary -> if (enabled) palette.accent else palette.secondaryButtonBg.copy(alpha = if (palette.isDark) 0.04f else 0.55f)
         SettingsButtonStyle.Secondary -> if (enabled) palette.secondaryButtonBg else palette.secondaryButtonBg.copy(alpha = if (palette.isDark) 0.04f else 0.55f)
@@ -537,34 +553,60 @@ internal fun SettingsCompactButton(
         SettingsButtonStyle.Secondary -> if (enabled) palette.secondaryButtonBorder else palette.secondaryButtonBorder.copy(alpha = 0.5f)
         SettingsButtonStyle.Destructive -> if (enabled) palette.secondaryButtonBorder else palette.secondaryButtonBorder.copy(alpha = 0.5f)
     }
-    Row(
-        modifier = modifier
-            .height(24.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(containerColor)
-            .border(0.6.dp, borderColor, RoundedCornerShape(6.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
+    val buttonContent: @Composable () -> Unit = {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(if (phoneCompact) 15.dp else 13.dp)
             )
             Spacer(Modifier.width(4.dp))
         }
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = if (phoneCompact) 12.5.sp else 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+    if (phoneCompact) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .clip(shape)
+                .clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(shape)
+                    .background(containerColor)
+                    .border(0.6.dp, borderColor, shape)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                buttonContent()
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .height(24.dp)
+                .clip(shape)
+                .background(containerColor)
+                .border(0.6.dp, borderColor, shape)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            buttonContent()
+        }
     }
 }
 
@@ -631,6 +673,61 @@ internal fun SettingsSegmentedControl(
     width: Dp = 200.dp
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
+    if (phoneCompact) {
+        Box(modifier = modifier.width(width).height(48.dp)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.segmentedBg)
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                options.forEach { (value, label) ->
+                    val isSelected = value == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isSelected) palette.segmentedSelectedBg else Color.Transparent)
+                            .then(
+                                if (isSelected && !palette.isDark) {
+                                    Modifier.border(0.5.dp, palette.segmentedSelectedBorder, RoundedCornerShape(6.dp))
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+            Row(modifier = Modifier.matchParentSize()) {
+                options.forEach { (value, _) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelect(value) }
+                    )
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier
             .width(width)
@@ -683,14 +780,17 @@ internal fun SettingsCompactTextField(
     enabled: Boolean = true
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.height(if (framed) 22.dp else 26.dp),
+        modifier = modifier.height(
+            if (phoneCompact) 36.dp else if (framed) 22.dp else 26.dp
+        ),
         enabled = enabled,
         singleLine = true,
         textStyle = TextStyle(
-            fontSize = 13.sp,
+            fontSize = if (phoneCompact) 13.5.sp else 13.sp,
             color = palette.textPrimary,
             textAlign = textAlign
         ),
@@ -715,7 +815,7 @@ internal fun SettingsCompactTextField(
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
                         text = placeholder,
-                        fontSize = 13.sp,
+                        fontSize = if (phoneCompact) 12.5.sp else 13.sp,
                         color = palette.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -742,61 +842,39 @@ internal fun SettingsInputRow(
     enabled: Boolean = true
 ) {
     val palette = settingsPalette()
-    val isNarrow = LocalConfiguration.current.screenWidthDp < 560
-    if (isNarrow) {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .alpha(if (enabled) 1f else 0.55f)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 14.sp,
-                color = palette.textPrimary
-            )
-            SettingsCompactTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = placeholder,
-                visualTransformation = visualTransformation,
-                textAlign = textAlign,
-                framed = framed,
-                enabled = enabled
-            )
-        }
-    } else {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .heightIn(min = if (framed) 31.dp else 36.dp)
-                .alpha(if (enabled) 1f else 0.55f)
-                .padding(horizontal = 16.dp, vertical = if (framed) 4.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                fontSize = if (framed) 14.sp else 13.sp,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp)
-            )
-            SettingsCompactTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.width(if (framed) 250.dp else 246.dp),
-                placeholder = placeholder,
-                visualTransformation = visualTransformation,
-                textAlign = textAlign,
-                framed = framed,
-                enabled = enabled
-            )
-        }
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (phoneCompact) 42.dp else if (framed) 31.dp else 36.dp)
+            .alpha(if (enabled) 1f else 0.55f)
+            .padding(
+                horizontal = if (phoneCompact) 12.dp else 16.dp,
+                vertical = if (phoneCompact) 4.dp else 4.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = if (phoneCompact) 12.sp else if (framed) 14.sp else 13.sp,
+            lineHeight = if (phoneCompact) 14.sp else 18.sp,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = if (phoneCompact) 8.dp else 12.dp)
+        )
+        SettingsCompactTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = if (phoneCompact) Modifier.width(176.dp) else Modifier.width(if (framed) 250.dp else 246.dp),
+            placeholder = placeholder,
+            visualTransformation = visualTransformation,
+            textAlign = textAlign,
+            framed = framed,
+            enabled = enabled
+        )
     }
 }
 
@@ -809,56 +887,66 @@ internal fun <T> SettingsMenuRow(
     modifier: Modifier = Modifier
 ) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: selected.toString()
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 40.dp)
+                .heightIn(min = if (phoneCompact) 44.dp else 40.dp)
                 .clickable { expanded = true }
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+                .padding(horizontal = 16.dp, vertical = if (phoneCompact) 10.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = label,
-                fontSize = 14.sp,
+                fontSize = if (phoneCompact) 13.5.sp else 14.sp,
                 fontWeight = FontWeight.Normal,
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
-            Row(
-                modifier = Modifier.padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = selectedLabel,
-                    fontSize = 13.sp,
-                    color = palette.textPrimary,
-                    maxLines = 1
-                )
-                Icon(
-                    imageVector = Icons.Outlined.UnfoldMore,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            options.forEach { (value, labelText) ->
-                DropdownMenuItem(
-                    text = { Text(text = labelText, fontSize = 13.sp) },
-                    onClick = {
-                        expanded = false
-                        onSelect(value)
+            Box {
+                Row(
+                    modifier = Modifier.padding(start = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = selectedLabel,
+                        fontSize = if (phoneCompact) 12.5.sp else 13.sp,
+                        color = palette.textPrimary,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.UnfoldMore,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                ClassFlowDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.widthIn(min = 150.dp)
+                ) {
+                    options.forEach { (value, labelText) ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = labelText,
+                                    fontSize = 13.sp,
+                                    color = palette.textPrimary
+                                )
+                            },
+                            onClick = {
+                                expanded = false
+                                onSelect(value)
+                            }
+                        )
                     }
-                )
+                }
             }
         }
     }
@@ -867,9 +955,11 @@ internal fun <T> SettingsMenuRow(
 @Composable
 private fun SettingsDoneButton(onClick: () -> Unit) {
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     Box(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = if (phoneCompact) 48.dp else 40.dp)
+            .widthIn(min = if (phoneCompact) 48.dp else 0.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -879,15 +969,15 @@ private fun SettingsDoneButton(onClick: () -> Unit) {
     ) {
         Box(
             modifier = Modifier
-                .height(26.dp)
+                .height(if (phoneCompact) 32.dp else 26.dp)
                 .clip(CircleShape)
                 .background(palette.accent)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = if (phoneCompact) 16.dp else 14.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "完成",
-                fontSize = 12.5.sp,
+                fontSize = if (phoneCompact) 13.5.sp else 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.onAccent
             )
@@ -924,6 +1014,7 @@ fun MacSettingsDialog(
     onDismiss: () -> Unit
 ) {
     val palette = remember(isDark) { settingsPaletteFor(isDark) }
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     var selectedCategory by rememberSaveable { mutableStateOf(normalizeSettingsCategory(initialCategory)) }
     var isShowingBackup by rememberSaveable { mutableStateOf(initialCategory == "backup") }
     var isShowingAppearance by rememberSaveable { mutableStateOf(false) }
@@ -934,7 +1025,7 @@ fun MacSettingsDialog(
     }
 
     val isFormCategory = selectedCategory in setOf("chatgpt", "calendar", "notifications", "sync")
-    val categories = remember {
+    val categories = remember(phoneCompact) {
         listOf(
             SettingsCategory("general", "通用", Icons.Outlined.Settings),
             SettingsCategory("chatgpt", "AI / ChatGPT", Icons.Outlined.AutoAwesome),
@@ -942,7 +1033,13 @@ fun MacSettingsDialog(
             SettingsCategory("notifications", "通知", Icons.Outlined.Notifications),
             SettingsCategory("sync", "云同步", Icons.Outlined.Cloud),
             SettingsCategory("about", "关于", Icons.Outlined.Info)
-        )
+        ).filter { !(phoneCompact && it.id == "chatgpt") }
+    }
+    LaunchedEffect(phoneCompact) {
+        if (phoneCompact && selectedCategory == "chatgpt") {
+            selectedCategory = "general"
+            onCategoryChange("general")
+        }
     }
 
     val selectCategory: (String) -> Unit = { rawId ->
@@ -996,11 +1093,15 @@ fun MacSettingsDialog(
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .imePadding()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = if (phoneCompact) 8.dp else 16.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val surfaceWidth = if (maxWidth < 530.dp) maxWidth else 530.dp
-                    val surfaceHeight = minOf(530.dp, (maxHeight - 48.dp).coerceAtLeast(240.dp))
+                    val surfaceHeight = if (phoneCompact) {
+                        minOf(660.dp, (maxHeight - 32.dp).coerceAtLeast(360.dp))
+                    } else {
+                        minOf(530.dp, (maxHeight - 48.dp).coerceAtLeast(240.dp))
+                    }
                     Surface(
                         modifier = Modifier
                             .width(surfaceWidth)
@@ -1012,64 +1113,88 @@ fun MacSettingsDialog(
                         shape = RoundedCornerShape(14.dp),
                         color = palette.window,
                         tonalElevation = 0.dp,
-                        shadowElevation = 24.dp
+                        shadowElevation = 16.dp,
+                        border = BorderStroke(0.6.dp, classFlowDialogHairline(palette.isDark))
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "偏好设置",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                SettingsDoneButton(onClick = onDismiss)
-                            }
+                            ClassFlowDialogHeader(
+                                title = "偏好设置",
+                                isDark = palette.isDark,
+                                trailing = {
+                                    ClassFlowPillButton(
+                                        text = "完成",
+                                        onClick = onDismiss,
+                                        style = ClassFlowPillStyle.Primary
+                                    )
+                                }
+                            )
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            val categoryChip: @Composable (SettingsCategory, Boolean, Modifier) -> Unit = { category, compactChip, chipModifier ->
+                                val selected = selectedCategory == category.id
+                                val contentColor = if (selected) palette.selectedTabFg else palette.unselectedTabFg
+                                Box(
+                                    modifier = chipModifier
+                                        .heightIn(min = if (compactChip) 36.dp else 48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { selectCategory(category.id) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (selected) palette.selectedTabBg else Color.Transparent)
+                                            .padding(
+                                                horizontal = if (compactChip) 7.dp else 10.dp,
+                                                vertical = if (compactChip) 6.dp else 5.dp
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(if (compactChip) 3.dp else 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = category.icon,
+                                            contentDescription = null,
+                                            tint = contentColor,
+                                            modifier = Modifier.size(if (compactChip) 12.5.dp else 12.dp)
+                                        )
+                                        Text(
+                                            text = category.label,
+                                            fontSize = if (compactChip) 12.sp else 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = contentColor,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            if (phoneCompact) {
                                 Row(
                                     modifier = Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(top = 2.dp, bottom = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     categories.forEach { category ->
-                                        val selected = selectedCategory == category.id
-                                        val contentColor = if (selected) palette.selectedTabFg else palette.unselectedTabFg
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(if (selected) palette.selectedTabBg else Color.Transparent)
-                                                .clickable { selectCategory(category.id) }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = category.icon,
-                                                contentDescription = null,
-                                                tint = contentColor,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Text(
-                                                text = category.label,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = contentColor,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
+                                        categoryChip(category, true, Modifier)
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(top = 2.dp, bottom = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        categories.forEach { category ->
+                                            categoryChip(category, false, Modifier)
                                         }
                                     }
                                 }
@@ -1090,7 +1215,10 @@ fun MacSettingsDialog(
                                             } else Color.Transparent
                                         )
                                         .verticalScroll(contentScrollState)
-                                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                                        .padding(
+                                            horizontal = if (phoneCompact) 16.dp else 20.dp,
+                                            vertical = 20.dp
+                                        ),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     CompositionLocalProvider(LocalSettingsFormMode provides isFormCategory) {

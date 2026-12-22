@@ -155,17 +155,23 @@ fun TimetableScreen(
     val visibleWeekDayCount = 5 + (if (effectiveShowSaturday) 1 else 0) + (if (effectiveShowSunday) 1 else 0)
     var measuredRootWidthDp by remember { mutableFloatStateOf(0f) }
     val layoutWidthDp = if (measuredRootWidthDp > 0f) measuredRootWidthDp else configuration.screenWidthDp.toFloat()
+    val gridFontScale = density.fontScale.coerceAtLeast(1f)
+    val gridMinColumnWidthDp = if (adaptiveLayout.isCompact && gridFontScale <= 1.15f) {
+        0f
+    } else {
+        88f * gridFontScale
+    }
     val gridNeedsScroll = computeWeekGridColumns(
         availableWidthDp = layoutWidthDp - adaptiveLayout.gridPadding * 2f - adaptiveLayout.axisWidth - 4f,
         dayCount = visibleWeekDayCount,
-        minColumnWidthDp = 88f * density.fontScale.coerceAtLeast(1f)
+        minColumnWidthDp = gridMinColumnWidthDp
     ).needsHorizontalScroll
     val weekGridScrolls = gridNeedsScroll
     val dayHeaderScrolls = gridNeedsScroll
     val allowWeekSwipe = if (displayMode == "day") {
         !dayHeaderScrolls
     } else {
-        !adaptiveLayout.isCompact && !weekGridScrolls
+        !weekGridScrolls
     }
 
     var totalDragOffset by remember { mutableFloatStateOf(0f) }
@@ -405,7 +411,7 @@ fun WakeUpDayHeaderRow(
         val columns = computeWeekGridColumns(
             availableWidthDp = dayAreaWidthDp,
             dayCount = visibleDays.size,
-            minColumnWidthDp = 88f * fontScale
+            minColumnWidthDp = if (layout.isCompact && fontScale <= 1.15f) 0f else 88f * fontScale
         )
         val useScroll = horizontalScroll != null && columns.needsHorizontalScroll
 
@@ -420,7 +426,7 @@ fun WakeUpDayHeaderRow(
             Column(
                 modifier = Modifier
                     .width(layout.axisWidth.dp)
-                    .heightIn(min = 44.dp),
+                    .heightIn(min = 48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -469,7 +475,7 @@ fun WakeUpDayHeaderRow(
                         Column(
                             modifier = Modifier
                                 .width(columns.columnWidthDp.dp)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .then(
                                     if (onDayClick != null) {
                                         Modifier
@@ -1015,6 +1021,7 @@ fun TimetableCanvas(
             if (appSettings.showWeekends && appSettings.showSunday) add(7)
         }
     }
+    val isSingleDayView = visibleDaysOverride != null && visibleDaysOverride.size == 1
 
     val coursesByDay = remember(occurrences) { occurrences.groupBy { it.dayOfWeek } }
 
@@ -1088,7 +1095,7 @@ fun TimetableCanvas(
             val columns = computeWeekGridColumns(
                 availableWidthDp = maxWidth.value,
                 dayCount = dayCount,
-                minColumnWidthDp = 88f * fontScale,
+                minColumnWidthDp = if (layout.isCompact && fontScale <= 1.15f) 0f else 88f * fontScale,
                 gapDp = columnGap.value
             )
             val columnWidth = columns.columnWidthDp.dp
@@ -1123,7 +1130,7 @@ fun TimetableCanvas(
                                         .fillMaxWidth()
                                         .height(sectionHeight)
                                         .clip(slotShape)
-                                        .background(if (isToday) todaySlotTint else Color.Transparent)
+                                        .background(if (isToday && !isSingleDayView) todaySlotTint else Color.Transparent)
                                         .then(
                                             if (appSettings.showGridGuideLines) {
                                                 Modifier.border(0.5.dp, gridGuideColor, slotShape)
@@ -1166,12 +1173,12 @@ fun TimetableCanvas(
                             }
                             val laneGap = 2.dp
                             val anchorState = LocalMacPopoverAnchor.current
-                            for (lane in lanes) {
-                                val laneCount = maxOf(1, lane.laneCount)
-                                val cardWidth = (
-                                    (columnWidth - laneGap * (laneCount - 1).toFloat()) / laneCount.toFloat()
-                                ).coerceAtLeast(20.dp)
-                                val xOffset = (cardWidth + laneGap) * lane.laneIndex.toFloat()
+                            if (layout.isCompact && lanes.size > 1) {
+                                // Phone columns are only ~45dp wide: cycling full-width cards keeps
+                                // every overlapping item readable instead of side-by-side slivers.
+                                var cycleIndex by remember(cluster.key) { mutableIntStateOf(0) }
+                                val shownIndex = cycleIndex % lanes.size
+                                val lane = lanes[shownIndex]
                                 val itemKey = lane.item.id
                                 CourseCard(
                                     item = lane.item,
@@ -1179,8 +1186,8 @@ fun TimetableCanvas(
                                     appSettings = appSettings,
                                     isDark = isDark,
                                     modifier = Modifier
-                                        .offset(x = xOffset, y = lane.topOffset.dp)
-                                        .width(cardWidth)
+                                        .offset(y = lane.topOffset.dp)
+                                        .width(columnWidth)
                                         .height(lane.cardHeight.dp)
                                         .onGloballyPositioned { coords ->
                                             anchorState?.updateBounds(itemKey, coords.boundsInRoot())
@@ -1193,6 +1200,52 @@ fun TimetableCanvas(
                                             onCourseClick(lane.item)
                                         }
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = columnWidth - 21.dp, y = lane.topOffset.dp + 2.dp)
+                                        .size(19.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                        .clickable { cycleIndex = (shownIndex + 1) % lanes.size },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${shownIndex + 1}/${lanes.size}",
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            } else {
+                                for (lane in lanes) {
+                                    val laneCount = maxOf(1, lane.laneCount)
+                                    val cardWidth = (
+                                        (columnWidth - laneGap * (laneCount - 1).toFloat()) / laneCount.toFloat()
+                                    ).coerceAtLeast(20.dp)
+                                    val xOffset = (cardWidth + laneGap) * lane.laneIndex.toFloat()
+                                    val itemKey = lane.item.id
+                                    CourseCard(
+                                        item = lane.item,
+                                        isActiveThisWeek = lane.item.isCurrentWeek,
+                                        appSettings = appSettings,
+                                        isDark = isDark,
+                                        modifier = Modifier
+                                            .offset(x = xOffset, y = lane.topOffset.dp)
+                                            .width(cardWidth)
+                                            .height(lane.cardHeight.dp)
+                                            .onGloballyPositioned { coords ->
+                                                anchorState?.updateBounds(itemKey, coords.boundsInRoot())
+                                            }
+                                            .clickable {
+                                                anchorState?.let { st ->
+                                                    st.boundsById[itemKey]?.let { st.bounds = it }
+                                                    st.preferBelow = false
+                                                }
+                                                onCourseClick(lane.item)
+                                            }
+                                    )
+                                }
                             }
                         }
 
@@ -1284,35 +1337,35 @@ fun OverlapCoursePickerDialog(
     onSelectTopCourse: (courseId: String) -> Unit,
     onCourseClick: (TimelineItem) -> Unit
 ) {
-    val textPrimary = if (isDark) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
-    val textSecondary = if (isDark) Color(0xFFA1A1A6) else Color(0xFF6E6E73)
-    val cardBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val palette = org.classflow.ui.theme.ClassFlowTheme.colors
+    val textPrimary = palette.textPrimary
+    val textSecondary = palette.textSecondary
+    val cardBg = palette.card
 
-    AlertDialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF1C1C1E) else Color.White,
-        title = {
-            Column {
-                Text(
-                    text = "重叠安排选择 (${cluster.items.size} 项重叠)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary
-                )
-                Text(
-                    text = "第 ${cluster.minStartSection} - ${cluster.maxEndSection} 节存在时间重叠，点击选择置顶展示的安排：",
-                    fontSize = 11.5.sp,
-                    color = textSecondary
+        maxWidth = 520.dp
+    ) {
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = "重叠安排选择 (${cluster.items.size} 项重叠)",
+            subtitle = "第 ${cluster.minStartSection} - ${cluster.maxEndSection} 节存在时间重叠，点击选择置顶展示的安排：",
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Primary
                 )
             }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
                 cluster.items.forEach { item ->
                     val itemId = item.courseId ?: item.id
                     val isTop = (itemId == selectedCourseId || item.id == selectedCourseId)
@@ -1446,13 +1499,7 @@ fun OverlapCoursePickerDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭")
-            }
-        }
-    )
+    }
 }
 
 @Composable
@@ -1515,11 +1562,18 @@ fun CourseCard(
     val baseOpacity = if (isActiveThisWeek) appSettings.cardOpacity else appSettings.cardOpacity * appSettings.nonCurrentWeekOpacityRatio
     val effectiveAlpha = if (isDark) minOf(baseOpacity, 0.82f) else baseOpacity
 
+    val compactPhone = LocalAdaptiveLayout.current.isCompact
     val radius = maxOf(6f, appSettings.cardCornerRadius).dp
     val fontValue = appSettings.cardFontSize
-    val fontSize = fontValue.sp
-    val locationFontSize = maxOf(9f, fontValue - 2.5f).sp
-    val teacherFontSize = maxOf(8.5f, fontValue - 3.5f).sp
+    val effectiveFontValue = if (compactPhone) minOf(fontValue, 10.5f) else fontValue
+    val fontSize = effectiveFontValue.sp
+    val locationFontValue = if (compactPhone) {
+        maxOf(8f, minOf(fontValue - 3.5f, 8.5f))
+    } else {
+        maxOf(9f, fontValue - 2.5f)
+    }
+    val locationFontSize = locationFontValue.sp
+    val teacherFontSize = (if (compactPhone) maxOf(7.5f, minOf(fontValue - 4.5f, 8f)) else maxOf(8.5f, fontValue - 3.5f)).sp
 
     val horizontalCenter = appSettings.cardTextHorizontalCenter
     val verticalCenter = appSettings.cardTextVerticalCenter
@@ -1617,11 +1671,23 @@ fun CourseCard(
             contentAlignment = if (verticalCenter) Alignment.Center else Alignment.TopStart
         ) {
             val cardHeight = maxHeight
-            val titleMaxLines = if (cardHeight < 55.dp) 1 else 4
-            val paddingStart = if (isCalendarEvent) 10.dp else 7.dp
-            val paddingEnd = 7.dp
-            val verticalPadding = if (isCalendarEvent) 5.dp else 6.dp
-            val contentSpacing = if (isCalendarEvent) 2.dp else 3.dp
+            val titleMaxLines = if (compactPhone) {
+                when {
+                    cardHeight < 56.dp -> 1
+                    cardHeight < 90.dp -> if (appSettings.showTimeInCard) 2 else 3
+                    else -> 6
+                }
+            } else {
+                if (cardHeight < 55.dp) 1 else 4
+            }
+            val paddingStart = if (isCalendarEvent) {
+                if (compactPhone) 5.dp else 10.dp
+            } else {
+                if (compactPhone) 2.dp else 7.dp
+            }
+            val paddingEnd = if (compactPhone) 2.dp else 7.dp
+            val verticalPadding = if (compactPhone) 3.dp else if (isCalendarEvent) 5.dp else 6.dp
+            val contentSpacing = if (compactPhone) 1.5.dp else if (isCalendarEvent) 2.dp else 3.dp
 
             Column(
                 modifier = Modifier
@@ -1647,7 +1713,7 @@ fun CourseCard(
                     Text(
                         text = item.title,
                         fontSize = fontSize,
-                        lineHeight = (fontValue + 2.5f).sp,
+                        lineHeight = (effectiveFontValue + 2.2f).sp,
                         fontWeight = if (isCalendarEvent) FontWeight.SemiBold else FontWeight.Bold,
                         color = effectiveTextColor,
                         textAlign = textAlign,
@@ -1656,7 +1722,7 @@ fun CourseCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (horizontalCenter) Modifier else Modifier.weight(1f)
                     )
-                    if (item.hasConflict) {
+                    if (item.hasConflict && !compactPhone) {
                         if (horizontalCenter) Spacer(modifier = Modifier.width(3.dp))
                         CourseConflictBadge()
                     }
@@ -1675,21 +1741,21 @@ fun CourseCard(
                     Text(
                         text = locText,
                         fontSize = locationFontSize,
-                        lineHeight = (locationFontSize.value + 1.5f).sp,
+                        lineHeight = (locationFontValue + 1.2f).sp,
                         fontWeight = FontWeight.Medium,
                         color = secondaryTextColor,
                         textAlign = textAlign,
-                        maxLines = 1,
+                        maxLines = if (compactPhone && cardHeight >= 90.dp) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                if (cardHeight >= 75.dp && appSettings.showTeacherInCard && !item.teacher.isNullOrBlank()) {
+                if ((if (compactPhone) cardHeight >= 90.dp else cardHeight >= 75.dp) && appSettings.showTeacherInCard && !item.teacher.isNullOrBlank()) {
                     Text(
                         text = item.teacher ?: "",
                         fontSize = teacherFontSize,
-                        lineHeight = (teacherFontSize.value + 1.5f).sp,
+                        lineHeight = (teacherFontSize.value + 1.2f).sp,
                         fontWeight = FontWeight.Normal,
                         color = secondaryTextColor.copy(alpha = 0.90f),
                         textAlign = textAlign,
@@ -1700,13 +1766,14 @@ fun CourseCard(
                 }
 
                 if (isCalendarEvent) {
-                    if (appSettings.showTimeInCard && cardHeight >= 44.dp &&
+                    val eventTimeVisible = appSettings.showTimeInCard &&
+                        (cardHeight >= 44.dp) &&
                         !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
-                    ) {
+                    if (eventTimeVisible) {
                         Text(
-                            text = "${item.startTime}-${item.endTime}",
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
+                            text = if (compactPhone) item.startTime ?: "" else "${item.startTime}-${item.endTime}",
+                            fontSize = if (compactPhone) 7.5.sp else 9.sp,
+                            lineHeight = if (compactPhone) 9.sp else 11.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             color = secondaryTextColor,
@@ -1716,21 +1783,24 @@ fun CourseCard(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                } else if (appSettings.showTimeInCard && cardHeight >= 85.dp &&
-                    !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
-                ) {
-                    Text(
-                        text = "${item.startTime}-${item.endTime}",
-                        fontSize = 8.5.sp,
-                        lineHeight = 10.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        color = secondaryTextColor.copy(alpha = 0.85f),
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                } else {
+                    val courseTimeVisible = appSettings.showTimeInCard &&
+                        (if (compactPhone) cardHeight >= 48.dp else cardHeight >= 85.dp) &&
+                        !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
+                    if (courseTimeVisible) {
+                        Text(
+                            text = if (compactPhone) item.startTime ?: "" else "${item.startTime}-${item.endTime}",
+                            fontSize = if (compactPhone) 7.5.sp else 8.5.sp,
+                            lineHeight = if (compactPhone) 9.5.sp else 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = secondaryTextColor.copy(alpha = 0.85f),
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
                 if (appSettings.showNotesInCard && cardHeight >= 95.dp && !item.notes.isNullOrBlank()) {
@@ -1767,7 +1837,7 @@ private fun AllDayEventsRow(
         val columns = computeWeekGridColumns(
             availableWidthDp = dayAreaWidthDp,
             dayCount = visibleDays.size,
-            minColumnWidthDp = 88f * fontScale
+            minColumnWidthDp = if (layout.isCompact && fontScale <= 1.15f) 0f else 88f * fontScale
         )
         val useScroll = horizontalScroll != null && columns.needsHorizontalScroll
         Row(
@@ -1837,13 +1907,13 @@ private fun AllDayEventsRow(
                                     ) {
                                         Text(
                                             text = item.title,
-                                            fontSize = 10.5.sp,
-                                            lineHeight = 12.5.sp,
+                                            fontSize = if (layout.isCompact) 9.sp else 10.5.sp,
+                                            lineHeight = if (layout.isCompact) 10.sp else 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = textColor,
-                                            maxLines = 1,
+                                            maxLines = if (layout.isCompact) 3 else 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                            modifier = Modifier.padding(horizontal = if (layout.isCompact) 2.dp else 8.dp)
                                         )
                                     }
                                 }

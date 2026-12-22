@@ -17,7 +17,7 @@ Dialog {
 
     readonly property var preview: appState.importPreview
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     function rowValue(value, suffix) {
         return String(value === undefined || value === null ? 0 : value) + (suffix || "")
@@ -27,67 +27,27 @@ Dialog {
         implicitWidth: dlg.width
         implicitHeight: dlg.height
 
-        Rectangle {
-            anchors.fill: parent
-            anchors.topMargin: 64
-            color: Theme.darkMode ? "#15161A" : "#F2F2F7"
-            z: -1
-        }
-
         Column {
             anchors.fill: parent
             spacing: 0
 
-            // Header
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 64
-
-                Column {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-
-                    Text {
-                        text: "导入课表文件预览"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 20
-                        font.weight: Font.Bold
-                        color: Theme.textPrimary
-                    }
-
-                    Text {
-                        text: dlg.preview.valid
-                              ? ("检测到合法的 " + (dlg.preview.fileType || "ClassFlow 备份包"))
-                              : "文件校验失败，请更换文件后重试"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        color: Theme.textSecondary
-                    }
-                }
+                title: "导入课表文件预览"
+                subtitle: dlg.preview.valid
+                          ? ("检测到合法的 " + (dlg.preview.fileType || "ClassFlow 备份包"))
+                          : "文件校验失败，请更换文件后重试"
 
                 PillButton {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
                     text: "取消"
-                    variant: "primary"
-                    fontSize: 15
-                    horizontalPadding: 18
-                    verticalPadding: 6
+                    variant: "material"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
                     onClicked: {
                         appState.cancelStagedImport()
                         dlg.close()
                     }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
                 }
             }
 

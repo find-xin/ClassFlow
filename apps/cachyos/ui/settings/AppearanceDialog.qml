@@ -14,7 +14,7 @@ Dialog {
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     anchors.centerIn: Overlay.overlay
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.16) }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
     property var settings: appState.settingsMap
     signal chooseWallpaperFile()
@@ -67,7 +67,7 @@ Dialog {
         return preset.colors
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -77,79 +77,44 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            // Header
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 56
+                title: "课表外观"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
+                PillButton {
                     text: "恢复默认"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                    color: Theme.textSecondary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -6
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.resetAppearanceDefaults()
-                    }
+                    variant: "danger"
+                    fontSize: 13
+                    horizontalPadding: 12
+                    verticalPadding: 5
+                    onClicked: dlg.resetAppearanceDefaults()
                 }
 
-                Text {
-                    anchors.centerIn: parent
-                    text: "课表外观"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
+                PillButton {
                     text: "完成"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.Bold
-                    color: Theme.accent
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -6
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
+                    variant: "primary"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
                 }
             }
 
             ScrollView {
                 id: scroll
                 width: parent.width
-                height: parent.height - 56
+                height: parent.height - 48
                 clip: true
-                background: Rectangle {
-                    color: Theme.windowBg
-                }
-                contentWidth: availableWidth
+                background: null
+                contentWidth: width
                 contentHeight: appearanceColumn.implicitHeight + 40
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: scroll.availableWidth
+                    implicitWidth: scroll.width
                     implicitHeight: appearanceColumn.implicitHeight + 40
-                    width: scroll.availableWidth
+                    width: scroll.width
                     height: appearanceColumn.implicitHeight + 40
 
                     Column {

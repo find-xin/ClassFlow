@@ -56,7 +56,7 @@ Popup {
 
         GlassPanel {
             anchors.fill: parent
-            panelRadius: 16
+            panelRadius: 14
             shadowBlur: 34
             shadowOffsetY: 12
             backdrop: root.backdropItem

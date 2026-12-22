@@ -1,5 +1,10 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowPillStyle
+import org.classflow.ui.components.ClassFlowPillButton
+import org.classflow.ui.components.ClassFlowDialogHeader
+import org.classflow.ui.components.ClassFlowDialogFrame
+import org.classflow.ui.components.ClassFlowConfirmDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.WidgetDataManager
 import org.classflow.data.model.AppSettings
@@ -501,71 +507,14 @@ private fun ManagerSimpleDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = ClassFlowTheme.colors
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
-    ) {
-        GlassBackdropBlur(20.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                modifier = Modifier
-                    .widthIn(max = 340.dp)
-                    .fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = palette.cardElevated,
-                shadowElevation = 18.dp,
-                border = BorderStroke(0.6.dp, palette.textPrimary.copy(alpha = 0.09f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = message,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = palette.textSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "取消",
-                            fontSize = 12.5.sp,
-                            color = palette.textSecondary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onDismiss)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                        ManagerDialogButton(
-                            label = confirmLabel,
-                            background = Color(0xFFFF5A5F),
-                            contentColor = Color.White,
-                            onClick = onConfirm
-                        )
-                    }
-                }
-            }
-        }
-    }
+    ClassFlowConfirmDialog(
+        title = title,
+        message = message,
+        confirmText = confirmLabel,
+        destructive = true,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -693,88 +642,29 @@ fun UnifiedItemManagerDialog(
         }
     }
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 560.dp,
+        fixedHeight = if (LocalAdaptiveLayout.current.isCompact) null else 600.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding()
-                .statusBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            val isWide = maxWidth >= 720.dp
-            val sheetMaxHeight = (maxHeight - 32.dp).coerceAtLeast(320.dp)
-            val sheetModifier = if (isWide) {
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .height(minOf(600.dp, sheetMaxHeight))
-            } else {
-                Modifier
-                    .padding(horizontal = 8.dp, vertical = 16.dp)
-                    .fillMaxWidth(0.94f)
-                    .heightIn(max = sheetMaxHeight)
+        ClassFlowDialogHeader(
+            title = "事项管理",
+            subtitle = if (semesterName.isNotBlank()) "当前学期：$semesterName" else "课程、日程与待办统一管理",
+            isDark = palette.isDark,
+            trailing = {
+                ClassFlowPillButton(
+                    text = addLabel,
+                    onClick = handleAdd,
+                    style = ClassFlowPillStyle.Tinted,
+                    leadingIcon = Icons.Default.Add
+                )
+                ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = ClassFlowPillStyle.Primary
+                )
             }
-
-            Surface(
-                modifier = sheetModifier,
-                shape = RoundedCornerShape(14.dp),
-                color = palette.windowBg,
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.card)
-                            .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "事项管理",
-                                fontSize = 16.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
-                                maxLines = 1
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = if (semesterName.isNotBlank()) "当前学期：$semesterName" else "课程、日程与待办统一管理",
-                                fontSize = 11.sp,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        ManagerHeaderCapsuleButton(
-                            text = addLabel,
-                            onClick = handleAdd,
-                            background = accent.copy(alpha = 0.13f),
-                            contentColor = accent,
-                            border = BorderStroke(0.5.dp, accent.copy(alpha = 0.22f)),
-                            leadingIcon = Icons.Default.Add
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        ManagerHeaderCapsuleButton(
-                            text = "完成",
-                            onClick = onDismiss,
-                            background = accent,
-                            contentColor = palette.onAccent
-                        )
-                    }
-                    HorizontalDivider(color = palette.separator)
+        )
 
                     ManagerSegmentedTabs(
                         labels = listOf(
@@ -1244,9 +1134,6 @@ fun UnifiedItemManagerDialog(
                             }
                         }
                     }
-                }
-            }
-        }
     }
 
     if (showDeleteScheduleConfirm && scheduleToDelete != null) {

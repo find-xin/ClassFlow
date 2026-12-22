@@ -319,7 +319,7 @@ Dialog {
         if (taskOk) close()
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -335,49 +335,18 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            EditorSheetHeader {
                 width: parent.width
-                height: 56
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "取消"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    color: Theme.textSecondary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Text {
-                    visible: dlg.isEdit
-                    anchors.centerIn: parent
-                    text: dlg.mode === "event" ? "编辑日程" : "编辑待办"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 18
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    visible: !dlg.isEdit && dlg.standaloneTask
-                    anchors.centerIn: parent
-                    text: "新建专注待办"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
+                title: dlg.isEdit
+                       ? (dlg.mode === "event" ? "编辑日程" : "编辑待办")
+                       : (dlg.standaloneTask ? "新建专注待办" : "")
+                customCenter: !dlg.isEdit && !dlg.standaloneTask
+                confirmText: dlg.isEdit ? "保存" : (dlg.mode === "task" ? "创建" : "添加")
+                confirmEnabled: (dlg.mode === "event" ? dlg.eTitle : dlg.tTitle).trim().length > 0
+                onCanceled: dlg.close()
+                onConfirmed: dlg.save()
 
                 SegmentedControl {
-                    visible: !dlg.isEdit && !dlg.standaloneTask
-                    anchors.centerIn: parent
                     options: ["日程", "待办"]
                     currentIndex: dlg.mode === "event" ? 0 : 1
                     segmentWidth: 68
@@ -385,51 +354,23 @@ Dialog {
                     fontSize: 12
                     onActivated: function(index) { dlg.mode = index === 0 ? "event" : "task" }
                 }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: dlg.isEdit ? "保存" : (dlg.mode === "task" ? "创建" : "添加")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    color: (mode === "event" ? eTitle : tTitle).trim().length > 0 ? Theme.accent : Theme.textSecondary
-                    opacity: (mode === "event" ? eTitle : tTitle).trim().length > 0 ? 1.0 : 0.4
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.save()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
-                }
             }
 
             ScrollView {
                 id: formScroll
                 width: parent.width
-                height: parent.height - 56
+                height: parent.height - 48
                 clip: true
-                background: Rectangle {
-                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
-                }
-                contentWidth: availableWidth
+                background: null
+                contentWidth: width
                 contentHeight: formColumn.implicitHeight + 28
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: formScroll.availableWidth
+                    implicitWidth: formScroll.width
                     implicitHeight: formColumn.implicitHeight + 28
-                    width: formScroll.availableWidth
+                    width: formScroll.width
                     height: formColumn.implicitHeight + 28
 
                     Rectangle {

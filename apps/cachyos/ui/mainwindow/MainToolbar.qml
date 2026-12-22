@@ -257,7 +257,7 @@ Item {
 
             GlassPanel {
                 anchors.fill: parent
-                panelRadius: 16
+                panelRadius: 14
                 shadowBlur: 34
                 shadowOffsetY: 12
                 backdrop: toolbar.backdropItem
@@ -671,7 +671,7 @@ Item {
 
             GlassPanel {
                 anchors.fill: parent
-                panelRadius: 16
+                panelRadius: 14
                 shadowBlur: 34
                 shadowOffsetY: 12
                 panelColor: Theme.darkMode ? "#2B2B2D" : "#F2F2F3"

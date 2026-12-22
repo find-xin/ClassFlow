@@ -53,24 +53,7 @@ Dialog {
         }
     }
 
-    background: Item {
-        RectangularShadow {
-            anchors.fill: panel
-            radius: panel.radius
-            blur: 40
-            color: Qt.rgba(0, 0, 0, 0.28)
-            offset: Qt.point(0, 16)
-            z: -1
-        }
-        Rectangle {
-            id: panel
-            anchors.fill: parent
-            radius: 16
-            color: Theme.sheetBg
-            border.width: 0.5
-            border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
-        }
-    }
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -80,66 +63,19 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            EditorSheetHeader {
                 width: parent.width
-                height: 54
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "取消"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    color: Theme.textSecondary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "新建课表"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 17
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "创建并使用"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    font.weight: Font.Bold
-                    color: dlg.formName.trim().length > 0 ? Theme.accent : Theme.textSecondary
-                    opacity: dlg.formName.trim().length > 0 ? 1.0 : 0.42
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.createSemester()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
-                }
+                title: "新建课表"
+                confirmText: "创建并使用"
+                confirmEnabled: dlg.formName.trim().length > 0
+                onCanceled: dlg.close()
+                onConfirmed: dlg.createSemester()
             }
 
             Column {
-                x: 24
+                x: 20
                 y: 18
-                width: parent.width - 48
+                width: parent.width - 40
                 spacing: 0
 
                 FormRow {

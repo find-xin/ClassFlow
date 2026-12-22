@@ -24,22 +24,21 @@ data class AdaptiveLayout(
     val isTabletLayout: Boolean get() = windowClass != WindowClass.Compact
 
     /**
-     * Tablets (Medium/Expanded, landscape or portrait) reuse the floating bottom capsule;
-     * only compact windows keep the Material bottom bar. The old portrait navigation rail
-     * was removed so orientation no longer changes the primary navigation placement.
+     * Every window class uses the same floating capsule navigation so compact phones,
+     * tablets and desktop-sized windows share one ClassFlow chrome language.
      */
-    val usesFloatingCapsule: Boolean get() = windowClass != WindowClass.Compact
+    val usesFloatingCapsule: Boolean get() = true
     val usesNavigationRail: Boolean get() = false
     val supportsTwoPane: Boolean get() = windowClass == WindowClass.Expanded
     val maxContentWidthDp: Int get() = if (windowClass == WindowClass.Expanded) 1280 else 760
 
     // Legacy names retained for existing grid screens while they migrate to WindowClass.
     val desktopToolbar: Boolean get() = isExpanded
-    val axisWidth: Int get() = 44
+    val axisWidth: Int get() = if (windowClass == WindowClass.Compact) 36 else 44
     val gridPadding: Int get() = when (windowClass) {
         WindowClass.Expanded -> 10
         WindowClass.Medium -> 12
-        WindowClass.Compact -> 12
+        WindowClass.Compact -> 8
     }
 
     companion object {

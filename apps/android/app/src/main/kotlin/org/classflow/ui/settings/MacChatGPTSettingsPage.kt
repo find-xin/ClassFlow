@@ -394,47 +394,24 @@ internal fun MacChatGPTSettingsView() {
     }
 
     if (showRemoveKeyConfirm) {
-        AlertDialog(
-            onDismissRequest = { showRemoveKeyConfirm = false },
-            containerColor = palette.card,
-            shape = RoundedCornerShape(14.dp),
-            title = {
-                Text(
-                    text = "移除已保存的运行密钥？",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
-                )
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "移除已保存的运行密钥？",
+            message = "将从本机安全存储中删除 ChatGPT 隧道运行密钥，下次连接需重新填写。",
+            confirmText = "移除密钥",
+            destructive = true,
+            onConfirm = {
+                showRemoveKeyConfirm = false
+                runCatching { ChatGPTConnection.clearKey(context) }
+                    .onSuccess {
+                        hasSavedKey = false
+                        ChatGPTConnection.clearDraft(context)
+                        message = "已移除保存的运行密钥"
+                    }
+                    .onFailure {
+                        message = "移除失败：${it.message ?: "未知错误"}"
+                    }
             },
-            text = {
-                Text(
-                    text = "将从本机安全存储中删除 ChatGPT 隧道运行密钥，下次连接需重新填写。",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showRemoveKeyConfirm = false
-                    runCatching { ChatGPTConnection.clearKey(context) }
-                        .onSuccess {
-                            hasSavedKey = false
-                            ChatGPTConnection.clearDraft(context)
-                            message = "已移除保存的运行密钥"
-                        }
-                        .onFailure {
-                            message = "移除失败：${it.message ?: "未知错误"}"
-                        }
-                }) {
-                    Text("移除密钥", color = palette.red, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRemoveKeyConfirm = false }) {
-                    Text("取消", color = palette.textSecondary)
-                }
-            }
+            onDismiss = { showRemoveKeyConfirm = false }
         )
     }
 }

@@ -78,7 +78,7 @@ Dialog {
         if (appState.updateSemesterSections(editableSections)) close()
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -88,52 +88,14 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            EditorSheetHeader {
                 width: parent.width
-                height: 58
-
-                Column {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-
-                    Text {
-                        text: "上课时间设置"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 18
-                        font.weight: Font.Bold
-                        color: Theme.textPrimary
-                    }
-
-                    Text {
-                        text: "当前课表: " + (appState.currentSemester.name || "未命名")
-                              + "（共 " + dlg.editableSections.length + " 节）"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        color: Theme.textSecondary
-                    }
-                }
-
-                PillButton {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "取消"
-                    variant: "material"
-                    fontSize: 13
-                    horizontalPadding: 14
-                    verticalPadding: 5
-                    onClicked: dlg.close()
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
-                }
+                title: "上课时间设置"
+                subtitle: "当前课表: " + (appState.currentSemester.name || "未命名")
+                          + "（共 " + dlg.editableSections.length + " 节）"
+                confirmText: "保存并应用"
+                onCanceled: dlg.close()
+                onConfirmed: dlg.saveSections()
             }
 
             Item {
@@ -142,7 +104,7 @@ Dialog {
 
                 Row {
                     anchors.left: parent.left
-                    anchors.leftMargin: 22
+                    anchors.leftMargin: 20
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
@@ -189,24 +151,24 @@ Dialog {
             ScrollView {
                 id: sectionScroll
                 width: parent.width
-                height: parent.height - 58 - 52 - 64
+                height: parent.height - 48 - 52 - 36
                 clip: true
-                contentWidth: availableWidth
+                contentWidth: width
                 contentHeight: sectionColumn.implicitHeight + 16
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: sectionScroll.availableWidth
+                    implicitWidth: sectionScroll.width
                     implicitHeight: sectionColumn.implicitHeight + 16
-                    width: sectionScroll.availableWidth
+                    width: sectionScroll.width
                     height: sectionColumn.implicitHeight + 16
 
                     Column {
                         id: sectionColumn
-                        x: 22
+                        x: 20
                         y: 4
-                        width: parent.width - 44
+                        width: parent.width - 40
                         spacing: 2
 
                         Repeater {
@@ -303,7 +265,7 @@ Dialog {
 
             Item {
                 width: parent.width
-                height: 58
+                height: 36
 
                 Rectangle {
                     anchors.left: parent.left
@@ -315,41 +277,15 @@ Dialog {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 22
-                    anchors.right: footerRow.left
-                    anchors.rightMargin: 16
+                    anchors.leftMargin: 20
+                    anchors.right: parent.right
+                    anchors.rightMargin: 20
                     anchors.verticalCenter: parent.verticalCenter
                     text: "提示：时间格式为 24 小时制 HH:mm（如 08:30）。保存后即刻更新课表坐标。"
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
                     color: Theme.textSecondary
-                    wrapMode: Text.Wrap
-                }
-
-                Row {
-                    id: footerRow
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    PillButton {
-                        text: "取消"
-                        variant: "material"
-                        fontSize: 13
-                        horizontalPadding: 14
-                        verticalPadding: 5
-                        onClicked: dlg.close()
-                    }
-
-                    PillButton {
-                        text: "保存并应用"
-                        variant: "primary"
-                        fontSize: 13
-                        horizontalPadding: 15
-                        verticalPadding: 5
-                        onClicked: dlg.saveSections()
-                    }
+                    elide: Text.ElideRight
                 }
             }
         }

@@ -488,15 +488,17 @@ TEST(M4AppStateTest, DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngin
         ASSERT_NE(syncTab, nullptr);
         syncTab->setProperty("syncProvider", "webdav");
         QCoreApplication::processEvents();
-        QObject* webdavHeading = syncTab->findChild<QObject*>(QStringLiteral("webdavConfigHeading"));
+        QObject* syncCard = syncTab->findChild<QObject*>(QStringLiteral("syncServiceCard"));
+        QObject* endpointRow = syncTab->findChild<QObject*>(QStringLiteral("syncEndpointRow"));
         QObject* pathStyleRow = syncTab->findChild<QObject*>(QStringLiteral("pathStyleEndpointRow"));
-        ASSERT_NE(webdavHeading, nullptr);
+        ASSERT_NE(syncCard, nullptr);
+        ASSERT_NE(endpointRow, nullptr);
         ASSERT_NE(pathStyleRow, nullptr);
-        EXPECT_TRUE(webdavHeading->property("visible").toBool());
+        EXPECT_TRUE(endpointRow->property("visible").toBool());
         EXPECT_FALSE(pathStyleRow->property("visible").toBool());
         syncTab->setProperty("syncProvider", "s3");
         QCoreApplication::processEvents();
-        EXPECT_FALSE(webdavHeading->property("visible").toBool());
+        EXPECT_TRUE(endpointRow->property("visible").toBool());
         EXPECT_TRUE(pathStyleRow->property("visible").toBool());
         // Exercise every lazy settings tab: they are separate QML modules, so
         // a broken Loader, property binding, or missing import must fail here.

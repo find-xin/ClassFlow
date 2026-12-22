@@ -202,39 +202,16 @@ internal fun GeneralSettingsView(
     }
 
     if (showClearFocusConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearFocusConfirm = false },
-            containerColor = palette.card,
-            shape = RoundedCornerShape(14.dp),
-            title = {
-                Text(
-                    text = "清空专注历史",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
-                )
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "清空专注历史",
+            message = "将清空全部 $focusRecordCount 条专注记录并同步至云端，此操作无法撤销。",
+            confirmText = "确认清空",
+            destructive = true,
+            onConfirm = {
+                onClearFocusHistory()
+                showClearFocusConfirm = false
             },
-            text = {
-                Text(
-                    text = "将清空全部 $focusRecordCount 条专注记录并同步至云端，此操作无法撤销。",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearFocusHistory()
-                    showClearFocusConfirm = false
-                }) {
-                    Text("确认清空", color = palette.red, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearFocusConfirm = false }) {
-                    Text("取消", color = palette.textSecondary)
-                }
-            }
+            onDismiss = { showClearFocusConfirm = false }
         )
     }
 }

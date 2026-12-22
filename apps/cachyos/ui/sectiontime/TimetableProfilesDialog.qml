@@ -18,7 +18,7 @@ Dialog {
     property var editingProfile: null
     property bool editingIsNew: false
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -28,72 +28,44 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 56
+                title: "设置时间表"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "设置时间表"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
+                PillButton {
+                    text: "新建"
+                    variant: "tinted"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.openNewProfile()
                 }
 
-                Row {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    PillButton {
-                        text: "新建"
-                        variant: "tinted"
-                        fontSize: 13
-                        horizontalPadding: 14
-                        verticalPadding: 5
-                        onClicked: dlg.openNewProfile()
-                    }
-
-                    PillButton {
-                        text: "关闭"
-                        variant: "primary"
-                        fontSize: 13
-                        horizontalPadding: 16
-                        verticalPadding: 5
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
+                PillButton {
+                    text: "完成"
+                    variant: "primary"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
                 }
             }
 
             ScrollView {
                 id: listScroll
                 width: parent.width
-                height: parent.height - 56
+                height: parent.height - 48
                 clip: true
-                background: Rectangle {
-                    color: Theme.darkMode ? "#15161A" : "#F2F2F7"
-                }
-                contentWidth: availableWidth
+                background: null
+                contentWidth: width
                 contentHeight: listColumn.implicitHeight + 40
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: listScroll.availableWidth
+                    implicitWidth: listScroll.width
                     implicitHeight: listColumn.implicitHeight + 40
-                    width: listScroll.availableWidth
+                    width: listScroll.width
                     height: listColumn.implicitHeight + 40
 
                     Column {
@@ -224,7 +196,7 @@ Dialog {
         closePolicy: Popup.CloseOnEscape
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
-        background: SheetBackground {}
+        background: SheetBackground { sheetColor: Theme.windowBg }
 
         property string profileName: ""
         property int durationMinutes: 45
@@ -315,53 +287,14 @@ Dialog {
                 anchors.fill: parent
                 spacing: 0
 
-                // Header with the current timetable subtitle
-                Item {
+                EditorSheetHeader {
                     width: parent.width
-                    height: 58
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 22
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: "上课时间设置"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 18
-                            font.weight: Font.Bold
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: "当前课表: " + (appState.currentSemester.name || "未命名")
-                                  + "（共 " + editDialog.editableSections.length + " 节）"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            color: Theme.textSecondary
-                        }
-                    }
-
-                    PillButton {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 20
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "取消"
-                        variant: "material"
-                        fontSize: 13
-                        horizontalPadding: 14
-                        verticalPadding: 5
-                        onClicked: editDialog.close()
-                    }
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 1
-                        color: Theme.separator
-                    }
+                    title: "上课时间设置"
+                    subtitle: "当前课表: " + (appState.currentSemester.name || "未命名")
+                              + "（共 " + editDialog.editableSections.length + " 节）"
+                    confirmText: "保存并应用"
+                    onCanceled: editDialog.close()
+                    onConfirmed: editDialog.saveProfile()
                 }
 
                 Item {
@@ -370,7 +303,7 @@ Dialog {
 
                     Row {
                         anchors.left: parent.left
-                        anchors.leftMargin: 22
+                        anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
 
@@ -433,23 +366,23 @@ Dialog {
                 ScrollView {
                     id: editScroll
                     width: parent.width
-                    height: parent.height - 58 - 52 - 64
+                    height: parent.height - 48 - 52 - 36
                     clip: true
-                    contentWidth: availableWidth
+                    contentWidth: width
                     contentHeight: editColumn.implicitHeight + 16
                     ScrollBar.vertical: SlimScrollBar {}
 
                     Item {
-                        implicitWidth: editScroll.availableWidth
+                        implicitWidth: editScroll.width
                         implicitHeight: editColumn.implicitHeight + 16
-                        width: editScroll.availableWidth
+                        width: editScroll.width
                         height: editColumn.implicitHeight + 16
 
                         Column {
                             id: editColumn
-                            x: 22
+                            x: 20
                             y: 4
-                            width: parent.width - 44
+                            width: parent.width - 40
                             spacing: 2
 
                             FormRow {
@@ -557,10 +490,9 @@ Dialog {
                     }
                 }
 
-                // Footer hint + apply
                 Item {
                     width: parent.width
-                    height: 58
+                    height: 36
 
                     Rectangle {
                         anchors.left: parent.left
@@ -572,41 +504,15 @@ Dialog {
 
                     Text {
                         anchors.left: parent.left
-                        anchors.leftMargin: 22
-                        anchors.right: footerButtons.left
-                        anchors.rightMargin: 16
+                        anchors.leftMargin: 20
+                        anchors.right: parent.right
+                        anchors.rightMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         text: "提示：时间格式为 24 小时制 HH:mm（如 08:30）。保存后即刻更新课表坐标。"
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textSecondary
-                        wrapMode: Text.Wrap
-                    }
-
-                    Row {
-                        id: footerButtons
-                        anchors.right: parent.right
-                        anchors.rightMargin: 20
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-
-                        PillButton {
-                            text: "取消"
-                            variant: "material"
-                            fontSize: 13
-                            horizontalPadding: 14
-                            verticalPadding: 5
-                            onClicked: editDialog.close()
-                        }
-
-                        PillButton {
-                            text: "保存并应用"
-                            variant: "primary"
-                            fontSize: 13
-                            horizontalPadding: 15
-                            verticalPadding: 5
-                            onClicked: editDialog.saveProfile()
-                        }
+                        elide: Text.ElideRight
                     }
                 }
             }

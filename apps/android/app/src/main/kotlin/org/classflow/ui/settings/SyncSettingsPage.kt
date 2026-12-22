@@ -1,5 +1,6 @@
 package org.classflow.ui.settings
 
+import org.classflow.ui.components.LocalAdaptiveLayout
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
@@ -124,6 +125,7 @@ internal fun SyncSettingsView(
 ) {
     val context = LocalContext.current
     val palette = settingsPalette()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val scope = rememberCoroutineScope()
     var creds by remember { mutableStateOf(SettingsManager.SyncCredentials()) }
     LaunchedEffect(Unit) {
@@ -261,14 +263,10 @@ internal fun SyncSettingsView(
                         updateCreds { it.copy(providerType = type) }
                     }
                 )
-            }
-        }
-
-        if (isWebDAV) {
-            SettingsSection("WebDAV 服务器配置") {
-                SettingsCard {
+                if (isWebDAV) {
+                    SettingsDivider()
                     SettingsInputRow(
-                        label = "服务器地址 (Server URL)",
+                        label = if (phoneCompact) "服务器地址" else "服务器地址 (Server URL)",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.webdavUrl,
@@ -276,11 +274,11 @@ internal fun SyncSettingsView(
                             updateCreds { it.copy(providerType = "webdav", webdavUrl = value) }
                             testResult = null
                         },
-                        placeholder = "例如：https://dav.jianguoyun.com/dav/"
+                        placeholder = if (phoneCompact) "例如：dav.jianguoyun.com/dav/" else "例如：https://dav.jianguoyun.com/dav/"
                     )
                     SettingsDivider()
                     SettingsInputRow(
-                        label = "同步目录 (Path)",
+                        label = if (phoneCompact) "同步目录" else "同步目录 (Path)",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.webdavRootDir,
@@ -292,18 +290,19 @@ internal fun SyncSettingsView(
                     )
                     SettingsDivider()
                     SettingsInputRow(
-                        label = "账号 / 邮箱 (Username)",
+                        label = if (phoneCompact) "账号 / 邮箱" else "账号 / 邮箱 (Username)",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.webdavUsername,
                         onValueChange = { value ->
                             updateCreds { it.copy(providerType = "webdav", webdavUsername = value) }
                             testResult = null
-                        }
+                        },
+                        placeholder = if (phoneCompact) "输入账号或邮箱" else ""
                     )
                     SettingsDivider()
                     SettingsInputRow(
-                        label = "应用授权密码 (App Password)",
+                        label = if (phoneCompact) "应用授权密码" else "应用授权密码 (App Password)",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.webdavPassword,
@@ -311,15 +310,13 @@ internal fun SyncSettingsView(
                             updateCreds { it.copy(providerType = "webdav", webdavPassword = value) }
                             testResult = null
                         },
+                        placeholder = if (phoneCompact) "输入授权密码" else "",
                         visualTransformation = PasswordVisualTransformation()
                     )
-                }
-            }
-        } else {
-            SettingsSection("S3 对象存储配置") {
-                SettingsCard {
+                } else {
+                    SettingsDivider()
                     SettingsInputRow(
-                        label = "Endpoint 服务地址",
+                        label = if (phoneCompact) "Endpoint 地址" else "Endpoint 服务地址",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.s3Endpoint,
@@ -342,7 +339,7 @@ internal fun SyncSettingsView(
                     )
                     SettingsDivider()
                     SettingsInputRow(
-                        label = "Region 区域代号",
+                        label = if (phoneCompact) "Region 区域" else "Region 区域代号",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.s3Region,
@@ -354,7 +351,7 @@ internal fun SyncSettingsView(
                     )
                     SettingsDivider()
                     SettingsInputRow(
-                        label = "存储桶 Bucket",
+                        label = if (phoneCompact) "存储桶" else "存储桶 Bucket",
                         textAlign = TextAlign.End,
                         framed = false,
                         value = creds.s3Bucket,
@@ -375,10 +372,7 @@ internal fun SyncSettingsView(
                         },
                         placeholder = "classflow-sync/"
                     )
-                }
-            }
-            SettingsSection("访问密钥") {
-                SettingsCard {
+                    SettingsDivider()
                     SettingsInputRow(
                         label = "Access Key (AK)",
                         textAlign = TextAlign.End,
@@ -402,88 +396,7 @@ internal fun SyncSettingsView(
                         visualTransformation = PasswordVisualTransformation()
                     )
                 }
-            }
-        }
-
-        SettingsSection("连接测试") {
-            SettingsCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SettingsSecondaryButton(
-                        label = if (isTesting) "正在测试..." else "测试云端连接",
-                        enabled = !isTesting && isConfigReady,
-                        onClick = {
-                            val current = creds
-                            val providerType = current.providerType
-                            scope.launch {
-                                isTesting = true
-                                testResult = null
-                                val result = if (providerType == "s3") {
-                                    S3StorageProvider(
-                                        current.s3Endpoint,
-                                        current.s3Region,
-                                        current.s3Bucket,
-                                        current.s3AccessKey,
-                                        current.s3SecretKey,
-                                        current.s3PathPrefix
-                                    ).testConnection()
-                                } else {
-                                    WebDAVStorageProvider(
-                                        current.webdavUrl,
-                                        current.webdavUsername,
-                                        current.webdavPassword,
-                                        current.webdavRootDir
-                                    ).testConnection()
-                                }
-                                isTesting = false
-                                testResult = if (result.isSuccess) {
-                                    true to if (providerType == "s3") {
-                                        "连接成功，存储桶可正常访问"
-                                    } else {
-                                        "连接成功，认证有效"
-                                    }
-                                } else {
-                                    false to (result.exceptionOrNull()?.message ?: "连接失败")
-                                }
-                            }
-                        }
-                    )
-                    val result = testResult
-                    if (result != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (result.first) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-                                contentDescription = null,
-                                tint = if (result.first) palette.green else palette.red,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = result.second,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                color = if (result.first) palette.textPrimary else palette.red,
-                                textAlign = TextAlign.End,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        SettingsSection("云同步凭据") {
-            SettingsCard {
+                SettingsDivider()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -492,7 +405,8 @@ internal fun SyncSettingsView(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SettingsSecondaryButton(
                             label = "保存配置",
@@ -502,14 +416,80 @@ internal fun SyncSettingsView(
                                 savedNotice = "配置已保存"
                             }
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = savedNotice ?: "凭据已保存在本机安全存储",
+                        SettingsSecondaryButton(
+                            label = if (isTesting) "正在测试..." else "测试云端连接",
+                            enabled = !isTesting && isConfigReady,
+                            onClick = {
+                                val current = creds
+                                val providerType = current.providerType
+                                scope.launch {
+                                    isTesting = true
+                                    testResult = null
+                                    val result = if (providerType == "s3") {
+                                        S3StorageProvider(
+                                            current.s3Endpoint,
+                                            current.s3Region,
+                                            current.s3Bucket,
+                                            current.s3AccessKey,
+                                            current.s3SecretKey,
+                                            current.s3PathPrefix
+                                        ).testConnection()
+                                    } else {
+                                        WebDAVStorageProvider(
+                                            current.webdavUrl,
+                                            current.webdavUsername,
+                                            current.webdavPassword,
+                                            current.webdavRootDir
+                                        ).testConnection()
+                                    }
+                                    isTesting = false
+                                    testResult = if (result.isSuccess) {
+                                        true to if (providerType == "s3") {
+                                            "连接成功，存储桶可正常访问"
+                                        } else {
+                                            "连接成功，认证有效"
+                                        }
+                                    } else {
+                                        false to (result.exceptionOrNull()?.message ?: "连接失败")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    val result = testResult
+                    when {
+                        result != null -> Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (result.first) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                                contentDescription = null,
+                                tint = if (result.first) palette.green else palette.red,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = result.second,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = if (result.first) palette.textPrimary else palette.red,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        savedNotice != null -> Text(
+                            text = savedNotice ?: "",
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
-                            color = if (savedNotice != null) palette.green else palette.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            color = palette.green
+                        )
+                        else -> Text(
+                            text = "凭据已保存在本机安全存储",
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = palette.textSecondary
                         )
                     }
                 }
@@ -570,95 +550,43 @@ internal fun SyncSettingsView(
         SettingsSection("多端同步") {
             SettingsCard {
                 val actionsEnabled = !isSyncing && !isForcePulling && isConfigReady
-                if (LocalConfiguration.current.screenWidthDp < 480) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = syncStatusText.ifBlank { "就绪" },
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = palette.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SyncActionButtons(
-                                enabled = actionsEnabled,
-                                onForcePull = { showForcePullDialog = true },
-                                onSync = { triggerFullSync() }
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = syncStatusText.ifBlank { "就绪" },
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = palette.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SyncActionButtons(
-                            enabled = actionsEnabled,
-                            onForcePull = { showForcePullDialog = true },
-                            onSync = { triggerFullSync() }
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = syncStatusText.ifBlank { "就绪" },
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = palette.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SyncActionButtons(
+                        enabled = actionsEnabled,
+                        onForcePull = { showForcePullDialog = true },
+                        onSync = { triggerFullSync() }
+                    )
                 }
             }
         }
     }
 
     if (showForcePullDialog) {
-        AlertDialog(
-            onDismissRequest = { showForcePullDialog = false },
-            containerColor = palette.card,
-            shape = RoundedCornerShape(14.dp),
-            title = {
-                Text(
-                    text = "确定从云端全量覆盖本地？",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
-                )
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "确定从云端全量覆盖本地？",
+            message = "本地所有数据将被云端最新快照替代，此操作不可逆。",
+            confirmText = "全量覆盖并恢复",
+            destructive = true,
+            onConfirm = {
+                showForcePullDialog = false
+                triggerForcePull()
             },
-            text = {
-                Text(
-                    text = "本地所有数据将被云端最新快照替代，此操作不可逆。",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    color = palette.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showForcePullDialog = false
-                    triggerForcePull()
-                }) {
-                    Text("全量覆盖并恢复", color = palette.red, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showForcePullDialog = false }) {
-                    Text("取消", color = palette.textSecondary)
-                }
-            }
+            onDismiss = { showForcePullDialog = false }
         )
     }
 }

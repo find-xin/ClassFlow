@@ -1,5 +1,8 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
+import org.classflow.ui.components.ClassFlowDialogFrame
+import org.classflow.ui.components.ClassFlowEditorHeader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -197,68 +200,15 @@ internal fun CourseEditorHeader(
     cancelTitle: String = "取消",
     centerContent: (@Composable () -> Unit)? = null
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-    val textPrimary = MaterialTheme.colorScheme.onSurface
-    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(if (isDark) Color(0xFF2C2C2E) else Color.White)
-            .height(52.dp)
-            .padding(horizontal = 20.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onCancel)
-                .padding(end = 12.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Text(
-                text = cancelTitle,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Normal,
-                color = textSecondary
-            )
-        }
-
-        if (centerContent != null) {
-            Box(
-                modifier = Modifier.align(Alignment.Center),
-                contentAlignment = Alignment.Center
-            ) {
-                centerContent()
-            }
-        } else {
-            Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = textPrimary,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(enabled = canSave, onClick = onSave)
-                .padding(start = 12.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Text(
-                text = confirmTitle,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (canSave) primary else textSecondary.copy(alpha = 0.45f)
-            )
-        }
-    }
+    ClassFlowEditorHeader(
+        title = title,
+        canSave = canSave,
+        onCancel = onCancel,
+        onSave = onSave,
+        confirmTitle = confirmTitle,
+        cancelTitle = cancelTitle,
+        centerContent = centerContent
+    )
 }
 
 @Composable
@@ -405,7 +355,7 @@ internal fun CourseEditorSuggestionField(
             }
         }
 
-        DropdownMenu(
+        ClassFlowDropdownMenu(
             expanded = expanded && filtered.isNotEmpty(),
             onDismissRequest = { expanded = false },
             modifier = Modifier.heightIn(max = 220.dp)
@@ -777,7 +727,7 @@ internal fun ScheduleDraftCard(
                             fillWidth = true,
                             modifier = Modifier.width(112.dp)
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showDayMenu,
                             onDismissRequest = { showDayMenu = false }
                         ) {
@@ -839,7 +789,7 @@ internal fun ScheduleDraftCard(
                             fillWidth = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showStartSecMenu,
                             onDismissRequest = { showStartSecMenu = false }
                         ) {
@@ -866,7 +816,7 @@ internal fun ScheduleDraftCard(
                             fillWidth = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showEndSecMenu,
                             onDismissRequest = { showEndSecMenu = false }
                         ) {
@@ -993,7 +943,7 @@ internal fun ScheduleDraftCard(
                         fillWidth = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    DropdownMenu(
+                    ClassFlowDropdownMenu(
                         expanded = showStartWeekMenu,
                         onDismissRequest = { showStartWeekMenu = false }
                     ) {
@@ -1020,7 +970,7 @@ internal fun ScheduleDraftCard(
                         fillWidth = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    DropdownMenu(
+                    ClassFlowDropdownMenu(
                         expanded = showEndWeekMenu,
                         onDismissRequest = { showEndWeekMenu = false }
                     ) {
@@ -1111,32 +1061,13 @@ fun CourseAddDialog(
         schedules.all { it.customWeeks.isNotEmpty() }
     val layout = LocalAdaptiveLayout.current
     val compact = layout.isCompact
-    val targetWidth = 532.dp
-    val maxHeight = 600.dp
     val bodyPadding = if (compact) 14.dp else 20.dp
     val cardSpacing = 16.dp
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = courseEditorPageColor(isDark),
-            border = BorderStroke(0.6.dp, courseEditorHairlineColor(isDark)),
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .widthIn(max = targetWidth)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = maxHeight)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 CourseEditorHeader(
                     title = "添加课程",
                     canSave = canSave,
@@ -1181,8 +1112,6 @@ fun CourseAddDialog(
                         onSaveCourse(newCourse)
                     }
                 )
-
-                HorizontalDivider(color = courseEditorDividerColor(isDark), thickness = 0.5.dp)
 
                 // Scrollable content body
                 Column(
@@ -1270,7 +1199,5 @@ fun CourseAddDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }

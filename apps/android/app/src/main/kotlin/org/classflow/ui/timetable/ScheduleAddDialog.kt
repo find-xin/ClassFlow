@@ -1,5 +1,7 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
+import org.classflow.ui.components.ClassFlowDialogFrame
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -300,12 +302,9 @@ fun ScheduleAddDialog(
 
     val layout = LocalAdaptiveLayout.current
     val compact = layout.isCompact
-    val configuration = LocalConfiguration.current
-    val targetWidth = minOf(480.dp, (configuration.screenWidthDp.dp - 32.dp).coerceAtLeast(280.dp))
     val desiredHeight = if (isPomodoroCreateSheet) 560.dp else 580.dp
-    val targetHeight = minOf(desiredHeight, (configuration.screenHeightDp.dp - 32.dp).coerceAtLeast(280.dp))
-    val bodyPadding = if (compact) 14.dp else 20.dp
-    val cardSpacing = if (compact) 12.dp else 16.dp
+    val bodyPadding = if (compact) 12.dp else 20.dp
+    val cardSpacing = if (compact) 10.dp else 16.dp
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val onSurface = MaterialTheme.colorScheme.onSurface
     val headerTitle = when {
@@ -325,29 +324,11 @@ fun ScheduleAddDialog(
         { HeaderModeSegmented(mode) { mode = it } }
     }
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp,
+        fixedHeight = desiredHeight
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(
-                0.6.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            ),
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .width(targetWidth)
-                .height(targetHeight)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 // 1. Navigation Header Bar matching macOS: [ 取消 | (日程/待办) | 添加 ]
                 CourseEditorHeader(
                     title = headerTitle,
@@ -544,7 +525,6 @@ fun ScheduleAddDialog(
                     }
                     }
                 )
-                SheetDivider()
 
                 // 2. Scrollable Body
                 Column(
@@ -552,7 +532,7 @@ fun ScheduleAddDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = true)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = bodyPadding, vertical = if (compact) 14.dp else 20.dp),
+                        .padding(horizontal = bodyPadding, vertical = if (compact) 10.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(cardSpacing)
                 ) {
                     if (mode == ScheduleItemMode.EVENT) {
@@ -579,7 +559,7 @@ fun ScheduleAddDialog(
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
-                                DropdownMenu(
+                                ClassFlowDropdownMenu(
                                     expanded = showStartSecMenu,
                                     onDismissRequest = { showStartSecMenu = false }
                                 ) {
@@ -618,7 +598,7 @@ fun ScheduleAddDialog(
                                         modifier = Modifier.size(15.dp)
                                     )
                                 }
-                                DropdownMenu(
+                                ClassFlowDropdownMenu(
                                     expanded = showEndSecMenu,
                                     onDismissRequest = { showEndSecMenu = false }
                                 ) {
@@ -640,7 +620,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 10.dp else 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -649,7 +629,7 @@ fun ScheduleAddDialog(
                                     onValueChange = { eventTitle = it },
                                     singleLine = true,
                                     textStyle = TextStyle(
-                                        fontSize = 15.sp,
+                                        fontSize = if (LocalAdaptiveLayout.current.isCompact) 14.sp else 15.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = onSurface
                                     ),
@@ -682,7 +662,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -707,7 +687,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -767,7 +747,7 @@ fun ScheduleAddDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -809,7 +789,7 @@ fun ScheduleAddDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -835,7 +815,7 @@ fun ScheduleAddDialog(
                                     BoxWithConstraints(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp)
                                     ) {
                                         if (maxWidth >= 340.dp) {
                                             Row(
@@ -875,7 +855,7 @@ fun ScheduleAddDialog(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -937,7 +917,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -967,7 +947,7 @@ fun ScheduleAddDialog(
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
-                                    DropdownMenu(
+                                    ClassFlowDropdownMenu(
                                         expanded = showFreqMenu,
                                         onDismissRequest = { showFreqMenu = false }
                                     ) {
@@ -989,7 +969,7 @@ fun ScheduleAddDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 8.dp else 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text("生效星期", fontSize = 11.sp, color = secondary)
@@ -1027,7 +1007,7 @@ fun ScheduleAddDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -1064,7 +1044,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1094,7 +1074,7 @@ fun ScheduleAddDialog(
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
-                                    DropdownMenu(
+                                    ClassFlowDropdownMenu(
                                         expanded = showAlertMenu,
                                         onDismissRequest = { showAlertMenu = false }
                                     ) {
@@ -1117,7 +1097,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1154,7 +1134,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1195,7 +1175,7 @@ fun ScheduleAddDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 10.dp else 14.dp)
                             ) {
                                 BasicTextField(
                                     value = taskTitle,
@@ -1211,7 +1191,7 @@ fun ScheduleAddDialog(
                                         if (taskTitle.isEmpty()) {
                                             Text(
                                                 text = "待办事项名称 (如：完成编译原理大作业)",
-                                                fontSize = 15.sp,
+                                                fontSize = if (LocalAdaptiveLayout.current.isCompact) 14.sp else 15.sp,
                                                 color = MaterialTheme.colorScheme.outline,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1229,7 +1209,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1270,7 +1250,7 @@ fun ScheduleAddDialog(
                                         )
                                     }
 
-                                    DropdownMenu(
+                                    ClassFlowDropdownMenu(
                                         expanded = showCourseMenu,
                                         onDismissRequest = { showCourseMenu = false }
                                     ) {
@@ -1312,7 +1292,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1331,7 +1311,7 @@ fun ScheduleAddDialog(
                                     ),
                                     selected = taskPriority,
                                     onSelect = { taskPriority = it },
-                                    modifier = Modifier.width(if (compact) 192.dp else 220.dp),
+                                    modifier = Modifier.width(if (compact) 196.dp else 220.dp),
                                     compact = true,
                                     equalWidth = true
                                 )
@@ -1342,7 +1322,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1396,7 +1376,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1450,7 +1430,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1481,7 +1461,7 @@ fun ScheduleAddDialog(
                                         )
                                     }
 
-                                    DropdownMenu(
+                                    ClassFlowDropdownMenu(
                                         expanded = showTaskFreqMenu,
                                         onDismissRequest = { showTaskFreqMenu = false }
                                     ) {
@@ -1503,7 +1483,7 @@ fun ScheduleAddDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 8.dp else 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text("生效星期", fontSize = 11.sp, color = secondary)
@@ -1543,7 +1523,7 @@ fun ScheduleAddDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                        .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 10.dp else 14.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Row(
@@ -1656,7 +1636,7 @@ fun ScheduleAddDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 10.dp else 14.dp),
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1692,8 +1672,6 @@ fun ScheduleAddDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }
 
@@ -1753,6 +1731,7 @@ private fun SheetCheckbox(
     modifier: Modifier = Modifier
 ) {
     val dark = sheetIsDarkSurface()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val primary = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(4.dp)
     val fill = if (dark) {
@@ -1768,7 +1747,7 @@ private fun SheetCheckbox(
     val checkTint = if (dark) MaterialTheme.colorScheme.onPrimary else Color(0xFF1C1C1E)
     Box(
         modifier = modifier
-            .size(16.dp)
+            .size(if (phoneCompact) 20.dp else 16.dp)
             .clip(shape)
             .background(fill)
             .border(width = 1.dp, color = borderColor, shape = shape)
@@ -1780,7 +1759,7 @@ private fun SheetCheckbox(
                 imageVector = Icons.Default.Check,
                 contentDescription = null,
                 tint = checkTint,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(if (phoneCompact) 13.dp else 12.dp)
             )
         }
     }
@@ -1795,6 +1774,7 @@ private fun SheetControlBox(
 ) {
     val shape = RoundedCornerShape(7.dp)
     val dark = sheetIsDarkSurface()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val fill = if (dark) Color(0xFF2C2C2E) else Color.White
     val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFFE2E2E6)
     Row(
@@ -1803,7 +1783,7 @@ private fun SheetControlBox(
             .background(fill, shape)
             .border(0.6.dp, borderColor, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .heightIn(min = 28.dp)
+            .heightIn(min = if (phoneCompact) 34.dp else 28.dp)
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1877,12 +1857,13 @@ private fun <T> SheetSegmentedCapsule(
     selectedTextOverride: Color? = null
 ) {
     val dark = sheetIsDarkSurface()
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val trackColor = trackColorOverride ?: if (dark) Color(0xFF3A3A3C) else Color(0xFFE9E9EB)
     val selectedBg = selectedBgOverride ?: if (dark) Color(0xFF636366) else Color.White
     Row(
         modifier = modifier
-            .height(if (compact) 28.dp else 30.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .height(if (phoneCompact) 34.dp else if (compact) 28.dp else 30.dp)
+            .clip(RoundedCornerShape(if (phoneCompact) 8.dp else 7.dp))
             .background(trackColor)
             .padding(2.dp)
     ) {
@@ -1892,17 +1873,23 @@ private fun <T> SheetSegmentedCapsule(
                 modifier = Modifier
                     .then(if (equalWidth) Modifier.weight(1f) else Modifier)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(5.dp))
+                    .clip(RoundedCornerShape(if (phoneCompact) 7.dp else 5.dp))
                     .background(if (isSelected) selectedBg else Color.Transparent)
                     .clickable { onSelect(value) }
                     .padding(
-                        horizontal = if (equalWidth) 2.dp else if (compact) 9.dp else 12.dp
+                        horizontal = if (equalWidth) {
+                            if (phoneCompact) 0.dp else 2.dp
+                        } else if (compact) {
+                            9.dp
+                        } else {
+                            12.dp
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
-                    fontSize = if (compact) 12.sp else 12.5.sp,
+                    fontSize = if (phoneCompact) 12.sp else if (compact) 12.sp else 12.5.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (isSelected) {
                         selectedTextOverride ?: MaterialTheme.colorScheme.onSurface
@@ -1926,18 +1913,20 @@ private fun SheetWeekdayToggleRow(
         7 to "日", 1 to "一", 2 to "二", 3 to "三",
         4 to "四", 5 to "五", 6 to "六"
     )
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (phoneCompact) 3.dp else 4.dp)
     ) {
         weekDays.forEach { (dVal, dName) ->
             val isSel = selected.contains(dVal)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(6.dp))
+                    .heightIn(min = if (phoneCompact) 36.dp else 0.dp)
+                    .clip(RoundedCornerShape(if (phoneCompact) 8.dp else 6.dp))
                     .background(if (isSel) primary else onSurface.copy(alpha = 0.06f))
                     .clickable {
                         val next = selected.toMutableSet()
@@ -1948,12 +1937,12 @@ private fun SheetWeekdayToggleRow(
                         }
                         onSelectedChange(next)
                     }
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = if (phoneCompact) 8.dp else 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = dName,
-                    fontSize = 12.sp,
+                    fontSize = if (phoneCompact) 12.5.sp else 12.sp,
                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
                     color = if (isSel) Color.White else onSurface
                 )
@@ -1974,7 +1963,7 @@ private fun SheetCustomWeeksBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
@@ -2022,7 +2011,7 @@ private fun SheetEndRepeatControls(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = if (LocalAdaptiveLayout.current.isCompact) 12.dp else 14.dp, vertical = if (LocalAdaptiveLayout.current.isCompact) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -2055,7 +2044,7 @@ private fun SheetEndRepeatControls(
                         modifier = Modifier.size(15.dp)
                     )
                 }
-                DropdownMenu(
+                ClassFlowDropdownMenu(
                     expanded = showEndRepeatMenu,
                     onDismissRequest = { showEndRepeatMenu = false }
                 ) {

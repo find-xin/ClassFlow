@@ -122,79 +122,23 @@ fun ImportPreviewDialog(
     val accent = palette.accent
     val newCourseCount = (summary.courseCount - summary.conflictingCourseNames.size).coerceAtLeast(0)
 
-    Dialog(
+    org.classflow.ui.components.ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp,
+        fixedHeight = dialogHeight
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = pageBg,
-            border = BorderStroke(0.5.dp, borderColor),
-            shadowElevation = 18.dp,
-            modifier = Modifier
-                .widthIn(max = maxWidth)
-                .fillMaxWidth(0.92f)
-                .height(dialogHeight)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Header: title + subtitle + blue pill cancel
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(headerBg)
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "导入课表文件预览",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = titleColor,
-                            lineHeight = 21.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "检测到合法的 ${summary.kindLabel}",
-                            fontSize = 11.sp,
-                            color = secondaryColor,
-                            lineHeight = 15.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 3.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(26.dp)
-                                .clip(CircleShape)
-                                .background(accent)
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "取消",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.onAccent
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = dividerColor)
+        org.classflow.ui.components.ClassFlowDialogHeader(
+            title = "导入课表文件预览",
+            subtitle = "检测到合法的 ${summary.kindLabel}",
+            isDark = palette.isDark,
+            trailing = {
+                org.classflow.ui.components.ClassFlowPillButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    style = org.classflow.ui.components.ClassFlowPillStyle.Plain
+                )
+            }
+        )
 
                 // Body: summary card + strategy card
                 Column(
@@ -202,7 +146,7 @@ fun ImportPreviewDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = true)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Column(
@@ -345,71 +289,40 @@ fun ImportPreviewDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(panelBg)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .background(Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isReplaceSelected) MaterialTheme.colorScheme.error else accent)
-                            .clickable {
-                                if (isReplaceSelected) {
-                                    showReplaceConfirm = true
-                                } else {
-                                    onConfirm(ClassFlowImportMode.MERGE)
-                                }
+                    org.classflow.ui.components.ClassFlowPillButton(
+                        text = if (isReplaceSelected) "覆盖并导入" else "确认开始导入",
+                        onClick = {
+                            if (isReplaceSelected) {
+                                showReplaceConfirm = true
+                            } else {
+                                onConfirm(ClassFlowImportMode.MERGE)
                             }
-                            .padding(horizontal = 22.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isReplaceSelected) "覆盖并导入" else "确认开始导入",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.onAccent
-                        )
-                    }
+                        },
+                        style = if (isReplaceSelected) {
+                            org.classflow.ui.components.ClassFlowPillStyle.Danger
+                        } else {
+                            org.classflow.ui.components.ClassFlowPillStyle.Primary
+                        }
+                    )
                 }
-            }
-        }
     }
 
     if (showReplaceConfirm) {
-        AlertDialog(
-            onDismissRequest = { showReplaceConfirm = false },
-            title = {
-                Text(
-                    text = "确认清空并覆盖现有课表数据？",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
+        org.classflow.ui.components.ClassFlowConfirmDialog(
+            title = "确认清空并覆盖现有课表数据？",
+            message = "当前本地的全部学期、课程和调课记录将被此备份包替换，无法撤销。",
+            confirmText = "确认覆盖导入",
+            destructive = true,
+            onConfirm = {
+                showReplaceConfirm = false
+                onConfirm(ClassFlowImportMode.REPLACE)
             },
-            text = {
-                Text(
-                    text = "当前本地的全部学期、课程和调课记录将被此备份包替换，无法撤销。",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showReplaceConfirm = false
-                        onConfirm(ClassFlowImportMode.REPLACE)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("确认覆盖导入", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReplaceConfirm = false }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { showReplaceConfirm = false }
         )
     }
 }

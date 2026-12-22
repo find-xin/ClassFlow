@@ -167,18 +167,16 @@ Window {
                 width: parent.width
                 height: parent.height - 86
                 clip: true
-                background: Rectangle {
-                    color: Theme.windowBg
-                }
-                contentWidth: availableWidth
+                background: null
+                contentWidth: width
                 contentHeight: contentColumn.implicitHeight + 32
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar { autoHide: true }
 
                 Item {
-                    implicitWidth: contentScroll.availableWidth
+                    implicitWidth: contentScroll.width
                     implicitHeight: contentColumn.implicitHeight + 32
-                    width: contentScroll.availableWidth
+                    width: contentScroll.width
                     height: contentColumn.implicitHeight + 32
 
                     Column {

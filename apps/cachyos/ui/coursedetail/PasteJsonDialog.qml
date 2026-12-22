@@ -16,7 +16,7 @@ Dialog {
 
     signal importStaged()
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -26,43 +26,17 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 64
+                title: "粘贴导入教务脚本 JSON"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "粘贴导入教务脚本 JSON"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
+                PillButton {
                     text: "取消"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 15
-                    color: Theme.textSecondary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
+                    variant: "material"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
                 }
             }
 
@@ -116,8 +90,8 @@ Dialog {
             Text {
                 id: errorLabel
                 visible: text.length > 0
-                x: 22
-                width: parent.width - 44
+                x: 20
+                width: parent.width - 40
                 topPadding: 4
                 text: appState.importPreview.valid === false ? (appState.importPreview.error || "") : ""
                 font.family: Theme.fontFamily
@@ -129,45 +103,35 @@ Dialog {
             Item {
                 x: 20
                 width: parent.width - 40
-                height: 32
+                height: 40
 
-                Text {
+                PillButton {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     text: "从剪贴板粘贴"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    color: Theme.textPrimary
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            editor.forceActiveFocus()
-                            editor.paste()
-                        }
+                    variant: "material"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 6
+                    onClicked: {
+                        editor.forceActiveFocus()
+                        editor.paste()
                     }
                 }
 
-                Text {
+                PillButton {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: "解析并导入"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    color: editor.text.trim().length > 0 ? Theme.accent : Theme.textSecondary
-                    opacity: editor.text.trim().length > 0 ? 1.0 : 0.55
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        enabled: editor.text.trim().length > 0
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            if (appState.stageImportText(editor.text)) {
-                                dlg.importStaged()
-                                dlg.close()
-                            }
+                    variant: "primary"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 6
+                    enabled: editor.text.trim().length > 0
+                    onClicked: {
+                        if (appState.stageImportText(editor.text)) {
+                            dlg.importStaged()
+                            dlg.close()
                         }
                     }
                 }

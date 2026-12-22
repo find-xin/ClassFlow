@@ -20,7 +20,7 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: GlassPanel {
-        panelRadius: 10
+        panelRadius: 12
         shadowBlur: 18
         shadowOffsetY: 6
         backdrop: menu.backdrop

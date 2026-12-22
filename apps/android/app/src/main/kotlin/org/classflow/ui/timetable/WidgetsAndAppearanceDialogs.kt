@@ -1,5 +1,9 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowPillStyle
+import org.classflow.ui.components.ClassFlowPillButton
+import org.classflow.ui.components.ClassFlowDialogHeader
+import org.classflow.ui.components.ClassFlowDialogFrame
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -45,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.WidgetDataManager
 import org.classflow.data.local.WidgetData
@@ -59,89 +64,6 @@ import org.classflow.widgets.WidgetCardStyle
 import org.classflow.widgets.WidgetPalette
 import org.classflow.widgets.WidgetDisplayMode
 import org.classflow.widgets.WidgetWeekLayout
-
-@Composable
-fun AppearanceSettingsDialog(
-    appSettings: AppSettings,
-    onUpdateSettings: (AppSettings) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("课表外观与壁纸设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Theme Mode
-                Text("外观模式", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (mode, label) ->
-                        FilterChip(
-                            selected = appSettings.themeMode == mode,
-                            onClick = { onUpdateSettings(appSettings.copy(themeMode = mode)) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                // Wallpaper Preset Selection
-                Text("壁纸背景风格", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val wallpapers = listOf(
-                        "anime_blue" to "动漫暮光 (WakeUp 经典蓝紫)",
-                        "default" to "极简黑曜 (精细磨砂玻璃)",
-                        "forest_twilight" to "静谧幽林 (自然墨绿)"
-                    )
-                    wallpapers.forEach { (preset, label) ->
-                        FilterChip(
-                            selected = appSettings.wallpaperPreset == preset,
-                            onClick = { onUpdateSettings(appSettings.copy(wallpaperPreset = preset)) },
-                            label = { Text(label, fontSize = 12.sp) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                // Card Opacity Slider
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("课表卡片不透明度", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(
-                        text = "${(appSettings.cardOpacity * 100).toInt()}%",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = appSettings.cardOpacity,
-                    onValueChange = { onUpdateSettings(appSettings.copy(cardOpacity = it)) },
-                    valueRange = 0.30f..1.0f,
-                    steps = 14
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("完成")
-            }
-        }
-    )
-}
 
 @Composable
 private fun WidgetPreviewPill(
@@ -1722,6 +1644,7 @@ fun WidgetsInfoDialog(
     val palette = ClassFlowTheme.colors
     val accent = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
+    val phoneCompact = LocalAdaptiveLayout.current.isCompact
     val initialSettings = remember { appSettings ?: SettingsManager.loadSettings(context) }
     var localSettings by remember { mutableStateOf<AppSettings?>(null) }
     val settings = localSettings ?: appSettings ?: initialSettings
@@ -1730,6 +1653,12 @@ fun WidgetsInfoDialog(
     val currentXlMode = WidgetDisplayMode.normalize(settings.widgetExtraLargeDisplayMode)
     val currentXlTimeRange = WidgetDisplayMode.normalizeTimeRange(settings.widgetExtraLargeTimeRangeMode)
     var previewTab by rememberSaveable { mutableIntStateOf(0) }
+    val effectivePreviewTab = if (phoneCompact) previewTab.coerceIn(0, 2) else previewTab
+    val previewOptions = if (phoneCompact) {
+        listOf("next" to "下节 (S)", "today" to "今日 (M)", "week" to "周课表 (L)")
+    } else {
+        listOf("next" to "下节 (S)", "today" to "今日 (M)", "week" to "周课表 (L)", "xl" to "巨幕周表 (XL)")
+    }
     var refreshStatus by remember { mutableStateOf<String?>(null) }
     var lastUpdated by remember { mutableStateOf(WidgetDataManager.lastUpdatedAt(context)) }
     var previewModel by remember { mutableStateOf<WidgetPreviewModel?>(null) }
@@ -1777,6 +1706,23 @@ fun WidgetsInfoDialog(
         WidgetDataManager.triggerWidgetUpdate(context)
     }
 
+    LaunchedEffect(phoneCompact) {
+        if (phoneCompact) {
+            if (previewTab == 3) previewTab = 2
+            var updated = settings
+            var changed = false
+            if (WidgetDisplayMode.normalize(settings.widgetWeekDisplayMode) == WidgetDisplayMode.SMART) {
+                updated = updated.copy(widgetWeekDisplayMode = WidgetDisplayMode.COURSES_ONLY)
+                changed = true
+            }
+            if (WidgetDisplayMode.normalize(settings.widgetExtraLargeDisplayMode) == WidgetDisplayMode.SMART) {
+                updated = updated.copy(widgetExtraLargeDisplayMode = WidgetDisplayMode.COURSES_ONLY)
+                changed = true
+            }
+            if (changed) applySettings(updated)
+        }
+    }
+
     val onSelectMode: (String) -> Unit = { mode ->
         applySettings(settings.copy(widgetWeekDisplayMode = mode))
     }
@@ -1790,75 +1736,28 @@ fun WidgetsInfoDialog(
         applySettings(settings.copy(widgetExtraLargeTimeRangeMode = mode))
     }
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 640.dp,
+        fixedHeight = if (phoneCompact) null else 640.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding()
-                .statusBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            val isWide = maxWidth >= 720.dp
-            val sheetMaxHeight = minOf(640.dp, (maxHeight - 32.dp).coerceAtLeast(320.dp))
-            val sheetModifier = if (isWide) {
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                    .widthIn(max = 640.dp)
-                    .fillMaxWidth()
-                    .height(sheetMaxHeight)
-            } else {
-                Modifier
-                    .padding(horizontal = 8.dp, vertical = 16.dp)
-                    .fillMaxWidth(0.94f)
-                    .heightIn(max = sheetMaxHeight)
+        ClassFlowDialogHeader(
+            title = "桌面与通知中心小组件",
+            isDark = palette.isDark,
+            trailing = {
+                ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = ClassFlowPillStyle.Primary
+                )
             }
-
-            Surface(
-                modifier = sheetModifier,
-                shape = RoundedCornerShape(14.dp),
-                color = palette.windowBg,
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.card)
-                            .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "桌面与通知中心小组件",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                        ManagerHeaderCapsuleButton(
-                            text = "完成",
-                            onClick = onDismiss,
-                            background = accent,
-                            contentColor = palette.onAccent
-                        )
-                    }
-                    HorizontalDivider(color = palette.separator)
-
+        )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = if (isWide) 20.dp else 12.dp, vertical = 14.dp),
+                            .padding(horizontal = if (phoneCompact) 16.dp else 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         WidgetInfoCard {
@@ -1872,13 +1771,8 @@ fun WidgetsInfoDialog(
                                             color = palette.textPrimary
                                         )
                                         WidgetCompactSegmented(
-                                            options = listOf(
-                                                "next" to "下节 (S)",
-                                                "today" to "今日 (M)",
-                                                "week" to "周课表 (L)",
-                                                "xl" to "巨幕周表 (XL)"
-                                            ),
-                                            selected = when (previewTab) {
+                                            options = previewOptions,
+                                            selected = when (effectivePreviewTab) {
                                                 0 -> "next"
                                                 1 -> "today"
                                                 2 -> "week"
@@ -1910,13 +1804,8 @@ fun WidgetsInfoDialog(
                                             modifier = Modifier.weight(1f)
                                         )
                                         WidgetCompactSegmented(
-                                            options = listOf(
-                                                "next" to "下节 (S)",
-                                                "today" to "今日 (M)",
-                                                "week" to "周课表 (L)",
-                                                "xl" to "巨幕周表 (XL)"
-                                            ),
-                                            selected = when (previewTab) {
+                                            options = previewOptions,
+                                            selected = when (effectivePreviewTab) {
                                                 0 -> "next"
                                                 1 -> "today"
                                                 2 -> "week"
@@ -1930,15 +1819,15 @@ fun WidgetsInfoDialog(
                                                     else -> 3
                                                 }
                                             },
-                                            modifier = Modifier.width(340.dp)
+                                            modifier = Modifier.width(if (phoneCompact) 252.dp else 340.dp)
                                         )
                                     }
                                 }
                             }
                             FloatingPreviewStage(
-                                tab = previewTab,
+                                tab = effectivePreviewTab,
                                 model = previewModel,
-                                mode = if (previewTab == 3) currentXlMode else currentMode,
+                                mode = if (effectivePreviewTab == 3) currentXlMode else currentMode,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1952,19 +1841,28 @@ fun WidgetsInfoDialog(
                                     color = palette.textPrimary
                                 )
                                 Text(
-                                    text = "仅控制「周课表 (L)」小组件，与巨幕周表互不影响。",
+                                    text = if (phoneCompact) "仅控制「周课表 (L)」小组件显示模式与时间轴范围。" else "仅控制「周课表 (L)」小组件，与巨幕周表互不影响。",
                                     fontSize = 11.sp,
                                     color = palette.textSecondary
                                 )
                             }
                             WidgetSettingRow(label = "显示模式") { controlModifier ->
                                 WidgetCompactSegmented(
-                                    options = listOf(
-                                        WidgetDisplayMode.SMART to "智能双视图",
-                                        WidgetDisplayMode.COURSES_ONLY to "仅课程",
-                                        WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
-                                    ),
-                                    selected = currentMode,
+                                    options = if (phoneCompact) {
+                                        listOf(
+                                            WidgetDisplayMode.COURSES_ONLY to "仅课程",
+                                            WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
+                                        )
+                                    } else {
+                                        listOf(
+                                            WidgetDisplayMode.SMART to "智能双视图",
+                                            WidgetDisplayMode.COURSES_ONLY to "仅课程",
+                                            WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
+                                        )
+                                    },
+                                    selected = if (phoneCompact && currentMode == WidgetDisplayMode.SMART) {
+                                        WidgetDisplayMode.COURSES_ONLY
+                                    } else currentMode,
                                     onSelect = onSelectMode,
                                     modifier = controlModifier,
                                     fontSize = 11.5.sp
@@ -1983,51 +1881,70 @@ fun WidgetsInfoDialog(
                                 )
                             }
                             Text(
-                                text = "「智能双视图」将今日实时日程与周课表有机结合（推荐）；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。",
+                                text = if (phoneCompact) {
+                                    "「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。"
+                                } else {
+                                    "「智能双视图」将今日实时日程与周课表有机结合（推荐）；「仅课程」展示纯净七天课程网格；「聚焦周表」聚焦当前 8 小时活跃时段，防止全天密集日程重叠裁切。"
+                                },
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
                                 color = palette.textSecondary
                             )
                         }
 
-                        WidgetInfoCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "巨幕周表 (XL) 显示设置",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                Text(
-                                    text = "仅控制「巨幕周表 (XL)」小组件，可单独选择智能双视图 / 仅课程 / 聚焦周表。",
-                                    fontSize = 11.sp,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            WidgetSettingRow(label = "显示模式") { controlModifier ->
-                                WidgetCompactSegmented(
-                                    options = listOf(
-                                        WidgetDisplayMode.SMART to "智能双视图",
-                                        WidgetDisplayMode.COURSES_ONLY to "仅课程",
-                                        WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
-                                    ),
-                                    selected = currentXlMode,
-                                    onSelect = onSelectXlMode,
-                                    modifier = controlModifier,
-                                    fontSize = 11.5.sp
-                                )
-                            }
-                            WidgetSettingRow(label = "时间轴范围") { controlModifier ->
-                                WidgetCompactSegmented(
-                                    options = listOf(
-                                        WidgetDisplayMode.TIME_RANGE_AUTO to "智能适配",
-                                        WidgetDisplayMode.TIME_RANGE_FULL_DAY to "全天 08:00-23:00"
-                                    ),
-                                    selected = currentXlTimeRange,
-                                    onSelect = onSelectXlTimeRange,
-                                    modifier = controlModifier,
-                                    fontSize = 11.5.sp
-                                )
+                        if (!phoneCompact) {
+                            WidgetInfoCard {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "巨幕周表 (XL) 显示设置",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = if (phoneCompact) {
+                                            "仅控制「巨幕周表 (XL)」小组件，可单独选择仅课程 / 聚焦周表。"
+                                        } else {
+                                            "仅控制「巨幕周表 (XL)」小组件，可单独选择智能双视图 / 仅课程 / 聚焦周表。"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                WidgetSettingRow(label = "显示模式") { controlModifier ->
+                                    WidgetCompactSegmented(
+                                        options = if (phoneCompact) {
+                                            listOf(
+                                                WidgetDisplayMode.COURSES_ONLY to "仅课程",
+                                                WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
+                                            )
+                                        } else {
+                                            listOf(
+                                                WidgetDisplayMode.SMART to "智能双视图",
+                                                WidgetDisplayMode.COURSES_ONLY to "仅课程",
+                                                WidgetDisplayMode.FOCUSED_GRID to "聚焦周表"
+                                            )
+                                        },
+                                        selected = if (phoneCompact && currentXlMode == WidgetDisplayMode.SMART) {
+                                            WidgetDisplayMode.COURSES_ONLY
+                                        } else currentXlMode,
+                                        onSelect = onSelectXlMode,
+                                        modifier = controlModifier,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                WidgetSettingRow(label = "时间轴范围") { controlModifier ->
+                                    WidgetCompactSegmented(
+                                        options = listOf(
+                                            WidgetDisplayMode.TIME_RANGE_AUTO to "智能适配",
+                                            WidgetDisplayMode.TIME_RANGE_FULL_DAY to "全天 08:00-23:00"
+                                        ),
+                                        selected = currentXlTimeRange,
+                                        onSelect = onSelectXlTimeRange,
+                                        modifier = controlModifier,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             }
                         }
 
@@ -2133,18 +2050,23 @@ fun WidgetsInfoDialog(
                                 WidgetGuideStep(
                                     index = 2,
                                     title = "找到 ClassFlow 课表",
-                                    description = "在列表中搜索或找到「ClassFlow 课表」，可看到下节 (S)、今日 (M)、周课表 (L) 与巨幕周表 (XL) 四种小组件。"
+                                    description = if (phoneCompact) {
+                                        "在列表中搜索或找到「ClassFlow 课表」，可看到下节 (S)、今日 (M) 与周课表 (L) 三种小组件。"
+                                    } else {
+                                        "在列表中搜索或找到「ClassFlow 课表」，可看到下节 (S)、今日 (M)、周课表 (L) 与巨幕周表 (XL) 四种小组件。"
+                                    }
                                 )
                                 WidgetGuideStep(
                                     index = 3,
                                     title = "拖到桌面并调整尺寸",
-                                    description = "长按拖动到桌面：下节 2×2、今日 4×2、周课表 4×4、巨幕周表 6×4（均可缩放）；内容会跟随本地课表与深浅色主题自动刷新。"
+                                    description = if (phoneCompact) {
+                                        "长按拖动到桌面：下节 2×2、今日 4×2、周课表 4×4（均可缩放）；内容会跟随本地课表与深浅色主题自动刷新。"
+                                    } else {
+                                        "长按拖动到桌面：下节 2×2、今日 4×2、周课表 4×4、巨幕周表 6×4（均可缩放）；内容会跟随本地课表与深浅色主题自动刷新。"
+                                    }
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
     }
 }

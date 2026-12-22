@@ -1,5 +1,6 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -55,13 +56,10 @@ fun SlotActionMenu(
             medium = RoundedCornerShape(14.dp)
         )
     ) {
-        DropdownMenu(
+        ClassFlowDropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
-            modifier = Modifier
-                .width(menuWidth)
-                .background(bg, RoundedCornerShape(14.dp))
-                .border(0.5.dp, frostPopoverBorder(isDark), RoundedCornerShape(14.dp))
+            modifier = Modifier.width(menuWidth)
         ) {
             // 1. 添加课程 (Blue icon matching macOS)
             DropdownMenuItem(

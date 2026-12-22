@@ -1,5 +1,12 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowPillStyle
+import org.classflow.ui.components.ClassFlowPillButton
+import org.classflow.ui.components.ClassFlowFormDialog
+import org.classflow.ui.components.ClassFlowEditorHeader
+import org.classflow.ui.components.ClassFlowDialogHeader
+import org.classflow.ui.components.ClassFlowDialogFrame
+import org.classflow.ui.components.ClassFlowConfirmDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.classflow.ui.components.GlassBackdropBlur
+import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.data.local.SettingsManager
 import org.classflow.data.local.WidgetDataManager
 import org.classflow.data.model.AppSettings
@@ -147,98 +155,33 @@ fun SectionTimesDialog(
     }
     val validationError = sectionTimeValidationError(currentList)
 
-    Dialog(
+    val sectionPhoneCompact = LocalAdaptiveLayout.current.isCompact
+    val isWide = !sectionPhoneCompact
+    val configWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val fieldWidth = when {
+        configWidthDp < 350 -> 46.dp
+        configWidthDp < 390 -> 62.dp
+        else -> 75.dp
+    }
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp,
+        fixedHeight = 480.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            val isWide = maxWidth >= 600.dp
-            val sheetMaxHeight = minOf(480.dp, (maxHeight - 32.dp).coerceAtLeast(240.dp))
-            val sheetModifier = if (isWide) {
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .height(sheetMaxHeight)
-            } else {
-                Modifier
-                    .padding(horizontal = 12.dp, vertical = 16.dp)
-                    .fillMaxWidth(0.96f)
-                    .heightIn(max = sheetMaxHeight)
+        ClassFlowEditorHeader(
+            title = "上课时间设置",
+            canSave = validationError == null,
+            cancelTitle = "取消",
+            confirmTitle = "保存并应用",
+            onCancel = onDismiss,
+            onSave = {
+                val cleaned = currentList.map {
+                    it.copy(startTime = it.startTime.trim(), endTime = it.endTime.trim())
+                }
+                onUpdateSections(cleaned)
+                onDismiss()
             }
-            val fieldWidth = when {
-                maxWidth < 350.dp -> 46.dp
-                maxWidth < 390.dp -> 62.dp
-                else -> 75.dp
-            }
-
-            Surface(
-                modifier = sheetModifier,
-                shape = RoundedCornerShape(14.dp),
-                color = palette.windowBg,
-                tonalElevation = 0.dp,
-                shadowElevation = 16.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.card)
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "取消",
-                                fontSize = 14.5.sp,
-                                color = palette.textSecondary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(onClick = onDismiss)
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
-                            Text(
-                                text = "保存并应用",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (validationError == null) accent else palette.textTertiary.copy(alpha = 0.45f),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(enabled = validationError == null) {
-                                        val cleaned = currentList.map {
-                                            it.copy(startTime = it.startTime.trim(), endTime = it.endTime.trim())
-                                        }
-                                        onUpdateSections(cleaned)
-                                        onDismiss()
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
-                        }
-                        Text(
-                            text = "上课时间设置",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
-                    }
-                    HorizontalDivider(color = palette.separator)
+        )
 
                     if (isWide) {
                         Row(
@@ -388,7 +331,7 @@ fun SectionTimesDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.card)
+                            .background(Color.Transparent)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -405,9 +348,6 @@ fun SectionTimesDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-        }
     }
 }
 
@@ -548,61 +488,56 @@ fun TimetableSettingsDialog(
     var showS3Dialog by remember { mutableStateOf(false) }
 
     if (showForcePullDialog) {
-        AlertDialog(
-            onDismissRequest = { showForcePullDialog = false },
-            title = { Text("确认从云端全量覆盖本地？", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
-            text = {
-                Text(
-                    "此操作将清除本地的删除标记与死锁状态，直接从云端下载其他设备最新的完整快照并全量覆盖本地课程、日程与待办。\n\n若您在当前设备清空了课程后希望重新拉取其他设备的云端数据，请确认执行。",
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showForcePullDialog = false
-                        coroutineScope.launch {
-                            isForcePulling = true
-                            syncStatusText = "正在强制全量覆盖..."
-                            val res = org.classflow.sync.FullSyncManager.executeForcePullFromCloud(context)
-                            isForcePulling = false
-                            syncStatusText = org.classflow.sync.FullSyncManager.lastSyncStatus
-                            if (res.isSuccess) {
-                                val summary = res.getOrThrow()
-                                onSyncSuccess()
-                                android.widget.Toast.makeText(context, "全量覆盖成功！已恢复 ${summary.activeCoursesCount} 门课程", android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                val err = res.exceptionOrNull()?.message ?: "强制覆盖失败"
-                                android.widget.Toast.makeText(context, "全量覆盖失败: $err", android.widget.Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("确认全量覆盖", color = Color.White)
+        ClassFlowConfirmDialog(
+            title = "确认从云端全量覆盖本地？",
+            message = "此操作将清除本地的删除标记与死锁状态，直接从云端下载其他设备最新的完整快照并全量覆盖本地课程、日程与待办。\n\n若您在当前设备清空了课程后希望重新拉取其他设备的云端数据，请确认执行。",
+            confirmText = "确认全量覆盖",
+            destructive = true,
+            onConfirm = {
+                showForcePullDialog = false
+                coroutineScope.launch {
+                    isForcePulling = true
+                    syncStatusText = "正在强制全量覆盖..."
+                    val res = org.classflow.sync.FullSyncManager.executeForcePullFromCloud(context)
+                    isForcePulling = false
+                    syncStatusText = org.classflow.sync.FullSyncManager.lastSyncStatus
+                    if (res.isSuccess) {
+                        val summary = res.getOrThrow()
+                        onSyncSuccess()
+                        android.widget.Toast.makeText(context, "全量覆盖成功！已恢复 ${summary.activeCoursesCount} 门课程", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        val err = res.exceptionOrNull()?.message ?: "强制覆盖失败"
+                        android.widget.Toast.makeText(context, "全量覆盖失败: $err", android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showForcePullDialog = false }) {
-                    Text("取消")
-                }
-            }
+            onDismiss = { showForcePullDialog = false }
         )
     }
 
-    AlertDialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        title = {
-            Text("课表与系统设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        maxWidth = 520.dp
+    ) {
+        ClassFlowDialogHeader(
+            title = "课表与系统设置",
+            isDark = ClassFlowTheme.colors.isDark,
+            trailing = {
+                ClassFlowPillButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    style = ClassFlowPillStyle.Primary
+                )
+            }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
                 // Study Module Toggle
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -835,14 +770,8 @@ fun TimetableSettingsDialog(
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("完成")
-            }
         }
-    )
+    }
 
     if (showWebDAVDialog) {
         WebDAVSettingsDialog(onDismiss = { showWebDAVDialog = false })
@@ -864,92 +793,75 @@ fun WebDAVSettingsDialog(onDismiss: () -> Unit) {
     var isTesting by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("配置 WebDAV 同步", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it; testResult = null },
-                    label = { Text("服务器地址 (URL)") },
-                    placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it; testResult = null },
-                    label = { Text("账号") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; testResult = null },
-                    label = { Text("密码 / 应用授权码") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                testResult?.let { msg ->
-                    Text(
-                        text = msg,
-                        fontSize = 11.5.sp,
-                        color = if (msg.startsWith("✓")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        coroutineScope.launch {
-                            isTesting = true
-                            testResult = "正在测试连接..."
-                            val provider = org.classflow.sync.WebDAVStorageProvider(serverUrl, username, password)
-                            val res = provider.testConnection()
-                            isTesting = false
-                            if (res.isSuccess) {
-                                testResult = "✓ 连接成功！认证有效"
-                            } else {
-                                testResult = "连接失败: ${res.exceptionOrNull()?.message}"
-                            }
-                        }
-                    },
-                    enabled = !isTesting && username.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (isTesting) "正在测试..." else "测试连接")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val updated = creds.copy(
-                        providerType = "webdav",
-                        webdavUrl = serverUrl,
-                        webdavUsername = username,
-                        webdavPassword = password
-                    )
-                    org.classflow.data.local.SettingsManager.saveSyncCredentials(context, updated)
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+    ClassFlowFormDialog(
+        title = "配置 WebDAV 同步",
+        onDismiss = onDismiss,
+        confirmText = "保存",
+        onConfirm = {
+            val updated = creds.copy(
+                providerType = "webdav",
+                webdavUrl = serverUrl,
+                webdavUsername = username,
+                webdavPassword = password
+            )
+            org.classflow.data.local.SettingsManager.saveSyncCredentials(context, updated)
+            onDismiss()
         }
-    )
+    ) {
+        OutlinedTextField(
+            value = serverUrl,
+            onValueChange = { serverUrl = it; testResult = null },
+            label = { Text("服务器地址 (URL)") },
+            placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it; testResult = null },
+            label = { Text("账号") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; testResult = null },
+            label = { Text("密码 / 应用授权码") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        testResult?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 11.5.sp,
+                color = if (msg.startsWith("✓")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                coroutineScope.launch {
+                    isTesting = true
+                    testResult = "正在测试连接..."
+                    val provider = org.classflow.sync.WebDAVStorageProvider(serverUrl, username, password)
+                    val res = provider.testConnection()
+                    isTesting = false
+                    if (res.isSuccess) {
+                        testResult = "✓ 连接成功！认证有效"
+                    } else {
+                        testResult = "连接失败: ${res.exceptionOrNull()?.message}"
+                    }
+                }
+            },
+            enabled = !isTesting && username.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text(if (isTesting) "正在测试..." else "测试连接")
+        }
+    }
 }
 
 @Composable
@@ -965,114 +877,94 @@ fun S3SettingsDialog(onDismiss: () -> Unit) {
     var isTesting by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text("配置 S3 兼容对象存储同步", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = endpoint,
-                    onValueChange = { endpoint = it; testResult = null },
-                    label = { Text("Endpoint 地址") },
-                    placeholder = { Text("https://s3.cn-east-1.qiniucs.com") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = region,
-                    onValueChange = { region = it; testResult = null },
-                    label = { Text("Region (区域)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = bucket,
-                    onValueChange = { bucket = it; testResult = null },
-                    label = { Text("Bucket 存储桶名") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = accessKey,
-                    onValueChange = { accessKey = it; testResult = null },
-                    label = { Text("Access Key (AK)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = secretKey,
-                    onValueChange = { secretKey = it; testResult = null },
-                    label = { Text("Secret Key (SK)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                testResult?.let { msg ->
-                    Text(
-                        text = msg,
-                        fontSize = 11.5.sp,
-                        color = if (msg.startsWith("✓")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        coroutineScope.launch {
-                            isTesting = true
-                            testResult = "正在测试连接..."
-                            val provider = org.classflow.sync.S3StorageProvider(endpoint, region, bucket, accessKey, secretKey)
-                            val res = provider.testConnection()
-                            isTesting = false
-                            if (res.isSuccess) {
-                                testResult = "✓ 连接成功！存储桶可正常读写"
-                            } else {
-                                testResult = "连接失败: ${res.exceptionOrNull()?.message}"
-                            }
-                        }
-                    },
-                    enabled = !isTesting && bucket.isNotBlank() && accessKey.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (isTesting) "正在测试..." else "测试连接")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val updated = creds.copy(
-                        providerType = "s3",
-                        s3Endpoint = endpoint,
-                        s3Region = region,
-                        s3Bucket = bucket,
-                        s3AccessKey = accessKey,
-                        s3SecretKey = secretKey
-                    )
-                    org.classflow.data.local.SettingsManager.saveSyncCredentials(context, updated)
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+    ClassFlowFormDialog(
+        title = "配置 S3 兼容对象存储同步",
+        onDismiss = onDismiss,
+        confirmText = "保存",
+        onConfirm = {
+            val updated = creds.copy(
+                providerType = "s3",
+                s3Endpoint = endpoint,
+                s3Region = region,
+                s3Bucket = bucket,
+                s3AccessKey = accessKey,
+                s3SecretKey = secretKey
+            )
+            org.classflow.data.local.SettingsManager.saveSyncCredentials(context, updated)
+            onDismiss()
         }
-    )
+    ) {
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it; testResult = null },
+            label = { Text("Endpoint 地址") },
+            placeholder = { Text("https://s3.cn-east-1.qiniucs.com") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = region,
+            onValueChange = { region = it; testResult = null },
+            label = { Text("Region (区域)") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = bucket,
+            onValueChange = { bucket = it; testResult = null },
+            label = { Text("Bucket 存储桶名") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = accessKey,
+            onValueChange = { accessKey = it; testResult = null },
+            label = { Text("Access Key (AK)") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = secretKey,
+            onValueChange = { secretKey = it; testResult = null },
+            label = { Text("Secret Key (SK)") },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        testResult?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 11.5.sp,
+                color = if (msg.startsWith("✓")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+            )
+        }
+
+        OutlinedButton(
+            onClick = {
+                coroutineScope.launch {
+                    isTesting = true
+                    testResult = "正在测试连接..."
+                    val provider = org.classflow.sync.S3StorageProvider(endpoint, region, bucket, accessKey, secretKey)
+                    val res = provider.testConnection()
+                    isTesting = false
+                    if (res.isSuccess) {
+                        testResult = "✓ 连接成功！存储桶可正常读写"
+                    } else {
+                        testResult = "连接失败: ${res.exceptionOrNull()?.message}"
+                    }
+                }
+            },
+            enabled = !isTesting && bucket.isNotBlank() && accessKey.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text(if (isTesting) "正在测试..." else "测试连接")
+        }    }
 }
 
 @Composable

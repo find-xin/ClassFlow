@@ -1,5 +1,7 @@
 package org.classflow.ui.timetable
 
+import org.classflow.ui.components.ClassFlowDropdownMenu
+import org.classflow.ui.components.ClassFlowDialogFrame
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -137,32 +139,13 @@ fun CourseEditDialog(
     }
     val layout = LocalAdaptiveLayout.current
     val compact = layout.isCompact
-    val targetWidth = 532.dp
-    val maxHeight = 600.dp
     val bodyPadding = if (compact) 14.dp else 20.dp
     val cardSpacing = 16.dp
 
-    Dialog(
+    ClassFlowDialogFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        maxWidth = 520.dp
     ) {
-        GlassBackdropBlur(20.dp)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = courseEditorPageColor(isDark),
-            border = BorderStroke(0.6.dp, courseEditorHairlineColor(isDark)),
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .widthIn(max = targetWidth)
-                .fillMaxWidth(0.94f)
-                .heightIn(max = maxHeight)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 CourseEditorHeader(
                     title = if (isSingleOccurrenceMode) "临时调课设置" else "编辑课程",
                     canSave = canSave,
@@ -214,8 +197,6 @@ fun CourseEditDialog(
                         }
                     }
                 )
-
-                HorizontalDivider(color = courseEditorDividerColor(isDark), thickness = 0.5.dp)
 
                 if (occurrence != null) {
                     Box(
@@ -342,8 +323,6 @@ fun CourseEditDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }
 
@@ -469,7 +448,7 @@ private fun SingleOccurrenceEditCard(
                             fillWidth = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showDayMenu,
                             onDismissRequest = { showDayMenu = false }
                         ) {
@@ -494,7 +473,7 @@ private fun SingleOccurrenceEditCard(
                             fillWidth = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showStartSectionMenu,
                             onDismissRequest = { showStartSectionMenu = false }
                         ) {
@@ -519,7 +498,7 @@ private fun SingleOccurrenceEditCard(
                             fillWidth = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        DropdownMenu(
+                        ClassFlowDropdownMenu(
                             expanded = showEndSectionMenu,
                             onDismissRequest = { showEndSectionMenu = false }
                         ) {

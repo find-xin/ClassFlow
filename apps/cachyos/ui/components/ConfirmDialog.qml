@@ -16,12 +16,12 @@ Dialog {
 
     signal actionTriggered(string value)
 
-    width: 380
+    width: 360
     padding: 0
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     anchors.centerIn: Overlay.overlay
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.24) }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
     function openConfirm(title, message, actionList) {
         titleText = title
@@ -30,100 +30,62 @@ Dialog {
         open()
     }
 
-    background: Item {
-        RectangularShadow {
-            anchors.fill: panel
-            radius: panel.radius
-            blur: 44
-            color: Qt.rgba(0, 0, 0, 0.30)
-            offset: Qt.point(0, 18)
-            z: -1
-        }
-        Rectangle {
-            id: panel
-            anchors.fill: parent
-            radius: 20
-            color: Theme.sheetBg
-            border.width: 0.5
-            border.color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.08)
-        }
-    }
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Column {
         width: root.availableWidth
-        spacing: 8
-        topPadding: 26
-        bottomPadding: 20
+        spacing: 0
 
-        Image {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: 72
-            height: 72
-            source: "qrc:/app/org.classflow.ClassFlow.svg"
-            fillMode: Image.PreserveAspectFit
-            smooth: true
+        SheetHeader {
+            width: parent.width
+            title: root.titleText
         }
 
-        Item { width: 1; height: 2 }
+        Item {
+            width: parent.width
+            height: messageText.implicitHeight + 28
 
-        Text {
-            width: parent.width - 48
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.titleText
-            font.family: Theme.fontFamily
-            font.pixelSize: 16
-            font.weight: Font.Bold
-            color: Theme.textPrimary
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
+            Text {
+                id: messageText
+                x: 20
+                y: 14
+                width: parent.width - 40
+                text: root.messageText
+                font.family: Theme.fontFamily
+                font.pixelSize: 13
+                color: Theme.textSecondary
+                wrapMode: Text.Wrap
+                lineHeight: 1.25
+            }
         }
 
-        Text {
-            width: parent.width - 56
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.messageText
-            font.family: Theme.fontFamily
-            font.pixelSize: 13
-            color: Theme.textSecondary
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            lineHeight: 1.25
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: Theme.separator
         }
 
-        Item { width: 1; height: 6 }
+        Column {
+            width: parent.width
+            spacing: 8
+            topPadding: 12
+            bottomPadding: 14
 
-        Repeater {
-            model: root.actions
+            Repeater {
+                model: root.actions
 
-            delegate: Item {
-                required property var modelData
+                delegate: PillButton {
+                    required property var modelData
 
-                width: root.width - 48
-                height: 38
-                anchors.horizontalCenter: parent.horizontalCenter
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 9
-                    color: actionMouse.containsMouse
-                           ? (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0.90, 0.90, 0.92, 1.0))
-                           : (Theme.darkMode ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0.94, 0.94, 0.95, 1.0))
-                }
-
-                Text {
-                    anchors.centerIn: parent
+                    width: parent.width - 40
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: modelData.text || ""
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    font.weight: modelData.destructive ? Font.DemiBold : Font.Medium
-                    color: modelData.destructive ? Theme.redAccent : Theme.textPrimary
-                }
-
-                MouseArea {
-                    id: actionMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    variant: modelData.value === "cancel"
+                             ? "material"
+                             : (modelData.destructive ? "danger" : "primary")
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 7
                     onClicked: {
                         root.close()
                         if (modelData.value !== "cancel") root.actionTriggered(modelData.value)

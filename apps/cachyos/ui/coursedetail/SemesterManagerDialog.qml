@@ -46,7 +46,7 @@ Dialog {
         return y + "-" + m + "-" + d
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -56,53 +56,26 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            // Header
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 54
+                title: "课表管理"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 22
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "课表管理"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
+                PillButton {
+                    text: "+ 新建课表"
+                    variant: "tinted"
+                    fontSize: 13
+                    horizontalPadding: 12
+                    verticalPadding: 5
+                    onClicked: dlg.openCreate()
                 }
 
-                Row {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    PillButton {
-                        text: "+ 新建课表"
-                        variant: "primary"
-                        fontSize: 12
-                        horizontalPadding: 12
-                        verticalPadding: 5
-                        onClicked: dlg.openCreate()
-                    }
-
-                    PillButton {
-                        text: "完成"
-                        variant: "material"
-                        fontSize: 12
-                        horizontalPadding: 12
-                        verticalPadding: 5
-                        onClicked: dlg.close()
-                    }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
+                PillButton {
+                    text: "完成"
+                    variant: "primary"
+                    fontSize: 13
+                    horizontalPadding: 14
+                    verticalPadding: 5
+                    onClicked: dlg.close()
                 }
             }
 
@@ -110,17 +83,17 @@ Dialog {
             ScrollView {
                 id: listScroll
                 width: parent.width
-                height: parent.height - 54 - 46
+                height: parent.height - 48 - 46
                 clip: true
-                contentWidth: availableWidth
+                contentWidth: width
                 contentHeight: listColumn.implicitHeight + 32
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: listScroll.availableWidth
+                    implicitWidth: listScroll.width
                     implicitHeight: listColumn.implicitHeight + 32
-                    width: listScroll.availableWidth
+                    width: listScroll.width
                     height: listColumn.implicitHeight + 32
 
                     Column {
@@ -291,7 +264,7 @@ Dialog {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 22
+                    anchors.leftMargin: 20
                     anchors.verticalCenter: parent.verticalCenter
                     text: "共 " + appState.semestersList.length + " 个课表。点击「设为主课表」即可在主视图显示对应学期课程。"
                     font.family: Theme.fontFamily
@@ -331,31 +304,14 @@ Dialog {
         property int formWeeks: 20
 
         width: 420
-        height: 280
+        height: 200
         padding: 0
         modal: true
         closePolicy: Popup.CloseOnEscape
         anchors.centerIn: Overlay.overlay
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
-        background: Item {
-            RectangularShadow {
-                anchors.fill: editPanel
-                radius: editPanel.radius
-                blur: 36
-                color: Qt.rgba(0, 0, 0, 0.26)
-                offset: Qt.point(0, 14)
-                z: -1
-            }
-            Rectangle {
-                id: editPanel
-                anchors.fill: parent
-                radius: 16
-                color: Theme.sheetBg
-                border.width: 0.5
-                border.color: Qt.rgba(0, 0, 0, 0.10)
-            }
-        }
+        background: SheetBackground { sheetColor: Theme.windowBg }
 
         contentItem: Item {
             implicitWidth: editDlg.width
@@ -365,124 +321,79 @@ Dialog {
                 anchors.fill: parent
                 spacing: 0
 
-                Item {
+                EditorSheetHeader {
                     width: parent.width
-                    height: 50
-
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 18
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "编辑课表信息"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 14
-                        font.weight: Font.Bold
-                        color: Theme.textPrimary
-                    }
-
-                    PillButton {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "取消"
-                        variant: "material"
-                        fontSize: 11
-                        horizontalPadding: 12
-                        verticalPadding: 4
-                        onClicked: editDlg.close()
-                    }
-                }
-
-                Rectangle {
-                    x: 18
-                    y: 58
-                    width: parent.width - 36
-                    height: 126
-                    radius: 12
-                    color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0.47, 0.47, 0.50, 0.06)
-
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 0
-
-                        FormRow {
-                            width: parent.width
-                            label: "课表名称"
-                            labelWidth: 96
-                            rowHeight: 36
-                            ValueField {
-                                width: parent.width
-                                variant: "plain"
-                                text: editDlg.formName
-                                onTextEdited: function(value) { editDlg.formName = value }
-                            }
-                        }
-
-                        FormRow {
-                            width: parent.width
-                            label: "开学日期（第一周周一）"
-                            labelWidth: 166
-                            rowHeight: 36
-                            controlWidth: 150
-                            DatePickerField {
-                                width: 164
-                                plain: true
-                                showStepper: true
-                                date: editDlg.formStartDate
-                                onDateSelected: function(isoDate) { editDlg.formStartDate = isoDate }
-                            }
-                        }
-
-                        FormRow {
-                            width: parent.width
-                            label: "总教学周数"
-                            labelWidth: 110
-                            rowHeight: 36
-                            controlWidth: 100
-                            showSeparator: false
-                            NumberStepper {
-                                width: parent.width
-                                value: editDlg.formWeeks
-                                from: 1
-                                to: 40
-                                suffix: " 周"
-                                onValueModified: function(value) { editDlg.formWeeks = value }
-                            }
+                    title: "编辑课表信息"
+                    confirmText: "保存修改"
+                    confirmEnabled: editDlg.formName.trim().length > 0
+                    onCanceled: editDlg.close()
+                    onConfirmed: {
+                        if (appState.updateSemester(dlg.editingSemester.id, editDlg.formName,
+                                                    editDlg.formStartDate, editDlg.formWeeks)) {
+                            editDlg.close()
                         }
                     }
                 }
 
                 Item {
                     width: parent.width
-                    height: 54
+                    height: 148
 
-                    Row {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 18
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 10
-                        spacing: 8
+                    Rectangle {
+                        x: 20
+                        y: 12
+                        width: parent.width - 40
+                        height: 124
+                        radius: 12
+                        color: Theme.darkMode ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0.47, 0.47, 0.50, 0.06)
 
-                        PillButton {
-                            text: "取消"
-                        variant: "material"
-                        fontSize: 11
-                        horizontalPadding: 13
-                        verticalPadding: 4
-                        onClicked: editDlg.close()
-                    }
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 0
 
-                        PillButton {
-                            text: "保存修改"
-                            variant: "primary"
-                            fontSize: 11
-                            horizontalPadding: 14
-                            verticalPadding: 4
-                            onClicked: {
-                                if (appState.updateSemester(dlg.editingSemester.id, editDlg.formName,
-                                                            editDlg.formStartDate, editDlg.formWeeks)) {
-                                    editDlg.close()
+                            FormRow {
+                                width: parent.width
+                                label: "课表名称"
+                                labelWidth: 96
+                                rowHeight: 36
+                                ValueField {
+                                    width: parent.width
+                                    variant: "plain"
+                                    text: editDlg.formName
+                                    onTextEdited: function(value) { editDlg.formName = value }
+                                }
+                            }
+
+                            FormRow {
+                                width: parent.width
+                                label: "开学日期（第一周周一）"
+                                labelWidth: 166
+                                rowHeight: 36
+                                controlWidth: 150
+                                DatePickerField {
+                                    width: 164
+                                    plain: true
+                                    showStepper: true
+                                    date: editDlg.formStartDate
+                                    onDateSelected: function(isoDate) { editDlg.formStartDate = isoDate }
+                                }
+                            }
+
+                            FormRow {
+                                width: parent.width
+                                label: "总教学周数"
+                                labelWidth: 110
+                                rowHeight: 36
+                                controlWidth: 100
+                                showSeparator: false
+                                NumberStepper {
+                                    width: parent.width
+                                    value: editDlg.formWeeks
+                                    from: 1
+                                    to: 40
+                                    suffix: " 周"
+                                    onValueModified: function(value) { editDlg.formWeeks = value }
                                 }
                             }
                         }
@@ -491,5 +402,4 @@ Dialog {
             }
         }
     }
-
 }

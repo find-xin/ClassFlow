@@ -199,13 +199,9 @@ Item {
                 modal: true
                 anchors.centerIn: Overlay.overlay
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.14) }
+                Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
-        background: GlassPanel {
-            panelRadius: 12
-            shadowBlur: 26
-            shadowOffsetY: 10
-        }
+        background: SheetBackground { sheetColor: Theme.windowBg }
 
         contentItem: Column {
             x: 14

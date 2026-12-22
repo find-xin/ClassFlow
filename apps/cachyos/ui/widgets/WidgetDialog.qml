@@ -14,7 +14,7 @@ Dialog {
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     anchors.centerIn: Overlay.overlay
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.16) }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
 
     property string widgetSize: "S"
     property string lastRefreshed: "刚刚"
@@ -35,7 +35,7 @@ Dialog {
         return []
     }
 
-    background: SheetBackground {}
+    background: SheetBackground { sheetColor: Theme.windowBg }
 
     contentItem: Item {
         implicitWidth: dlg.width
@@ -45,25 +45,11 @@ Dialog {
             anchors.fill: parent
             spacing: 0
 
-            Item {
+            SheetHeader {
                 width: parent.width
-                height: 52
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "桌面小部件与通知中心"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                    color: Theme.textPrimary
-                }
+                title: "桌面小部件与通知中心"
 
                 PillButton {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
                     text: "完成"
                     variant: "primary"
                     fontSize: 13
@@ -71,30 +57,22 @@ Dialog {
                     verticalPadding: 5
                     onClicked: dlg.close()
                 }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: Theme.separator
-                }
             }
 
             ScrollView {
                 id: widgetScroll
                 width: parent.width
-                height: parent.height - 52
+                height: parent.height - 48
                 clip: true
-                contentWidth: availableWidth
+                contentWidth: width
                 contentHeight: widgetColumn.implicitHeight + 40
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ScrollBar.vertical: SlimScrollBar {}
 
                 Item {
-                    implicitWidth: widgetScroll.availableWidth
+                    implicitWidth: widgetScroll.width
                     implicitHeight: widgetColumn.implicitHeight + 40
-                    width: widgetScroll.availableWidth
+                    width: widgetScroll.width
                     height: widgetColumn.implicitHeight + 40
 
                     Column {
