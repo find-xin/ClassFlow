@@ -2051,3 +2051,16 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 ### 2026-12-22 第三十七轮 手机横屏课表顶栏对齐平板（Android build 107）
 
 - **Android（build 107）**：`WakeUpHeaderView` 以 `screenWidthDp >= 840` 作为宽顶栏判定：横屏手机（约 853dp×394dp，窗口类被高度保护降为 Medium）改用与平板相同的单行标题+控件布局，移除 `< 本周 >` 内联步进器和 stackedHeader 两行分支；控件尺寸改为按 `phoneCompact` 取紧凑/平板规格，宽顶栏统一 104dp 周/日切换与 48dp 图标。真机 `cmd window user-rotation lock 1` 横屏截图核对后已恢复 `accelerometer_rotation=1/user_rotation=0/ROTATION_0`。`dist/ClassFlow-Android-1.2.0-build107-preview.apk`（3,731,429 字节，SHA-256 `0f2c49b112fb9b6e8ffafd9ac5e7341eb8002f257c9816c4d3b68a46f43de8ad`）与 `.sha256`、`dist/SHA256SUMS.txt` 已更新；未 commit/push/发布。
+
+### 2026-12-23 第三十八轮 手机日视图字号、平板周/日切换与两端审计修复（Android build 108 / CachyOS build 142）
+
+- **Android build 108**：`CourseCard(isSingleDayView)` 解除手机日视图 10.5sp 字号上限并恢复完整时间显示；`WeekDayViewSwitch` 重做成 macOS/CachyOS 风格的 48dp 触控 + 92×32dp 轨道 + 40×24dp 选中胶囊（Y900 11 build 108 截图确认）；`MainActivity.onStart/onStop` 直接把前后台状态同步给 ViewModel，`MainScreenHost` 自动同步循环检查前台状态；`updateFocusTimer` SavedStateHandle 差异写入+秒数 15 秒节流；`upsertScheduleFromEditor` UUID 轮换时迁移异常 scheduleId；`SyncSettingsPage` 清理陈旧保存/测试提示并在手机端将多端同步改为上下布局；`ClassFlowPillButton` 禁用态对比度与确认/选项弹窗滚动修复。产物 `dist/ClassFlow-Android-1.2.0-build108-preview.apk`（SHA-256 `1fab36f2fd13361278a8cee88f17df01298d18ab54ebffdaf37a60fcfce3ee5b`）已安装平板。手机端日视图字体真机复验 `[UNVERIFIED]`（当前无手机连接）。
+- **CachyOS build 142**：同步设置操作行在 provider=none 时保持可见；周期任务后继 ID 去重；主窗口/托盘伴随弹窗显示主动刷新 live snapshot；2 项针对性 ctest 通过；`dist/classflow-1.2.0-142-x86_64.pkg.tar.zst`（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）打包校验并安装。未 commit/push/发布。
+
+### 2026-12-23 第三十九轮 平板周/日切换控件尺寸微调（Android build 109）
+
+- `WeekDayViewSwitch` 进一步收紧：平板轨道 80×28dp、选中 34×20dp、字号 12.5sp，手机轨道 64×26dp、选中 28×20dp；保留 48dp 触控高度与 macOS/CachyOS 分段样式。Y900 11 平板安装 build 109 截图确认比例更轻巧。产物 `dist/ClassFlow-Android-1.2.0-build109-preview.apk`（SHA-256 `cec798416ba4c60d275420238b15bd5bc981d9b52d9ac132b863941f7df186cc`），未 commit/push/发布。
+
+### 2026-12-23 第四十轮 周/日切换去除黑色涟漪并改为滑块动画（Android build 110）
+
+- `WeekDayViewSwitch` 去掉 Material 默认 ripple（点击不再出现大块黑色水波纹），改为 `animateDpAsState(tween(180))` 的白色滑块平滑移动；平板轨道 88×28dp、滑块 38×20dp、字号 12.5sp，手机轨道 64×26dp、滑块 26×18dp；轨道与滑块加 0.5dp 轻描边提升层次。Y900 11 已安装 build 110 核对横屏顶栏静态与切换效果。产物 `dist/ClassFlow-Android-1.2.0-build110-preview.apk`（SHA-256 `9878913882c75671834bf4f436761612e55a210d1770f16b88d6dbf6e8e1d1dc`），未 commit/push/发布。

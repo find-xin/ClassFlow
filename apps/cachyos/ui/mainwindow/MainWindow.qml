@@ -241,6 +241,7 @@ ApplicationWindow {
             companionWin.x = screenW - companionWin.width - 18
             companionWin.y = 34
         }
+        appState.refreshLiveSnapshots()
         companionWin.visible = true
         companionWin.raise()
         companionWin.requestActivate()

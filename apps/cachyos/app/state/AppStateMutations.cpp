@@ -672,7 +672,10 @@ bool AppState::toggleTaskCompleted(const QString& taskId) {
             t.completedAt = now;
             if (cachedSemester_ && t.frequency.value_or("none") != "none") {
                 if (auto nextTask = TaskRecurrence::next(t, *cachedSemester_, cachedSemester_->timeZone)) {
-                    payload_.pomodoroTasks.push_back(*nextTask);
+                    const bool exists = std::any_of(
+                        payload_.pomodoroTasks.begin(), payload_.pomodoroTasks.end(),
+                        [&](const PomodoroTask& existing) { return existing.id == nextTask->id; });
+                    if (!exists) payload_.pomodoroTasks.push_back(*nextTask);
                 }
             }
         } else {

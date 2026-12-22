@@ -252,7 +252,6 @@ Column {
             }
 
             Rectangle {
-                visible: syncTab.syncProvider !== "none"
                 x: 18
                 width: parent.width - 18
                 height: 1
@@ -261,9 +260,8 @@ Column {
 
             Item {
                 objectName: "syncActionRow"
-                visible: syncTab.syncProvider !== "none"
                 width: parent.width
-                height: visible ? 56 : 0
+                height: 56
 
                 Row {
                     anchors.left: parent.left

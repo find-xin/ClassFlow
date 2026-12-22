@@ -33,6 +33,7 @@ Window {
     onVisibleChanged: {
         if (visible) {
             openedAtMs = Date.now()
+            appState.refreshLiveSnapshots()
             contentLoaded = true
             companionContentUnloadTimer.stop()
             WindowEffects.setBlurBehind(popupWin, true)

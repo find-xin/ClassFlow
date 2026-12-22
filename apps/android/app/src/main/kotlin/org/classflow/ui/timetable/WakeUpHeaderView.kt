@@ -1,11 +1,14 @@
 package org.classflow.ui.timetable
 
 import org.classflow.ui.components.ClassFlowDropdownMenu
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -66,6 +69,91 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
+
+
+/** macOS/CachyOS-style segmented week/day switch with an animated thumb and no ripple. */
+@Composable
+private fun WeekDayViewSwitch(
+    displayMode: String,
+    phone: Boolean,
+    isWallpaperDark: Boolean,
+    onToggleDisplayMode: (String) -> Unit
+) {
+    val trackWidth = if (phone) 64.dp else 88.dp
+    val trackHeight = if (phone) 26.dp else 28.dp
+    val trackCorner = if (phone) 7.dp else 8.dp
+    val segmentCorner = if (phone) 4.dp else 5.dp
+    val marginX = 3.dp
+    val marginY = 4.dp
+    val segmentWidth = trackWidth / 2
+    val thumbWidth = segmentWidth - marginX * 2
+    val thumbHeight = trackHeight - marginY * 2
+    val trackBg = if (isWallpaperDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EE)
+    val trackBorder = if (isWallpaperDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+    val selectedBg = if (isWallpaperDark) Color.White.copy(alpha = 0.20f) else Color.White
+    val selectedBorder = if (isWallpaperDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val unselectedText = if (isWallpaperDark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.68f)
+    val selectedText = if (isWallpaperDark) Color.White else Color(0xFF1D1D1F)
+    val thumbX by animateDpAsState(
+        targetValue = if (displayMode == "day") marginX + segmentWidth else marginX,
+        animationSpec = tween(durationMillis = 180),
+        label = "weekDayThumb"
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .width(trackWidth)
+            .height(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(trackWidth)
+                .height(trackHeight)
+                .clip(RoundedCornerShape(trackCorner))
+                .background(trackBg)
+                .border(0.5.dp, trackBorder, RoundedCornerShape(trackCorner))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = thumbX, y = (48.dp - trackHeight) / 2 + marginY)
+                .size(thumbWidth, thumbHeight)
+                .clip(RoundedCornerShape(segmentCorner))
+                .background(selectedBg)
+                .border(0.5.dp, selectedBorder, RoundedCornerShape(segmentCorner))
+        )
+        Row(
+            modifier = Modifier
+                .width(trackWidth)
+                .height(48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf("week" to "周", "day" to "日").forEach { (mode, label) ->
+                val selected = displayMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null
+                        ) { onToggleDisplayMode(mode) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = if (phone) 11.sp else 12.5.sp,
+                        lineHeight = if (phone) 13.sp else 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) selectedText else unselectedText
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * WakeUp / macOS parity top bar:
@@ -256,61 +344,12 @@ fun WakeUpHeaderView(
                 }
             }
 
-            // Week / Day segmented control: 48dp touch height, macOS-style inner pill.
-            val chromeDark = isWallpaperDark
-            val trackBg = if (chromeDark) Color(0xFF2C2C2E) else Color(0xFFE9E9EB)
-            val selectedSegmentBg = if (chromeDark) Color.White.copy(alpha = 0.20f) else Color.White
-            val unselectedSegmentText = if (chromeDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.68f)
-            Surface(
-                shape = RoundedCornerShape(if (phone) 7.dp else 8.dp),
-                color = trackBg,
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .width(if (phone) 76.dp else 104.dp)
-                    .height(if (phone) 36.dp else 48.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("week" to "周", "day" to "日").forEach { (mode, label) ->
-                        val selected = displayMode == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable { onToggleDisplayMode(mode) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(
-                                        width = if (phone) 34.dp else 46.dp,
-                                        height = if (phone) 28.dp else 34.dp
-                                    )
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (selected) selectedSegmentBg else Color.Transparent)
-                                    .then(
-                                        if (selected && !chromeDark) {
-                                            Modifier.border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(5.dp))
-                                        } else Modifier
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = if (phone) 11.5.sp else 13.sp,
-                                    lineHeight = if (phone) 13.sp else 15.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) {
-                                        if (chromeDark) Color.White else Color(0xFF1D1D1F)
-                                    } else unselectedSegmentText
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            WeekDayViewSwitch(
+                displayMode = displayMode,
+                phone = phone,
+                isWallpaperDark = isWallpaperDark,
+                onToggleDisplayMode = onToggleDisplayMode
+            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

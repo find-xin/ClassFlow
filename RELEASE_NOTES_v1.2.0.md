@@ -1,3 +1,24 @@
+## 2026-12-23 追加修订（Android build 108–110、CachyOS build 142；macOS 未改动）
+
+- **下载**：
+  - Android 最新：[build 110 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build110-preview.apk)（SHA-256 `9878913882c75671834bf4f436761612e55a210d1770f16b88d6dbf6e8e1d1dc`，versionCode 110 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名）；同时保留 build 108–109 与历史预览包。
+  - CachyOS / Arch Linux 最新：[build 142 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-142-x86_64.pkg.tar.zst)（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）；同时保留历史安装包。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **Android build 108–110**：
+  - **日视图字号**：修复手机端调整“字体大小”时日视图卡片不跟随的问题；`CourseCard(isSingleDayView)` 在单日视图使用完整 `cardFontSize` 不再套用竖屏周视图 10.5sp 上限，恢复完整起止时间显示并按卡片高度限制标题行数。
+  - **周/日切换重做**：重新设计 macOS/CachyOS 风格分段控件并移除 Material 默认黑色 ripple；改为 `animateDpAsState` 白色滑块平滑移动，平板轨道 88×28dp/滑块 38×20dp，手机轨道 64×26dp/滑块 26×18dp，保留 48dp 触控高度；Y900 11 平板已安装 build 108–110 截图确认。
+  - **审计修复**：`MainActivity.onStart/onStop` 直接同步 ViewModel 前后台状态；自动同步循环延迟后检查前台状态；专注计时 `SavedStateHandle` 按字段差异写入并每 15 秒节流；编辑日程移除排除日期轮换 UUID 时迁移关联异常并清理墓碑；云同步设置修改草稿时清除陈旧保存/测试提示，手机端“多端同步”改上下布局；弹窗禁用态按钮提高对比度，确认/选项弹窗正文与选项支持滚动。
+- **CachyOS build 142**：
+  - 修复合并云同步卡片后选择“关闭”驱动时保存/操作行被隐藏、无法保存关闭状态的问题；`syncActionRow` 始终可见。
+  - 周期任务完成后生成后继前按 ID 去重，避免“完成→取消完成→再完成”生成重复后继任务。
+  - 主窗口显示伴随弹窗及托盘伴随弹窗可见时主动 `refreshLiveSnapshots()`，减少主窗口隐藏后剩余/下一项倒计时滞后。
+  - 验证：增量构建通过；周期任务与设置 QML 加载针对性 ctest 2/2 通过；安装包打包、桌面文件与 MCP 30 工具校验通过并安装为 `classflow 1.2.0-142`。
+- **验证与边界**：
+  - Android build 108/109/110 release 构建成功并已安装到联想 Y900 11（`TB711FU`/`HA2KJP88`）核对新分段切换；手机端日视图字号修复与手机实机复验因当前无手机连接标记为 `[UNVERIFIED]`。
+  - CachyOS 针对性测试 2/2 通过；macOS 端本轮未改动（无 Mac 真机验证条件）。
+
+---
+
 ## 2026-12-22 追加修订（Android build 104–107、CachyOS build 137–141；macOS 未改动）
 
 - **下载**：

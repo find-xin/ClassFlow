@@ -1185,6 +1185,7 @@ fun TimetableCanvas(
                                     isActiveThisWeek = lane.item.isCurrentWeek,
                                     appSettings = appSettings,
                                     isDark = isDark,
+                                    isSingleDayView = isSingleDayView,
                                     modifier = Modifier
                                         .offset(y = lane.topOffset.dp)
                                         .width(columnWidth)
@@ -1230,6 +1231,7 @@ fun TimetableCanvas(
                                         isActiveThisWeek = lane.item.isCurrentWeek,
                                         appSettings = appSettings,
                                         isDark = isDark,
+                                        isSingleDayView = isSingleDayView,
                                         modifier = Modifier
                                             .offset(x = xOffset, y = lane.topOffset.dp)
                                             .width(cardWidth)
@@ -1555,6 +1557,7 @@ fun CourseCard(
     isActiveThisWeek: Boolean,
     appSettings: AppSettings = AppSettings(),
     isDark: Boolean = false,
+    isSingleDayView: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val cardColor = remember(item.color) { parseHexColor(item.color) }
@@ -1562,7 +1565,8 @@ fun CourseCard(
     val baseOpacity = if (isActiveThisWeek) appSettings.cardOpacity else appSettings.cardOpacity * appSettings.nonCurrentWeekOpacityRatio
     val effectiveAlpha = if (isDark) minOf(baseOpacity, 0.82f) else baseOpacity
 
-    val compactPhone = LocalAdaptiveLayout.current.isCompact
+    val compactPhone = LocalAdaptiveLayout.current.isCompact && !isSingleDayView
+    val compactTimeLayout = LocalAdaptiveLayout.current.isCompact
     val radius = maxOf(6f, appSettings.cardCornerRadius).dp
     val fontValue = appSettings.cardFontSize
     val effectiveFontValue = if (compactPhone) minOf(fontValue, 10.5f) else fontValue
@@ -1677,6 +1681,12 @@ fun CourseCard(
                     cardHeight < 90.dp -> if (appSettings.showTimeInCard) 2 else 3
                     else -> 6
                 }
+            } else if (isSingleDayView) {
+                when {
+                    cardHeight < 75.dp -> 1
+                    cardHeight < 120.dp -> 2
+                    else -> 4
+                }
             } else {
                 if (cardHeight < 55.dp) 1 else 4
             }
@@ -1767,7 +1777,7 @@ fun CourseCard(
 
                 if (isCalendarEvent) {
                     val eventTimeVisible = appSettings.showTimeInCard &&
-                        (cardHeight >= 44.dp) &&
+                        cardHeight >= 44.dp &&
                         !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
                     if (eventTimeVisible) {
                         Text(
@@ -1785,7 +1795,7 @@ fun CourseCard(
                     }
                 } else {
                     val courseTimeVisible = appSettings.showTimeInCard &&
-                        (if (compactPhone) cardHeight >= 48.dp else cardHeight >= 85.dp) &&
+                        cardHeight >= (if (compactTimeLayout) 48.dp else 85.dp) &&
                         !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank()
                     if (courseTimeVisible) {
                         Text(

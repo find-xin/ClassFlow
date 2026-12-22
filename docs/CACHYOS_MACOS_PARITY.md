@@ -489,3 +489,10 @@
 - **云同步设置合并**：`SettingsSyncTab.qml` 将“云同步服务 (BYOC) / WebDAV 与 S3 配置 / 连接测试”合并为单张 `syncServiceCard`（`syncServiceColumn` 自适应高度）：同步驱动、服务商字段、保存连接配置/测试云端连接/清除钥匙串凭据同一卡片；`自动同步` 与 `多端同步` 保持独立。同步更新 `test_platform_ui.cpp` 检查 `syncServiceCard` / `syncEndpointRow` / `pathStyleEndpointRow` 的可见性，替换已移除的 `webdavConfigHeading`。
 - **日视图今日高亮**：`TimetableGridView.qml` 日视图（`dayMode`）不再绘制今日列的 accent 透明底、描边与槽位浅色覆盖，仅周视图保留今日列高亮；当前时间红线保持。
 - **验证/产物**：增量构建通过；`ctest -R M4AppStateTest.DomainMutations...` 通过（含设置弹窗 QML 加载与同步页检查）；`dist/classflow-1.2.0-141-x86_64.pkg.tar.zst`（SHA-256 `2a152b48dc438f1fd8ebb5b5d8e04f3a482870c73b5c08474a8add7a5c79524e`）打包、桌面文件与 MCP 30 工具校验通过；`dist/SHA256SUMS.txt` 已更新。macOS 未改动（提交 GitHub 时注明）；未 commit/push/发布。
+
+### 13.29 CachyOS build 142：同步操作行可见性与周期任务/托盘刷新修复
+
+- **云同步关闭入口**：build 141 合并同步卡片时误将“保存连接配置/测试云端连接/清除钥匙串凭据”操作行放进 `provider !== "none"` 可见条件，选择“关闭”后无法保存关闭状态。build 142 恢复 `syncActionRow` 与前置分隔线始终可见（驱动为 `none` 时配置字段隐藏，测试按钮禁用，保存仍写回 `provider: none`）。
+- **周期任务去重**：`toggleTaskCompleted` 在生成周期后继前检查 `pomodoroTasks` 是否已有相同 ID，避免“完成→取消完成→再完成”追加重复后继。
+- **托盘刷新**：主窗口 `toggleCompanionWindow()` 显示伴随弹窗前及 `TrayCompanionPopup.onVisibleChanged` 显示时主动调用 `appState.refreshLiveSnapshots()`，减少主窗口隐藏后 15 分钟定时器导致的“剩余/下一项”滞后。
+- **验证/产物**：增量构建通过；`ctest -R "M1MutationAndTaskTest.ScheduleMutationAndTaskRecurrenceWorkDeterministically|M4AppStateTest.DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngineLoad"` 2/2 通过；`dist/classflow-1.2.0-142-x86_64.pkg.tar.zst`（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）打包校验并安装为 `classflow 1.2.0-142`；未 commit/push/发布。

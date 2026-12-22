@@ -134,13 +134,19 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppForeground.update(true)
+        runCatching {
+            ViewModelProvider(this)[ClassFlowViewModel::class.java].setAppForeground(true)
+        }
     }
 
     override fun onStop() {
         AppForeground.update(false)
-        // Persist debounced settings/sync/ChatGPT drafts before the process can be reclaimed.
+        // Persist debounced settings/sync/ChatGPT drafts and stop foreground tickers before
+        // the process can be reclaimed or frozen in the background.
         runCatching {
-            ViewModelProvider(this)[ClassFlowViewModel::class.java].flushSettings()
+            val vm = ViewModelProvider(this)[ClassFlowViewModel::class.java]
+            vm.setAppForeground(false)
+            vm.flushSettings()
         }
         super.onStop()
     }

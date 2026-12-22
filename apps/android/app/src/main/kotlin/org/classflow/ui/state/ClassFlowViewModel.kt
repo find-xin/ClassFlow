@@ -613,7 +613,17 @@ class ClassFlowViewModel(
             val removed = old.excludedDates.filterNot { it in withSemester.excludedDates }
             if (removed.isNotEmpty()) {
                 CourseDataManager.addTombstone(context, old.id, "calendarEvent")
-                schedules[idx] = withSemester.copy(id = java.util.UUID.randomUUID().toString())
+                val nextId = java.util.UUID.randomUUID().toString()
+                CourseDataManager.clearTombstonesForIds(context, listOf(nextId))
+                var migrated = false
+                for (i in exceptions.indices) {
+                    if (exceptions[i].scheduleId.equals(old.id, ignoreCase = true)) {
+                        exceptions[i] = exceptions[i].copy(scheduleId = nextId)
+                        migrated = true
+                    }
+                }
+                if (migrated) saveExceptions()
+                schedules[idx] = withSemester.copy(id = nextId)
             } else {
                 schedules[idx] = withSemester
             }
@@ -848,21 +858,36 @@ class ClassFlowViewModel(
     }
 
     private fun updateFocusTimer(next: FocusTimerState) {
-        if (next == focusTimer) return
+        val prev = focusTimer
+        if (next == prev) return
         focusTimer = next
         FocusNotificationController.sync(
             context,
             next,
             studyTasks.firstOrNull { it.id == next.activeTaskId }?.title
         )
-        savedStateHandle[KEY_FOCUS_MODE] = next.mode.name
-        savedStateHandle[KEY_FOCUS_PHASE] = next.phase.name
-        savedStateHandle[KEY_FOCUS_DURATION] = next.durationMinutes
-        savedStateHandle[KEY_FOCUS_SECONDS] = next.secondsRemaining
-        savedStateHandle[KEY_FOCUS_COUNT_UP] = next.countUpSeconds
-        savedStateHandle[KEY_FOCUS_RUNNING] = next.isRunning
-        savedStateHandle[KEY_FOCUS_COMPLETED] = next.completedPomodoroCount
-        savedStateHandle[KEY_FOCUS_ACTIVE_TASK] = next.activeTaskId
+        if (prev.mode != next.mode) savedStateHandle[KEY_FOCUS_MODE] = next.mode.name
+        if (prev.phase != next.phase) savedStateHandle[KEY_FOCUS_PHASE] = next.phase.name
+        if (prev.durationMinutes != next.durationMinutes) {
+            savedStateHandle[KEY_FOCUS_DURATION] = next.durationMinutes
+        }
+        if (prev.isRunning != next.isRunning) savedStateHandle[KEY_FOCUS_RUNNING] = next.isRunning
+        if (prev.completedPomodoroCount != next.completedPomodoroCount) {
+            savedStateHandle[KEY_FOCUS_COMPLETED] = next.completedPomodoroCount
+        }
+        if (prev.activeTaskId != next.activeTaskId) {
+            savedStateHandle[KEY_FOCUS_ACTIVE_TASK] = next.activeTaskId
+        }
+        // Persist elapsed counters at transitions and every 15s instead of writing the
+        // SavedStateHandle bundle 8 times per second during a running focus session.
+        val transition = prev.phase != next.phase || prev.isRunning != next.isRunning
+        val counterChanged = prev.secondsRemaining != next.secondsRemaining ||
+            prev.countUpSeconds != next.countUpSeconds
+        if (counterChanged && (!next.isRunning || transition ||
+                next.secondsRemaining % 15 == 0 || next.countUpSeconds % 15 == 0)) {
+            savedStateHandle[KEY_FOCUS_SECONDS] = next.secondsRemaining
+            savedStateHandle[KEY_FOCUS_COUNT_UP] = next.countUpSeconds
+        }
         syncFocusTicker()
     }
 

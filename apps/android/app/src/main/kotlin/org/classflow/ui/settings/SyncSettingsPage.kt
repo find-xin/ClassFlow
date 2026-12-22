@@ -163,6 +163,8 @@ internal fun SyncSettingsView(
     fun updateCreds(transform: (SettingsManager.SyncCredentials) -> SettingsManager.SyncCredentials) {
         val updated = transform(creds)
         creds = updated
+        testResult = null
+        savedNotice = null
         // Publish the draft immediately so re-entering the category cannot race the pending
         // encrypted write and load stale values.
         SettingsManager.cacheSyncCredentialsDraft(updated)
@@ -550,27 +552,57 @@ internal fun SyncSettingsView(
         SettingsSection("多端同步") {
             SettingsCard {
                 val actionsEnabled = !isSyncing && !isForcePulling && isConfigReady
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = syncStatusText.ifBlank { "就绪" },
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        color = palette.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SyncActionButtons(
-                        enabled = actionsEnabled,
-                        onForcePull = { showForcePullDialog = true },
-                        onSync = { triggerFullSync() }
-                    )
+                if (phoneCompact) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = syncStatusText.ifBlank { "就绪" },
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = palette.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SyncActionButtons(
+                                enabled = actionsEnabled,
+                                onForcePull = { showForcePullDialog = true },
+                                onSync = { triggerFullSync() }
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = syncStatusText.ifBlank { "就绪" },
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = palette.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SyncActionButtons(
+                            enabled = actionsEnabled,
+                            onForcePull = { showForcePullDialog = true },
+                            onSync = { triggerFullSync() }
+                        )
+                    }
                 }
             }
         }

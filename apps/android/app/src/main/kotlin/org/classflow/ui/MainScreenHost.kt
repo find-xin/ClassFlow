@@ -840,7 +840,7 @@ fun MainScreenHost(
                 (last + intervalMillis - System.currentTimeMillis()).coerceAtLeast(0L)
             }
             if (waitMillis > 0L) delay(waitMillis)
-            if (!isActive) break
+            if (!isActive || !AppForeground.isForeground) break
             val creds = withContext(Dispatchers.IO) {
                 org.classflow.data.local.SettingsManager.loadSyncCredentials(context)
             }

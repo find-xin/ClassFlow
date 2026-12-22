@@ -32,3 +32,7 @@ d983bde81e534f2f23b0c75dcd8d3ad0205f911572e5e42176f3ade124f309d0  classflow-1.2.
 519a3c120e026a913a244b44a769b56e92d07532d4660ce8093a2997b72a5324  ClassFlow-Android-1.2.0-build106-preview.apk
 2a152b48dc438f1fd8ebb5b5d8e04f3a482870c73b5c08474a8add7a5c79524e  classflow-1.2.0-141-x86_64.pkg.tar.zst
 0f2c49b112fb9b6e8ffafd9ac5e7341eb8002f257c9816c4d3b68a46f43de8ad  ClassFlow-Android-1.2.0-build107-preview.apk
+1fab36f2fd13361278a8cee88f17df01298d18ab54ebffdaf37a60fcfce3ee5b  ClassFlow-Android-1.2.0-build108-preview.apk
+3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1  classflow-1.2.0-142-x86_64.pkg.tar.zst
+cec798416ba4c60d275420238b15bd5bc981d9b52d9ac132b863941f7df186cc  ClassFlow-Android-1.2.0-build109-preview.apk
+9878913882c75671834bf4f436761612e55a210d1770f16b88d6dbf6e8e1d1dc  ClassFlow-Android-1.2.0-build110-preview.apk

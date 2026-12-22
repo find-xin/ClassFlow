@@ -147,7 +147,8 @@ fun ClassFlowPillButton(
         ClassFlowPillStyle.Danger -> if (enabled) danger else danger.copy(alpha = 0.35f)
     }
     val contentColor = when (style) {
-        ClassFlowPillStyle.Primary, ClassFlowPillStyle.Danger -> palette.onAccent
+        ClassFlowPillStyle.Primary -> if (enabled) palette.onAccent else palette.textSecondary.copy(alpha = 0.82f)
+        ClassFlowPillStyle.Danger -> if (enabled) palette.onAccent else danger.copy(alpha = 0.55f)
         ClassFlowPillStyle.Tinted -> if (enabled) accent else palette.textTertiary.copy(alpha = 0.6f)
         ClassFlowPillStyle.Plain -> if (enabled) palette.textSecondary else palette.textTertiary.copy(alpha = 0.55f)
     }.let { tint ?: it }
@@ -362,6 +363,8 @@ fun ClassFlowConfirmDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
                     Text(
@@ -438,6 +441,8 @@ fun ClassFlowChoiceDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

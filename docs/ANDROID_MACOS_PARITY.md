@@ -290,3 +290,16 @@
 - **修复**：`WakeUpHeaderView` 使用实际 `screenWidthDp >= 840` 判定宽顶栏：横屏手机采用与平板相同的单行结构（标题/日期/学期在左，周/日切换与图标在右）；`stackedHeader` 与内联周步进器都增加 `!wideHeaderLayout` 条件；`headerControls` 的紧凑控件尺寸改为跟随 `phoneCompact`，宽顶栏统一使用平板尺寸（104dp 切换、48dp 触控与 48dp 步进/图标）。
 - **真机验证**：通过 `cmd window user-rotation lock 1` 临时旋转手机至 2772×1280 横屏，`org.classflow.preview` build 107 截图确认顶栏为单行平板样式、移除 `< 本周 >` 两行堆叠；随后已恢复自动旋转与竖屏设置（`accelerometer_rotation=1/user_rotation=0/ROTATION_0`）。
 - **产物**：`dist/ClassFlow-Android-1.2.0-build107-preview.apk`（versionCode 107 / 1.2.0，3,731,429 字节，SHA-256 `0f2c49b112fb9b6e8ffafd9ac5e7341eb8002f257c9816c4d3b68a46f43de8ad`）及 `.sha256`、`dist/SHA256SUMS.txt` 已更新。未 commit/push/发布。
+
+## 第十二轮手机日视图字号、平板周/日切换与审计修复（build 108，2026-12-23）
+
+- **手机日视图字号**：`CourseCard` 新增 `isSingleDayView`，日视图不再套用竖屏周视图 `compactPhone` 的 10.5sp 字号上限，直接使用 `cardFontSize`（最高 18sp）；60/75dp 以下卡片按高度限制标题行数，日视图卡片时间恢复显示完整起止时间，周视图仍保留紧凑开始时间。手机端真机截图复验待重新连接后执行 `[UNVERIFIED]`。
+- **平板周/日分段切换**：`WeekDayViewSwitch` 改为 macOS/CachyOS 风格：48dp 触控热区内的 92×32dp 轨道（手机 68×28dp），40×24dp 白色选中胶囊（手机 30×22dp）、8dp 外圆角/6dp 内圆角与 0.5dp 描边；已在 Y900 11 平板 build 108 截图核对。
+- **审计修复**：
+  - `MainActivity.onStart/onStop` 直接同步 `ClassFlowViewModel.setAppForeground`，`MainScreenHost` 自动同步循环延迟后检查前台状态，避免退后台后专注 ticker/自动同步继续跑。
+  - `updateFocusTimer` 按字段差异写 `SavedStateHandle`，运行中秒数/正计时每 15 秒或状态切换才落盘，减少每秒 8 次 Bundle 写。
+  - 编辑日程清空排除日期并轮换 UUID 时，将关联 `ScheduleException` 的 `scheduleId` 迁移到新 ID 并清理新 ID 墓碑。
+  - `SyncSettingsPage` 草稿变更统一清除旧测试结果/已保存提示；手机端“多端同步”改为上下两行避免状态文本压缩。
+  - `ClassFlowPillButton` 禁用态前景色提高对比度；确认/选项弹窗正文与选项加入权重+滚动，横屏小高度不再裁切。
+  - CachyOS `SettingsSyncTab` 将 `syncActionRow` 恢复为始终可见（云同步驱动切“关闭”后仍可保存）；`toggleTaskCompleted` 生成周期后继前按 ID 去重；主窗口/托盘伴随弹窗显示时主动 `refreshLiveSnapshots()`。
+- **验证/产物**：Android `:app:assembleRelease` 成功（versionCode 108，`dist/ClassFlow-Android-1.2.0-build108-preview.apk` 3,731,429 字节，SHA-256 `1fab36f2fd13361278a8cee88f17df01298d18ab54ebffdaf37a60fcfce3ee5b`），已安装到 Y900 11（`TB711FU`/`HA2KJP88`）并截图确认切换控件；平板端“日视图字号已可调”逻辑与完整截图按手机端待验 `[UNVERIFIED]`。CachyOS 相关 ctest（周期任务/设置 QML 加载）2/2 通过；`dist/classflow-1.2.0-142-x86_64.pkg.tar.zst`（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）打包校验并安装为 `classflow 1.2.0-142`。未 commit/push/发布。
