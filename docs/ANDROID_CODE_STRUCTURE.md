@@ -43,7 +43,7 @@ Android 端按平台无关的数据/业务层、状态层和 Compose UI 层拆�
 | `components/` | `FrostedGlass`（Android 12+ 弹窗真实模糊与玻璃材质）、`MacPopover`（锚定非模态 Popover 定位）、`DateTicker`（跨午夜自动刷新今天/周次）与 `ui/AppForeground`（前后台门控分钟/专注 ticker）、`WeekMatrixPicker`、颜色选择器、日期时间选择器、`GoogleCalendarColorPicker` 等共享控件 |
 | `theme/ContrastColors.kt` | 共享 `Color.preferredForeground()`（WCAG 相对亮度 gamma 2.4、阈值 0.179，黑 88%/白），供课表卡片/表头/全天行/日程 Hero 与测试复用 |
 | `components/SectionCardSegment.kt` | `Modifier.sectionCardSegment()`：为 LazyColumn 中分段卡片绘制首尾圆角与连续侧边发丝线，供 Study/Agenda 任务/课程逐项虚拟化复用 |
-| `ui/state/DraftSavers.kt` | `Course/CalendarEvent/StudyTask/TimelineItem` 的 `rememberSaveable` Saver，配合表单字段让编辑弹窗跨进程恢复 |
+| `ui/state/DraftSavers.kt` | `Course/CalendarEvent/StudyTask/TimelineItem/TimetableProfile` 的 `rememberSaveable` Saver，配合表单字段让编辑弹窗与时间表编辑跨进程恢复 |
 | `timetable/TimetableScreen.kt`、`timetable/WeekGridColumns.kt` | 周/日课表网格、全天行、重叠 lane、冲突徽章（仅课程间冲突）；窄窗按 88dp×字体缩放最小列宽横向滚动并在表头/全天行/网格间同步（宽度充足时 7 日满铺） |
 | `timetable/WakeUpHeaderView.kt` | 课表/日程顶栏（周次标题、日期条、周切换、工具按钮） |
 | `timetable/QuickActionSheets.kt` | 节次时间编辑、时间表设置、WebDAV/S3 设置、课程列表入口等快捷弹层 |

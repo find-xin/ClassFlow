@@ -2014,3 +2014,10 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **触控热区**：课程详情专注按钮/底部操作条、学习任务勾选/开始/删除/筛选分段、日程顶栏周箭头/周胶囊/回到今日/新建、待办勾选/筛选分段均保持 macOS 视觉尺寸并提供 48dp 命中区。
 - **验证/产物**：240 项 JUnit 测试通过；R8 release 构建成功（versionCode 102，3,829,509 字节）；Y900 安装 build 102 冒烟横屏主课表/日程/学习/课程详情正常、无 FATAL/ANR；截图 `docs/showcase/android-build102/`；`dist/ClassFlow-Android-1.2.0-build102-preview.apk`（SHA-256 `e13ad6b945f40d35905af8911fc9f9eb30b1793171c917556375b8f2e09267d4`）；`dist/SHA256SUMS.txt` 补充 CachyOS 134–136、Android 92–102。本轮已按用户要求提交并推送 GitHub、更新 Release（详见下条说明）。
 - **限制**：`[UNVERIFIED]` 外部网络/系统日历/Doze/系统字体与语言切换/物理旋转/软键盘/手机端小组件；偏好设置/外观/小组件/同步页的输入草稿不跨进程保存（课程/日程/待办核心编辑已保存）。
+
+### 2026-12-22 第三十四轮 设置输入草稿跨进程持久化（build 103）
+
+- **统一设置 flush**：`ClassFlowViewModel.flushSettings()` 立即保存防抖中的 `AppSettings`、刷新小组件并刷出同步凭据/`ChatGPT` 加密草稿；`MainActivity.onStop()` 与 `onCleared()` 调用，覆盖偏好设置、课表外观与小组件设置。
+- **同步/ChatGPT/时间表表单**：`SettingsManager.flushCachedSyncCredentials` 将同步页内存草稿落在加密 prefs；`ChatGPTConnection` 新增加密 `connection_draft_json` 草稿读写/清理，AI 设置页恢复未保存 Tunnel/Key 输入并随 `onStop` 落盘；`TimetableProfilesDialog` 编辑目标与名称/时长/各节起止时间通过 `TimetableProfileDraftSaver`、`ProfileSectionDraftListSaver` 跨进程恢复。
+- **验证/产物**：240 项 JUnit 通过；R8 release 构建成功（versionCode 103，3,829,509 字节）；Y900 安装 build 103，启动/页面切换无 FATAL/ANR；`dist/ClassFlow-Android-1.2.0-build103-preview.apk`（SHA-256 `1c4f1f6ab5f25dedab119d8db518e50728a327a3ab7c0db21da75c926a8dec22`）；`SHA256SUMS.txt` 追加并推送，Release 上传 build 103；截图沿用 `docs/showcase/android-build102/`（本轮无视觉变化）。
+- **限制**：快捷菜单 WebDAV/S3 临时配置弹窗与其他瞬时校验提示不跨进程保留；外部网络/日历/Doze/字体缩放/旋转/软键盘/手机端小组件为 `[UNVERIFIED]`。

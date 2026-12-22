@@ -240,3 +240,12 @@
 - **紧凑控件 48dp 触控热区**：课程详情“开启课程专注”与底部操作条（删除/调课/停课/编辑/恢复）保持 28–30dp 视觉但热区 48dp；学习任务勾选/开始/删除与任务筛选分段、日程顶栏周箭头/周胶囊/回到今日/新建、待办勾选与任务筛选分段均扩为 48dp 命中区，视觉尺寸保持 macOS 参考大小。
 - **验证/产物**：app **238** + adapter **2**（240 项）JUnit 全部通过；`:app:assembleRelease` 成功（versionCode 102 / versionName 1.2.0，R8，3,829,509 字节）；Y900 `HA2KJP88` 安装 build 102：横屏主课表/日程（双栏 + 逐行 LazyColumn 卡片无缝）/学习（筛选分段 48dp 热区 + 空态卡）/课程详情（28dp 视觉按钮 48dp 热区）核对正常、无 FATAL/ANR；截图 `docs/showcase/android-build102/`；`dist/ClassFlow-Android-1.2.0-build102-preview.apk`（SHA-256 `e13ad6b945f40d35905af8911fc9f9eb30b1793171c917556375b8f2e09267d4`）及 `.sha256`、`dist/SHA256SUMS.txt`（补充 CachyOS 134–136 + Android 92–102）已更新。
 - **限制**：`[UNVERIFIED]` 真实 BYOC 同步/系统日历/ChatGPT 隧道/锁屏 Doze/系统字体缩放与语言切换/真机物理旋转/软键盘/手机端小组件；应用内设置页（偏好设置/外观/小组件/同步）的输入草稿仍不跨进程保存（核心课程/日程/待办编辑表单已持久化）。
+
+## 第七轮设置输入草稿跨进程持久化（build 103，2026-12-22）
+
+- **统一 flush**：`ClassFlowViewModel.flushSettings()` 取消 250ms 设置防抖、立即保存 `AppSettings`、刷新小组件，并同步刷出 `SettingsManager` 同步凭据内存草稿与 `ChatGPTConnection` 加密草稿；`MainActivity.onStop()` 在进程进入后台前调用它，`onCleared()` 同样收口。偏好设置（通用/日历/通知等即时写 prefs）、课表外观、小组件设置的输入值均由此在进程被杀前落盘，恢复后从最新设置重建。
+- **同步设置页**：`SyncSettingsView` 每次编辑即时更新 `SettingsManager` 内存镜像并防抖写 `EncryptedSharedPreferences`；`onStop` 的 `flushCachedSyncCredentials` 保证后台挂起前写入加密存储。重新打开页面或进程重建后直接读取最新草稿。
+- **ChatGPT 设置页**：新增 `ChatGPTConnection` 加密草稿（`connection_draft_json`）：Tunnel ID/运行密钥编辑即时缓存并在 350ms 后加密落盘，`onStop` 强制刷新；重新打开/进程重建后优先回填未保存草稿，已保存密钥标记仍取自真实连接；保存配置/移除密钥后清理草稿。
+- **时间表编辑（设置时间表）**：`TimetableProfilesDialog` 的编辑目标改用 `TimetableProfileDraftSaver`，`TimetableProfileEditDialog` 的名称、固定时长、单节分钟数与全部 `ProfileSectionDraft` 行改用 `rememberSaveable` + `ProfileSectionDraftListSaver`，进程重建后继续编辑。
+- **验证/产物**：app **238** + adapter **2**（240 项）JUnit 通过；`:app:assembleRelease` 成功（versionCode 103 / 1.2.0，R8，3,829,509 字节）；Y900 `HA2KJP88` 安装 build 103 启动与页面切换冒烟无 FATAL/ANR；`dist/ClassFlow-Android-1.2.0-build103-preview.apk`（SHA-256 `1c4f1f6ab5f25dedab119d8db518e50728a327a3ab7c0db21da75c926a8dec22`）及 `.sha256`，`dist/SHA256SUMS.txt` 已追加；已推送并更新 Release（详见 `docs/PROJECT_HANDOVER.md`）。
+- **保留边界**：快捷六宫格内的 WebDAV/S3 临时配置弹窗与偏好设置内未点“保存”的其他瞬时校验文本仍不跨进程保留；`[UNVERIFIED]` 真实 BYOC/系统日历/ChatGPT 隧道/Doze/字体缩放/旋转/软键盘/手机端小组件。

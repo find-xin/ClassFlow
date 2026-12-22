@@ -163,10 +163,17 @@ class ClassFlowViewModel(
         FocusNotificationController.sync(context, focusTimer, activeFocusTaskTitle())
     }
 
-    override fun onCleared() {
+    /** Flushes debounced settings/drafts synchronously on app stop or ViewModel clear. */
+    fun flushSettings() {
         settingsHandler.removeCallbacks(persistSettingsRunnable)
-        SettingsManager.saveSettings(context, appSettings)
+        runCatching { SettingsManager.saveSettings(context, appSettings) }
+        runCatching { SettingsManager.flushCachedSyncCredentials(context) }
+        runCatching { org.classflow.automation.ChatGPTConnection.persistCachedDraft(context) }
         WidgetDataManager.triggerWidgetUpdate(context)
+    }
+
+    override fun onCleared() {
+        flushSettings()
         FocusNotificationController.actionListener = null
         super.onCleared()
     }

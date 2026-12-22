@@ -36,6 +36,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.classflow.ui.components.GlassBackdropBlur
+import org.json.JSONArray
+import org.json.JSONObject
 import org.classflow.data.model.SectionTime
 import org.classflow.data.model.TimetableProfile
 import org.classflow.ui.components.LocalAdaptiveLayout
@@ -64,6 +69,27 @@ private data class ProfileSectionDraft(
     val id: Int,
     var startTime: String,
     var endTime: String
+)
+
+private val ProfileSectionDraftListSaver: Saver<SnapshotStateList<ProfileSectionDraft>, String> = Saver(
+    save = { list ->
+        JSONArray().apply {
+            list.forEach { draft ->
+                put(JSONObject().put("id", draft.id).put("startTime", draft.startTime).put("endTime", draft.endTime))
+            }
+        }.toString()
+    },
+    restore = { raw ->
+        runCatching {
+            val arr = JSONArray(raw)
+            mutableStateListOf<ProfileSectionDraft>().apply {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(ProfileSectionDraft(o.optInt("id", i), o.optString("startTime", ""), o.optString("endTime", "")))
+                }
+            }
+        }.getOrElse { mutableStateListOf() }
+    }
 )
 
 private val profileTimeRegex = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
@@ -174,7 +200,7 @@ fun TimetableProfilesDialog(
     onDeleteProfile: (TimetableProfile) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var editingProfile by remember { mutableStateOf<TimetableProfile?>(null) }
+    var editingProfile by rememberSaveable(stateSaver = org.classflow.ui.state.TimetableProfileDraftSaver) { mutableStateOf<TimetableProfile?>(null) }
     var deleteTarget by remember { mutableStateOf<TimetableProfile?>(null) }
     val palette = ClassFlowTheme.colors
     val layout = LocalAdaptiveLayout.current
@@ -416,11 +442,11 @@ private fun TimetableProfileEditDialog(
     val dangerRed = if (palette.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
     val editAvailableHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(240.dp)
 
-    var name by remember(profile.id) { mutableStateOf(profile.name) }
-    var fixedDuration by remember(profile.id) { mutableStateOf(profile.fixedDuration) }
-    var durationMinutes by remember(profile.id) { mutableIntStateOf(profile.sectionDurationMinutes) }
+    var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
+    var fixedDuration by rememberSaveable(profile.id) { mutableStateOf(profile.fixedDuration) }
+    var durationMinutes by rememberSaveable(profile.id) { mutableIntStateOf(profile.sectionDurationMinutes) }
     var showDurationMenu by remember { mutableStateOf(false) }
-    val drafts = remember(profile.id) {
+    val drafts = rememberSaveable(profile.id, saver = ProfileSectionDraftListSaver) {
         mutableStateListOf<ProfileSectionDraft>().apply {
             profile.sections.sortedBy { it.section }.forEachIndexed { idx, sec ->
                 add(ProfileSectionDraft(idx, sec.startTime, sec.endTime))

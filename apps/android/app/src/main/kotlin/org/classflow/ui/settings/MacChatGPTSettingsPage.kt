@@ -124,20 +124,34 @@ internal fun MacChatGPTSettingsView() {
         val loadedOnce = ChatGptSettingsDraft.loaded
         val loaded = withContext(Dispatchers.IO) {
             val pair = runCatching { ChatGPTConnection.load(context) }.getOrNull()
+            val draft = runCatching { ChatGPTConnection.loadDraft(context) }.getOrNull()
             val auto = runCatching { ChatGPTConnection.isAutoStartEnabled(context) }.getOrNull()
-            pair to auto
+            Triple(pair, draft, auto)
         }
         if (!loadedOnce) {
-            loaded.first?.let { (savedTunnel, savedKey) ->
-                if (ChatGptSettingsDraft.tunnel.value.isEmpty()) ChatGptSettingsDraft.tunnel.value = savedTunnel
-                ChatGptSettingsDraft.hasSavedKey.value = savedKey.isNotBlank()
+            val draft = loaded.second
+            val saved = loaded.first
+            if (draft != null) {
+                if (ChatGptSettingsDraft.tunnel.value.isEmpty()) ChatGptSettingsDraft.tunnel.value = draft.first
+                if (ChatGptSettingsDraft.key.value.isEmpty()) ChatGptSettingsDraft.key.value = draft.second
+                saved?.let { ChatGptSettingsDraft.hasSavedKey.value = it.second.isNotBlank() }
+                ChatGptSettingsDraft.loaded = true
+            } else if (saved != null) {
+                if (ChatGptSettingsDraft.tunnel.value.isEmpty()) ChatGptSettingsDraft.tunnel.value = saved.first
+                ChatGptSettingsDraft.hasSavedKey.value = saved.second.isNotBlank()
                 ChatGptSettingsDraft.loaded = true
             }
-            loaded.second?.let {
+            loaded.third?.let {
                 ChatGptSettingsDraft.autoStartEnabled.value = it
                 ChatGptSettingsDraft.loaded = true
             }
         }
+    }
+    LaunchedEffect(tunnel, key, ChatGptSettingsDraft.loaded) {
+        if (!ChatGptSettingsDraft.loaded) return@LaunchedEffect
+        ChatGPTConnection.cacheDraft(tunnel, key)
+        kotlinx.coroutines.delay(350L)
+        withContext(Dispatchers.IO) { ChatGPTConnection.persistCachedDraft(context) }
     }
 
     fun saveConfiguration(): Boolean {
@@ -145,6 +159,7 @@ internal fun MacChatGPTSettingsView() {
             val existingKey = runCatching { ChatGPTConnection.load(context).second }.getOrDefault("")
             val savedKey = if (key.isBlank()) existingKey else key.trim()
             ChatGPTConnection.save(context, tunnel.trim(), savedKey)
+            ChatGPTConnection.clearDraft(context)
             ChatGptSettingsDraft.tunnel.value = tunnel.trim()
             ChatGptSettingsDraft.key.value = ""
             ChatGptSettingsDraft.hasSavedKey.value = true
@@ -194,7 +209,10 @@ internal fun MacChatGPTSettingsView() {
                     SettingsInputRow(
                         label = "Tunnel ID",
                         value = tunnel,
-                        onValueChange = { tunnel = it },
+                        onValueChange = {
+                            tunnel = it
+                            ChatGPTConnection.cacheDraft(it, key)
+                        },
                         placeholder = "tunnel_…",
                         textAlign = TextAlign.End,
                         enabled = !statusActive
@@ -202,7 +220,10 @@ internal fun MacChatGPTSettingsView() {
                     SettingsInputRow(
                         label = "运行密钥",
                         value = key,
-                        onValueChange = { key = it },
+                        onValueChange = {
+                            key = it
+                            ChatGPTConnection.cacheDraft(tunnel, it)
+                        },
                         placeholder = if (hasSavedKey) "已保存；留空保留原密钥" else "粘贴 OpenAI 隧道运行密钥",
                         visualTransformation = PasswordVisualTransformation(),
                         textAlign = TextAlign.End,
@@ -399,6 +420,7 @@ internal fun MacChatGPTSettingsView() {
                     runCatching { ChatGPTConnection.clearKey(context) }
                         .onSuccess {
                             hasSavedKey = false
+                            ChatGPTConnection.clearDraft(context)
                             message = "已移除保存的运行密钥"
                         }
                         .onFailure {

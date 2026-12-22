@@ -351,6 +351,12 @@ val obj = JSONObject(jsonStr)
         cachedSyncCredentials = creds
     }
 
+    /** Flushes the in-memory sync credential draft to encrypted storage (called on app stop). */
+    fun flushCachedSyncCredentials(context: Context) {
+        val creds = cachedSyncCredentials ?: return
+        saveSyncCredentials(context, creds)
+    }
+
     fun loadSyncCredentials(context: Context): SyncCredentials {
         cachedSyncCredentials?.let { return it }
         return try {

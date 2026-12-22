@@ -44,6 +44,51 @@ object ChatGPTConnection {
             return created
         }
     }
+    @Volatile
+    private var cachedDraft: Pair<String, String>? = null
+
+    /** Keeps the unsaved ChatGPT form draft in memory for immediate onStop flush. */
+    @Synchronized
+    fun cacheDraft(tunnel: String, key: String) {
+        cachedDraft = tunnel to key
+    }
+
+    fun loadDraft(context: Context): Pair<String, String>? {
+        cachedDraft?.let { return it }
+        return try {
+            val raw = prefs(context).getString("connection_draft_json", null) ?: return null
+            val obj = org.json.JSONObject(raw)
+            val tunnelValue = obj.optString("tunnel", "")
+            val keyValue = obj.optString("key", "")
+            (tunnelValue to keyValue).also { cachedDraft = it }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @Synchronized
+    fun persistCachedDraft(context: Context): Boolean {
+        val draft = cachedDraft ?: return false
+        return runCatching {
+            prefs(context).edit().putString(
+                "connection_draft_json",
+                org.json.JSONObject().put("tunnel", draft.first).put("key", draft.second).toString()
+            ).commit()
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun saveDraft(context: Context, tunnel: String, key: String) {
+        cachedDraft = tunnel to key
+        persistCachedDraft(context)
+    }
+
+    @Synchronized
+    fun clearDraft(context: Context) {
+        cachedDraft = null
+        runCatching { prefs(context).edit().remove("connection_draft_json").commit() }
+    }
+
     fun load(context: Context): Pair<String, String> {
         return try {
             prefs(context).let { it.getString("tunnel", "")!! to it.getString("key", "")!! }

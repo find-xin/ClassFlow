@@ -1,3 +1,15 @@
+## 2026-12-22 追加修订（Android build 103：设置输入草稿跨进程保存）
+
+- **下载**：Android build 103 [预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build103-preview.apk)（SHA-256 `1c4f1f6ab5f25dedab119d8db518e50728a327a3ab7c0db21da75c926a8dec22`，versionCode 103 / versionName 1.2.0）；历史 build 92–102、CachyOS build 134–136 与 macOS build 61 继续保留；完整校验见 `SHA256SUMS.txt`。
+- **变更**：
+  - 偏好设置/课表外观/小组件设置：`MainActivity.onStop` 调用 `ClassFlowViewModel.flushSettings()`，取消 250ms 设置防抖并立即保存 `AppSettings`、刷新小组件，进程被回收后恢复最新设置。
+  - 云同步设置页：输入即时更新内存镜像并加密写 `EncryptedSharedPreferences`，`onStop` 强制 flush 内存草稿，重开/进程重建后恢复最新输入。
+  - AI/ChatGPT 设置页：Tunnel ID/运行密钥草稿保存在加密存储 `connection_draft_json`，编辑防抖写入 + `onStop` 强制 flush，重开后回填未保存草稿；保存/移除密钥清理草稿。
+  - 设置时间表编辑：编辑目标与名称、固定时长、单节分钟数、各节起止时间通过 `rememberSaveable` Saver 恢复，进程重建后继续编辑。
+  - 验证：app 238 + adapter 2（240 项）JUnit 通过；R8 release 构建成功并在 Y900 安装 build 103 冒烟无崩溃/ANR。`[UNVERIFIED]` 外部网络/系统日历/ChatGPT 隧道/Doze/系统字体缩放/物理旋转/软键盘/手机端小组件。
+
+---
+
 ## 2026-12-22 修订（Android build 102 + CachyOS build 136 + macOS build 61，三端同步）
 
 - **下载**：

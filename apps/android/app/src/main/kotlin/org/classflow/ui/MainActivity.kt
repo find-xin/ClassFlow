@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -137,6 +138,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         AppForeground.update(false)
+        // Persist debounced settings/sync/ChatGPT drafts before the process can be reclaimed.
+        runCatching {
+            ViewModelProvider(this)[ClassFlowViewModel::class.java].flushSettings()
+        }
         super.onStop()
     }
 

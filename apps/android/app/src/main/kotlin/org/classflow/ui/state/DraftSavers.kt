@@ -6,6 +6,7 @@ import org.classflow.data.model.CalendarEvent
 import org.classflow.data.model.Course
 import org.classflow.data.model.OccurrenceStatus
 import org.classflow.data.model.StudyTask
+import org.classflow.data.model.TimetableProfile
 import org.classflow.data.model.TimelineItem
 import org.json.JSONObject
 
@@ -23,6 +24,11 @@ val CalendarEventDraftSaver: Saver<CalendarEvent?, String> = Saver(
 val StudyTaskDraftSaver: Saver<StudyTask?, String> = Saver(
     save = { task -> task?.let { runCatching { CourseDataManager.serializeStudyTasks(listOf(it)) }.getOrNull() } },
     restore = { raw -> runCatching { CourseDataManager.deserializeStudyTasks(raw).firstOrNull() }.getOrNull() }
+)
+
+val TimetableProfileDraftSaver: Saver<TimetableProfile?, String> = Saver(
+    save = { profile -> profile?.let { runCatching { CourseDataManager.serializeTimetableProfiles(listOf(it)) }.getOrNull() } },
+    restore = { raw -> runCatching { CourseDataManager.deserializeTimetableProfiles(raw).firstOrNull() }.getOrNull() }
 )
 
 private fun JSONObject.putNullable(key: String, value: Any?) {
