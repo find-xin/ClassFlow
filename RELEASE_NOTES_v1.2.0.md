@@ -1,3 +1,21 @@
+## 2026-12-23 追加修订（CachyOS build 144–145、Android build 113–114；macOS / 小米手环未改动）
+
+- **下载**：
+  - CachyOS / Arch Linux 最新：[build 145 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-145-x86_64.pkg.tar.zst)（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`，Qt 6 + Kirigami 6，`x86_64`）；同时保留 build 143–144 与历史版本。
+  - Android 最新：[build 114 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build114-preview.apk)（SHA-256 `23d3cc3b20d898cb5d8562ae2ccf1190b7170b7f3b29d57bbc983ed35e852fa8`，versionCode 114 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名）；同时保留 build 112 与历史预览包。
+  - 小米手环保持 [1.1.11 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.rpk)，macOS 保持 build 61，本轮均未改动。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **学习专注目标支持自定义输入（CachyOS / Android）**：
+  - 番茄钟与正向计时的目标选择新增「自定义目标…」：输入名称后，优先复用当前学期未完成同名待办；没有则创建新待办目标（预计 2 个番茄、日常重要优先级）并设为当前专注目标。
+  - CachyOS：新增 `AppState.setFocusTargetTitle(title)`；`StudyFocusView` 目标菜单加入「自定义目标…」与弹窗（`ValueField` 回车/确定提交，`qmllint` 通过）；后续 build 145 修正弹窗内容列宽度，修复说明文字与输入框超出窗口右侧。
+  - Android：`StudyScreen` 目标下拉加入「自定义目标…」与 `ClassFlowFormDialog` 输入框（自动聚焦、回车提交）；抽离纯函数 `resolveCustomFocusTarget()`；自定义项与「自由专注 (不绑定任务)」统一单行高度。
+- **验证与产物**：
+  - CachyOS：相关 GUI 回归 **5/5** 通过；`dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）打包、桌面文件与 MCP 30 工具校验通过并安装为 `classflow 1.2.0-145`。
+  - Android：`:app:testDebugUnitTest` app **239** + hyperos-adapter **2**（共 **241** 项）通过；`:app:assembleRelease` 成功，产物 `dist/ClassFlow-Android-1.2.0-build114-preview.apk`（SHA-256 `23d3cc3b20d898cb5d8562ae2ccf1190b7170b7f3b29d57bbc983ed35e852fa8`）；预览构建已覆盖安装到红米 K90 至尊版与联想 Y900 11（版本 114，数据保留）。
+  - `[UNVERIFIED]` 自定义目标输入后的实际专注结算/多端同步与其他机型仍需后续真机复核。
+
+---
+
 ## 2026-12-23 追加修订（CachyOS build 143；Android / 小米手环 / macOS 未改动）
 
 - **下载**：

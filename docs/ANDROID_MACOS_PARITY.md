@@ -319,3 +319,10 @@
 - **手环震动提醒**：manifest 增加 `system.vibrator`/`system.prompt`；手环每 30 秒检查当天投影项，开课前 10 分钟与开始时刻触发 3 次短震 + 8 秒顶部横幅（当前仅快应用前台运行有效）。
 - **右滑卡片/小部件 `[BLOCKED]`**：1.1.8 保留 `widgets/schedule/schedule.ux` 与 `router.widgets` 注册；1.1.9 按 Vela 轻卡规范补充 `type: "lite"`、`minCardPlatformVersion`、`sizes`、`deviceTypeList`、`targetManufacturers` 并修复动态 class 与轻卡 JS 打包；1.1.10 同时注册旧式 JS 卡片、带尺寸字段 JS 卡片与轻卡三种声明；用户在小米手环 10「小部件」列表中均未找到任意条目，判定该入口不接受第三方侧载快应用卡片，需小米平台支持/白名单。仓库回退到 1.1.11 单条标准 `router.widgets` 声明并保留源码。
 - **构建与真机**：手环 1.1.8–1.1.11 经 AstroBox 逐个安装成功（进度 0→100%），Android 112 调试预览包安装通过，手动与自动推送均显示「已推送到手环（第17周）」并收到手环回执 `[VERIFIED]`；手环异常投影/震动提醒实际触发仍 `[UNVERIFIED]`。最终手环 1.1.11（versionCode 13，正式包名 `org.classflow`，空课表快照）产物为 `dist/ClassFlow-1.1.11-xiaomi-band.rpk` 与源码 `dist/ClassFlow-1.1.11-xiaomi-band.zip`；Android 产物 `dist/ClassFlow-Android-1.2.0-build112-preview.apk`（app 238 + adapter 2 = 240 项单测通过，`:app:assembleRelease` 成功）。
+
+
+## 第十五轮 学习专注目标支持自定义输入与菜单行高对齐（Android build 114 / CachyOS build 144–145，macOS 暂不改动）
+
+- **Android**：`StudyScreen` 目标选择下拉增加「自定义目标…」入口（与「自由专注」同高，移除多余 48dp 最小高度），点击打开 `ClassFlowFormDialog` 输入框（自动聚焦、回车提交）；确认后按标题复用当前学期未完成待办，否则创建 `StudyTask`（`estimatedPomodoros=2`，绑定当前学期）并设为当前目标，番茄钟与正向计时通用。抽离 `resolveCustomFocusTarget()` 纯函数并补 `FocusTimerStateTest.customFocusTargetReusesUnfinishedAndCreatesNewTask`。
+- **CachyOS**：`AppState.setFocusTargetTitle()` 与 `StudyFocusView` 自定义目标弹窗/菜单项对齐相同行为；`ValueField` 增加回车信号与聚焦方法；弹窗内容列宽度修正为 `parent.width - 40`，避免输入框与说明文字超出窗口。
+- **验证/产物**：Android 单测 app 239 + hyperos-adapter 2（共 241 项）通过；`:app:assembleRelease` 成功（versionCode 114）。CachyOS 相关 GUI 测试 5/5 通过、`qmllint` 通过；产物 `dist/ClassFlow-Android-1.2.0-build114-preview.apk`（SHA-256 `23d3cc3b20d898cb5d8562ae2ccf1190b7170b7f3b29d57bbc983ed35e852fa8`）、`dist/classflow-1.2.0-144-x86_64.pkg.tar.zst`（SHA-256 `25d51ece0febdd2209f6887cfd0d187ddffcab9f2f9cd05ffc1573082f8a46ca`）与 `dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）。macOS 端未改动；未 commit/push/发布。

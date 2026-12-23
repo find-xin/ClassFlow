@@ -2090,3 +2090,16 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - **弹窗 id 冲突**：`ConfirmDialog.qml` 的内部 `Text` id `messageText` 与根属性 `messageText` 重名，导致 `openConfirm` 抛错、`open()` 未执行，详情左下角删除、本次停课等 `showConfirm` 入口全部无反应；重命名内部 id 为 `messageLabel` 修复，并补充非模态 Popover 打开时确认框弹出的回归测试。
 - **课程专注联动**：新增 `AppState.startFocusForCourse(courseId, courseTitle)` 对齐 macOS `startFocusForCourse`，复用当前学期同课程未完成待办或创建「课程名 课前预习与复习」（courseId/courseName、2 番茄、日常重要），设为当前任务并跳转学习页；`CoursePopover` 不再用 `startFocusForItem` 启动无关联番茄钟。
 - **验证/产物**：相关 4 项 GUI 测试通过、`qmllint` 通过；`dist/classflow-1.2.0-143-x86_64.pkg.tar.zst`（SHA-256 `457e045c653c4870bb5d058a774750e7c62e7990d6546044a1053df8f7169251`）打包、桌面文件与 MCP 校验通过；`dist/SHA256SUMS.txt` 已追加。未 commit/push/发布。
+
+
+### 2026-12-23 第四十四轮 学习专注目标支持自定义输入（Android build 114 / CachyOS build 144）
+
+- **CachyOS**：`AppState.setFocusTargetTitle()` 复用/创建自定义目标待办并设为当前目标；`StudyFocusView` 目标菜单增加「自定义目标…」弹窗，番茄钟与正向计时共用；`ValueField` 增加回车提交与聚焦辅助。
+- **Android**：`StudyScreen` 目标下拉增加「自定义目标…」和 `ClassFlowFormDialog` 输入框；`resolveCustomFocusTarget()` 复用未完成同名待办或创建 `StudyTask`（2 番茄）并选中；新增单测 `customFocusTargetReusesUnfinishedAndCreatesNewTask`。
+- **验证/产物**：Android app 239 + hyperos-adapter 2（241 项）单测通过、`:app:assembleRelease` 成功（`dist/ClassFlow-Android-1.2.0-build114-preview.apk`，SHA-256 `23d3cc3b20d898cb5d8562ae2ccf1190b7170b7f3b29d57bbc983ed35e852fa8`）；CachyOS 相关 GUI 测试 5/5 通过、`qmllint` 通过、`dist/classflow-1.2.0-144-x86_64.pkg.tar.zst`（SHA-256 `25d51ece0febdd2209f6887cfd0d187ddffcab9f2f9cd05ffc1573082f8a46ca`）。macOS 端未改动；未 commit/push/发布。
+
+
+### 2026-12-23 第四十五轮 自定义目标弹窗越界与行高修复（CachyOS build 145 / Android build 114）
+
+- `StudyFocusView.qml` 自定义目标弹窗内容列改用 `x:20` + `parent.width - 40`，修复说明文字与输入框超出 360px 窗口右缘。
+- Android `StudyScreen` 自定义目标菜单项移除多余 `heightIn(min=48.dp)`，与「自由专注 (不绑定任务)」保持同一行高；`qmllint` 通过，CachyOS `dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）打包校验并安装为 `classflow 1.2.0-145`；Android build 114 预览包已安装到手机。macOS 未改动；未 commit/push/发布。

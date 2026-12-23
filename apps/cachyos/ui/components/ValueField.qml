@@ -26,6 +26,7 @@ Item {
     readonly property bool plain: variant === "plain"
 
     signal textEdited(string value)
+    signal accepted()
 
     onTextChanged: {
         if (root.readOnly && input && !input.activeFocus) input.cursorPosition = 0
@@ -40,6 +41,10 @@ Item {
     function selectAll() {
         input.forceActiveFocus()
         input.selectAll()
+    }
+
+    function focusInput() {
+        input.forceActiveFocus()
     }
 
     function filteredSuggestions() {
@@ -132,6 +137,7 @@ Item {
                 root.elevateRow(false)
             }
         }
+        onAccepted: root.accepted()
 
         Text {
             anchors.verticalCenter: parent.verticalCenter

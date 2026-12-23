@@ -503,3 +503,17 @@
 - **详情删除/停课无响应**：build 141 重写 `ConfirmDialog.qml` 后在 `contentItem` 内新增 `Text { id: messageText }`，与根对象 `property string messageText` 重名；`openConfirm()` 执行 `messageText = message` 时异常中断，`open()` 未调用，因此所有走 `showConfirm` 的入口（详情左下角垃圾桶、停课、删除确认等）点击无反应。将 `Text` id 改为 `messageLabel` 并更新高度绑定，确认框在已有非模态 Popover 打开时也能正常弹出。
 - **开启课程专注**：`CoursePopover` 原来调用 `startFocusForItem(item.title, "")` 直接启动无关联番茄钟。新增 `AppState.startFocusForCourse(courseId, courseTitle)` 对齐 macOS `startFocusForCourse`：在当前学期未完成待办中按 `courseId` 或 `courseName` 复用；否则创建「`课程名` 课前预习与复习」待办（关联课程 ID/名称、预计 2 个番茄、日常重要优先级、插入列表首位）并设为当前目标；随后切换到学习页（不自动启动计时）。`MainWindow` 的 `onRequestStartFocus` 改调该接口。
 - **验证/产物**：新增回归 `M4ConfirmDialogTest.OpensFromAnActiveNonModalPopup`、`M4FocusParityTest.StartFocusForCourseLinksOrCreatesTaskAndJumpsToStudy` 及既有焦点历史/偏好测试共 4/4 通过；`qmllint` 通过；`scripts/package_cachyos.sh` 生成并校验 `dist/classflow-1.2.0-143-x86_64.pkg.tar.zst`（SHA-256 `457e045c653c4870bb5d058a774750e7c62e7990d6546044a1053df8f7169251`），MCP 30 工具/桌面文件校验通过。未 commit/push/发布；macOS 未改动。
+
+
+### 13.31 CachyOS build 144：专注目标支持自定义输入（Android 同步，macOS 暂不改动）
+
+- **CachyOS**：`AppState.setFocusTargetTitle(title)` 在当前学期未完成待办中按标题复用，否则创建「自定义目标」待办（2 番茄、日常重要、插入列表首位）并设为当前目标；`StudyFocusView` 的目标菜单新增「自定义目标…」与弹窗（`EditorSheetHeader` + `ValueField` 输入，回车/确定提交），番茄钟与正向计时共用。`ValueField` 补充 `accepted()` / `focusInput()`。
+- **Android**：`StudyScreen` 目标下拉新增「自定义目标…」项与 `ClassFlowFormDialog` 输入框，支持输入名称并复用/创建 `StudyTask`（`estimatedPomodoros=2`）后设为当前目标；`resolveCustomFocusTarget()` 抽为纯函数并新增 `FocusTimerStateTest.customFocusTargetReusesUnfinishedAndCreatesNewTask`。
+- **验证/产物**：CachyOS 相关 GUI 测试 5/5（含新增 `SetFocusTargetTitleReusesOrCreatesUnfinishedTask`）通过，`qmllint` 通过；Android `:app:testDebugUnitTest` + `:hyperos-adapter:testDebugUnitTest` 共 241 项通过，`:app:assembleRelease` 成功（versionCode 114）。`dist/classflow-1.2.0-144-x86_64.pkg.tar.zst`（SHA-256 `25d51ece0febdd2209f6887cfd0d187ddffcab9f2f9cd05ffc1573082f8a46ca`）与 `dist/ClassFlow-Android-1.2.0-build114-preview.apk`（SHA-256 `23d3cc3b20d898cb5d8562ae2ccf1190b7170b7f3b29d57bbc983ed35e852fa8`）。macOS 端未改动；未 commit/push/发布。
+
+
+### 13.32 CachyOS build 145：自定义专注目标弹窗输入框与说明文字越界修复
+
+- 用户截图确认 `StudyFocusView` 自定义目标弹窗中说明文字与 `ValueField` 超出 360px 圆角面板右缘：内层 `Column` 仅设置左右 `padding`，但子项宽度仍绑定父级整宽 `parent.width`。
+- 修复：内容列改为 `x: 20; width: parent.width - 40` 并移除左右 padding；`Text` 与 `ValueField` 以 320px 内容宽度对齐，右侧保留 20px 边距。Android 自定义目标入口与「自由专注」统一单行高度（移除多余 `heightIn(min=48.dp)`，保留 12dp 横/8dp 纵内边距）。
+- 验证/产物：`qmllint` 通过；`dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）打包、桌面文件与 MCP 30 工具校验通过并安装为 `classflow 1.2.0-145`。未 commit/push/发布；macOS 未改动。

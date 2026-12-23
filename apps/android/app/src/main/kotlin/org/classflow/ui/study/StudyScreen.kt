@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,6 +60,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -75,6 +79,7 @@ import org.classflow.ui.timetable.ScheduleAddDialog
 import org.classflow.ui.timetable.ScheduleFormLogic
 import org.classflow.ui.timetable.ScheduleItemMode
 import org.classflow.ui.MainActivity
+import org.classflow.ui.components.ClassFlowFormDialog
 import org.classflow.ui.components.sectionCardSegment
 import org.classflow.ui.components.LocalAdaptiveLayout
 import org.classflow.ui.components.frostPopoverBorder
@@ -157,6 +162,25 @@ private fun formatClockDuration(totalSeconds: Int): String {
     } else {
         String.format(Locale.US, "%02d:%02d", mins, secs)
     }
+}
+
+internal fun resolveCustomFocusTarget(
+    tasks: List<StudyTask>,
+    rawTitle: String,
+    semesterId: String?,
+    now: Long = System.currentTimeMillis()
+): Pair<StudyTask, Boolean>? {
+    val title = rawTitle.trim()
+    if (title.isEmpty()) return null
+    val existing = tasks.firstOrNull { !it.isCompleted && it.title == title }
+    if (existing != null) return existing to false
+    return StudyTask(
+        title = title,
+        semesterId = semesterId,
+        estimatedPomodoros = 2,
+        createdAt = now,
+        updatedAt = now
+    ) to true
 }
 
 private fun formatRecordTimeLabel(raw: String): String {
@@ -280,6 +304,8 @@ fun StudyScreen(
     var taskFilter by rememberSaveable { mutableStateOf(TaskFilter.IN_PROGRESS) }
     var showCreateTaskDialog by rememberSaveable { mutableStateOf(false) }
     var showGoalDropdown by rememberSaveable { mutableStateOf(false) }
+    var showCustomTargetDialog by rememberSaveable { mutableStateOf(false) }
+    var customTargetTitle by rememberSaveable { mutableStateOf("") }
     var goalPillRect by remember { mutableStateOf<Rect?>(null) }
     var pendingDeleteTask by remember { mutableStateOf<StudyTask?>(null) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
@@ -288,6 +314,23 @@ fun StudyScreen(
         mutableStateListOf<StudyTask>()
     }
     val effectiveTasks = tasks ?: localTasks
+
+    val submitCustomTarget: () -> Unit = {
+        val resolved = resolveCustomFocusTarget(
+            tasks = effectiveTasks,
+            rawTitle = customTargetTitle,
+            semesterId = semesterId
+        )
+        if (resolved != null) {
+            val (task, created) = resolved
+            if (created) {
+                onAddTask?.invoke(task) ?: localTasks.add(0, task)
+            }
+            onSelectActiveTask(task.id)
+        }
+        showCustomTargetDialog = false
+        customTargetTitle = ""
+    }
 
     // Auto-start focus linkage from Agenda or Course click
     LaunchedEffect(autoStart, initialTaskTitle) {
@@ -602,6 +645,38 @@ fun StudyScreen(
                             color = goalOnSurface.copy(alpha = 0.08f),
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showGoalDropdown = false
+                                    customTargetTitle = ""
+                                    showCustomTargetDialog = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "自定义目标…",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = goalOnSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = goalSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        HorizontalDivider(
+                            color = goalOnSurface.copy(alpha = 0.08f),
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -641,6 +716,72 @@ fun StudyScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showCustomTargetDialog) {
+        val focusManager = LocalFocusManager.current
+        val targetFocusRequester = remember { FocusRequester() }
+        val inputBg = if (ClassFlowTheme.colors.isDark) {
+            Color.White.copy(alpha = 0.08f)
+        } else {
+            Color(0xFFF2F2F7)
+        }
+        ClassFlowFormDialog(
+            title = "自定义专注目标",
+            onDismiss = { showCustomTargetDialog = false },
+            confirmText = "确定",
+            confirmEnabled = customTargetTitle.trim().isNotEmpty(),
+            maxWidth = 360.dp,
+            onConfirm = submitCustomTarget
+        ) {
+            Text(
+                text = "输入目标名称；确认后会设为番茄钟 / 正向计时的当前目标，并保存为待办。",
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(inputBg)
+                    .border(
+                        0.6.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (customTargetTitle.isEmpty()) {
+                    Text(
+                        text = "例如：高数复习、背单词",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    )
+                }
+                BasicTextField(
+                    value = customTargetTitle,
+                    onValueChange = { customTargetTitle = it.take(80) },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (customTargetTitle.trim().isNotEmpty()) submitCustomTarget()
+                        focusManager.clearFocus()
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(targetFocusRequester)
+                )
+            }
+            LaunchedEffect(Unit) { targetFocusRequester.requestFocus() }
         }
     }
 

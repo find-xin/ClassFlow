@@ -11,10 +11,11 @@ Item {
 
     signal openAddTask()
 
-    readonly property bool popupOpen: targetMenu.opened
+    readonly property bool popupOpen: targetMenu.opened || customTargetDialog.opened
 
     function closePopups() {
         targetMenu.close()
+        customTargetDialog.close()
     }
 
     property int leftInset: 24
@@ -300,7 +301,12 @@ Item {
         y: 96
         menuWidth: 280
         items: {
-            var out = [{ id: "free", label: "自由专注 (不绑定任务)", icon: "target" }]
+            var out = [
+                { id: "free", label: "自由专注 (不绑定任务)", icon: "target" },
+                { separator: true },
+                { id: "custom", label: "自定义目标…", icon: "pencil" },
+                { separator: true }
+            ]
             for (var i = 0; i < tasks.length; ++i) {
                 if (!tasks[i].isCompleted) {
                     out.push({ id: "task:" + tasks[i].id, label: tasks[i].title, icon: "list-checks" })
@@ -311,8 +317,78 @@ Item {
         onTriggered: function(actionId) {
             if (actionId === "free") {
                 appState.setActiveTask("")
+            } else if (actionId === "custom") {
+                customTargetDialog.openForInput()
             } else if (actionId.indexOf("task:") === 0) {
                 appState.setActiveTask(actionId.substring(5))
+            }
+        }
+    }
+
+    Dialog {
+        id: customTargetDialog
+        width: 360
+        padding: 0
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        anchors.centerIn: Overlay.overlay
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.18) }
+
+        property string targetText: ""
+
+        function openForInput() {
+            targetText = ""
+            open()
+            Qt.callLater(function() { targetInput.focusInput() })
+        }
+
+        function submit() {
+            var title = targetText.trim()
+            if (title.length === 0) return
+            if (appState.setFocusTargetTitle(title).length > 0) close()
+        }
+
+        background: SheetBackground { sheetColor: Theme.windowBg }
+
+        contentItem: Column {
+            width: customTargetDialog.availableWidth
+            spacing: 0
+
+            EditorSheetHeader {
+                width: parent.width
+                title: "自定义专注目标"
+                confirmText: "确定"
+                confirmEnabled: customTargetDialog.targetText.trim().length > 0
+                onCanceled: customTargetDialog.close()
+                onConfirmed: customTargetDialog.submit()
+            }
+
+            Column {
+                x: 20
+                width: parent.width - 40
+                topPadding: 16
+                bottomPadding: 16
+                spacing: 10
+
+                Text {
+                    width: parent.width
+                    text: "输入目标名称；确认后会设为番茄钟 / 正向计时的当前目标，并保存为待办。"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    color: Theme.textSecondary
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.25
+                }
+
+                ValueField {
+                    id: targetInput
+                    width: parent.width
+                    text: customTargetDialog.targetText
+                    placeholderText: "例如：高数复习、背单词"
+                    showClearButton: true
+                    onTextEdited: function(value) { customTargetDialog.targetText = value }
+                    onAccepted: customTargetDialog.submit()
+                }
             }
         }
     }

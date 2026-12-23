@@ -1,9 +1,11 @@
 package org.classflow
 
+import org.classflow.data.model.StudyTask
 import org.classflow.ui.state.FocusTimerState
 import org.classflow.ui.state.StudyFocusMode
 import org.classflow.ui.state.TimerPhase
 import org.classflow.ui.state.summary
+import org.classflow.ui.study.resolveCustomFocusTarget
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -203,5 +205,33 @@ class FocusTimerStateTest {
         assertFalse(reset.isRunning)
         assertEquals(TimerPhase.IDLE, reset.phase)
         assertEquals(25 * 60, reset.secondsRemaining)
+    }
+
+    @Test fun customFocusTargetReusesUnfinishedAndCreatesNewTask() {
+        val tasks = listOf(
+            StudyTask(id = "a", title = "背单词", semesterId = "sem"),
+            StudyTask(id = "b", title = "已完成", semesterId = "sem", isCompleted = true)
+        )
+        val reused = resolveCustomFocusTarget(tasks, "  背单词  ", "sem", 100L)
+        assertNotNull(reused)
+        assertFalse(reused!!.second)
+        assertEquals("a", reused.first.id)
+
+        val created = resolveCustomFocusTarget(tasks, "高数复习", "sem", 100L)
+        assertNotNull(created)
+        assertTrue(created!!.second)
+        assertEquals("高数复习", created.first.title)
+        assertEquals("sem", created.first.semesterId)
+        assertEquals(2, created.first.estimatedPomodoros)
+        assertEquals(100L, created.first.createdAt)
+        assertEquals(100L, created.first.updatedAt)
+
+        assertNull(resolveCustomFocusTarget(tasks, "   ", "sem", 100L))
+        val completedMatch = resolveCustomFocusTarget(
+            listOf(StudyTask(id = "c", title = "已完成", isCompleted = true)),
+            "已完成", "sem", 100L
+        )
+        assertNotNull(completedMatch)
+        assertTrue(completedMatch!!.second)
     }
 }

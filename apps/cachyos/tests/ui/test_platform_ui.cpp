@@ -1464,6 +1464,40 @@ TEST(M4AppStateTest, SemesterDeletionCascadesAndIcsExportFiltersSemester) {
     EXPECT_TRUE(hasTombstone(t1.id, "pomodoroTask"));
 }
 
+TEST(M4FocusParityTest, SetFocusTargetTitleReusesOrCreatesUnfinishedTask) {
+    TempDir tmp("focus_custom_target");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wp;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wp, false);
+    state.clearToast();
+
+    const QString firstId = state.setFocusTargetTitle(QStringLiteral("  背单词  "));
+    ASSERT_FALSE(firstId.isEmpty());
+    EXPECT_EQ(state.activeTaskId(), firstId);
+    ASSERT_EQ(state.tasksModel().size(), 1);
+    const QVariantMap created = state.tasksModel().first().toMap();
+    EXPECT_EQ(created.value("title").toString(), QStringLiteral("背单词"));
+    EXPECT_EQ(created.value("courseId").toString(), QString());
+    EXPECT_EQ(created.value("courseName").toString(), QString());
+    EXPECT_EQ(created.value("estimatedPomodoros").toInt(), 2);
+    EXPECT_FALSE(state.focusHasSession());
+
+    state.setActiveTask(QString());
+    const QString reusedId = state.setFocusTargetTitle(QStringLiteral("背单词"));
+    EXPECT_EQ(reusedId, firstId);
+    EXPECT_EQ(state.activeTaskId(), firstId);
+    EXPECT_EQ(state.tasksModel().size(), 1);
+
+    ASSERT_TRUE(state.toggleTaskCompleted(firstId));
+    const QString replacementId = state.setFocusTargetTitle(QStringLiteral("背单词"));
+    EXPECT_NE(replacementId, firstId);
+    EXPECT_EQ(state.activeTaskId(), replacementId);
+    EXPECT_EQ(state.tasksModel().size(), 2);
+    EXPECT_TRUE(state.setFocusTargetTitle(QStringLiteral("   ")).isEmpty());
+}
+
 TEST(M4ConfirmDialogTest, OpensFromAnActiveNonModalPopup) {
     QQmlApplicationEngine engine;
     QQmlComponent component(&engine);

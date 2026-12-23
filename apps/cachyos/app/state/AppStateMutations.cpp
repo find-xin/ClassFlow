@@ -882,6 +882,39 @@ void AppState::startFocusForCourse(const QString& courseId, const QString& cours
     emit showMainWindowRequested(QStringLiteral("study"));
 }
 
+QString AppState::setFocusTargetTitle(const QString& title) {
+    const QString trimmed = title.trimmed();
+    if (trimmed.isEmpty() || !cachedSemester_) return {};
+    const bool isFirstSemester =
+        !payload_.semesters.empty() &&
+        equalsIgnoreCase(cachedSemester_->id, payload_.semesters.front().id);
+    for (const auto& task : payload_.pomodoroTasks) {
+        if (task.isCompleted) continue;
+        const bool inCurrentSemester =
+            task.semesterId.has_value()
+                ? equalsIgnoreCase(*task.semesterId, cachedSemester_->id)
+                : isFirstSemester;
+        if (!inCurrentSemester) continue;
+        if (QString::fromStdString(task.title).trimmed() != trimmed) continue;
+        const QString existingId = QString::fromStdString(task.id);
+        setActiveTask(existingId);
+        return existingId;
+    }
+
+    PomodoroTask task;
+    task.id = generateUuid();
+    task.semesterId = cachedSemester_->id;
+    task.title = trimmed.toStdString();
+    task.estimatedPomodoros = 2;
+    task.priority = TaskPriority::Medium;
+    task.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    const QString newId = QString::fromStdString(task.id);
+    payload_.pomodoroTasks.insert(payload_.pomodoroTasks.begin(), std::move(task));
+    activeTaskId_ = newId;
+    saveTasksOnly();
+    return newId;
+}
+
 void AppState::hideFocusPillForSession() {
     if (focusPillHiddenForSession_) return;
     focusPillHiddenForSession_ = true;
