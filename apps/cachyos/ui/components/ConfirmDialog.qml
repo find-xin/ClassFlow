@@ -43,10 +43,10 @@ Dialog {
 
         Item {
             width: parent.width
-            height: messageText.implicitHeight + 28
+            height: messageLabel.implicitHeight + 28
 
             Text {
-                id: messageText
+                id: messageLabel
                 x: 20
                 y: 14
                 width: parent.width - 40

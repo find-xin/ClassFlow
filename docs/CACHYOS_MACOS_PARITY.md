@@ -496,3 +496,10 @@
 - **周期任务去重**：`toggleTaskCompleted` 在生成周期后继前检查 `pomodoroTasks` 是否已有相同 ID，避免“完成→取消完成→再完成”追加重复后继。
 - **托盘刷新**：主窗口 `toggleCompanionWindow()` 显示伴随弹窗前及 `TrayCompanionPopup.onVisibleChanged` 显示时主动调用 `appState.refreshLiveSnapshots()`，减少主窗口隐藏后 15 分钟定时器导致的“剩余/下一项”滞后。
 - **验证/产物**：增量构建通过；`ctest -R "M1MutationAndTaskTest.ScheduleMutationAndTaskRecurrenceWorkDeterministically|M4AppStateTest.DomainMutationsUuidRotationTaskRecurrenceCleanupAndQmlEngineLoad"` 2/2 通过；`dist/classflow-1.2.0-142-x86_64.pkg.tar.zst`（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）打包校验并安装为 `classflow 1.2.0-142`；未 commit/push/发布。
+
+
+### 13.30 CachyOS build 143：课程/日程详情删除与停课无响应、课程专注未关联目标修复
+
+- **详情删除/停课无响应**：build 141 重写 `ConfirmDialog.qml` 后在 `contentItem` 内新增 `Text { id: messageText }`，与根对象 `property string messageText` 重名；`openConfirm()` 执行 `messageText = message` 时异常中断，`open()` 未调用，因此所有走 `showConfirm` 的入口（详情左下角垃圾桶、停课、删除确认等）点击无反应。将 `Text` id 改为 `messageLabel` 并更新高度绑定，确认框在已有非模态 Popover 打开时也能正常弹出。
+- **开启课程专注**：`CoursePopover` 原来调用 `startFocusForItem(item.title, "")` 直接启动无关联番茄钟。新增 `AppState.startFocusForCourse(courseId, courseTitle)` 对齐 macOS `startFocusForCourse`：在当前学期未完成待办中按 `courseId` 或 `courseName` 复用；否则创建「`课程名` 课前预习与复习」待办（关联课程 ID/名称、预计 2 个番茄、日常重要优先级、插入列表首位）并设为当前目标；随后切换到学习页（不自动启动计时）。`MainWindow` 的 `onRequestStartFocus` 改调该接口。
+- **验证/产物**：新增回归 `M4ConfirmDialogTest.OpensFromAnActiveNonModalPopup`、`M4FocusParityTest.StartFocusForCourseLinksOrCreatesTaskAndJumpsToStudy` 及既有焦点历史/偏好测试共 4/4 通过；`qmllint` 通过；`scripts/package_cachyos.sh` 生成并校验 `dist/classflow-1.2.0-143-x86_64.pkg.tar.zst`（SHA-256 `457e045c653c4870bb5d058a774750e7c62e7990d6546044a1053df8f7169251`），MCP 30 工具/桌面文件校验通过。未 commit/push/发布；macOS 未改动。

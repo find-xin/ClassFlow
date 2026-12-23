@@ -559,7 +559,7 @@ ApplicationWindow {
         }
         onRequestStartFocus: function(item) {
             popover.close()
-            appState.startFocusForItem(item.title, "")
+            appState.startFocusForCourse(item.courseId || "", item.title || "")
         }
     }
 

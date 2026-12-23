@@ -2083,3 +2083,10 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 - 手环安装：经 AstroBox 2.2.6 依次安装 1.1.8、1.1.9（轻卡）、1.1.10（诊断三格式）与 1.1.11（清理版），LiveActivity 均到 100%；随后切回小米运动健康显示「已连接」。最终保留 1.1.11（versionCode 13），产物 `/home/findxin/下载/ClassFlow-Preview-Band-1.1.11.rpk`。
 - **右滑「小部件」`[BLOCKED]`**：1.1.9 按 Vela 轻卡规范补齐 `type: "lite"`、`minCardPlatformVersion`、`sizes`、`deviceTypeList`、`targetManufacturers`、`designWidth` 数值，并修复轻卡动态 class 与 `aiot-toolkit 2.0.5` 漏拷贝 `schedule.js`（临时补丁）；1.1.10 同时注册旧式 JS 卡片、带尺寸字段 JS 卡片与轻卡三种声明。用户在小米手环 10 的「小部件」列表中均未找到任何 ClassFlow 条目，判定该入口不接受第三方侧载快应用卡片，需平台侧支持/白名单；仓库已回退到单条标准 `router.widgets` 源码并如实标注 `[BLOCKED]`，不再声称已实现。
 - 验证边界：震动/到点提醒的真机触发尚未实测 `[UNVERIFIED]`；异常投影的手机推送数据与手环渲染由用户使用确认。未 commit/push。
+
+
+### 2026-12-23 第四十三轮 课程详情删除/停课与课程专注联动修复（CachyOS build 143）
+
+- **弹窗 id 冲突**：`ConfirmDialog.qml` 的内部 `Text` id `messageText` 与根属性 `messageText` 重名，导致 `openConfirm` 抛错、`open()` 未执行，详情左下角删除、本次停课等 `showConfirm` 入口全部无反应；重命名内部 id 为 `messageLabel` 修复，并补充非模态 Popover 打开时确认框弹出的回归测试。
+- **课程专注联动**：新增 `AppState.startFocusForCourse(courseId, courseTitle)` 对齐 macOS `startFocusForCourse`，复用当前学期同课程未完成待办或创建「课程名 课前预习与复习」（courseId/courseName、2 番茄、日常重要），设为当前任务并跳转学习页；`CoursePopover` 不再用 `startFocusForItem` 启动无关联番茄钟。
+- **验证/产物**：相关 4 项 GUI 测试通过、`qmllint` 通过；`dist/classflow-1.2.0-143-x86_64.pkg.tar.zst`（SHA-256 `457e045c653c4870bb5d058a774750e7c62e7990d6546044a1053df8f7169251`）打包、桌面文件与 MCP 校验通过；`dist/SHA256SUMS.txt` 已追加。未 commit/push/发布。

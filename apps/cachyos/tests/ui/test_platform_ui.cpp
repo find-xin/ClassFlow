@@ -1463,3 +1463,121 @@ TEST(M4AppStateTest, SemesterDeletionCascadesAndIcsExportFiltersSemester) {
     EXPECT_TRUE(hasTombstone(ev1.id, "calendarEvent"));
     EXPECT_TRUE(hasTombstone(t1.id, "pomodoroTask"));
 }
+
+TEST(M4ConfirmDialogTest, OpensFromAnActiveNonModalPopup) {
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine);
+    component.setData(R"QML(
+import QtQuick
+import QtQuick.Controls
+import ClassFlow
+ApplicationWindow {
+    width: 640
+    height: 480
+    visible: true
+    function askConfirm() {
+        confirm.openConfirm("删除课程", "确定要删除「测试课程」吗？此操作无法撤销。", [
+            { text: "删除课程", value: "all", destructive: true },
+            { text: "取消", value: "cancel" }
+        ])
+    }
+    Popup {
+        id: popup
+        objectName: "testPopover"
+        width: 300
+        height: 200
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        Rectangle { anchors.fill: parent; color: "red" }
+    }
+    ConfirmDialog {
+        id: confirm
+        objectName: "testConfirmDialog"
+    }
+}
+)QML", QUrl());
+    ASSERT_EQ(component.status(), QQmlComponent::Ready) << component.errorString().toStdString();
+    std::unique_ptr<QObject> root(component.create());
+    ASSERT_NE(root, nullptr) << component.errorString().toStdString();
+    auto* window = qobject_cast<QWindow*>(root.get());
+    ASSERT_NE(window, nullptr);
+    window->show();
+    QCoreApplication::processEvents();
+
+    QObject* popup = root->findChild<QObject*>(QStringLiteral("testPopover"));
+    ASSERT_NE(popup, nullptr);
+    EXPECT_TRUE(QMetaObject::invokeMethod(popup, "open"));
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(popup->property("visible").toBool());
+
+    QObject* confirm = root->findChild<QObject*>(QStringLiteral("testConfirmDialog"));
+    ASSERT_NE(confirm, nullptr);
+    EXPECT_TRUE(QMetaObject::invokeMethod(root.get(), "askConfirm"));
+    {
+        QEventLoop waitLoop;
+        QTimer::singleShot(50, &waitLoop, &QEventLoop::quit);
+        waitLoop.exec();
+    }
+    EXPECT_TRUE(confirm->property("visible").toBool());
+    EXPECT_TRUE(confirm->property("opened").toBool());
+    EXPECT_EQ(confirm->property("width").toDouble(), 360.0);
+    EXPECT_GT(confirm->property("height").toDouble(), 150.0);
+    EXPECT_EQ(confirm->property("titleText").toString(), QStringLiteral("删除课程"));
+    EXPECT_EQ(confirm->property("messageText").toString(),
+              QStringLiteral("确定要删除「测试课程」吗？此操作无法撤销。"));
+    EXPECT_EQ(confirm->property("actions").toList().size(), 2);
+}
+
+TEST(M4FocusParityTest, StartFocusForCourseLinksOrCreatesTaskAndJumpsToStudy) {
+    TempDir tmp("focus_course_link");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wp;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wp, false);
+    state.updateSettings({{"selectedTab", QStringLiteral("timetable")}});
+    state.clearToast();
+
+    const QString courseId = QStringLiteral("11111111-1111-4111-8111-111111111111");
+    state.startFocusForCourse(courseId, QStringLiteral("高等数学"));
+
+    EXPECT_FALSE(state.focusHasSession());
+    EXPECT_EQ(state.settingsMap().value("selectedTab").toString(), QStringLiteral("study"));
+    const QString activeId = state.activeTaskId();
+    ASSERT_FALSE(activeId.isEmpty());
+    ASSERT_EQ(state.tasksModel().size(), 1);
+    const QVariantMap created = state.tasksModel().first().toMap();
+    EXPECT_EQ(created.value("id").toString(), activeId);
+    EXPECT_EQ(created.value("title").toString(), QStringLiteral("高等数学 课前预习与复习"));
+    EXPECT_EQ(created.value("courseId").toString(), courseId);
+    EXPECT_EQ(created.value("courseName").toString(), QStringLiteral("高等数学"));
+    EXPECT_EQ(created.value("estimatedPomodoros").toInt(), 2);
+    EXPECT_EQ(created.value("priority").toString(), QStringLiteral("日常重要"));
+    EXPECT_FALSE(created.value("isCompleted").toBool());
+
+    // Re-clicking selects the existing linked task instead of duplicating it.
+    state.startFocusForCourse(courseId, QStringLiteral("高等数学"));
+    EXPECT_EQ(state.tasksModel().size(), 1);
+    EXPECT_EQ(state.activeTaskId(), activeId);
+
+    // An existing unfinished task for the same course is reused.
+    const QString otherCourseId = QStringLiteral("22222222-2222-4222-8222-222222222222");
+    const QString existingId = state.addTask({
+        {"title", QStringLiteral("线性代数复习")},
+        {"courseId", otherCourseId},
+        {"courseName", QStringLiteral("线性代数")},
+    });
+    ASSERT_FALSE(existingId.isEmpty());
+    state.startFocusForCourse(otherCourseId, QStringLiteral("线性代数"));
+    EXPECT_EQ(state.activeTaskId(), existingId);
+    EXPECT_EQ(state.tasksModel().size(), 2);
+    EXPECT_FALSE(state.focusHasSession());
+
+    // Completed tasks are ignored and a fresh course task is created.
+    ASSERT_TRUE(state.toggleTaskCompleted(existingId));
+    state.startFocusForCourse(otherCourseId, QStringLiteral("线性代数"));
+    EXPECT_NE(state.activeTaskId(), existingId);
+    EXPECT_EQ(state.tasksModel().size(), 3);
+    EXPECT_FALSE(state.focusHasSession());
+}

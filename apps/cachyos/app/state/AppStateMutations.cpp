@@ -838,6 +838,50 @@ void AppState::startFocusForItem(const QString& title, const QString& taskId) {
     emit showMainWindowRequested(QStringLiteral("study"));
 }
 
+void AppState::startFocusForCourse(const QString& courseId, const QString& courseTitle) {
+    const QString title = courseTitle.trimmed();
+    if (title.isEmpty() || !cachedSemester_) return;
+    const QString normalizedCourseId = courseId.trimmed();
+    const bool isFirstSemester =
+        !payload_.semesters.empty() &&
+        equalsIgnoreCase(cachedSemester_->id, payload_.semesters.front().id);
+
+    for (const auto& task : payload_.pomodoroTasks) {
+        if (task.isCompleted) continue;
+        const bool inCurrentSemester =
+            task.semesterId.has_value()
+                ? equalsIgnoreCase(*task.semesterId, cachedSemester_->id)
+                : isFirstSemester;
+        if (!inCurrentSemester) continue;
+        const bool sameCourseId =
+            !normalizedCourseId.isEmpty() && task.courseId.has_value() &&
+            equalsIgnoreCase(*task.courseId, normalizedCourseId.toStdString());
+        const bool sameCourseName =
+            task.courseName.has_value() &&
+            QString::fromStdString(*task.courseName).trimmed() == title;
+        if (!sameCourseId && !sameCourseName) continue;
+        setActiveTask(QString::fromStdString(task.id));
+        updateSettings({{"selectedTab", QStringLiteral("study")}});
+        emit showMainWindowRequested(QStringLiteral("study"));
+        return;
+    }
+
+    PomodoroTask task;
+    task.id = generateUuid();
+    task.semesterId = cachedSemester_->id;
+    task.title = (title + QStringLiteral(" 课前预习与复习")).toStdString();
+    if (!normalizedCourseId.isEmpty()) task.courseId = normalizedCourseId.toStdString();
+    task.courseName = title.toStdString();
+    task.estimatedPomodoros = 2;
+    task.priority = TaskPriority::Medium;
+    task.updatedAt = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    activeTaskId_ = QString::fromStdString(task.id);
+    payload_.pomodoroTasks.insert(payload_.pomodoroTasks.begin(), std::move(task));
+    saveTasksOnly();
+    updateSettings({{"selectedTab", QStringLiteral("study")}});
+    emit showMainWindowRequested(QStringLiteral("study"));
+}
+
 void AppState::hideFocusPillForSession() {
     if (focusPillHiddenForSession_) return;
     focusPillHiddenForSession_ = true;

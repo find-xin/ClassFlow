@@ -252,6 +252,7 @@ public:
 
     Q_INVOKABLE void startFocus(const QString& mode, int targetMinutes, const QString& title = "", const QString& taskId = "");
     Q_INVOKABLE void startFocusForItem(const QString& title, const QString& taskId = "");
+    Q_INVOKABLE void startFocusForCourse(const QString& courseId, const QString& courseTitle);
     Q_INVOKABLE void pauseFocus();
     Q_INVOKABLE void resumeFocus();
     Q_INVOKABLE void stopFocus(bool recordIfCompleted = true);

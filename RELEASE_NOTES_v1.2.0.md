@@ -1,3 +1,18 @@
+## 2026-12-23 追加修订（CachyOS build 143；Android / 小米手环 / macOS 未改动）
+
+- **下载**：
+  - CachyOS / Arch Linux 最新：[build 143 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-143-x86_64.pkg.tar.zst)（SHA-256 `457e045c653c4870bb5d058a774750e7c62e7990d6546044a1053df8f7169251`，Qt 6 + Kirigami 6，`x86_64`）；同时保留历史版本。
+  - Android 保持 [build 112 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build112-preview.apk)（SHA-256 `464fa3e1452600a2a30ee2808973afd377cdd205efdfc463a531bdba26cb3150`），小米手环保持 [1.1.11 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.rpk)，macOS 保持 build 61，本轮均未改动。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **CachyOS build 143（课程/日程详情交互修复）**：
+  - **删除 / 停课确认弹窗无响应**：`ConfirmDialog.qml` 重写后内部 `Text` 的 `id: messageText` 与根对象 `property string messageText` 重名，导致 `openConfirm()` 抛错、`open()` 未执行；重命名内部 id 为 `messageLabel`，修复详情左下角垃圾桶、本次停课及所有走 `showConfirm` 的确认弹窗。
+  - **「开启课程专注」对齐 macOS**：新增 `AppState.startFocusForCourse(courseId, courseTitle)`；在当前学期未完成待办中按 `courseId` 或 `courseName` 复用，否则创建「`课程名` 课前预习与复习」待办（关联课程 ID/名称、预计 2 个番茄、优先级「日常重要」、插入列表首位），设为当前目标并跳转学习页，不再直接启动无关联番茄钟。
+- **验证**：
+  - GUI 回归：`M4ConfirmDialogTest.OpensFromAnActiveNonModalPopup`、`M4FocusParityTest.StartFocusForCourseLinksOrCreatesTaskAndJumpsToStudy`、`DetailTextAndPreferredModeMinutesPersist`、`M4FocusHistoryTest.ClearWritesTombstonesToPreventResurrection` 共 **4/4** 通过；`qmllint` 通过。
+  - `scripts/package_cachyos.sh` 构建、桌面文件与 MCP 30 工具校验通过；本机已安装 `classflow 1.2.0-143`（重启应用后生效）。`[UNVERIFIED]` 确认弹窗实际点击删除/停课写入与学习页交互需重启后真机点击复核。
+
+---
+
 ## 2026-12-23 追加修订（Android build 111–112、小米手环 1.1.11；macOS build 61 / CachyOS build 142 未改动）
 
 - **下载**：
