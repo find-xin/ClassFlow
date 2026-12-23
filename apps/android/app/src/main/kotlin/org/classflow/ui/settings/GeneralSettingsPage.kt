@@ -104,7 +104,9 @@ internal fun GeneralSettingsView(
     onOpenProfiles: () -> Unit,
     onOpenBackup: () -> Unit,
     focusRecordCount: Int = 0,
-    onClearFocusHistory: () -> Unit = {}
+    onClearFocusHistory: () -> Unit = {},
+    bandPushStatus: String = "",
+    onPushBand: (() -> Unit)? = null
 ) {
     val palette = settingsPalette()
     var showClearFocusConfirm by remember { mutableStateOf(false) }
@@ -160,6 +162,45 @@ internal fun GeneralSettingsView(
                     title = "作息时间表",
                     onClick = onOpenProfiles
                 )
+            }
+        }
+
+        if (onPushBand != null) {
+            SettingsSection("小米手环") {
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "小米手环 10 / 9 腕上课程表",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = bandPushStatus.ifBlank { "通过小米互联把当前学期课表推送到手环" },
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = if (bandPushStatus.startsWith("已推送")) palette.green else palette.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        SettingsSecondaryButton(
+                            label = "推送课表到手环",
+                            onClick = onPushBand
+                        )
+                    }
+                }
             }
         }
 

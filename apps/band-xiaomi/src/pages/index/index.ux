@@ -1,0 +1,1056 @@
+<template>
+  <div class="page">
+    <div class="topbar">
+      <div class="week-pill">
+        <text class="week-text">第{{ currentWeek }}周</text>
+      </div>
+      <text class="clock">{{ currentTime }}</text>
+    </div>
+
+    <div class="reminder-banner" if="{{ reminderBanner }}">
+      <text class="reminder-text">{{ reminderBanner }}</text>
+    </div>
+
+    <div class="hero" if="{{ nextClass }}">
+      <div class="hero-accent" style="background-color: {{ nextClass.color }}"></div>
+      <div class="hero-content">
+        <div class="hero-head">
+          <div class="status-pill" style="background-color: {{ nextClass.statusBg }}">
+            <text class="status-text" style="color: {{ nextClass.statusColor }}">{{ nextClass.statusText }}</text>
+          </div>
+        </div>
+        <text class="hero-title">{{ nextClass.title }}</text>
+        <div class="hero-foot">
+          <text class="hero-detail">{{ nextClass.detailText }}</text>
+          <text class="hero-time">{{ nextClass.timeText }}</text>
+        </div>
+      </div>
+    </div>
+    <div class="hero hero-empty" else>
+      <text class="empty-emoji">☕</text>
+      <text class="empty-title">本周暂无后续安排</text>
+      <text class="empty-sub">{{ semesterName }} · 第{{ currentWeek }}周</text>
+    </div>
+
+    <div class="day-row">
+      <div for="{{ (index, day) in daysList }}" class="day-item {{ selectedDayIndex === index ? 'day-active' : '' }} {{ todayIndex === index && selectedDayIndex !== index ? 'day-today' : '' }}" onclick="selectDay(index)">
+        <text class="day-label {{ selectedDayIndex === index ? 'day-label-active' : '' }}">{{ day.name }}</text>
+      </div>
+    </div>
+
+    <div class="list-head">
+      <text class="list-title">周{{ selectedDayName }} · {{ currentDayCount }} 项</text>
+      <text class="list-hint" if="{{ todayIndex === selectedDayIndex }}">今天</text>
+    </div>
+
+    <list class="schedule-list" if="{{ currentDayCount > 0 }}">
+      <list-item type="item" for="{{ item in currentDayCourses }}" class="schedule-item">
+        <div class="card {{ item.isCourse ? 'card-course' : 'card-event' }}">
+          <div class="card-accent" style="background-color: {{ item.color }}"></div>
+          <div class="card-main">
+            <div class="card-time-row">
+              <text class="card-start">{{ item.start }}</text>
+              <text class="card-end">- {{ item.end }}</text>
+            </div>
+            <text class="card-title">{{ item.title }}</text>
+            <text class="card-sub" if="{{ item.detailText }}">{{ item.detailText }}</text>
+          </div>
+        </div>
+      </list-item>
+    </list>
+    <div class="empty-day" if="{{ currentDayCount === 0 }}">
+      <text class="empty-day-icon">🌤</text>
+      <text class="empty-day-title">{{ emptyDayTitle }}</text>
+      <text class="empty-day-sub">{{ emptyDaySub }}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import scheduleData from '../../common/schedule-data.js'
+import storage from '@system.storage'
+import interconnect from '@system.interconnect'
+import device from '@system.device'
+import vibrator from '@system.vibrator'
+import prompt from '@system.prompt'
+
+let activeData = scheduleData
+let activeExceptionMap = {}
+let activeScheduleLookup = {}
+const EXCEPTION_TYPES = ['cancel', 'reschedule', 'room_change', 'makeup']
+
+const DAY_NAMES = ['一', '二', '三', '四', '五', '六', '日']
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function pad2(n) {
+  return n < 10 ? '0' + n : '' + n
+}
+
+function makeDayNumber(year, month, day) {
+  return Math.floor(Date.UTC(year, month - 1, day) / DAY_MS)
+}
+
+function todayNumber(now) {
+  return makeDayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate())
+}
+
+function parseDateNumber(value) {
+  if (!value) return null
+  const parts = String(value).substring(0, 10).split('-')
+  if (parts.length !== 3) return null
+  return makeDayNumber(parseInt(parts[0], 10), parseInt(parts[1], 10), parseInt(parts[2], 10))
+}
+
+function dateNumberToIso(num) {
+  const d = new Date(num * DAY_MS)
+  return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate())
+}
+
+function isoWeekday(num) {
+  const d = new Date(num * DAY_MS)
+  const wd = d.getUTCDay()
+  return wd === 0 ? 7 : wd
+}
+
+function timeToMinutes(value) {
+  if (!value) return 0
+  const parts = String(value).split(':')
+  return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10)
+}
+
+function exceptionRank(ex) {
+  const ty = String((ex && ex.ty) || '').toLowerCase()
+  if (ty === 'cancel') return ex.rs === '单次删除' ? 5 : 4
+  if (ty === 'reschedule') return 3
+  if (ty === 'room_change') return 2
+  if (ty === 'makeup') return 1
+  return 0
+}
+
+function rebuildActiveLookup() {
+  activeExceptionMap = {}
+  const exceptions = activeData.exceptions || []
+  for (let i = 0; i < exceptions.length; i++) {
+    const ex = exceptions[i]
+    const ty = String(ex.ty || '').toLowerCase()
+    if (EXCEPTION_TYPES.indexOf(ty) < 0) continue
+    const key = String(ex.sid || '').toLowerCase() + '|' + String(ex.od || '').substring(0, 10)
+    const current = activeExceptionMap[key]
+    if (!current || exceptionRank(ex) > exceptionRank(current)) activeExceptionMap[key] = ex
+  }
+  activeScheduleLookup = {}
+  const courses = activeData.courses || []
+  for (let i = 0; i < courses.length; i++) {
+    const c = courses[i]
+    if (c.i) activeScheduleLookup[String(c.i).toLowerCase()] = c
+  }
+}
+
+function exceptionFor(scheduleId, dateIso) {
+  if (!scheduleId) return null
+  return activeExceptionMap[String(scheduleId).toLowerCase() + '|' + dateIso] || null
+}
+
+function firstMondayNumber() {
+  const sd = parseDateNumber(activeData.semester && activeData.semester.sd)
+  if (sd === null) return todayNumber(new Date())
+  return sd - (isoWeekday(sd) - 1)
+}
+
+function currentWeekNumber(now) {
+  const tw = Math.max(1, (activeData.semester && activeData.semester.tw) || 20)
+  const today = todayNumber(now)
+  const monday = today - (isoWeekday(today) - 1)
+  const week = Math.floor((monday - firstMondayNumber()) / 7) + 1
+  return Math.max(1, Math.min(tw, week))
+}
+
+function eventMatchesDay(ev, dayNum, dateIso) {
+  if (ev.f === 'none') return dateIso === ev.sd
+  if (dateIso < ev.sd) return false
+  if (ev.ed && dateIso > ev.ed) return false
+  if (ev.et === 'untilDate' && ev.eu && dateIso > ev.eu) return false
+  const wd = isoWeekday(dayNum)
+  if (ev.d && ev.d.length && ev.d.indexOf(wd) < 0) return false
+  if (ev.f === 'workdays' && wd > 5) return false
+  if (ev.f === 'weekends' && wd < 6) return false
+  if (ev.f === 'weekly' && !(ev.d && ev.d.length)) {
+    const sdNum = parseDateNumber(ev.sd)
+    if (sdNum !== null && isoWeekday(sdNum) !== wd) return false
+  }
+  if (ev.et === 'count' && ev.ec > 0) {
+    let count = 0
+    const sdNum = parseDateNumber(ev.sd)
+    if (sdNum !== null) {
+      for (let n = sdNum; n <= dayNum; n++) {
+        const curWeekday = isoWeekday(n)
+        let match = ev.d && ev.d.length ? ev.d.indexOf(curWeekday) >= 0 : true
+        if (ev.f === 'workdays' && curWeekday > 5) match = false
+        if (ev.f === 'weekends' && curWeekday < 6) match = false
+        if (ev.f === 'weekly' && !(ev.d && ev.d.length) && curWeekday !== isoWeekday(sdNum)) match = false
+        if (match) count++
+      }
+    }
+    if (count > ev.ec) return false
+  }
+  if (ev.ex && ev.ex.indexOf(dateIso) >= 0) return false
+  return true
+}
+
+function decorateItem(item) {
+  const details = []
+  if (item.isCourse) details.push('第' + item.startSection + '-' + item.endSection + '节')
+  if (item.location) details.push('📍 ' + item.location)
+  if (item.teacher) details.push(item.teacher)
+  item.detailText = details.join(' · ')
+  return item
+}
+
+function projectDay(week, dayIndex) {
+  const firstMonday = firstMondayNumber()
+  const dayNum = firstMonday + (week - 1) * 7 + dayIndex
+  const dateIso = dateNumberToIso(dayNum)
+  const weekday = dayIndex + 1
+  const items = []
+
+  for (let i = 0; i < activeData.courses.length; i++) {
+    const c = activeData.courses[i]
+    if (c.d !== weekday || c.w.indexOf(week) < 0) continue
+    const ex = exceptionFor(c.i, dateIso)
+    if (ex && (ex.ty === 'cancel' || ex.ty === 'reschedule')) continue
+    const startSec = activeData.sections.filter(function (s) { return s.n === c.a })[0]
+    const endSec = activeData.sections.filter(function (s) { return s.n === c.b })[0]
+    if (!startSec || !endSec) continue
+    let location = c.l || ''
+    if (ex && ex.ty === 'room_change' && ex.tc) location = ex.tc
+    items.push(decorateItem({
+      key: dateIso + '|' + (c.i || c.t) + '|' + startSec.s,
+      scheduleId: c.i || '',
+      title: c.t,
+      start: startSec.s,
+      end: endSec.e,
+      sMin: timeToMinutes(startSec.s),
+      eMin: timeToMinutes(endSec.e),
+      color: c.c,
+      isCourse: true,
+      startSection: c.a,
+      endSection: c.b,
+      location: location,
+      teacher: c.r || ''
+    }))
+  }
+
+  const allExceptions = activeData.exceptions || []
+  for (let i = 0; i < allExceptions.length; i++) {
+    const ex = allExceptions[i]
+    const ty = String(ex.ty || '').toLowerCase()
+    if (ty !== 'reschedule' && ty !== 'makeup') continue
+    if (String(ex.td || '').substring(0, 10) !== dateIso) continue
+    const c = activeScheduleLookup[String(ex.sid || '').toLowerCase()]
+    if (!c) continue
+    const first = Number(ex.sa || c.a)
+    const last = Number(ex.sb || c.b)
+    const startSec = activeData.sections.filter(function (s) { return s.n === first })[0]
+    const endSec = activeData.sections.filter(function (s) { return s.n === last })[0]
+    if (!startSec || !endSec) continue
+    const arrival = decorateItem({
+      key: dateIso + '|ex' + String(ex.i || c.i || c.t) + '|' + startSec.s,
+      scheduleId: c.i || '',
+      title: c.t,
+      start: startSec.s,
+      end: endSec.e,
+      sMin: timeToMinutes(startSec.s),
+      eMin: timeToMinutes(endSec.e),
+      color: c.c,
+      isCourse: true,
+      startSection: first,
+      endSection: last,
+      location: ex.tc || c.l || '',
+      teacher: c.r || ''
+    })
+    arrival.detailText = (ty === 'reschedule' ? '调课 · ' : '补课 · ') + (arrival.detailText || '')
+    items.push(arrival)
+  }
+
+  for (let i = 0; i < activeData.events.length; i++) {
+    const ev = activeData.events[i]
+    if (!eventMatchesDay(ev, dayNum, dateIso)) continue
+    const ex = exceptionFor(ev.i, dateIso)
+    if (ex && ex.ty === 'cancel') continue
+    let location = ev.l || ''
+    if (ex && ex.ty === 'room_change' && ex.tc) location = ex.tc
+    const sMin = timeToMinutes(ev.s)
+    const eMin = timeToMinutes(ev.e)
+    if (sMin >= eMin) continue
+    items.push(decorateItem({
+      key: dateIso + '|' + (ev.i || ev.t) + '|' + ev.s,
+      scheduleId: ev.i || '',
+      title: ev.t,
+      start: ev.s,
+      end: ev.e,
+      sMin: sMin,
+      eMin: eMin,
+      color: ev.c || '#FF5A5F',
+      isCourse: false,
+      startSection: 0,
+      endSection: 0,
+      location: location,
+      teacher: ''
+    }))
+  }
+
+  // Dedupe identical schedule entries and let active courses suppress overlapping events.
+  items.sort(function (a, b) {
+    if (a.sMin !== b.sMin) return a.sMin - b.sMin
+    if (a.eMin !== b.eMin) return a.eMin - b.eMin
+    if (a.isCourse !== b.isCourse) return a.isCourse ? -1 : 1
+    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0)
+  })
+  const seen = {}
+  const deduped = []
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    const key = it.title + '|' + it.start + '|' + it.end
+    if (seen[key]) continue
+    seen[key] = true
+    deduped.push(it)
+  }
+  const courses = deduped.filter(function (it) { return it.isCourse })
+  const finalItems = []
+  for (let i = 0; i < deduped.length; i++) {
+    const it = deduped[i]
+    if (it.isCourse) {
+      finalItems.push(it)
+      continue
+    }
+    let overlapsCourse = false
+    for (let j = 0; j < courses.length; j++) {
+      const c = courses[j]
+      if (it.sMin < c.eMin && c.sMin < it.eMin) {
+        overlapsCourse = true
+        break
+      }
+    }
+    if (!overlapsCourse) finalItems.push(it)
+  }
+  return finalItems
+}
+
+function projectWeek(week) {
+  const data = []
+  for (let d = 0; d < 7; d++) data.push(projectDay(week, d))
+  return data
+}
+
+function buildHero(weekData, now) {
+  const nowIdx = isoWeekday(todayNumber(now)) - 1
+  const nowMin = now.getHours() * 60 + now.getMinutes()
+  const todayItems = weekData[nowIdx] || []
+
+  for (let i = 0; i < todayItems.length; i++) {
+    const it = todayItems[i]
+    if (nowMin < it.eMin) {
+      let statusText = '下一项'
+      let statusBg = '#10283F'
+      let statusColor = '#64D2FF'
+      if (nowMin >= it.sMin) {
+        const left = Math.max(1, Math.ceil(it.eMin - nowMin))
+        statusText = '进行中 · 剩' + left + '分钟'
+        statusBg = '#12331F'
+        statusColor = '#30D158'
+      } else {
+        const wait = it.sMin - nowMin
+        if (wait <= 60) statusText = wait + '分钟后'
+      }
+      return {
+        title: it.title,
+        statusText: statusText,
+        statusBg: statusBg,
+        statusColor: statusColor,
+        metaText: it.isCourse ? '课程' : '日程',
+        detailText: it.detailText,
+        timeText: it.start + ' - ' + it.end,
+        color: it.color
+      }
+    }
+  }
+
+  for (let offset = 1; offset < 7; offset++) {
+    const idx = nowIdx + offset
+    if (idx >= 7) break
+    const nextItems = weekData[idx] || []
+    if (nextItems.length > 0) {
+      const it = nextItems[0]
+      const prefix = offset === 1 ? '明天' : ('周' + DAY_NAMES[idx])
+      return {
+        title: it.title,
+        statusText: prefix + ' ' + it.start,
+        statusBg: '#1C1C1E',
+        statusColor: '#A1A1A6',
+        metaText: it.isCourse ? '课程' : '日程',
+        detailText: it.detailText,
+        timeText: it.start + ' - ' + it.end,
+        color: it.color
+      }
+    }
+  }
+  return null
+}
+
+export default {
+  private: {
+    semesterName: (scheduleData.semester && scheduleData.semester.n) || '',
+    currentWeek: 1,
+    currentTime: '--:--',
+    selectedDayIndex: 0,
+    selectedDayName: DAY_NAMES[0],
+    todayIndex: 0,
+    daysList: [
+      { name: '一' }, { name: '二' }, { name: '三' }, { name: '四' },
+      { name: '五' }, { name: '六' }, { name: '日' }
+    ],
+    weekData: [[], [], [], [], [], [], []],
+    currentDayCourses: [],
+    currentDayCount: 0,
+    emptyDayTitle: '这天没有安排',
+    emptyDaySub: '切换其他星期看看',
+    reminderBanner: '',
+    remindedKeys: null,
+    bannerTimer: null,
+    nextClass: null,
+    timerId: null,
+    bridgeTimer: null,
+    conn: null,
+    connected: false,
+    ready: false,
+    sessionId: '',
+    chunks: {},
+    lastHeartbeatAck: 0
+  },
+
+  onInit() {
+    this.remindedKeys = {}
+    const now = new Date()
+    this.todayIndex = isoWeekday(todayNumber(now)) - 1
+    this.selectedDayIndex = this.todayIndex
+    this.currentWeek = currentWeekNumber(now)
+    this.refreshWeekData()
+    this.loadStoredSchedule()
+    this.startInterconnect()
+    this.updateClock()
+    const self = this
+    this.timerId = setInterval(function () {
+      self.updateClock()
+    }, 30000)
+  },
+
+  onDestroy() {
+    if (this.timerId) {
+      clearInterval(this.timerId)
+      this.timerId = null
+    }
+    if (this.bridgeTimer) {
+      clearInterval(this.bridgeTimer)
+      this.bridgeTimer = null
+    }
+    if (this.conn) {
+      this.conn.onmessage = null
+      this.conn.onopen = null
+      this.conn.onclose = null
+      this.conn.onerror = null
+      this.conn = null
+    }
+    if (this.bannerTimer) {
+      clearTimeout(this.bannerTimer)
+      this.bannerTimer = null
+    }
+    this.connected = false
+    this.ready = false
+  },
+
+  loadStoredSchedule() {
+    const self = this
+    try {
+      storage.get({
+        key: 'classflow_schedule_v1',
+        success: function (value) {
+          if (!value) return
+          try {
+            const parsed = JSON.parse(value)
+            if (parsed && parsed.semester && parsed.sections) {
+              activeData = parsed
+              self.semesterName = parsed.semester.n || ''
+              self.currentWeek = currentWeekNumber(new Date())
+              self.refreshWeekData()
+            }
+          } catch (error) {}
+        },
+        fail: function () {},
+        complete: function () {}
+      })
+    } catch (error) {}
+  },
+
+  startInterconnect() {
+    const self = this
+    try {
+      this.conn = interconnect.instance()
+    } catch (error) {
+      this.conn = null
+      return
+    }
+    if (!this.conn) return
+    this.conn.onmessage = function (messageObj) {
+      const data = messageObj && messageObj.data !== undefined ? messageObj.data : messageObj
+      self.handleAndroidMessage(data)
+    }
+    this.conn.onopen = function () {
+      self.connected = true
+      self.sendMessage({ type: 'app_ready', phase: 'open', timestamp: Date.now() })
+    }
+    this.conn.onclose = function () {
+      self.connected = false
+      self.ready = false
+      self.sessionId = ''
+      self.chunks = {}
+    }
+    this.conn.onerror = function () {
+      self.connected = false
+    }
+    this.bridgeTimer = setInterval(function () {
+      if (!self.ready) return
+      if (self.lastHeartbeatAck > 0 && Date.now() - self.lastHeartbeatAck > 20000) {
+        self.ready = false
+        self.sendMessage({ type: 'app_ready', phase: 'heartbeat_timeout', timestamp: Date.now() })
+      }
+      self.sendMessage({ type: 'heartbeat', origin: 'watch', timestamp: Date.now() })
+    }, 5000)
+  },
+
+  sendMessage(message) {
+    if (!this.conn) return
+    try {
+      this.conn.send({
+        data: message,
+        success: function () {},
+        fail: function () {},
+        complete: function () {}
+      })
+    } catch (error) {}
+  },
+
+  handleAndroidMessage(data) {
+    let message = data
+    if (typeof data === 'string') {
+      try {
+        message = JSON.parse(data)
+      } catch (error) {
+        return
+      }
+    }
+    if (!message) return
+    if (message.__c) {
+      const id = String(message.id || '')
+      const total = Number(message.t || 0)
+      const index = Number(message.i)
+      if (!id || total < 1 || total > 512 || index < 0 || index >= total) return
+      let group = this.chunks[id]
+      if (!group || group.total !== total) {
+        group = { total: total, count: 0, parts: [], createdAt: Date.now() }
+        this.chunks[id] = group
+      }
+      if (typeof group.parts[index] !== 'string') group.count += 1
+      group.parts[index] = String(message.d || '')
+      if (group.count === total) {
+        const joined = group.parts.join('')
+        delete this.chunks[id]
+        this.handleAndroidMessage(joined)
+      }
+      return
+    }
+    if (!message.type) return
+    if (message.type === '__hs__') {
+      this.connected = true
+      const session = String(message.session || '')
+      if (session && session !== this.sessionId) {
+        this.sessionId = session
+        this.ready = false
+      }
+      const count = Number(message.count)
+      if (count >= 0 && count < 2) {
+        this.sendMessage({ type: '__hs__', count: count + 1, version: 1, session: this.sessionId })
+      }
+      this.sendMessage({ type: 'app_ready', phase: 'handshake', session: this.sessionId, timestamp: Date.now() })
+      if (!this.ready) this.sendDeviceInfo()
+    } else if (message.type === 'device_info_ack') {
+      if (!this.sessionId || String(message.session || '') !== this.sessionId) return
+      this.ready = true
+      this.lastHeartbeatAck = Date.now()
+      this.sendMessage({ type: 'band_ready_ack', session: this.sessionId, week: this.currentWeek })
+    } else if (message.type === 'heartbeat') {
+      if (!this.ready) return
+      this.lastHeartbeatAck = Date.now()
+      this.sendMessage({ type: 'heartbeatAck', timestamp: Date.now() })
+    } else if (message.type === 'heartbeatAck') {
+      this.lastHeartbeatAck = Date.now()
+    } else if (message.type === 'band_schedule') {
+      this.applyIncomingSchedule(message)
+    } else if (message.type === 'request_schedule') {
+      if (this.ready) {
+        this.sendMessage({
+          type: 'band_schedule_ack', ok: true, session: this.sessionId,
+          week: this.currentWeek, sections: activeData.sections.length,
+          courses: activeData.courses.length, events: activeData.events.length,
+          updatedAt: Date.now()
+        })
+      }
+    }
+  },
+
+  sendDeviceInfo() {
+    if (!this.sessionId || this.ready) return
+    const self = this
+    const session = this.sessionId
+    const send = function (info) {
+      const data = info || {}
+      self.sendMessage({
+        type: 'device_info',
+        session: session,
+        protocolVersion: 1,
+        product: data.product || data.brand || data.manufacturer || '',
+        model: data.model || '',
+        screenWidth: Number(data.screenWidth || data.width || 0),
+        screenHeight: Number(data.screenHeight || data.height || 0),
+        screenShape: data.screenShape || ''
+      })
+    }
+    try {
+      device.getInfo({
+        success: function (info) { send(info) },
+        fail: function () { send({}) },
+        complete: function () {}
+      })
+    } catch (error) {
+      send({})
+    }
+  },
+
+  applyIncomingSchedule(message) {
+    const data = message.data !== undefined ? message.data : message.schedule
+    if (!data || !data.semester || !data.sections) {
+      this.sendMessage({ type: 'band_schedule_ack', ok: false, session: this.sessionId, error: 'invalid_payload', updatedAt: Date.now() })
+      return
+    }
+    activeData = data
+    this.semesterName = data.semester.n || ''
+    this.currentWeek = currentWeekNumber(new Date())
+    this.refreshWeekData()
+    try {
+      storage.set({ key: 'classflow_schedule_v1', value: JSON.stringify(data), success: function () {}, fail: function () {}, complete: function () {} })
+    } catch (error) {}
+    this.sendMessage({
+      type: 'band_schedule_ack', ok: true, session: this.sessionId,
+      week: this.currentWeek, sections: data.sections.length,
+      courses: data.courses.length, events: data.events.length,
+      updatedAt: Date.now()
+    })
+  },
+
+  refreshWeekData() {
+    rebuildActiveLookup()
+    this.weekData = projectWeek(this.currentWeek)
+    this.applySelectedDay()
+    this.nextClass = buildHero(this.weekData, new Date())
+  },
+
+  applySelectedDay() {
+    const all = this.weekData[this.selectedDayIndex] || []
+    const isToday = this.selectedDayIndex === this.todayIndex
+    let shown
+    if (isToday) {
+      const now = new Date()
+      const nowMin = now.getHours() * 60 + now.getMinutes()
+      const remaining = all.filter(function (it) { return it.eMin > nowMin })
+      // The hero card owns the current/next item; the list only carries up to two follow-ups.
+      shown = remaining.slice(1, 3)
+      if (shown.length === 0) {
+        this.emptyDayTitle = '今日后续暂无安排'
+        this.emptyDaySub = '上方显示当前或下一项'
+      }
+    } else {
+      shown = all.slice(0, 2)
+      this.emptyDayTitle = '这天没有安排'
+      this.emptyDaySub = '切换其他星期看看'
+    }
+    this.currentDayCourses = shown
+    this.currentDayCount = shown.length
+    this.selectedDayName = DAY_NAMES[this.selectedDayIndex] || ''
+  },
+
+  selectDay(index) {
+    this.selectedDayIndex = index
+    this.applySelectedDay()
+  },
+
+  checkReminders(now) {
+    if (!this.remindedKeys) this.remindedKeys = {}
+    const today = isoWeekday(todayNumber(now)) - 1
+    const dateIso = dateNumberToIso(todayNumber(now))
+    const items = this.weekData[today] || []
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      const baseKey = it.key || (dateIso + '|' + it.title + '|' + it.start)
+      const diff = it.sMin - nowMin
+      if (diff > 0 && diff <= 10 && !this.remindedKeys[baseKey + '|pre']) {
+        this.remindedKeys[baseKey + '|pre'] = true
+        this.triggerReminder('10分钟后 · ' + it.title)
+      }
+      if (diff <= 0 && diff > -1 && !this.remindedKeys[baseKey + '|start']) {
+        this.remindedKeys[baseKey + '|start'] = true
+        this.triggerReminder('现在开始 · ' + it.title)
+      }
+    }
+  },
+
+  triggerReminder(message) {
+    this.reminderBanner = message
+    const self = this
+    if (this.bannerTimer) clearTimeout(this.bannerTimer)
+    this.bannerTimer = setTimeout(function () {
+      self.reminderBanner = ''
+      self.bannerTimer = null
+    }, 8000)
+    try { prompt.showToast({ message: message, duration: 3000 }) } catch (error) {}
+    try { vibrator.vibrate({ mode: 'short' }) } catch (error) {}
+    setTimeout(function () { try { vibrator.vibrate({ mode: 'short' }) } catch (error) {} }, 350)
+    setTimeout(function () { try { vibrator.vibrate({ mode: 'short' }) } catch (error) {} }, 700)
+  },
+
+  updateClock() {
+    const now = new Date()
+    this.currentTime = pad2(now.getHours()) + ':' + pad2(now.getMinutes())
+    const today = isoWeekday(todayNumber(now)) - 1
+    if (today !== this.todayIndex) {
+      this.todayIndex = today
+      this.selectedDayIndex = today
+    }
+    const week = currentWeekNumber(now)
+    if (week !== this.currentWeek) {
+      this.currentWeek = week
+      this.refreshWeekData()
+    } else {
+      this.nextClass = buildHero(this.weekData, now)
+      this.applySelectedDay()
+    }
+    this.checkReminders(now)
+  }
+}
+</script>
+
+<style>
+.page {
+  position: relative;
+  width: 212px;
+  height: 520px;
+  flex-direction: column;
+  align-items: center;
+  background-color: #000000;
+}
+.topbar {
+  width: 132px;
+  height: 28px;
+  margin-top: 24px;
+  margin-bottom: 6px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.week-pill {
+  width: 70px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #0A84FF;
+  justify-content: center;
+  align-items: center;
+}
+.week-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+  text-align: center;
+}
+.clock {
+  width: 52px;
+  font-size: 15px;
+  font-weight: bold;
+  color: #F5F5F7;
+  text-align: right;
+}
+.hero {
+  position: relative;
+  width: 184px;
+  height: 116px;
+  margin-bottom: 8px;
+  border-radius: 15px;
+  background-color: #1C1C1E;
+  flex-direction: column;
+  overflow: hidden;
+}
+.hero-empty {
+  background-color: #151517;
+  align-items: center;
+  justify-content: center;
+}
+.hero-accent {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 5px;
+  height: 116px;
+}
+.hero-content {
+  position: absolute;
+  left: 16px;
+  top: 10px;
+  width: 156px;
+  height: 96px;
+  flex-direction: column;
+}
+.hero-head {
+  width: 156px;
+  height: 24px;
+  margin-bottom: 5px;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+}
+.status-pill {
+  height: 24px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 12px;
+  justify-content: center;
+  align-items: center;
+}
+.status-text {
+  font-size: 12px;
+  font-weight: bold;
+}
+.hero-title {
+  width: 156px;
+  height: 30px;
+  font-size: 23px;
+  font-weight: bold;
+  color: #FFFFFF;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-bottom: 4px;
+}
+.hero-foot {
+  width: 156px;
+  height: 18px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.hero-detail {
+  width: 94px;
+  font-size: 12.5px;
+  color: #D1D1D6;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.hero-time {
+  width: 60px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #A1A1A6;
+  text-align: right;
+  lines: 1;
+}
+.empty-emoji {
+  font-size: 30px;
+  margin-bottom: 4px;
+}
+.empty-title {
+  font-size: 16px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.empty-sub {
+  font-size: 12px;
+  color: #8E8E93;
+  margin-top: 3px;
+}
+.day-row {
+  width: 184px;
+  height: 28px;
+  margin-bottom: 6px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.day-item {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #1C1C1E;
+  justify-content: center;
+  align-items: center;
+}
+.day-today {
+  border-width: 1px;
+  border-color: #48484A;
+}
+.day-active {
+  background-color: #0A84FF;
+}
+.day-label {
+  font-size: 13px;
+  font-weight: bold;
+  color: #B5B5BA;
+  text-align: center;
+}
+.day-label-active {
+  color: #FFFFFF;
+}
+.list-head {
+  width: 184px;
+  height: 22px;
+  margin-bottom: 4px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.list-title {
+  width: 150px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #E5E5EA;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.list-hint {
+  width: 32px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #64D2FF;
+  text-align: right;
+}
+.schedule-list {
+  width: 184px;
+  height: 220px;
+}
+.schedule-item {
+  width: 184px;
+  height: 108px;
+}
+.card {
+  position: relative;
+  width: 184px;
+  height: 100px;
+  background-color: #1A1A1D;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.card-course {
+  background-color: #1F2731;
+}
+.card-accent {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 5px;
+  height: 100px;
+}
+.card-main {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  width: 152px;
+  height: 76px;
+  flex-direction: column;
+  justify-content: center;
+}
+.card-time-row {
+  width: 152px;
+  height: 24px;
+  flex-direction: row;
+  align-items: center;
+}
+.card-start {
+  width: 56px;
+  font-size: 20px;
+  font-weight: bold;
+  color: #FFFFFF;
+  lines: 1;
+}
+.card-end {
+  width: 82px;
+  font-size: 14px;
+  color: #B5B5BA;
+  lines: 1;
+}
+.card-title {
+  width: 152px;
+  height: 27px;
+  font-size: 18.5px;
+  font-weight: bold;
+  color: #FFFFFF;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.card-sub {
+  width: 152px;
+  height: 17px;
+  font-size: 12px;
+  color: #B5B5BA;
+  lines: 1;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.empty-day {
+  width: 184px;
+  height: 220px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.empty-day-icon {
+  font-size: 32px;
+  margin-bottom: 4px;
+}
+.empty-day-title {
+  font-size: 16px;
+  font-weight: bold;
+  color: #F5F5F7;
+}
+.empty-day-sub {
+  font-size: 12px;
+  color: #8E8E93;
+  margin-top: 3px;
+}
+.reminder-banner {
+  position: absolute;
+  left: 14px;
+  top: 58px;
+  width: 184px;
+  height: 34px;
+  border-radius: 12px;
+  background-color: #FF9F0A;
+  z-index: 20;
+  justify-content: center;
+  align-items: center;
+}
+.reminder-text {
+  width: 168px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #000000;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+</style>

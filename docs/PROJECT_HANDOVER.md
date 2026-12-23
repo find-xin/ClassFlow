@@ -2064,3 +2064,22 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 ### 2026-12-23 第四十轮 周/日切换去除黑色涟漪并改为滑块动画（Android build 110）
 
 - `WeekDayViewSwitch` 去掉 Material 默认 ripple（点击不再出现大块黑色水波纹），改为 `animateDpAsState(tween(180))` 的白色滑块平滑移动；平板轨道 88×28dp、滑块 38×20dp、字号 12.5sp，手机轨道 64×26dp、滑块 26×18dp；轨道与滑块加 0.5dp 轻描边提升层次。Y900 11 已安装 build 110 核对横屏顶栏静态与切换效果。产物 `dist/ClassFlow-Android-1.2.0-build110-preview.apk`（SHA-256 `9878913882c75671834bf4f436761612e55a210d1770f16b88d6dbf6e8e1d1dc`），未 commit/push/发布。
+
+### 2026-12-23 第四十一轮 Android→小米手环实时课表推送（build 111）
+
+- **Android**：新增 `BandWearableBridge`（小米 Wearable SDK 1.4 AAR）与 `BandSyncManager.serializeScheduleData`；设置通用页新增“小米手环 / 推送课表到手环”及蓝牙权限请求；AndroidManifest 增加 BLUETOOTH_CONNECT/SCAN（旧版兼容）权限；Gradle 引入 `app/libs/xms-wearable-lib_1.4_release.aar`。
+- **小米手环端**：`apps/band-xiaomi` 改为标准 Vela `src` 结构并升级 1.1.2（versionCode 4），支持 `@system.interconnect` 握手、分片收包、存储 `classflow_schedule_v1` 与回执；增加 `scripts/generate_band_schedule.py`。
+- **验证**：红米 K90 至尊版 + 小米手环 10 NFC 通过 AstroBox 2.2.6 安装匹配签名/包名（`org.classflow.preview`）的 RPK 1.1.2；Mi Fitness 已连接后点击推送收到手环回执并显示「已推送到手环（第17周）」`[VERIFIED]`；手环实际屏幕视觉 `[UNVERIFIED]`。产物 `dist/ClassFlow-Android-1.2.0-build111-preview.apk`（SHA-256 `f3fd0721b24838c4842c8a42bec4582b07889f5599fdcc851c236d1910ffee49`）与 `/home/findxin/下载/ClassFlow-Preview-Band-1.1.2.rpk`。未 commit/push。
+
+### 2026-12-23 手环端排版修复（1.1.3）
+
+- 用户实拍照片确认 `height: 100%` + `flex:1` 在 Vela 手环上导致 `<list>` 高度塌陷、内容挤在上方；`border-left` 被渲染为整圈蓝框。
+- 修复：手环页面改用 `device.getInfo` 动态屏幕宽高（默认 212×520）+ 固定分区尺寸、显式 `<list>` 高度（高度-209px）、独立 4px/3px 色条替代 `border-left`、文本单行省略与固定卡片高度；保留 `@system.interconnect` 实时推送与存储。已用同 `org.classflow.preview` 包名与调试证书重建 1.1.3（versionCode 5），通过 AstroBox 安装到小米手环 10 NFC。源码包名正式版仍为 `org.classflow`。未 commit/push。
+
+### 2026-12-23 第四十二轮 手环异常同步/自动推送/震动提醒/右滑卡片（1.1.8–1.1.11）
+
+- 手环端：单次异常（停课/删除/换教室/调课/补课）投影；开课前 10 分钟与开始时刻震动 + 横幅提醒；新增 `widgets/schedule/schedule.ux` 卡片组件并在 manifest 注册 `router.widgets`。
+- Android 端：`serializeScheduleData` 带异常与稳定 schedule/event ID；`MainScreenHost` 数据签名防抖 1.5s 自动推送（权限已有且数据变更）；预览签到 build 112 安装成功；一条手动/自动推送均显示「已推送到手环（第17周）」`[VERIFIED]`。
+- 手环安装：经 AstroBox 2.2.6 依次安装 1.1.8、1.1.9（轻卡）、1.1.10（诊断三格式）与 1.1.11（清理版），LiveActivity 均到 100%；随后切回小米运动健康显示「已连接」。最终保留 1.1.11（versionCode 13），产物 `/home/findxin/下载/ClassFlow-Preview-Band-1.1.11.rpk`。
+- **右滑「小部件」`[BLOCKED]`**：1.1.9 按 Vela 轻卡规范补齐 `type: "lite"`、`minCardPlatformVersion`、`sizes`、`deviceTypeList`、`targetManufacturers`、`designWidth` 数值，并修复轻卡动态 class 与 `aiot-toolkit 2.0.5` 漏拷贝 `schedule.js`（临时补丁）；1.1.10 同时注册旧式 JS 卡片、带尺寸字段 JS 卡片与轻卡三种声明。用户在小米手环 10 的「小部件」列表中均未找到任何 ClassFlow 条目，判定该入口不接受第三方侧载快应用卡片，需平台侧支持/白名单；仓库已回退到单条标准 `router.widgets` 源码并如实标注 `[BLOCKED]`，不再声称已实现。
+- 验证边界：震动/到点提醒的真机触发尚未实测 `[UNVERIFIED]`；异常投影的手机推送数据与手环渲染由用户使用确认。未 commit/push。

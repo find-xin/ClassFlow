@@ -1,0 +1,60 @@
+{
+  "package": "org.classflow",
+  "name": "ClassFlow 课程表",
+  "versionName": "1.1.11",
+  "versionCode": 13,
+  "minPlatformVersion": 1000,
+  "icon": "/common/icon.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.device"
+    },
+    {
+      "name": "system.interconnect"
+    },
+    {
+      "name": "system.vibrator"
+    },
+    {
+      "name": "system.prompt"
+    }
+  ],
+  "permissions": [
+    {
+      "origin": "*"
+    }
+  ],
+  "config": {
+    "logLevel": "off",
+    "designWidth": "device-width"
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    },
+    "widgets": {
+      "widgets/schedule": {
+        "name": "ClassFlow 课程表",
+        "description": "下一项课程与日程",
+        "component": "schedule",
+        "path": "/widgets/schedule",
+        "features": [],
+        "assets": []
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#000000",
+    "titleBar": false,
+    "fullScreen": true
+  }
+}

@@ -13,7 +13,7 @@ android {
         applicationId = "org.classflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 110
+        versionCode = 112
         versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -59,6 +59,7 @@ android {
 
 dependencies {
     implementation(project(":hyperos-adapter"))
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("xms-wearable-lib_1.4_release.aar"))))
 
     // AndroidX & Lifecycle
     implementation(libs.androidx.core.ktx)

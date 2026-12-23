@@ -1,3 +1,25 @@
+## 2026-12-23 追加修订（Android build 111–112、小米手环 1.1.11；macOS build 61 / CachyOS build 142 未改动）
+
+- **下载**：
+  - Android 最新：[build 112 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build112-preview.apk)（SHA-256 `464fa3e1452600a2a30ee2808973afd377cdd205efdfc463a531bdba26cb3150`，versionCode 112 / versionName 1.2.0，minSdk 26 / targetSdk 35，沿用开发签名）；同时保留 build 111 与历史预览包。
+  - 小米手环 10 / Vela：[1.1.11 快应用 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.rpk)（SHA-256 `1ace99978e58394b81e7e2ba4bc69a1692326cf50bbbe2176b2d58d27527fedc`，正式包名 `org.classflow`，versionCode 13，空课表快照，由手机推送实时写入；与 Android APK 同开发签名证书）；[源码 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.zip)（SHA-256 `f76517e7c47c0dd5261f9615baee833d3bcf824c5f0efcd15f39df4c6841f370`，不含个人课表）。
+  - CachyOS / Arch Linux 保持 [build 142 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-142-x86_64.pkg.tar.zst)（SHA-256 `3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1`）；macOS 保持 build 61，本轮未改动。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **Android build 111–112（手机 → 小米手环真实课表推送）**：
+  - 新增 `BandSyncManager.serializeScheduleData`：序列化学期、节次、课程周次矩阵、重复日程、日程 ID 与 `ScheduleException` 单次异常（停课/删除、换教室、调课、补课）。
+  - 新增 `BandWearableBridge` 与 `xms-wearable-lib_1.4_release.aar`：通过官方小米 Wearable SDK 完成蓝牙权限检查、`DEVICE_MANAGER` 授权、`/pages/index` 拉起、`__hs__` 握手、分片发送 `band_schedule` 与回执超时处理；AndroidManifest 声明 `BLUETOOTH_CONNECT`/`SCAN`（API 31+）与旧版蓝牙/定位权限。
+  - 偏好设置 → 通用新增「小米手环 / 推送课表到手环」，首次请求蓝牙权限；`MainScreenHost` 在课表/异常/日程/学期变动后 1.5s 防抖自动推送，手动推送与自动推送共用同一链路；`versionCode` 升至 112。
+- **小米手环 1.1.11**：
+  - 改为标准 Vela `src/` 工程：`@system.interconnect` 接收分片课表并持久化到 `classflow_schedule_v1`，应答 `band_schedule_ack`；空课表快照（不提交个人数据）作为离线兜底，手机推送后实时覆盖。
+  - 手环端投影支持异常（停课/调课跳过原实例、换教室覆盖地点、调课/补课在目标日期生成新实例并标记）、最多 2 条后续大卡片；每 30 秒检查今日安排，课前 10 分钟与开始时刻触发 3 次短震 + 8 秒横幅（仅快应用前台运行有效）。
+  - **右滑小部件 `[BLOCKED]`**：1.1.9–1.1.10 实测旧式 JS 卡片、带 `minCardPlatformVersion`/`sizes`/`deviceTypeList`/`targetManufacturers` 的 JS 卡片与 `type: "lite"` 轻卡（含 `schedule.js`/`.template.json`/`.css.json`）均未出现在小米手环 10「小部件」列表；判定该入口不接受第三方侧载快应用卡片，需平台侧支持/白名单。仓库保留标准 `router.widgets/schedule` 源码，不声称已实现。
+- **验证与边界**：
+  - Android `:app:testDebugUnitTest`：app **238** + hyperos-adapter **2**（共 **240** 项）通过；`:app:assembleRelease`（R8 + 资源收缩，versionCode 112）成功，产物 `dist/ClassFlow-Android-1.2.0-build112-preview.apk`。红米 K90 至尊版（`M332BF`/`96f15296`）调试预览包实机验证手动/自动推送，均显示「已推送到手环（第17周）」并收到手环回执 `[VERIFIED]`。
+  - 手环 1.1.11 经 AstroBox 2.2.6 实机安装（进度 100%）并切回小米运动健康显示已连接；异常数据发送与回执链路 `[VERIFIED]`；手环端异常投影显示、震动/横幅实际触发与前台限制效果仍 `[UNVERIFIED]`；右滑小部件 `[BLOCKED]`。
+  - CachyOS build 142 与 macOS build 61 延续前轮验证记录，本轮未改动。
+
+---
+
 ## 2026-12-23 追加修订（Android build 108–110、CachyOS build 142；macOS 未改动）
 
 - **下载**：

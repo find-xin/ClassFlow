@@ -1011,6 +1011,8 @@ fun MacSettingsDialog(
     onCategoryChange: (String) -> Unit = {},
     onRequestAppearance: (() -> Unit)? = null,
     onRequestProfiles: (() -> Unit)? = null,
+    bandPushStatus: String = "",
+    onPushBand: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = remember(isDark) { settingsPaletteFor(isDark) }
@@ -1265,7 +1267,9 @@ fun MacSettingsDialog(
                                                 },
                                                 onOpenBackup = { isShowingBackup = true },
                                                 focusRecordCount = focusRecordCount,
-                                                onClearFocusHistory = onClearFocusHistory
+                                                onClearFocusHistory = onClearFocusHistory,
+                                                bandPushStatus = bandPushStatus,
+                                                onPushBand = onPushBand
                                             )
                                         }
                                     }

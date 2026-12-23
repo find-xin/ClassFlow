@@ -579,6 +579,110 @@ fun MainScreenHost(
         }
     }
 
+    var bandPushStatus by rememberSaveable { mutableStateOf("") }
+    var pendingBandPush by remember { mutableStateOf(false) }
+    var bandPushInProgress by remember { mutableStateOf(false) }
+    var lastAutoBandSignature by remember { mutableStateOf<Int?>(null) }
+    val bandPushScope = rememberCoroutineScope()
+    val bandBluetoothPermissions = if (android.os.Build.VERSION.SDK_INT >= 31) {
+        arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
+    } else {
+        arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+    fun startBandPush(auto: Boolean = false) {
+        if (bandPushInProgress) return
+        bandPushInProgress = true
+        if (!auto) bandPushStatus = "正在生成课表数据..."
+        val coursesSnapshot = activeCourses.toList()
+        val schedulesSnapshot = activeSchedules.toList()
+        val exceptionsSnapshot = sampleExceptions.toList()
+        val semesterSnapshot = currentSemester
+        bandPushScope.launch {
+            val payloadResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    org.classflow.band.BandSyncManager(context).serializeScheduleData(
+                        coursesSnapshot,
+                        schedulesSnapshot,
+                        semesterSnapshot,
+                        exceptionsSnapshot
+                    )
+                }
+            }
+            val payload = payloadResult.getOrNull()
+            if (payload == null) {
+                bandPushInProgress = false
+                bandPushStatus = "生成课表数据失败：${payloadResult.exceptionOrNull()?.message ?: "未知错误"}"
+                if (!auto) Toast.makeText(context, bandPushStatus, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (!auto) bandPushStatus = "正在连接手环并推送..."
+            org.classflow.band.BandWearableBridge.push(context, payload) { ok, message ->
+                bandPushInProgress = false
+                if (!auto || ok) bandPushStatus = message
+                else bandPushStatus = "自动推送失败：$message"
+                if (!auto || ok) {
+                    Toast.makeText(context, message, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val bandPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (!pendingBandPush) return@rememberLauncherForActivityResult
+        pendingBandPush = false
+        if (grants.isNotEmpty() && grants.values.all { it }) {
+            startBandPush()
+        } else {
+            bandPushStatus = "未授予蓝牙权限，无法连接小米手环"
+            Toast.makeText(context, bandPushStatus, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestBandPush() {
+        val missing = bandBluetoothPermissions.filter { permission ->
+            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            pendingBandPush = true
+            bandPermissionLauncher.launch(bandBluetoothPermissions)
+        } else {
+            startBandPush(auto = false)
+        }
+    }
+
+    val bandAutoSignature = remember(
+        activeCourses,
+        activeSchedules,
+        sampleExceptions.toList(),
+        currentSemester,
+        semesters.toList(),
+        sectionTimes.toList()
+    ) {
+        listOf(
+            activeCourses,
+            activeSchedules,
+            sampleExceptions.toList(),
+            currentSemester,
+            semesters.toList(),
+            sectionTimes.toList()
+        ).hashCode()
+    }
+    LaunchedEffect(bandAutoSignature) {
+        if (lastAutoBandSignature == bandAutoSignature) return@LaunchedEffect
+        val permissionsGranted = bandBluetoothPermissions.all { permission ->
+            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (!permissionsGranted) return@LaunchedEffect
+        delay(1500L)
+        lastAutoBandSignature = bandAutoSignature
+        startBandPush(auto = true)
+    }
+
     // Reactively project occurrences for the selected timetable week
     val currentOccurrences = remember(
         activeCourses,
@@ -1385,6 +1489,8 @@ fun MainScreenHost(
                 onSyncSuccess = {
                     reloadAllData()
                 },
+                bandPushStatus = bandPushStatus,
+                onPushBand = { requestBandPush() },
                 onUpdateSections = { updated -> vm.updateSectionTimes(updated) },
                 onDeleteCourse = { course -> vm.deleteCourse(course) },
                 onImportRequest = { type ->

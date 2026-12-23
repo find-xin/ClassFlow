@@ -1,49 +1,34 @@
-# ClassFlow 小米手环 10 / AstroBox 快应用小组件
+# ClassFlow 小米手环 10 / AstroBox 快应用
 
-基于 **Xiaomi Vela OS (HyperOS for Wearables)** 与 QuickApp 快应用架构构建的小米手环 9 / 10 离线课程表小程序。参考并对齐社区知名的 **AstroBox（星盒）Nexio 课程表** 交互与视觉规范。
+基于 Xiaomi Vela OS 与 QuickApp（UX）架构的小米手环 10 腕上课程表，参考 AstroBox / 星盒课程表交互与 ClassFlow macOS 中性暗色信息层级。
 
----
+## 功能
 
-## 核心设计与特性
-
-1. **下节课高能英雄卡片 (Hero Card)**：
-   - 居顶呈现当前教学周次与实时时间；
-   - 动态状态提示（`上课中 🟢`、`⏱ 15分钟后`、`已结课 ☕`）；
-   - 大字课程名称 + 醒目的教室定位 `📍 东上101` + 上课节次与精确起止时间。
-2. **今日课程流 (Today Flow)**：
-   - 滑动查看今日所有安排，左侧条状色块同步主 App 课程主题色。
-3. **全周课表多日离线翻页 (Week Pager)**：
-   - 顶部单字星期胶囊（`一 二 三 四 五 六 日`），点击瞬间切换任意日期的课程。
-4. **脱机离线存储 (Offline Cache)**：
-   - 使用 `@system.storage` 将课表完整缓存在手环本地闪存中，出门无需携带手机亦可随时腕上查课。
-
----
+- **大字号极简界面**：212×520 固定画布适配药丸屏；顶栏显示当前教学周与时间；Hero 卡显示当前/下一项课程或日程（进行中剩余分钟、N 分钟后、明天/周X）；下方最多 2 条大号后续卡片（100px 高，20px 时间、18.5px 标题、12px 地点/节次）。
+- **真实作息投影**：内嵌学期开始日期、节次时间、课程周次矩阵与重复日程规则；支持单次异常（`cancel` 停课/删除、`room_change` 换教室、`reschedule` 调课、`makeup` 补课），调课/补课按目标日期与节次投影并标记。
+- **手机实时推送**：通过 `@system.interconnect` 握手接收 ClassFlow Android 端经小米 Wearable SDK 推送的完整课表（含异常），持久化到 `classflow_schedule_v1`，应答 `band_schedule_ack`；手机端修改课表后自动防抖推送。
+- **震动与到点提醒**：应用运行期间每 30 秒检查今天课程/日程，开课前 10 分钟与开始时触发短震 3 次 + 横幅提示（`@system.vibrator` / `@system.prompt`）；仅前台打开快应用时有效，Vela 公开快应用 API 无后台常驻通知能力。
+- **小部件/右滑卡片 `[BLOCKED]`**：`src/widgets/schedule/schedule.ux` 保留极简课表卡片源码与 manifest `router.widgets` 注册；在小米手环 10 上实测旧式 JS 卡片、带 `minCardPlatformVersion`/`sizes`/`deviceTypeList`/`targetManufacturers` 的 JS 卡片，以及 `type: "lite"` 轻卡（含完整 `schedule.js`/`.template.json`/`.css.json`）三种声明均不会出现在手环「小部件」列表，推断该入口不接受第三方侧载快应用卡片，需小米平台侧支持/白名单。
+- **离线兜底**：`src/common/schedule-data.js` 由 `scripts/generate_band_schedule.py` 在构建时生成；不把个人课表提交到公开仓库。
 
 ## 目录结构
 
 ```text
 apps/band-xiaomi/
-├── manifest.json       # 快应用元数据声明与权限配置
-├── app.js              # 全局生命周期与存储同步
-├── pages/
-│   └── index/
-│       └── index.ux    # Nexio 风格 AMOLED 192x490 课表面板
-└── README.md           # 本文说明
+├── package.json
+├── README.md
+└── src/
+    ├── manifest.json              # Vela QuickApp 元数据（watch + widgets）
+    ├── app.ux                     # 应用生命周期
+    ├── common/{icon.png,schedule-data.js}
+    ├── pages/index/index.ux       # 主界面 + interconnect + 震动提醒
+    └── widgets/schedule/schedule.ux  # 右滑卡片/小部件课表视图（手环 10 入口 [BLOCKED]）
 ```
 
----
+## 构建与安装
 
-## 安装与同步方式
-
-### 方式一：通过 AstroBox（星盒）一键安装与导入（推荐）
-1. 在 Android 手机上打开 ClassFlow，进入「我的」->「小米手环 10 联动」；
-2. 点击「立即推送到手环」，ClassFlow 会自动将本周课程序列化为 `classflow_band_schedule.json`；
-3. 打开 AstroBox App，选择安装或直接将本快应用包同步至小米手环 10；
-4. 手环上打开「ClassFlow 课程表」，即刻脱机查看最新课表！
-
-### 方式二：使用 Xiaomi 快应用开发者工具编译
-```bash
-npm install -g hap-toolkit
-hap build --release
-```
-编译产物 `.rpk` 可通过小米运动健康（开发者模式）或 AstroBox 直推安装。
+1. 安装依赖：`npm install --registry=https://registry.npmmirror.com`。
+2. 生成课表快照（可选）：`python3 ../../scripts/generate_band_schedule.py --out src/common/schedule-data.js`。
+3. **包名与签名必须和安卓 APK 一致**：正式为 `org.classflow`，隔离预览为 `org.classflow.preview`；把同一份 `sign/private.pem`、`sign/certificate.pem` 放入项目后执行 `npm run release`。
+4. 在手机 AstroBox 连接手环，从「安装快应用」选择 `.rpk` 安装。
+5. 退出 AstroBox 释放蓝牙，让小米运动健康保持手环连接；在 ClassFlow「偏好设置 → 通用 → 小米手环」可手动推送（课表变更后也会自动推送；首次需要授予蓝牙权限）。

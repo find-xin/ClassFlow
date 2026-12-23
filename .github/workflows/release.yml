@@ -2,8 +2,6 @@ name: Release
 
 on:
   push:
-    branches: [main]
-    paths: [RELEASE_NOTES_v1.2.0.md]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -41,7 +39,7 @@ jobs:
           test -f "$NOTES"
           PLUGIN_VERSION=$(python3 -c 'import json; print(json.load(open("plugins/classflow/.codex-plugin/plugin.json"))["version"])')
           APP_VERSION="${RELEASE_TAG#v}"
-          BAND_VERSION=$(python3 -c 'import json; print(json.load(open("apps/band-xiaomi/manifest.json"))["versionName"])')
+          BAND_VERSION=$(python3 -c 'import json; print(json.load(open("apps/band-xiaomi/src/manifest.json"))["versionName"])')
           CACHYOS_BUILD=$(tr -d '[:space:]' < dist/.cachyos_build_number)
           assets=(
             "dist/ClassFlow-${APP_VERSION}-macOS-arm64.dmg"

@@ -36,3 +36,7 @@ d983bde81e534f2f23b0c75dcd8d3ad0205f911572e5e42176f3ade124f309d0  classflow-1.2.
 3d7b9ca61ec56f07caacd5c4b063953e91c6407110ef8522da360a341b71dfa1  classflow-1.2.0-142-x86_64.pkg.tar.zst
 cec798416ba4c60d275420238b15bd5bc981d9b52d9ac132b863941f7df186cc  ClassFlow-Android-1.2.0-build109-preview.apk
 9878913882c75671834bf4f436761612e55a210d1770f16b88d6dbf6e8e1d1dc  ClassFlow-Android-1.2.0-build110-preview.apk
+f3fd0721b24838c4842c8a42bec4582b07889f5599fdcc851c236d1910ffee49  ClassFlow-Android-1.2.0-build111-preview.apk
+1ace99978e58394b81e7e2ba4bc69a1692326cf50bbbe2176b2d58d27527fedc  ClassFlow-1.1.11-xiaomi-band.rpk
+f76517e7c47c0dd5261f9615baee833d3bcf824c5f0efcd15f39df4c6841f370  ClassFlow-1.1.11-xiaomi-band.zip
+464fa3e1452600a2a30ee2808973afd377cdd205efdfc463a531bdba26cb3150  ClassFlow-Android-1.2.0-build112-preview.apk
