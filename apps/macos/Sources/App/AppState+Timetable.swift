@@ -279,17 +279,28 @@ extension AppState {
             if !preserveExclusions && !Set(previous.excludedDates).isSubset(of: event.excludedDates) {
                 var replacement = event
                 replacement.id = UUID()
+                let encoder = JSONEncoder()
                 calendarEvents.remove(at: idx)
+                var migratedExceptions: [ScheduleException] = []
                 exceptions = exceptions.map { ex in
                     guard ex.scheduleId == previous.id else { return ex }
                     var migrated = ex
                     migrated.scheduleId = replacement.id
+                    migratedExceptions.append(migrated)
                     return migrated
+                }
+                for migrated in migratedExceptions {
+                    if let data = try? encoder.encode(migrated) {
+                        _ = syncEngine.recordOperation(action: "UPDATE", entityType: "exception", entityId: migrated.id, payload: data)
+                    }
+                }
+                tombstones.removeAll {
+                    $0.entityType == "calendarEvent" && $0.entityId.caseInsensitiveCompare(replacement.id.uuidString) == .orderedSame
                 }
                 tombstones.append(SyncTombstone(entityId: previous.id.uuidString, entityType: "calendarEvent"))
                 _ = syncEngine.recordOperation(action: "DELETE", entityType: "calendarEvent", entityId: previous.id)
                 calendarEvents.append(replacement)
-                if let data = try? JSONEncoder().encode(replacement) {
+                if let data = try? encoder.encode(replacement) {
                     _ = syncEngine.recordOperation(action: "INSERT", entityType: "calendarEvent", entityId: replacement.id, payload: data)
                 }
                 save()
@@ -305,6 +316,11 @@ extension AppState {
     }
 
     public func deleteCalendarEvent(id: UUID) {
+        let removedExceptions = exceptions.filter { $0.scheduleId == id }
+        for ex in removedExceptions {
+            tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+            _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+        }
         calendarEvents.removeAll(where: { $0.id == id })
         exceptions.removeAll(where: { $0.scheduleId == id })
         tombstones.append(SyncTombstone(entityId: id.uuidString, entityType: "calendarEvent"))
@@ -346,11 +362,46 @@ extension AppState {
                     }
                     updated.customWeeks = filtered
                 }
+                let removedFutureExceptions = exceptions.filter { $0.scheduleId == id && $0.originalDate >= occurrenceDate }
+                if !removedFutureExceptions.isEmpty {
+                    let removedIds = Set(removedFutureExceptions.map(\.id))
+                    for ex in removedFutureExceptions {
+                        tombstones.append(SyncTombstone(entityId: ex.id.uuidString, entityType: "exception"))
+                        _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: ex.id)
+                    }
+                    exceptions.removeAll { removedIds.contains($0.id) }
+                }
                 updateCalendarEvent(updated)
             }
         case .all:
             deleteCalendarEvent(id: id)
         }
+    }
+
+    private struct ExceptionSlotKey: Hashable {
+        let scheduleId: UUID
+        let originalDate: String
+    }
+
+    /// Removes existing exceptions sharing `(scheduleId, originalDate)` with incoming replacements,
+    /// recording tombstones and DELETE sync operations before appending the new exceptions.
+    private func replaceExceptionsForSameSlot(_ incoming: [ScheduleException]) {
+        guard !incoming.isEmpty else { return }
+        let slots = Set(incoming.map { ExceptionSlotKey(scheduleId: $0.scheduleId, originalDate: $0.originalDate) })
+        let incomingIds = Set(incoming.map(\.id))
+        let overwritten = exceptions.filter {
+            slots.contains(ExceptionSlotKey(scheduleId: $0.scheduleId, originalDate: $0.originalDate))
+                && !incomingIds.contains($0.id)
+        }
+        if !overwritten.isEmpty {
+            let overwrittenIds = Set(overwritten.map(\.id))
+            for old in overwritten {
+                tombstones.append(SyncTombstone(entityId: old.id.uuidString, entityType: "exception"))
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: old.id)
+            }
+            exceptions.removeAll { overwrittenIds.contains($0.id) }
+        }
+        exceptions.append(contentsOf: incoming)
     }
 
     public func cancelCalendarEvent(id: UUID, occurrenceDate: String) {
@@ -361,7 +412,7 @@ extension AppState {
             exceptionType: .cancel,
             reason: "停课"
         )
-        exceptions.append(ex)
+        replaceExceptionsForSameSlot([ex])
         if let data = try? JSONEncoder().encode(ex) {
             _ = syncEngine.recordOperation(action: "INSERT", entityType: "exception", entityId: ex.id, payload: data)
         }
@@ -754,7 +805,7 @@ extension AppState {
         )
 
         updateCourse(result.updatedCourse, saveImmediately: false)
-        exceptions.append(contentsOf: result.newExceptions)
+        replaceExceptionsForSameSlot(result.newExceptions)
         let encoder = JSONEncoder()
         for ex in result.newExceptions {
             if let data = try? encoder.encode(ex) {
@@ -796,7 +847,7 @@ extension AppState {
         } else {
             updateCourse(result.updatedCourse, saveImmediately: false)
         }
-        exceptions.append(contentsOf: newExceptions)
+        replaceExceptionsForSameSlot(newExceptions)
         let encoder = JSONEncoder()
         for ex in newExceptions {
             if let data = try? encoder.encode(ex) {

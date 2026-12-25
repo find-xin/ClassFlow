@@ -396,10 +396,6 @@ public final class AppState {
                 self.semesters[idx].sections = timetableProfiles.first?.sections ?? Semester.standardDefaultSections
             }
         }
-        if activePomodoroTaskId == nil {
-            activePomodoroTaskId = pomodoroTasks.first(where: { !$0.isCompleted })?.id
-        }
-
         if let current = semesters.first(where: { $0.isCurrent }) ?? semesters.first {
             self.currentSemesterId = current.id
             let resolvedWeek = calculateCurrentWeek(for: current)
@@ -407,6 +403,9 @@ public final class AppState {
             if previousSemesterId != current.id { self.selectedWeek = resolvedWeek }
         } else {
             self.lastKnownCurrentWeek = 1
+        }
+        if activePomodoroTaskId == nil {
+            activePomodoroTaskId = currentSemesterPomodoroTasks.first(where: { !$0.isCompleted })?.id
         }
         let today = timelineEngine.weekCalculator.formatDate(Date())
         self.lastKnownCalendarDay = today

@@ -36,6 +36,7 @@ public struct MenuBarCompanionView: View {
         .frame(width: 300)
         .onAppear {
             isPopoverVisible = true
+            appState.refreshMenuBarCountdown()
             appState.openMainWindowAction = { openWindow(id: "main") }
             appState.openSettingsAction = { openSettings() }
         }

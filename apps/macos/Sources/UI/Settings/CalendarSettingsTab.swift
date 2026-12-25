@@ -17,146 +17,278 @@ public struct CalendarSettingsTab: View {
     }
 
     public var body: some View {
-        Form {
-            Section("系统日历授权状态") {
-                HStack {
-                    Text("日历访问权限")
-                    Spacer()
-                    switch accessStatus {
-                    case .fullAccess:
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                            Text("已完整授权 (Full Access)")
-                                .foregroundStyle(.green)
-                        }
-                    case .denied:
-                        HStack(spacing: 4) {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.red)
-                            Text("已拒绝访问")
-                                .foregroundStyle(.red)
-                        }
-                    case .restricted:
-                        HStack(spacing: 4) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                            Text("权限受限")
-                                .foregroundStyle(.orange)
-                        }
-                    case .notDetermined:
-                        HStack(spacing: 4) {
-                            Image(systemName: "questionmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                            Text("未设置")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // 1. Authorization Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("系统日历授权状态")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
 
-                if accessStatus == .denied || accessStatus == .restricted {
-                    Button("打开系统日历隐私设置") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                } else if accessStatus != .fullAccess {
-                    Button("请求系统日历权限") {
-                        Task {
-                            let granted = (try? await appState.calendarService.requestAccess()) ?? false
-                            await refreshStatus()
-                            if granted {
-                                statusMessage = "已成功获取系统日历权限！"
-                            } else {
-                                statusMessage = "未能获取系统日历权限，请前往系统设置 > 隐私与安全性 > 日历中开启。"
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            }
-
-            Section("同步选项") {
-                TextField("目标日历名称", text: $appState.settings.calendarName)
-                    .onSubmit {
-                        lastSavedCalendarName = appState.settings.calendarName
-                        appState.save()
-                    }
-
-                Picker("上课前提醒", selection: Binding(
-                    get: { appState.settings.calendarReminderMinutes ?? 0 },
-                    set: {
-                        let next = $0 == 0 ? nil : $0
-                        if appState.settings.calendarReminderMinutes != next {
-                            appState.settings.calendarReminderMinutes = next
-                            appState.save()
-                        }
-                    }
-                )) {
-                    Text("不提醒").tag(0)
-                    Text("提前 5 分钟").tag(5)
-                    Text("提前 10 分钟").tag(10)
-                    Text("提前 15 分钟").tag(15)
-                    Text("提前 30 分钟").tag(30)
-                }
-
-                Toggle("备注包含教师与节次", isOn: $appState.settings.calendarIncludeNotes)
-                    .onChange(of: appState.settings.calendarIncludeNotes) { _, _ in
-                        appState.save()
-                    }
-
-                if let lastSync = appState.settings.lastCalendarSyncTime {
-                    HStack {
-                        Text("上次同步")
-                        Spacer()
-                        Text(Self.formattedSyncTime(lastSync))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                HStack {
-                    Text("已同步日程")
-                    Spacer()
-                    Text("\(appState.calendarMappings.count) 个")
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section("同步操作") {
-                HStack(spacing: 12) {
-                    Button {
-                        performCalendarSync()
-                    } label: {
+                    VStack(spacing: 0) {
                         HStack {
-                            if isExecuting {
-                                ProgressView()
-                                    .controlSize(.small)
+                            Text("日历访问权限")
+                                .font(.system(size: 14))
+                            Spacer()
+                            switch accessStatus {
+                            case .fullAccess:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text("已完整授权 (Full Access)")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.green)
+                                }
+                            case .denied:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.red)
+                                    Text("已拒绝访问")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.red)
+                                }
+                            case .restricted:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                    Text("权限受限")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.orange)
+                                }
+                            case .notDetermined:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                    Text("未设置")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
-                            Text("同步到系统日历")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+
+                        if accessStatus == .denied || accessStatus == .restricted {
+                            Divider().padding(.leading, 14)
+
+                            HStack {
+                                Spacer()
+                                Button {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                } label: {
+                                    Text("打开系统日历隐私设置")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                        } else if accessStatus != .fullAccess {
+                            Divider().padding(.leading, 14)
+
+                            HStack {
+                                Spacer()
+                                Button {
+                                    Task {
+                                        let granted = (try? await appState.calendarService.requestAccess()) ?? false
+                                        await refreshStatus()
+                                        if granted {
+                                            statusMessage = "已成功获取系统日历权限！"
+                                        } else {
+                                            statusMessage = "未能获取系统日历权限，请前往系统设置 > 隐私与安全性 > 日历中开启。"
+                                        }
+                                    }
+                                } label: {
+                                    Text("请求系统日历权限")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isExecuting || accessStatus != .fullAccess)
+                    .classFlowFormCard(cornerRadius: 12)
+                }
 
-                    Button("清空已同步日程", role: .destructive) {
-                        isShowingClearAlert = true
+                // 2. Sync Options Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("同步选项")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
+
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            Text("目标日历名称")
+                                .font(.system(size: 14))
+                            Spacer(minLength: 12)
+                            TextField("", text: $appState.settings.calendarName)
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 240)
+                                .onSubmit {
+                                    lastSavedCalendarName = appState.settings.calendarName
+                                    appState.save()
+                                }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        Divider().padding(.leading, 14)
+
+                        HStack {
+                            Text("上课前提醒")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { appState.settings.calendarReminderMinutes ?? 0 },
+                                set: {
+                                    let next = $0 == 0 ? nil : $0
+                                    if appState.settings.calendarReminderMinutes != next {
+                                        appState.settings.calendarReminderMinutes = next
+                                        appState.save()
+                                    }
+                                }
+                            )) {
+                                Text("不提醒").tag(0)
+                                Text("提前 5 分钟").tag(5)
+                                Text("提前 10 分钟").tag(10)
+                                Text("提前 15 分钟").tag(15)
+                                Text("提前 30 分钟").tag(30)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 140, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        Divider().padding(.leading, 14)
+
+                        HStack {
+                            Text("备注包含教师与节次")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Toggle("", isOn: $appState.settings.calendarIncludeNotes)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .onChange(of: appState.settings.calendarIncludeNotes) { _, _ in
+                                    appState.save()
+                                }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+
+                        if let lastSync = appState.settings.lastCalendarSyncTime {
+                            Divider().padding(.leading, 14)
+
+                            HStack {
+                                Text("上次同步")
+                                    .font(.system(size: 14))
+                                Spacer()
+                                Text(Self.formattedSyncTime(lastSync))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                        }
+
+                        Divider().padding(.leading, 14)
+
+                        HStack {
+                            Text("已同步日程")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Text("\(appState.calendarMappings.count) 个")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
                     }
-                    .disabled(isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty)
+                    .classFlowFormCard(cornerRadius: 12)
                 }
 
-                if let message = statusMessage {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(message.contains("失败") || message.contains("未能") ? .red : .secondary)
+                // 3. Sync Actions Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("同步操作")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
+
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Button {
+                                performCalendarSync()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isExecuting {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    Text("同步到系统日历")
+                                }
+                                .font(.system(size: 12.5, weight: .bold))
+                                .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
+                                .opacity((isExecuting || accessStatus != .fullAccess) ? 0.45 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isExecuting || accessStatus != .fullAccess)
+
+                            Button {
+                                isShowingClearAlert = true
+                            } label: {
+                                Text("清空已同步日程")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
+                                    .opacity((isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty) ? 0.45 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty)
+
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+
+                        if let message = statusMessage {
+                            Divider().padding(.leading, 14)
+
+                            HStack {
+                                Text(message)
+                                    .font(.caption)
+                                    .foregroundStyle(message.contains("失败") || message.contains("未能") ? .red : .secondary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                        }
+                    }
+                    .classFlowFormCard(cornerRadius: 12)
+                }
+
+                // 4. Historical Cancellation Maintenance Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("历史取消记录维护")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
+
+                    CalendarCancellationMaintenanceView(appState: appState)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .classFlowFormCard(cornerRadius: 12)
                 }
             }
-
-            Section("历史取消记录维护") {
-                CalendarCancellationMaintenanceView(appState: appState)
-            }
+            .padding(ClassFlowDesign.sheetPadding)
         }
-        .formStyle(.grouped)
         .onAppear {
             lastSavedCalendarName = appState.settings.calendarName
         }

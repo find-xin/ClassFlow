@@ -2,8 +2,8 @@
 8a3b4c6cbcfd3d6ec4e4a7580b13ea6dc98c6b543bca3735de98aae926938602  ClassFlow-1.0.0-xiaomi-band.zip
 4db6489c8aeb9de51703737831954887d40e81d1c4c730774d241b7cbe56e992  ClassFlow-1.2.0-android.apk
 39c6d7895a436af2b5c657468dd92d378aefb8dc8a6c37d1feab6fb95c789549  ClassFlow-1.2.0-macOS-Showcase.zip
-139ae7db748f35f4ca2fda4f4bee0422d80c6ef78cad14afcd205a001ba3efc4  ClassFlow-1.2.0-macOS-arm64.dmg
-0ad34cea1484c77a05c9484c06276f3b8345f8f750fad3eb6905351f7b1a1e60  ClassFlow-1.2.0-macOS-arm64.zip
+67d6bc2e34aba2d46ac225492c8548ae159a12c0c3c53f44b218d494e0fb0f04  ClassFlow-1.2.0-macOS-arm64.dmg
+666f9df84e1de4de352262e3a21200a2fba31d1acf2f1d7cbcfa6a37d8bfa7cc  ClassFlow-1.2.0-macOS-arm64.zip
 cb169057d1154fd25d2822cc6a63d3fbfca9999338ca678ae6284735183eef99  ClassFlow-Android-1.2.0-build91-preview.apk
 0e42dbf486195714900d3b7b240c252eb7ed88b437417e7f2f4b05e4c026f53e  ClassFlow-Android-1.2.0-build92-preview.apk
 e65be42c8c06e76f71efa16f4fd0e9db3d7f66c465e8967bf293365d3272bd7f  ClassFlow-Android-1.2.0-build93-preview.apk

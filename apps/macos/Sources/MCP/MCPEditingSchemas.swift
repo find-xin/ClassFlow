@@ -31,7 +31,7 @@ extension MCPServer {
             "alert_minutes_before": ["type": ["integer", "null"], "minimum": 0, "maximum": 10080], "interval_weeks": integer, "scope": scope, "occurrence_date": text]) { _, new in new }
         var task = recurrence
         task.merge(["task_id": text, "title": text, "new_title": text, "notes": nullable, "course_id": nullable, "priority": ["type": ["string", "integer"]],
-            "start_date": nullable, "due_date": nullable, "target_minutes": integer, "estimated_pomodoros": integer]) { _, new in new }
+            "start_date": nullable, "due_date": nullable, "target_minutes": ["type": ["integer", "null"]], "estimated_pomodoros": integer]) { _, new in new }
         return [
             tool("preview_calendar_cancellation_cleanup", "只读预览历史重复日程取消记录迁移。向用户展示日期、数量及保留规则；得到明确确认后才提交。", ["remove_redundant": boolean]),
             tool("apply_calendar_cancellation_cleanup", "仅在用户确认预览后提交。验证预览未过期，自动备份并原子保存；不执行云同步。", ["preview_token": text, "confirmed": boolean], required: ["preview_token", "confirmed"]),

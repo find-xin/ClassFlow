@@ -42,12 +42,14 @@ public struct TimetableAppearanceSheet: View {
                 dismissTitle: "完成",
                 onDismiss: { isPresented = false }
             ) {
-                Button("恢复默认") {
+                Button {
                     isConfirmingResetDefaults = true
+                } label: {
+                    Text("恢复默认")
+                        .font(.system(size: 13, weight: .semibold))
+                        .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundColor(.red)
                 .help("恢复课表默认外观设置")
             }
             ScrollView {

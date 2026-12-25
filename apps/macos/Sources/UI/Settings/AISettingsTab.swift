@@ -9,9 +9,11 @@ public struct AISettingsTab: View {
     }
 
     public var body: some View {
-        Form {
-            TunnelSettingsSection()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TunnelSettingsSection()
+            }
+            .padding(ClassFlowDesign.sheetPadding)
         }
-        .formStyle(.grouped)
     }
 }

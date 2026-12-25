@@ -152,6 +152,9 @@ extension AppState {
     /// Resolves configured WebDAV/S3 credentials off the main actor so Keychain lookups never hitch UI startup or ticks.
     public func resolveConfiguredStorageProvider() async -> (any StorageProvider)? {
         let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
+        if providerType == "none" {
+            return nil
+        }
         if providerType == "webdav" {
             guard let url = CloudSettings.defaults.string(forKey: "webdav_url"), !url.isEmpty,
                   let user = CloudSettings.defaults.string(forKey: "webdav_user"), !user.isEmpty else {

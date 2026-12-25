@@ -142,16 +142,24 @@ public struct MainWindowView: View {
                     }
                 )
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    ClassFlowSheetHeader(
+                        title: "提示",
+                        dismissTitle: "完成",
+                        onDismiss: {
+                            appState.editingCourse = nil
+                            appState.editingOccurrence = nil
+                        }
+                    )
+
                     Text("请先创建学期课表")
                         .font(.system(size: 14, weight: .medium))
-                    Button("关闭") {
-                        appState.editingCourse = nil
-                        appState.editingOccurrence = nil
-                    }
-                    .keyboardShortcut(.cancelAction)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
                 }
-                .padding(24)
+                .frame(width: 360)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         // Add Course Sheet
@@ -177,23 +185,48 @@ public struct MainWindowView: View {
                     }
                 )
             } else {
-                VStack(spacing: 12) {
-                    Text("请先创建学期后再添加课程")
-                        .font(.system(size: 14, weight: .medium))
-                    HStack(spacing: 10) {
-                        Button("取消") {
+                VStack(spacing: 0) {
+                    ClassFlowSheetHeader(
+                        title: "提示",
+                        dismissTitle: "完成",
+                        onDismiss: {
                             appState.isAddingCourse = false
                             appState.prefilledSlotForAdd = nil
                         }
-                        .keyboardShortcut(.cancelAction)
-                        Button("新建学期") {
-                            appState.isAddingCourse = false
-                            appState.isShowingCreateSemester = true
+                    )
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("请先创建学期后再添加课程")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.secondary)
+
+                        HStack(spacing: 10) {
+                            Spacer()
+                            Button {
+                                appState.isAddingCourse = false
+                                appState.prefilledSlotForAdd = nil
+                            } label: {
+                                Text("取消")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .classFlowPill(.material, horizontalPadding: 14, verticalPadding: 6)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                appState.isAddingCourse = false
+                                appState.isShowingCreateSemester = true
+                            } label: {
+                                Text("新建学期")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 6)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.borderedProminent)
                     }
+                    .padding(20)
                 }
-                .padding(24)
+                .frame(width: 360)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         // Add Calendar Event / Task Sheet (from Timetable, Quick Menu, Entity Manager, or Toolbar)
@@ -298,17 +331,25 @@ public struct MainWindowView: View {
                     }
                 )
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    ClassFlowSheetHeader(
+                        title: "提示",
+                        dismissTitle: "完成",
+                        onDismiss: {
+                            appState.isShowingImportPreview = false
+                            appState.stagedImportPackage = nil
+                            appState.stagedImportPreview = nil
+                        }
+                    )
+
                     Text("导入预览已失效")
                         .font(.system(size: 14, weight: .medium))
-                    Button("关闭") {
-                        appState.isShowingImportPreview = false
-                        appState.stagedImportPackage = nil
-                        appState.stagedImportPreview = nil
-                    }
-                    .keyboardShortcut(.cancelAction)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
                 }
-                .padding(24)
+                .frame(width: 360)
+                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
         .alert("导入失败", isPresented: .init(

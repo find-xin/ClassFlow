@@ -23,9 +23,14 @@ extension MCPToolHandlers {
             } else if let string = priority as? String, let value = ["high": TaskPriority.high, "medium": .medium, "low": .low][string] { task.priority = value }
             else { throw automationError("优先级为 high/medium/low 或 0–3。") }
         }
-        if arguments["target_minutes"] != nil {
-            task.targetMinutes = try int("target_minutes", arguments: arguments, old: task.effectiveTargetMinutes, range: 1...100000)
-            task.estimatedPomodoros = (task.targetMinutes! + 24) / 25
+        if let raw = arguments["target_minutes"] {
+            if raw is NSNull || (!(raw is Bool) && (raw as? Int) == 0) {
+                task.targetMinutes = nil
+            } else {
+                let minutes = try int("target_minutes", arguments: arguments, old: task.effectiveTargetMinutes, range: 1...100000)
+                task.targetMinutes = minutes
+                task.estimatedPomodoros = (minutes + 24) / 25
+            }
         } else if arguments["estimated_pomodoros"] != nil {
             task.estimatedPomodoros = try int("estimated_pomodoros", arguments: arguments, old: task.estimatedPomodoros, range: 1...10000)
             task.targetMinutes = task.estimatedPomodoros * 25

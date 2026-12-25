@@ -32,144 +32,278 @@ public struct SyncSettingsTab: View {
     @State private var loadedWebdavPassword: String = ""
     @State private var loadedAccessKey: String = ""
     @State private var loadedSecretKey: String = ""
+    private struct ConfigSnapshot: Equatable {
+        var providerType: String
+        var webdavServerURL: String
+        var webdavUsername: String
+        var webdavPassword: String
+        var webdavPathPrefix: String
+        var endpoint: String
+        var region: String
+        var bucket: String
+        var accessKey: String
+        var secretKey: String
+        var pathPrefix: String
+    }
+
+    @State private var lastSavedSnapshot: ConfigSnapshot? = nil
     @State private var credentialSaveTask: Task<Void, Never>? = nil
     @State private var debouncedCredentialSaveTask: Task<Void, Never>? = nil
     @State private var credentialStatusMessage: String? = nil
+
+    private var currentSnapshot: ConfigSnapshot {
+        ConfigSnapshot(
+            providerType: providerType,
+            webdavServerURL: webdavServerURL,
+            webdavUsername: webdavUsername,
+            webdavPassword: webdavPassword,
+            webdavPathPrefix: webdavPathPrefix,
+            endpoint: endpoint,
+            region: region,
+            bucket: bucket,
+            accessKey: accessKey,
+            secretKey: secretKey,
+            pathPrefix: pathPrefix
+        )
+    }
 
     public init(appState: AppState) {
         self.appState = appState
     }
 
     public var body: some View {
-        Form {
-            Section("云同步服务 (BYOC)") {
-                Picker("同步驱动", selection: $providerType) {
-                    Text("WebDAV (标准协议)").tag("webdav")
-                    Text("S3 兼容对象存储").tag("s3")
-                }
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // 1. Unified BYOC Provider Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("云同步服务 (BYOC)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
 
-            if providerType == "webdav" {
-                Section("WebDAV 服务器配置") {
-                    TextField("服务器地址 (Server URL)", text: $webdavServerURL, prompt: Text("例如：https://dav.jianguoyun.com/dav/"))
-                    TextField("同步目录 (Path)", text: $webdavPathPrefix, prompt: Text("ClassFlow/"))
-                    TextField("账号 / 邮箱 (Username)", text: $webdavUsername)
-                    SecureField("应用授权密码 (App Password)", text: $webdavPassword)
-                }
-            } else {
-                Section("S3 对象存储配置") {
-                    TextField("Endpoint 服务地址", text: $endpoint, prompt: Text("例如：https://s3.cn-south-1.qiniucs.com"))
-                        .onChange(of: endpoint) { _, newEndpoint in
-                            if newEndpoint.contains("cn-south-1") && (region.isEmpty || region == "cn-east-1") {
-                                region = "cn-south-1"
-                            } else if newEndpoint.contains("cn-north-1") && (region.isEmpty || region == "cn-east-1") {
-                                region = "cn-north-1"
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("同步驱动")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Picker("", selection: $providerType) {
+                                Text("关闭").tag("none")
+                                Text("WebDAV (标准协议)").tag("webdav")
+                                Text("S3 兼容对象存储").tag("s3")
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 190, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        if providerType == "webdav" {
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "服务器地址 (Server URL)", text: $webdavServerURL, prompt: "例如：https://dav.jianguoyun.com/dav/")
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "同步目录 (Path)", text: $webdavPathPrefix, prompt: "ClassFlow/")
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "账号 / 邮箱 (Username)", text: $webdavUsername)
+
+                            Divider().padding(.leading, 14)
+                            formSecureFieldRow(label: "应用授权密码 (App Password)", text: $webdavPassword)
+                        } else if providerType == "s3" {
+                            Divider().padding(.leading, 14)
+                            HStack(spacing: 12) {
+                                Text("Endpoint 服务地址")
+                                    .font(.system(size: 14))
+                                Spacer(minLength: 10)
+                                TextField("", text: $endpoint, prompt: Text("例如：https://s3.cn-south-1.qiniucs.com"))
+                                    .labelsHidden()
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(maxWidth: 250)
+                                    .onChange(of: endpoint) { _, newEndpoint in
+                                        if newEndpoint.contains("cn-south-1") && (region.isEmpty || region == "cn-east-1") {
+                                            region = "cn-south-1"
+                                        } else if newEndpoint.contains("cn-north-1") && (region.isEmpty || region == "cn-east-1") {
+                                            region = "cn-north-1"
+                                        }
+                                    }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "Region 区域代号", text: $region, prompt: "例如：cn-south-1")
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "存储桶 Bucket", text: $bucket)
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "存储路径前缀", text: $pathPrefix, prompt: "classflow-sync/")
+
+                            Divider().padding(.leading, 14)
+                            formTextFieldRow(label: "Access Key (AK)", text: $accessKey)
+
+                            Divider().padding(.leading, 14)
+                            formSecureFieldRow(label: "Secret Key (SK)", text: $secretKey)
+                        }
+
+                        Divider().padding(.leading, 14)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                debouncedCredentialSaveTask?.cancel()
+                                saveCredentials()
+                            } label: {
+                                Text("保存配置")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
+                                    .opacity(!hasLoadedCredentials ? 0.45 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!hasLoadedCredentials)
+
+                            if providerType != "none" {
+                                Button(action: testConnectionAction) {
+                                    HStack(spacing: 5) {
+                                        if isTesting {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                        }
+                                        Text(isTesting ? "测试中…" : "测试云端连接")
+                                    }
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
+                                    .opacity((isTesting || !isConfigInputReady) ? 0.45 : 1.0)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isTesting || !isConfigInputReady)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            if let result = testResult, providerType != "none" {
+                                let isHealthy = result.isReachable && result.bucketAccessible
+                                HStack(spacing: 4) {
+                                    Image(systemName: isHealthy ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundColor(isHealthy ? .green : .red)
+                                    Text(result.message)
+                                        .font(.caption)
+                                        .foregroundColor(isHealthy ? .primary : .red)
+                                        .lineLimit(2)
+                                }
+                            } else if let credentialStatusMessage {
+                                Text(credentialStatusMessage)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
                         }
-                    TextField("Region 区域代号", text: $region, prompt: Text("例如：cn-south-1"))
-                    TextField("存储桶 Bucket", text: $bucket)
-                    TextField("存储路径前缀", text: $pathPrefix, prompt: Text("classflow-sync/"))
-                }
-
-                Section("访问密钥") {
-                    TextField("Access Key (AK)", text: $accessKey)
-                    SecureField("Secret Key (SK)", text: $secretKey)
-                }
-            }
-
-            Section("连接测试") {
-                HStack {
-                    Button(action: testConnectionAction) {
-                        if isTesting {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("测试云端连接")
-                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
-                    .disabled(isTesting || !isConfigInputReady)
-
-                    Spacer()
-
-                    if let result = testResult {
-                        let isHealthy = result.isReachable && result.bucketAccessible
-                        HStack(spacing: 4) {
-                            Image(systemName: isHealthy ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundColor(isHealthy ? .green : .red)
-                            Text(result.message)
-                                .font(.caption)
-                                .foregroundColor(isHealthy ? .primary : .red)
-                        }
-                    }
+                    .classFlowFormCard(cornerRadius: 12)
                 }
-            }
 
-            Section("云同步凭据") {
-                HStack(spacing: 10) {
-                    Button("保存配置") {
-                        debouncedCredentialSaveTask?.cancel()
-                        saveCredentials()
-                    }
-                    .disabled(!hasLoadedCredentials)
-
-                    if let credentialStatusMessage {
-                        Text(credentialStatusMessage)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-
-            Section("自动同步") {
-                Toggle("启动时自动同步", isOn: $appState.settings.syncOnStartup)
-                    .onChange(of: appState.settings.syncOnStartup) { _, _ in
-                        appState.save()
-                    }
-
-                Picker("定时同步周期", selection: $appState.settings.autoSyncInterval) {
-                    Text("关闭").tag("off")
-                    Text("每 15 分钟").tag("15m")
-                    Text("每 30 分钟").tag("30m")
-                    Text("每 1 小时").tag("1h")
-                    Text("每 2 小时").tag("2h")
-                    Text("每 6 小时").tag("6h")
-                }
-                .pickerStyle(.menu)
-                .onChange(of: appState.settings.autoSyncInterval) { _, _ in
-                    appState.save()
-                    appState.restartAutoSyncTimer()
-                }
-            }
-
-            Section("多端同步") {
-                HStack(spacing: 8) {
-                    Text(syncStatusMessage ?? "就绪")
-                        .font(.caption)
+                // 2. Auto Sync Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("自动同步")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.secondary)
-                        .lineLimit(2)
+                        .padding(.horizontal, 4)
 
-                    Spacer(minLength: 6)
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("启动时自动同步")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Toggle("", isOn: $appState.settings.syncOnStartup)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .onChange(of: appState.settings.syncOnStartup) { _, _ in
+                                    appState.save()
+                                }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
 
-                    if isSyncing || isForcePulling {
-                        ProgressView()
-                            .controlSize(.small)
+                        Divider().padding(.leading, 14)
+
+                        HStack {
+                            Text("定时同步周期")
+                                .font(.system(size: 14))
+                            Spacer()
+                            Picker("", selection: $appState.settings.autoSyncInterval) {
+                                Text("关闭").tag("off")
+                                Text("每 15 分钟").tag("15m")
+                                Text("每 30 分钟").tag("30m")
+                                Text("每 1 小时").tag("1h")
+                                Text("每 2 小时").tag("2h")
+                                Text("每 6 小时").tag("6h")
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 140, alignment: .trailing)
+                            .onChange(of: appState.settings.autoSyncInterval) { _, _ in
+                                appState.save()
+                                appState.restartAutoSyncTimer()
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
+                    .classFlowFormCard(cornerRadius: 12)
+                }
 
-                    Button("覆盖本地") {
-                        showForcePullConfirm = true
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+                // 3. Multi-device Sync Card
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("多端同步")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 4)
 
-                    Button("立即双向同步") {
-                        triggerSync()
+                    VStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(syncStatusMessage ?? "就绪")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+
+                            Spacer(minLength: 6)
+
+                            if isSyncing || isForcePulling {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+
+                            Button {
+                                showForcePullConfirm = true
+                            } label: {
+                                Text("覆盖本地")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
+                                    .opacity((isSyncing || isForcePulling || !isConfigInputReady) ? 0.45 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+
+                            Button {
+                                triggerSync()
+                            } label: {
+                                Text("立即双向同步")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
+                                    .opacity((isSyncing || isForcePulling || !isConfigInputReady) ? 0.45 : 1.0)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isSyncing || isForcePulling || !isConfigInputReady)
+                    .classFlowFormCard(cornerRadius: 12)
                 }
             }
+            .padding(ClassFlowDesign.sheetPadding)
         }
-        .formStyle(.grouped)
         .alert("确定从云端全量覆盖本地？", isPresented: $showForcePullConfirm) {
             Button("取消", role: .cancel) {}
             Button("全量覆盖并恢复", role: .destructive) {
@@ -200,8 +334,45 @@ public struct SyncSettingsTab: View {
         }
     }
 
+    private func formTextFieldRow(label: String, text: Binding<String>, prompt: String? = nil) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: 14))
+            Spacer(minLength: 10)
+            if let prompt {
+                TextField("", text: text, prompt: Text(prompt))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 250)
+            } else {
+                TextField("", text: text)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 250)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
+    private func formSecureFieldRow(label: String, text: Binding<String>) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: 14))
+            Spacer(minLength: 10)
+            SecureField("", text: text)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 250)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
     private var isConfigInputReady: Bool {
-        if providerType == "webdav" {
+        if providerType == "none" {
+            return false
+        } else if providerType == "webdav" {
             return !webdavServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                 !webdavUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                 !webdavPassword.isEmpty
@@ -266,6 +437,7 @@ public struct SyncSettingsTab: View {
             secretKey = storedSK
         }
         hasLoadedCredentials = true
+        lastSavedSnapshot = currentSnapshot
         if !storedPwd.isEmpty || !storedAK.isEmpty || !storedSK.isEmpty {
             credentialStatusMessage = "凭据已从系统钥匙串载入"
         }
@@ -273,6 +445,9 @@ public struct SyncSettingsTab: View {
 
     private func scheduleCredentialSave() {
         guard hasLoadedCredentials else { return }
+        if currentSnapshot == lastSavedSnapshot { return }
+        testResult = nil
+        credentialStatusMessage = nil
         debouncedCredentialSaveTask?.cancel()
         debouncedCredentialSaveTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
@@ -314,6 +489,7 @@ public struct SyncSettingsTab: View {
         loadedWebdavPassword = wPwd
         loadedAccessKey = ak
         loadedSecretKey = sk
+        lastSavedSnapshot = currentSnapshot
         let anySecretChanged = pwdChanged || akChanged || skChanged
         if showStatus || anySecretChanged {
             credentialStatusMessage = "配置已保存"
@@ -339,7 +515,8 @@ public struct SyncSettingsTab: View {
         }
     }
 
-    private func makeStorageProvider() -> any StorageProvider {
+    private func makeStorageProvider() -> (any StorageProvider)? {
+        guard providerType != "none" else { return nil }
         if providerType == "webdav" {
             let config = WebDAVStorageProvider.Configuration(
                 serverURL: webdavServerURL,
@@ -363,10 +540,9 @@ public struct SyncSettingsTab: View {
 
     private func testConnectionAction() {
         saveCredentials()
+        guard let provider = makeStorageProvider() else { return }
         isTesting = true
         testResult = nil
-
-        let provider = makeStorageProvider()
 
         Task {
             do {
@@ -391,10 +567,9 @@ public struct SyncSettingsTab: View {
 
     private func triggerSync() {
         saveCredentials()
+        guard let provider = makeStorageProvider() else { return }
         isSyncing = true
         syncStatusMessage = "正在连接并双向同步..."
-
-        let provider = makeStorageProvider()
 
         Task {
             do {
@@ -415,10 +590,9 @@ public struct SyncSettingsTab: View {
 
     private func triggerForcePull() {
         saveCredentials()
+        guard let provider = makeStorageProvider() else { return }
         isForcePulling = true
         syncStatusMessage = "正在从云端拉取全量快照并覆盖本地..."
-
-        let provider = makeStorageProvider()
 
         Task {
             do {

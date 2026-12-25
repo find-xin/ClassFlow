@@ -189,7 +189,7 @@ public struct WidgetSettingsTab: View {
                 }
                 .classFlowCard(cornerRadius: 12, padding: 14)
             }
-            .padding()
+            .padding(ClassFlowDesign.sheetPadding)
         }
         .onAppear {
             if cachedPayload == nil {

@@ -176,25 +176,22 @@ public struct ScheduleItemCreateSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                Button(action: onDismiss) {
-                    Text("取消")
-                        .font(.system(size: 14))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-
-                Spacer()
-
-                if editingEvent != nil || editingTask != nil {
-                    Text(editingEvent != nil ? "编辑日程" : "编辑待办")
-                        .font(.system(size: 15, weight: .bold))
-                } else {
+            if editingEvent != nil || editingTask != nil {
+                ClassFlowFormHeader(
+                    title: editingEvent != nil ? "编辑日程" : "编辑待办",
+                    confirmTitle: "保存",
+                    confirmEnabled: canSave,
+                    onCancel: onDismiss,
+                    onConfirm: handleSave
+                )
+            } else {
+                ClassFlowFormHeader(
+                    title: "",
+                    confirmTitle: "添加",
+                    confirmEnabled: canSave,
+                    onCancel: onDismiss,
+                    onConfirm: handleSave
+                ) {
                     Picker("", selection: $mode) {
                         ForEach(ItemMode.allCases) { m in
                             Text(m.rawValue).tag(m)
@@ -202,28 +199,9 @@ public struct ScheduleItemCreateSheet: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .frame(width: 140)
+                    .frame(width: 160)
                 }
-
-                Spacer()
-
-                Button(action: handleSave) {
-                    Text((editingEvent != nil || editingTask != nil) ? "保存" : "添加")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(canSave ? .accentColor : .secondary.opacity(0.4))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSave)
-                .keyboardShortcut("s", modifiers: .command)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(.bar)
-
-            Divider()
 
             ScrollView {
                 VStack(spacing: 16) {

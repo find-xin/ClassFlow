@@ -114,9 +114,17 @@ extension StudyFocusView {
 
     func handleTimerCompletion() {
         guard timerState == .focusing else { return }
+        let completedMode = appState.focusSession?.mode
         appState.completeActiveFocusSessionAndNotify()
         quoteIndex = (quoteIndex + 1) % quotes.count
-        enterBreakPhaseAfterPomodoro()
+        if completedMode == .pomodoro {
+            enterBreakPhaseAfterPomodoro()
+        } else {
+            isRunning = false
+            timerState = .idle
+            breakEndDate = nil
+            breakPausedRemainingSeconds = nil
+        }
     }
 
     func enterBreakPhaseAfterPomodoro() {

@@ -20,6 +20,7 @@ public struct PasteJSONImportSheet: View {
             ClassFlowSheetHeader(
                 title: "粘贴导入教务脚本 JSON",
                 dismissTitle: "取消",
+                dismissTone: .material,
                 onDismiss: { isPresented = false }
             )
 
@@ -47,16 +48,21 @@ public struct PasteJSONImportSheet: View {
                 }
 
                 HStack {
-                    Button("从剪贴板粘贴") {
+                    Button {
                         if let pb = NSPasteboard.general.string(forType: .string) {
                             jsonText = pb
                         }
+                    } label: {
+                        Text("从剪贴板粘贴")
+                            .font(.system(size: 13, weight: .medium))
+                            .classFlowPill(.material, horizontalPadding: 14, verticalPadding: 6)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
 
                     Spacer()
 
-                    Button("解析并导入") {
+                    let canImport = !jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    Button {
                         errorMessage = nil
                         appState.importErrorMessage = nil
                         appState.importOpenFormatJSON(content: jsonText)
@@ -65,12 +71,17 @@ public struct PasteJSONImportSheet: View {
                         } else {
                             isPresented = false
                         }
+                    } label: {
+                        Text("解析并导入")
+                            .font(.system(size: 13, weight: .bold))
+                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 6)
+                            .opacity(canImport ? 1.0 : 0.45)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(jsonText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .buttonStyle(.plain)
+                    .disabled(!canImport)
                 }
             }
-            .padding(16)
+            .padding(20)
         }
         .frame(width: 480, height: 420)
         .background(Color(nsColor: .windowBackgroundColor))

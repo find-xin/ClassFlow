@@ -1,3 +1,24 @@
+## 2026-12-25 追加修订（macOS build 62–63，对齐 CachyOS/Android 近期功能、跨端审计修复与统一窗口设计；CachyOS / Android / 小米手环未改动）
+
+- **下载**：
+  - macOS 最新（build 63）：[DMG](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg)（SHA-256 `67d6bc2e34aba2d46ac225492c8548ae159a12c0c3c53f44b218d494e0fb0f04`）· [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.zip)（SHA-256 `666f9df84e1de4de352262e3a21200a2fba31d1acf2f1d7cbcfa6a37d8bfa7cc`）
+  - CachyOS / Arch Linux 保持 [build 145 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-145-x86_64.pkg.tar.zst)，Android 保持 [build 114 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build114-preview.apk)，小米手环保持 [1.1.11 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.rpk)，本轮均未改动。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **macOS build 62（功能补齐与跨端审计修复，对齐 CachyOS 134–145 / Android 93–114）**：
+  - **学习专注自定义目标**：新增 `AppState.setFocusTargetTitle(_:)` 与 `StudyCustomTargetSheet`，番茄钟 / 正向计时目标菜单新增「自定义目标…」（trim + 80 字符限制，优先复用当前学期未完成同名待办，否则创建 2 番茄日常重要待办插首位并激活）。
+  - **云同步设置与关闭态**：合并为单张「云同步服务 (BYOC)」卡片，驱动新增「关闭 (`none`)」并保持保存按钮可用；修改任意草稿输入即清除陈旧测试与凭据状态提示；`resolveConfiguredStorageProvider` 与 MCP `triggerCloudSync` 安全处理关闭态。
+  - **课表与交互细节**：日视图移除周视图今日列透明高亮与描边（当前时间线保留）；菜单栏伴随弹窗显示时主动同步刷新状态栏倒计时；修复非番茄 `.countdown` 到期误进休息与计番茄数；启动自动选定 `activePomodoroTaskId` 限定在当前学期未完成待办内。
+  - **同步墓碑与 MCP 完整性**：`.classflow` REPLACE 导入为保留课程被移除 `CourseSchedule` 补写墓碑与 `DELETE` op；停课 / 调课 / 取消日程按 `(scheduleId, originalDate)` 去重覆盖旧例外并写墓碑；`deleteCalendarEvent` 全量与 `.thisAndFuture` 补齐关联例外墓碑；编辑日程移除排除日期轮换 UUID 迁移例外后补记 `UPDATE exception` op 并清理墓碑；MCP `update_task` 与 schema 支持 `target_minutes` 传 `null` / `0` 清除。
+- **macOS build 63（窗口与弹窗设计全量统一，对齐 CachyOS 137–140 / Android 105）**：
+  - **`ClassFlowDesignSystem` 统一顶栏与胶囊规范**：`ClassFlowSheetHeader` / `ClassFlowFormHeader` 彻底移除 `.background(.bar)` 顶部白条，统一固定 48pt 透明顶栏 + 底部分隔线 + 20pt 左右边距；`ClassFlowFormHeader` 右侧确认升级为实心主色胶囊、左侧取消视觉左缘精确对齐 20pt，支持 `subtitle` 与 `customCenter`；新增 `ClassFlowPillTone.danger` 与 `ClassFlowSheetHeader.dismissTone`。
+  - **偏好设置全 6 页统一**：将 AI/隧道、日历、通知、云同步 4 个 `Form(.grouped)` 分页迁移为统一的 `ScrollView + 20pt + .classFlowFormCard` 卡片流，切换分类零背景与边距跳变；`SettingsView` 顶栏统一 48pt 与完成胶囊字重；外观设置「恢复默认」与通用页「清空历史」改用 `.danger` 胶囊；小组件设置外边距修正为 20pt。
+  - **全应用弹窗统一**：`ScheduleItemCreateSheet` 接入 `ClassFlowFormHeader(customCenter:)` 替代手写顶栏；`ImportPreviewSheet` 与 `PasteJSONImportSheet` 取消按钮改 `.material` 胶囊、粘贴 JSON 边距修正为 20pt 并胶囊化底栏按钮；`SectionTimeEditSheet` 与 `SemesterManageSheet` 移除 `.bar` 底栏与 `List(.inset)` 斑马纹，统一为透明底栏 + 卡片流；`TimetableProfilesSheet` 统一「完成」按钮；补齐主窗口 3 处无学期/失效预览兜底 Sheet 顶栏与底色，并统一搜索框、自定义目标输入框与颜色 Popover 胶囊按钮。
+- **验证与产物**：
+  - `[VERIFIED]` macOS `swift test` **218/218** 通过（新增 `MacOSParityAndAuditTests` 7 项）；Core Engine **119/119** 沿用 build 61（本轮未修改 `packages/core-engine`）；`CLASSFLOW_SKIP_INSTALL=1 bash scripts/package_macos.sh` 产出 Build 63（主程序与 `ClassFlowWidgets.appex` `CFBundleVersion = 63`），`LC_MAIN` 与 `codesign --verify --deep --strict` 通过。
+  - `[UNVERIFIED]` Build 63 浅/深色全弹窗视觉实机验收、自定义目标实机交互、真实 EventKit / 隧道 / BYOC / 小组件实机交互仍需本机 GUI 复核。
+
+---
+
 ## 2026-12-23 追加修订（CachyOS build 144–145、Android build 113–114；macOS / 小米手环未改动）
 
 - **下载**：

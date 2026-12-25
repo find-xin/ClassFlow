@@ -54,6 +54,27 @@ extension AppState {
         settings.selectedTab = "study"
     }
 
+    @discardableResult
+    public func setFocusTargetTitle(_ rawTitle: String) -> PomodoroTask? {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = String(trimmed.prefix(80))
+        guard !normalized.isEmpty else { return nil }
+        if let existing = currentSemesterPomodoroTasks.first(where: {
+            !$0.isCompleted && $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == normalized
+        }) {
+            activePomodoroTaskId = existing.id
+            return existing
+        }
+        let newTask = PomodoroTask(
+            semesterId: currentSemester?.id,
+            title: normalized,
+            estimatedPomodoros: 2,
+            priority: .medium
+        )
+        addPomodoroTask(newTask, setAsActive: true)
+        return newTask
+    }
+
     public nonisolated static func focusCompletionNotificationId(for sessionId: UUID) -> String {
         "classflow_focus_complete_\(sessionId.uuidString)"
     }

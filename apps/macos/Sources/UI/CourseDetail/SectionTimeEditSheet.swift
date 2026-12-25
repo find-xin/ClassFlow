@@ -35,81 +35,123 @@ public struct SectionTimeEditSheet: View {
             )
 
             // 2. Preset & Quick Auto-Generator Toolbar
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Text("快捷模板:")
                     .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
 
-                Button("标准作息 (08:30起)") {
+                Button {
                     applyPreset(AppState.standardSectionTimes())
+                } label: {
+                    Text("标准作息 (08:30起)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .classFlowPill(.material, horizontalPadding: 10, verticalPadding: 4)
                 }
-                .buttonStyle(.bordered)
-                .font(.system(size: 11))
+                .buttonStyle(.plain)
 
-                Button("早八作息 (08:00起)") {
+                Button {
                     applyPreset(AppState.earlySectionTimes())
+                } label: {
+                    Text("早八作息 (08:00起)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .classFlowPill(.material, horizontalPadding: 10, verticalPadding: 4)
                 }
-                .buttonStyle(.bordered)
-                .font(.system(size: 11))
+                .buttonStyle(.plain)
 
                 Spacer()
 
                 Button(action: addSection) {
                     Label("添加节次", systemImage: "plus.circle")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4)
                 }
-                .buttonStyle(.bordered)
-                .font(.system(size: 11))
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(Color.secondary.opacity(0.06))
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
 
             Divider()
 
             // 3. Section List
-            List {
-                ForEach($sections) { $item in
-                    HStack(spacing: 14) {
-                        Text("第 \(item.sectionNumber) 节")
-                            .font(.system(size: 13, weight: .bold))
-                            .frame(width: 60, alignment: .leading)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach($sections) { $item in
+                        HStack(spacing: 12) {
+                            Text("第 \(item.sectionNumber) 节")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(.primary)
+                                .frame(width: 62, alignment: .leading)
 
-                        HStack(spacing: 4) {
-                            Text("开始:")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            TextField("08:30", text: $item.startTime)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 75)
-                                .font(.system(size: 12, design: .monospaced))
+                            Spacer()
+
+                            HStack(spacing: 6) {
+                                Text("开始")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                TextField("08:30", text: $item.startTime)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                    .frame(width: 52)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(ClassFlowDesign.innerRowFill)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                                            )
+                                    )
+                            }
+
+                            HStack(spacing: 6) {
+                                Text("结束")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                TextField("09:15", text: $item.endTime)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                                    .frame(width: 52)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(ClassFlowDesign.innerRowFill)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                                            )
+                                    )
+                            }
+
+                            Button(action: {
+                                deleteSection(id: item.id)
+                            }) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(sections.count <= 4 ? .secondary.opacity(0.35) : .red.opacity(0.85))
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(sections.count <= 4)
+                            .help(sections.count <= 4 ? "至少保留4节课" : "删除此节次")
+                            .padding(.leading, 4)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
 
-                        HStack(spacing: 4) {
-                            Text("结束:")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            TextField("09:15", text: $item.endTime)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 75)
-                                .font(.system(size: 12, design: .monospaced))
+                        if item.sectionNumber < sections.count {
+                            Divider()
+                                .padding(.leading, 16)
                         }
-
-                        Spacer()
-
-                        Button(action: {
-                            deleteSection(id: item.id)
-                        }) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 11))
-                                .foregroundColor(.red)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(sections.count <= 4)
-                        .help(sections.count <= 4 ? "至少保留4节课" : "删除此节次")
                     }
-                    .padding(.vertical, 2)
                 }
+                .classFlowFormCard(cornerRadius: 12)
+                .padding(20)
             }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
 
             Divider()
 
@@ -126,9 +168,8 @@ public struct SectionTimeEditSheet: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 10)
-            .background(.bar)
         }
         .frame(width: 520, height: 480)
         .background(Color(nsColor: .windowBackgroundColor))

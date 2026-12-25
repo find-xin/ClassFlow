@@ -18,7 +18,7 @@ public struct TimetableProfilesSheet: View {
         VStack(spacing: 0) {
             ClassFlowSheetHeader(
                 title: "设置时间表",
-                dismissTitle: "关闭",
+                dismissTitle: "完成",
                 onDismiss: { isPresented = false }
             ) {
                 Button(action: createNewProfile) {

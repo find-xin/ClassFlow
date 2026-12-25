@@ -209,22 +209,27 @@ public struct CompactColorPickerRow: View {
 
             // 4. Cancel & Save Action Buttons
             HStack {
-                Button("取消") {
+                Button {
                     isShowingCustomDialog = false
+                } label: {
+                    Text("取消")
+                        .font(.system(size: 12, weight: .semibold))
+                        .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 4)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
                 .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
-                Button("保存") {
+                Button {
                     selectedHex = currentDraftHex
                     isShowingCustomDialog = false
+                } label: {
+                    Text("保存")
+                        .font(.system(size: 12, weight: .bold))
+                        .classFlowPill(.primary, horizontalPadding: 12, verticalPadding: 4)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
             }
         }
         .padding(14)

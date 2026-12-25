@@ -343,8 +343,10 @@ public struct TimetableGridView: View {
             selectedOccurrenceId: selectedOccurrenceId ?? scrollRequest?.occurrence.id
         )
 
+        let highlightToday = (displayMode != .day) && isToday
+
         ZStack(alignment: .topLeading) {
-            if isToday {
+            if highlightToday {
                 RoundedRectangle(cornerRadius: CGFloat(settings.cardCornerRadius), style: .continuous)
                     .fill(Color.accentColor.opacity(0.045))
                     .overlay(
@@ -357,7 +359,7 @@ public struct TimetableGridView: View {
 
             DayEmptySlotTrackView(
                 sections: sections,
-                isToday: isToday,
+                isToday: highlightToday,
                 isLightSolidBackground: isLightSolidBackground,
                 cornerRadius: CGFloat(settings.cardCornerRadius),
                 showGridLines: settings.showGridGuideLines,

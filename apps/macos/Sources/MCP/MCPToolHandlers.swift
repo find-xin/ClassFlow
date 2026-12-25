@@ -454,7 +454,9 @@ public struct MCPToolHandlers: Sendable {
         let providerType = CloudSettings.defaults.string(forKey: "sync_provider_type") ?? "webdav"
 
         let provider: any StorageProvider
-        if providerType == "webdav" {
+        if providerType == "none" {
+            throw automationError("云同步已关闭，请先在设置中选择 WebDAV 或 S3 驱动。")
+        } else if providerType == "webdav" {
             let serverURL = CloudSettings.defaults.string(forKey: "webdav_url") ?? ""
             let user = CloudSettings.defaults.string(forKey: "webdav_user") ?? ""
             let pwd = CloudSettings.secret("webdav_pwd") ?? ""

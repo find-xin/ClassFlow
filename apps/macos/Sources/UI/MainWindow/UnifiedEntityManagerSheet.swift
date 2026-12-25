@@ -131,8 +131,14 @@ public struct UnifiedEntityManagerSheet: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(ClassFlowDesign.innerRowFill)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                    )
+            )
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
 

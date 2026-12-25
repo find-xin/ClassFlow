@@ -460,7 +460,10 @@ extension AppState {
             if package.manifest.formatVersion >= 2 { self.calendarEvents = package.calendarEvents }
 
             let newSemesterIds = Set(self.semesters.map(\.id))
-            let newCourseIds = Set(self.courses.map(\.id))
+            let newScheduleIdsByCourse = Dictionary(
+                self.courses.map { ($0.id, Set($0.schedules.map(\.id))) },
+                uniquingKeysWith: { $0.union($1) }
+            )
             let newExceptionIds = Set(self.exceptions.map(\.id))
             let newEventIds = Set(self.calendarEvents.map(\.id))
 
@@ -468,13 +471,20 @@ extension AppState {
                 tombstones.append(SyncTombstone(entityId: oldSem.id.uuidString, entityType: "semester"))
                 _ = syncEngine.recordOperation(action: "DELETE", entityType: "semester", entityId: oldSem.id)
             }
-            for oldCourse in oldCourses where !newCourseIds.contains(oldCourse.id) {
-                for sched in oldCourse.schedules {
-                    tombstones.append(SyncTombstone(entityId: sched.id.uuidString, entityType: "schedule"))
-                    _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: sched.id)
+            for oldCourse in oldCourses {
+                if let newScheduleIds = newScheduleIdsByCourse[oldCourse.id] {
+                    for sched in oldCourse.schedules where !newScheduleIds.contains(sched.id) {
+                        tombstones.append(SyncTombstone(entityId: sched.id.uuidString, entityType: "schedule"))
+                        _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: sched.id)
+                    }
+                } else {
+                    for sched in oldCourse.schedules {
+                        tombstones.append(SyncTombstone(entityId: sched.id.uuidString, entityType: "schedule"))
+                        _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: sched.id)
+                    }
+                    tombstones.append(SyncTombstone(entityId: oldCourse.id.uuidString, entityType: "course"))
+                    _ = syncEngine.recordOperation(action: "DELETE", entityType: "course", entityId: oldCourse.id)
                 }
-                tombstones.append(SyncTombstone(entityId: oldCourse.id.uuidString, entityType: "course"))
-                _ = syncEngine.recordOperation(action: "DELETE", entityType: "course", entityId: oldCourse.id)
             }
             for oldEx in oldExceptions where !newExceptionIds.contains(oldEx.id) {
                 tombstones.append(SyncTombstone(entityId: oldEx.id.uuidString, entityType: "exception"))

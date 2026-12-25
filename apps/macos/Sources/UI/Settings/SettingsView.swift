@@ -53,15 +53,14 @@ public struct SettingsView: View {
                     }
                 } label: {
                     Text("完成")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .bold))
                         .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
+            .padding(.horizontal, ClassFlowDesign.sheetPadding)
+            .frame(height: ClassFlowDesign.sheetHeaderHeight)
 
             // 2. Centered Capsule Category Bar
             HStack(spacing: 4) {
@@ -324,12 +323,16 @@ public struct SettingsView: View {
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
-                        Button("清空历史") {
+                        Button {
                             isConfirmingClearHistory = true
+                        } label: {
+                            Text("清空历史")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
+                                .opacity(appState.pomodoroRecords.isEmpty ? 0.45 : 1.0)
                         }
+                        .buttonStyle(.plain)
                         .disabled(appState.pomodoroRecords.isEmpty)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(appState.pomodoroRecords.isEmpty ? .secondary : .red)
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)

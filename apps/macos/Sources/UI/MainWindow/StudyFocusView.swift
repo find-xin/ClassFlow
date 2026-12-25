@@ -27,6 +27,8 @@ public struct StudyFocusView: View {
     }
     @State var taskFilter: TaskFilter = .inProgress
     @State var isShowingCreateTaskSheet: Bool = false
+    @State var isShowingCustomTargetSheet: Bool = false
+    @State var customTargetTitle: String = ""
     @State var isConfirmingClearHistory: Bool = false
     @State var pendingDeleteTask: PomodoroTask? = nil
 
@@ -141,6 +143,19 @@ public struct StudyFocusView: View {
                 isShowingCreateTaskSheet = false
             }
         }
+        .sheet(isPresented: $isShowingCustomTargetSheet) {
+            StudyCustomTargetSheet(
+                title: $customTargetTitle,
+                onCancel: {
+                    isShowingCustomTargetSheet = false
+                },
+                onConfirm: {
+                    if appState.setFocusTargetTitle(customTargetTitle) != nil {
+                        isShowingCustomTargetSheet = false
+                    }
+                }
+            )
+        }
         .onAppear { restoreFocusSession() }
         .onChange(of: appState.focusSession) { oldSession, _ in restoreFocusSession(previousSession: oldSession) }
         .onChange(of: isTabActive) { _, active in
@@ -209,6 +224,68 @@ public struct StudyFocusView: View {
             }
         } message: {
             Text("确定删除待办「\(pendingDeleteTask?.title ?? "")」吗？")
+        }
+    }
+}
+
+private struct StudyCustomTargetSheet: View {
+    @Binding var title: String
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+    @FocusState private var isTitleFocused: Bool
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ClassFlowFormHeader(
+                title: "自定义专注目标",
+                confirmTitle: "确定",
+                confirmEnabled: !trimmedTitle.isEmpty,
+                onCancel: onCancel,
+                onConfirm: onConfirm
+            )
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("输入目标名称；确认后会设为番茄钟 / 正向计时的当前目标，并保存为待办。")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                TextField("例如：高数复习、背单词", text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(ClassFlowDesign.innerRowFill)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                            )
+                    )
+                    .focused($isTitleFocused)
+                    .onChange(of: title) { _, newValue in
+                        if newValue.count > 80 {
+                            title = String(newValue.prefix(80))
+                        }
+                    }
+                    .onSubmit {
+                        if !trimmedTitle.isEmpty {
+                            onConfirm()
+                        }
+                    }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+        }
+        .frame(width: 360)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            isTitleFocused = true
         }
     }
 }

@@ -32,6 +32,7 @@ public struct ImportPreviewSheet: View {
                 title: "导入课表文件预览",
                 subtitle: "检测到合法的 ClassFlow 格式备份包",
                 dismissTitle: "取消",
+                dismissTone: .material,
                 onDismiss: onDismiss
             )
 

@@ -93,6 +93,13 @@ extension StudyFocusView {
                     appState.activePomodoroTaskId = nil
                 }
                 Divider()
+                Button {
+                    customTargetTitle = ""
+                    isShowingCustomTargetSheet = true
+                } label: {
+                    Label("自定义目标…", systemImage: "pencil")
+                }
+                Divider()
                 ForEach(appState.currentSemesterPomodoroTasks.filter { !$0.isCompleted }) { task in
                     Button(task.title) {
                         appState.activePomodoroTaskId = task.id

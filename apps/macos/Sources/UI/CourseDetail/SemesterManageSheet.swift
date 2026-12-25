@@ -31,98 +31,121 @@ public struct SemesterManageSheet: View {
                         Image(systemName: "plus")
                         Text("新建课表")
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4.5)
+                    .font(.system(size: 13, weight: .bold))
+                    .classFlowPill(.tinted, horizontalPadding: 12, verticalPadding: 5)
                 }
                 .buttonStyle(.plain)
             }
 
             // List of Semesters
-            List {
-                ForEach(appState.semesters) { sem in
-                    let isCurrent = (sem.id == appState.currentSemesterId)
-                    let courseCount = appState.courses.filter { $0.semesterId == sem.id }.count
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(appState.semesters) { sem in
+                        let isCurrent = (sem.id == appState.currentSemesterId)
+                        let courseCount = appState.courses.filter { $0.semesterId == sem.id }.count
 
-                    HStack(alignment: .center, spacing: 12) {
-                        Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 18))
-                            .foregroundColor(isCurrent ? .accentColor : .secondary)
+                        HStack(alignment: .center, spacing: 12) {
+                            Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 18))
+                                .foregroundColor(isCurrent ? .accentColor : .secondary)
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(sem.name)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .lineLimit(1)
-
-                                if isCurrent {
-                                    Text("当前主课表")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.accentColor)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.accentColor.opacity(0.12))
-                                        .clipShape(Capsule())
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(sem.name)
+                                        .font(.system(size: 14, weight: .semibold))
                                         .lineLimit(1)
+
+                                    if isCurrent {
+                                        Text("当前主课表")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.accentColor)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.accentColor.opacity(0.12))
+                                            .clipShape(Capsule())
+                                            .lineLimit(1)
+                                    }
                                 }
-                            }
 
-                            HStack(spacing: 8) {
-                                Text("开学: \(sem.startDate)")
-                                Text("•")
-                                Text("共 \(sem.totalWeeks) 周")
-                                Text("•")
-                                Text("\(courseCount) 门课程")
-                                Text("•")
-                                Text("\(sem.sections.count) 节/天")
-                            }
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        // Action buttons
-                        HStack(spacing: 6) {
-                            if !isCurrent {
-                                Button("设为主课表") {
-                                    appState.selectSemester(id: sem.id)
+                                HStack(spacing: 6) {
+                                    Text("开学: \(sem.startDate)")
+                                    Text("•")
+                                    Text("共 \(sem.totalWeeks) 周")
+                                    Text("•")
+                                    Text("\(courseCount) 门课程")
+                                    Text("•")
+                                    Text("\(sem.sections.count) 节/天")
                                 }
-                                .buttonStyle(.bordered)
                                 .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            // Action buttons
+                            HStack(spacing: 6) {
+                                if !isCurrent {
+                                    Button {
+                                        appState.selectSemester(id: sem.id)
+                                    } label: {
+                                        Text("设为主课表")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .classFlowPill(.tinted, horizontalPadding: 10, verticalPadding: 4)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .lineLimit(1)
+                                }
+
+                                Button {
+                                    editingSectionTimesSemester = sem
+                                } label: {
+                                    Text("上课时间")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .classFlowPill(.material, horizontalPadding: 10, verticalPadding: 4)
+                                }
+                                .buttonStyle(.plain)
                                 .lineLimit(1)
-                            }
 
-                            Button("上课时间") {
-                                editingSectionTimesSemester = sem
-                            }
-                            .buttonStyle(.bordered)
-                            .font(.system(size: 11))
-                            .lineLimit(1)
+                                Button(action: {
+                                    editingSemester = sem
+                                }) {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 26, height: 26)
+                                        .background(Color.primary.opacity(0.05))
+                                        .clipShape(Circle())
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("编辑基本信息")
 
-                            Button(action: {
-                                editingSemester = sem
-                            }) {
-                                Image(systemName: "pencil")
+                                Button(action: {
+                                    semesterToDelete = sem
+                                    isShowingDeleteConfirm = true
+                                }) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(appState.semesters.count <= 1 ? .secondary.opacity(0.4) : .red.opacity(0.85))
+                                        .frame(width: 26, height: 26)
+                                        .background(appState.semesters.count <= 1 ? Color.primary.opacity(0.03) : Color.red.opacity(0.08))
+                                        .clipShape(Circle())
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(appState.semesters.count <= 1)
+                                .help(appState.semesters.count <= 1 ? "至少保留一个课表" : "删除课表")
                             }
-                            .buttonStyle(.bordered)
-                            .help("编辑基本信息")
-
-                            Button(action: {
-                                semesterToDelete = sem
-                                isShowingDeleteConfirm = true
-                            }) {
-                                Image(systemName: "trash")
-                                    .foregroundColor(appState.semesters.count <= 1 ? .secondary.opacity(0.4) : .red)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(appState.semesters.count <= 1)
-                            .help(appState.semesters.count <= 1 ? "至少保留一个课表" : "删除课表")
                         }
+                        .classFlowCard(cornerRadius: 14, padding: 14)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(isCurrent ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 1.2)
+                        )
                     }
-                    .padding(.vertical, 6)
                 }
+                .padding(20)
             }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
 
             Divider()
 
@@ -133,8 +156,8 @@ public struct SemesterManageSheet: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             }
-            .padding()
-            .background(.bar)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
         .frame(width: 600, height: 440)
         .background(Color(nsColor: .windowBackgroundColor))
