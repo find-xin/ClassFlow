@@ -1,3 +1,21 @@
+## 2026-12-27 追加修订（CachyOS build 146–153；macOS build 63 / Android build 114 / 小米手环 1.1.11 未改动）
+
+- **下载**：
+  - CachyOS / Arch Linux 最新：[build 153 安装包](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/classflow-1.2.0-153-x86_64.pkg.tar.zst)（SHA-256 `7b3fc2dbc27e7d64eedb393aa41a1a0031d9cf9198648c2d63bf8de2bd94f5f8`，Qt 6 + Kirigami 6，`x86_64`）；同时保留 build 146–152 与历史版本。
+  - macOS 保持 [build 63](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.2.0-macOS-arm64.dmg)，Android 保持 [build 114 预览 APK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-Android-1.2.0-build114-preview.apk)，小米手环保持 [1.1.11 RPK](https://github.com/find-xin/ClassFlow/releases/download/v1.2.0/ClassFlow-1.1.11-xiaomi-band.rpk)，本轮均未改动。
+  - 完整校验清单见 `SHA256SUMS.txt`，各附件另附独立 `.sha256`。
+- **CachyOS 独立浮窗去外圈残留与弹窗定位精修（build 146–153）**：
+  - **提醒 HUD（build 146–148）**：`WindowEffects.setBlurRegion()` 支持按圆角矩形区域请求 KWin 背景模糊，HUD 仅模糊卡片区域，去掉窗口为圆角/阴影预留的透明边距与 `RectangularShadow`，消除外围模糊色边；窗口宽度收紧到 368，高度下限钳制为 1，修复 Wayland layer-shell 首次显示高度 0 导致的闪退。
+  - **桌面伴侣弹窗（build 149–151）**：移除顶部 8px 边距与阴影、面板贴合窗口并改用圆角区域模糊；进行中/下一项卡片副标题为空时不再保留 16px 占位，弹窗高度随内容收缩并对齐 macOS；layer-shell 上边距由 28 调整为 36，与顶部栏保留约 8px 间距。
+  - **偏好设置与悬浮专注条（build 152）**：独立透明窗口 `SettingsDialog` 关闭 `SheetBackground` 的圆角阴影，消除窗口圆角处被裁切的阴影弧块；`FocusPillWindow` 由整窗模糊改为圆角区域模糊，避免圆角外出现模糊方块。窗口内 Dialog 阴影可正常向主窗口延伸，保持原样。
+  - **课程/日程详情弹窗锚点（build 153）**：`MainWindow` 记录锚点矩形，在弹窗打开及高度/宽度变化（含布局稳定后的收缩）时重新按被点卡片中心居中，修复弹窗偏高、左侧箭头指向空白的问题。
+- **验证与产物**：
+  - build 146–153 均经 `scripts/package_cachyos.sh` 构建，桌面文件与打包内 MCP 30 工具校验通过；`qmllint` 通过；相关 GUI 回归（`M4AppStateTest.DomainMutations*`、`M4ReminderHudTest.*`）2/2 通过。
+  - 本机安装为 `classflow 1.2.0-153`，各版本包与 `.sha256` 及更新后的 `SHA256SUMS.txt` 已随 Release 附件提供。
+  - `[UNVERIFIED]` build 153 修复后的最终实机视觉复核（提醒 HUD、桌面伴侣、偏好设置圆角、悬浮专注条与详情箭头对齐）需重启应用后目视确认。
+
+---
+
 ## 2026-12-25 追加修订（macOS build 62–63，对齐 CachyOS/Android 近期功能、跨端审计修复与统一窗口设计；CachyOS / Android / 小米手环未改动）
 
 - **下载**：
