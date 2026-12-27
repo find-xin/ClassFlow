@@ -10,8 +10,8 @@ Window {
     id: hud
 
     objectName: "reminderHudWindow"
-    width: 376
-    height: Math.min(560, Math.max(0, cardColumn.implicitHeight + 16))
+    width: 368
+    height: Math.max(1, Math.min(560, Math.max(0, cardColumn.implicitHeight)))
     visible: appState.activeReminders.length > 0
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
@@ -23,8 +23,29 @@ Window {
 
     readonly property bool blurAvailable: WindowEffects.blurBehindAvailable()
 
-    Component.onCompleted: WindowEffects.setBlurBehind(hud, true)
-    onVisibleChanged: if (visible) WindowEffects.setBlurBehind(hud, true)
+    function updateBlurRegion() {
+        if (!hud.visible) return
+        var rects = []
+        for (var i = 0; i < cardRepeater.count; ++i) {
+            var card = cardRepeater.itemAt(i)
+            if (!card || !card.blurRect) continue
+            rects.push(card.blurRect())
+        }
+        WindowEffects.setBlurRegion(hud, rects, 14)
+    }
+
+    Component.onCompleted: if (hud.visible) Qt.callLater(updateBlurRegion)
+    onVisibleChanged: {
+        if (visible) Qt.callLater(updateBlurRegion)
+        else WindowEffects.setBlurBehind(hud, false)
+    }
+    onHeightChanged: if (hud.visible) Qt.callLater(updateBlurRegion)
+    onWidthChanged: if (hud.visible) Qt.callLater(updateBlurRegion)
+
+    Connections {
+        target: appState
+        function onRemindersChanged() { Qt.callLater(hud.updateBlurRegion) }
+    }
 
     Timer {
         interval: 15000
@@ -86,12 +107,13 @@ Window {
 
         Column {
             id: cardColumn
-            x: 4
-            y: 8
-            width: parent.width - 8
+            x: 0
+            y: 0
+            width: parent.width
             spacing: 10
 
             Repeater {
+                id: cardRepeater
                 model: appState.activeReminders
 
                 delegate: Item {
@@ -101,15 +123,12 @@ Window {
                     width: cardColumn.width
                     height: cardBody.height
 
-                    RectangularShadow {
-                        anchors.fill: cardBody
-                        radius: cardBody.radius
-                        blur: 22
-                        color: Theme.darkMode ? Qt.rgba(0, 0, 0, 0.45)
-                                              : Qt.rgba(0, 0, 0, 0.16)
-                        offset: Qt.point(0, 6)
-                        z: -1
+                    function blurRect() {
+                        var p = cardDelegate.mapToItem(null, 0, 0)
+                        return { "x": p.x, "y": p.y, "width": cardDelegate.width, "height": cardDelegate.height }
                     }
+
+                    onHeightChanged: if (hud.visible) Qt.callLater(hud.updateBlurRegion)
 
                     Rectangle {
                         id: cardBody

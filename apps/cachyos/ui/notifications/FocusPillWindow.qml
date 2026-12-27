@@ -22,8 +22,20 @@ Window {
 
     readonly property bool blurAvailable: WindowEffects.blurBehindAvailable()
 
-    Component.onCompleted: WindowEffects.setBlurBehind(pill, true)
-    onVisibleChanged: if (visible) WindowEffects.setBlurBehind(pill, true)
+    function updateBlurRegion() {
+        if (!pill.visible) return
+        WindowEffects.setBlurRegion(pill, [
+            { "x": 0, "y": 0, "width": pill.width, "height": pill.height }
+        ], 14)
+    }
+
+    Component.onCompleted: if (pill.visible) Qt.callLater(updateBlurRegion)
+    onVisibleChanged: {
+        if (visible) Qt.callLater(updateBlurRegion)
+        else WindowEffects.setBlurBehind(pill, false)
+    }
+    onWidthChanged: if (visible) Qt.callLater(updateBlurRegion)
+    onHeightChanged: if (visible) Qt.callLater(updateBlurRegion)
 
     readonly property string accentHex: appState.focusIsPaused
                                         ? "#FF9F0A"

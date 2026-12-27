@@ -79,7 +79,7 @@ Item {
         Text {
             objectName: "nextSubtitle"
             width: parent.width
-            height: 16
+            visible: text.length > 0
             text: root.entry.subtitleText || ""
             font.family: Theme.fontFamily
             font.pixelSize: 11

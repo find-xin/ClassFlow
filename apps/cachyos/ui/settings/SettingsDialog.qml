@@ -67,7 +67,7 @@ Window {
         open()
     }
 
-    SheetBackground { anchors.fill: parent; sheetColor: Theme.windowBg }
+    SheetBackground { anchors.fill: parent; sheetColor: Theme.windowBg; shadowEnabled: false }
 
     Item {
         anchors.fill: parent

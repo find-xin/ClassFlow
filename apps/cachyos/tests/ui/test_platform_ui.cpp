@@ -1350,6 +1350,7 @@ TEST(M4ReminderHudTest, ActiveReminderShowsAndDismissesOffscreen) {
     }
     QCoreApplication::processEvents();
     EXPECT_TRUE(hudWindow->isVisible());
+    EXPECT_GT(hudWindow->height(), 0);
 
     ASSERT_EQ(state.activeReminders().size(), 1);
     const QString reminderId = state.activeReminders().first().toMap()

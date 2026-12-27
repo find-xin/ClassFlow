@@ -2,7 +2,13 @@
 
 #include <KWindowEffects>
 #include <QGuiApplication>
+#include <QPainterPath>
+#include <QPolygon>
+#include <QPolygonF>
 #include <QQuickWindow>
+#include <QRegion>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QWindow>
 
 WindowEffects::WindowEffects(QObject* parent)
@@ -50,6 +56,39 @@ void WindowEffects::setBlurBehind(QObject* window, bool enabled)
     if (!enabled) {
         KWindowEffects::enableBackgroundContrast(qwindow, false);
     }
+}
+
+void WindowEffects::setBlurRegion(QObject* window, const QVariantList& rects, qreal radius)
+{
+    auto* qwindow = qobject_cast<QWindow*>(window);
+    if (!qwindow) {
+        if (auto* quickWindow = qobject_cast<QQuickWindow*>(window)) {
+            qwindow = quickWindow;
+        }
+    }
+    if (!qwindow || !hasCompositorBlurSupport()) return;
+
+    QRegion region;
+    for (const QVariant& value : rects) {
+        const QVariantMap map = value.toMap();
+        const qreal x = map.value(QStringLiteral("x")).toReal();
+        const qreal y = map.value(QStringLiteral("y")).toReal();
+        const qreal w = map.value(QStringLiteral("width")).toReal();
+        const qreal h = map.value(QStringLiteral("height")).toReal();
+        if (w <= 0 || h <= 0) continue;
+        if (radius > 0) {
+            QPainterPath path;
+            path.addRoundedRect(QRectF(x, y, w, h), radius, radius);
+            region += QRegion(path.toFillPolygon().toPolygon());
+        } else {
+            region += QRegion(qRound(x), qRound(y), qRound(w), qRound(h));
+        }
+    }
+    if (region.isEmpty()) {
+        KWindowEffects::enableBlurBehind(qwindow, false);
+        return;
+    }
+    KWindowEffects::enableBlurBehind(qwindow, true, region);
 }
 
 void WindowEffects::setBackgroundContrast(QObject* window, bool enabled)

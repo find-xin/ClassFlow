@@ -103,69 +103,78 @@ ApplicationWindow {
         })
     }
 
+    property var popoverAnchorRect: null
+    property string popoverPreferredEdge: "bottom"
+
     function placePopover(x, y) {
+        popoverAnchorRect = null
         popover.arrowEdge = "bottom"
         popover.x = Math.max(12, Math.min(mainWin.width - popover.width - 12, x - popover.width / 2))
         popover.y = Math.max(12, Math.min(mainWin.height - popover.height - 80, y - 20))
         popover.open()
     }
 
-    function placePopoverForRect(rect, preferredEdge, item) {
-        var edge = preferredEdge
-        popover.item = item
-        popover.arrowEdge = edge
-        popover.open()
-        // The popup height is only known after its content loader has laid out;
-        // position on the next tick so the arrow points at the clicked card and
-        // the panel stays inside the window.
-        Qt.callLater(function() {
-            if (!popover.visible) return
-            var pw = popover.width
-            var ph = popover.height
-            var margin = 12
-            var bottomLimit = mainWin.height - 72
-            var x = rect.x + rect.width / 2 - pw / 2
-            var y = rect.y + rect.height / 2 - ph / 2
-            if (edge === "left" || edge === "right") {
-                if (edge === "left") {
-                    x = rect.x - pw - margin
-                    if (x < margin) {
-                        edge = "right"
-                        x = rect.x + rect.width + margin
-                    }
-                } else {
+    function layoutPopoverAtAnchor() {
+        if (!popover.visible || !popoverAnchorRect) return
+        var rect = popoverAnchorRect
+        var edge = popoverPreferredEdge
+        var pw = popover.width
+        var ph = popover.height
+        var margin = 12
+        var bottomLimit = mainWin.height - 72
+        var x = rect.x + rect.width / 2 - pw / 2
+        var y = rect.y + rect.height / 2 - ph / 2
+        if (edge === "left" || edge === "right") {
+            if (edge === "left") {
+                x = rect.x - pw - margin
+                if (x < margin) {
+                    edge = "right"
                     x = rect.x + rect.width + margin
-                    if (x + pw > mainWin.width - margin) {
-                        edge = "left"
-                        x = rect.x - pw - margin
-                    }
-                }
-                if (x < margin || x + pw > mainWin.width - margin) {
-                    x = rect.x + rect.width / 2 - pw / 2
-                    edge = "bottom"
-                    y = rect.y + rect.height + margin
-                    if (y + ph > bottomLimit) {
-                        edge = "top"
-                        y = rect.y - ph - margin
-                    }
-                }
-            } else if (edge === "top") {
-                y = rect.y - ph - margin
-                if (y < margin) {
-                    edge = "bottom"
-                    y = rect.y + rect.height + margin
                 }
             } else {
+                x = rect.x + rect.width + margin
+                if (x + pw > mainWin.width - margin) {
+                    edge = "left"
+                    x = rect.x - pw - margin
+                }
+            }
+            if (x < margin || x + pw > mainWin.width - margin) {
+                x = rect.x + rect.width / 2 - pw / 2
+                edge = "bottom"
                 y = rect.y + rect.height + margin
                 if (y + ph > bottomLimit) {
                     edge = "top"
                     y = rect.y - ph - margin
                 }
             }
-            popover.arrowEdge = edge
-            popover.x = Math.max(margin, Math.min(mainWin.width - pw - margin, x))
-            popover.y = Math.max(margin, Math.min(bottomLimit - ph, y))
-        })
+        } else if (edge === "top") {
+            y = rect.y - ph - margin
+            if (y < margin) {
+                edge = "bottom"
+                y = rect.y + rect.height + margin
+            }
+        } else {
+            y = rect.y + rect.height + margin
+            if (y + ph > bottomLimit) {
+                edge = "top"
+                y = rect.y - ph - margin
+            }
+        }
+        popover.arrowEdge = edge
+        popover.x = Math.max(margin, Math.min(mainWin.width - pw - margin, x))
+        popover.y = Math.max(margin, Math.min(bottomLimit - ph, y))
+    }
+
+    function placePopoverForRect(rect, preferredEdge, item) {
+        popoverAnchorRect = rect
+        popoverPreferredEdge = preferredEdge || "bottom"
+        popover.item = item
+        popover.arrowEdge = popoverPreferredEdge
+        popover.open()
+        // The popup height settles only after its content has been laid out
+        // (wrapped text can report a transient height before widths resolve),
+        // so position on the next tick and re-center whenever the height changes.
+        Qt.callLater(mainWin.layoutPopoverAtAnchor)
     }
 
     function placePopoverForItem(item) {
@@ -486,7 +495,10 @@ ApplicationWindow {
         id: popover
         backdropItem: contentHost
         parent: mainWin.contentItem
+        onHeightChanged: if (visible && mainWin.popoverAnchorRect) Qt.callLater(mainWin.layoutPopoverAtAnchor)
+        onWidthChanged: if (visible && mainWin.popoverAnchorRect) Qt.callLater(mainWin.layoutPopoverAtAnchor)
         onClosed: {
+            mainWin.popoverAnchorRect = null
             timetableView.selectedOccurrenceId = ""
             if (agendaLoader.item) agendaLoader.item.selectedOccurrenceId = ""
         }

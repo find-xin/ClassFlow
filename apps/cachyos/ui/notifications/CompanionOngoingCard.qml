@@ -112,7 +112,7 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    height: 16
+                    visible: text.length > 0
                     text: {
                         var base = root.entry.subtitleText || ""
                         if ((snap.concurrentCount || 0) > 0) {

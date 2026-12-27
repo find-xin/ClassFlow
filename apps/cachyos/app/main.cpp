@@ -457,7 +457,7 @@ int main(int argc, char* argv[]) {
                 layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop)
                                    | LayerShellQt::Window::AnchorRight);
                 layer->setLayer(LayerShellQt::Window::LayerOverlay);
-                layer->setMargins(QMargins(0, 28, 12, 0));
+                layer->setMargins(QMargins(0, 36, 12, 0));
                 layer->setExclusiveZone(-1);
                 layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
                 layer->setScope(QStringLiteral("classflow-companion"));

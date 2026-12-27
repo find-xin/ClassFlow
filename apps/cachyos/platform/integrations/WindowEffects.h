@@ -20,5 +20,6 @@ public:
 
     Q_INVOKABLE bool blurBehindAvailable() const;
     Q_INVOKABLE void setBlurBehind(QObject* window, bool enabled = true);
+    Q_INVOKABLE void setBlurRegion(QObject* window, const QVariantList& rects, qreal radius = 0.0);
     Q_INVOKABLE void setBackgroundContrast(QObject* window, bool enabled = true);
 };

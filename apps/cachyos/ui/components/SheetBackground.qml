@@ -7,6 +7,7 @@ Item {
     id: root
 
     property color sheetColor: Theme.sheetBg
+    property bool shadowEnabled: true
 
     Rectangle {
         id: panel
@@ -19,6 +20,7 @@ Item {
     }
 
     RectangularShadow {
+        visible: root.shadowEnabled
         anchors.fill: panel
         radius: panel.radius
         blur: 34

@@ -2103,3 +2103,50 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 - `StudyFocusView.qml` 自定义目标弹窗内容列改用 `x:20` + `parent.width - 40`，修复说明文字与输入框超出 360px 窗口右缘。
 - Android `StudyScreen` 自定义目标菜单项移除多余 `heightIn(min=48.dp)`，与「自由专注 (不绑定任务)」保持同一行高；`qmllint` 通过，CachyOS `dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）打包校验并安装为 `classflow 1.2.0-145`；Android build 114 预览包已安装到手机。macOS 未改动；未 commit/push/发布。
+
+
+### 2026-12-23 第四十六轮 提醒 HUD 去外圈模糊色边（CachyOS build 146）
+
+- 根因：`ReminderHudWindow` 整窗启用 KWin 背景模糊，窗口给圆角与阴影预留的透明边距被一起模糊着色，形成矩形外框。
+- 修复：`WindowEffects.setBlurRegion()` 按逻辑像素构造卡片圆角 `QRegion` 并传给 `KWindowEffects::enableBlurBehind`；HUD 在显示、尺寸变化、提醒变更时重算区域，隐藏时关闭；`qmllint` 与 `M4ReminderHudTest` 通过。
+- 验证/产物：`dist/classflow-1.2.0-146-x86_64.pkg.tar.zst`（SHA-256 `19d4ebe474d35034ccc3b8f4a67ace180526bfbf05b4c194c9ed0c2d880aa031`）打包校验并安装为 `classflow 1.2.0-146`；macOS 未改动；未 commit/push/发布。
+
+
+### 2026-12-23 第四十七轮 提醒 HUD 移除残留外圈（CachyOS build 147）
+
+- 去掉 `ReminderHudWindow` 的 4/8px 外边距与 `RectangularShadow`，窗口收窄到 368 并与卡片同高，消除 build 146 后仍可见的淡色矩形边；`qmllint`、`M4ReminderHudTest` 通过，`dist/classflow-1.2.0-147-x86_64.pkg.tar.zst`（SHA-256 `0cdcf3153b598a4bffa563be70cd8fb943942606b628f47f5d6796c6543d7a86`）打包校验并安装为 `classflow 1.2.0-147`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-23 第四十八轮 提醒 HUD 高度 0 闪退修复（CachyOS build 148）
+
+- 根因：layer-shell 仅 anchor top/right，HUD 首次显示时 `cardColumn.implicitHeight == 0` 导致 height 0，Wayland 协议报错退出。
+- 修复：`ReminderHudWindow` height 下限钳制为 1；`M4ReminderHudTest` 断言显示高度 >0；`qmllint` 通过，`dist/classflow-1.2.0-148-x86_64.pkg.tar.zst`（SHA-256 `81dbfb6fb0b2706c33c8f0053a406d884f163f1788bbaf4d3f8221ffcc295cfb`）打包校验并安装为 `classflow 1.2.0-148`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-27 第四十九轮 桌面伴侣弹窗去外圈色边（CachyOS build 149）
+
+- 桌面伴侣弹窗（`TrayCompanionPopup.qml`，`companionWindow`）与提醒 HUD 同因：整窗模糊叠加 `RectangularShadow` 与顶部 8px 外边距，形成外围矩形淡层。
+- 修复：移除阴影与顶部外边距，面板贴合窗口；显示/尺寸变化时用 `WindowEffects.setBlurRegion()` 仅模糊面板圆角区域，隐藏时关闭；保留内容延迟加载与内存回收定时器。
+- 验证/产物：`qmllint` 通过，相关 GUI 测试 2/2 通过；`dist/classflow-1.2.0-149-x86_64.pkg.tar.zst`（SHA-256 `a759ababc6ffb11423922d1b0ea33065917d8b8984f1c41332977f2d1d1392ca`）打包校验并安装为 `classflow 1.2.0-149`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-27 第五十轮 桌面伴侣卡片空副标题占位修复（CachyOS build 150）
+
+- 进行中/下一项卡片在无副标题时仍保留固定 16px 的副标题行，视觉上多出空白且弹窗高度偏大；对齐 macOS 仅在副标题非空时显示该行。
+- 验证/产物：`qmllint` 与相关 GUI 测试通过；`dist/classflow-1.2.0-150-x86_64.pkg.tar.zst`（SHA-256 `f0b520537e17fb710aa70c978574387f806656e2e3ff99b9a0597f86aa12a270`）打包校验并安装为 `classflow 1.2.0-150`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-27 第五十一轮 桌面伴侣弹窗顶部间距（CachyOS build 151）
+
+- 桌面伴侣 layer-shell 上边距 28 → 36 逻辑像素，弹窗与顶部栏间留出约 8px 间距，不再紧贴顶栏；打包校验并安装为 `classflow 1.2.0-151`（`dist/classflow-1.2.0-151-x86_64.pkg.tar.zst`，SHA-256 `c202654b4788d0b3f9b408a92d05ee14292c2b2ededed1863932aa097b1e34de`）。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-27 第五十二轮 偏好设置独立窗口去圆角阴影残留与悬浮专注条圆角模糊（CachyOS build 152）
+
+- `SettingsDialog` 关闭 `SheetBackground` 阴影（新增 `shadowEnabled`），消除透明窗口圆角处被裁切的阴影弧块；审计全部独立透明窗口，仅 `FocusPillWindow` 仍整窗模糊，改为圆角区域模糊。
+- 验证/产物：`qmllint` 与相关 GUI 测试通过；`dist/classflow-1.2.0-152-x86_64.pkg.tar.zst`（SHA-256 `db27cc75d9a1bbf5a31cf0ec065fcdddac9071e2309cc47cacfaf110e07b1b16`）打包校验并安装为 `classflow 1.2.0-152`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-27 第五十三轮 课程/日程详情弹窗锚点居中与箭头对齐（CachyOS build 153）
+
+- `placePopoverForRect` 记录锚点矩形并在弹窗高度稳定/变化时重新居中，修复弹窗偏高、箭头指向空白的问题；`qmllint` 与相关 GUI 测试通过；`dist/classflow-1.2.0-153-x86_64.pkg.tar.zst`（SHA-256 `7b3fc2dbc27e7d64eedb393aa41a1a0031d9cf9198648c2d63bf8de2bd94f5f8`）打包校验并安装为 `classflow 1.2.0-153`。未 commit/push/发布；macOS 未改动。

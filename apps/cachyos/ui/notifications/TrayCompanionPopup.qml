@@ -12,7 +12,7 @@ Window {
     objectName: "companionWindow"
 
     width: 300
-    height: Math.min(568, Math.max(96, (contentLoader.item ? contentLoader.item.implicitHeight : 120) + 28))
+    height: Math.min(568, Math.max(96, (contentLoader.item ? contentLoader.item.implicitHeight : 120) + 20))
     minimumWidth: 300
     maximumWidth: 300
     transientParent: null
@@ -30,19 +30,29 @@ Window {
         }
     }
 
+    function updateBlurRegion() {
+        if (!visible) return
+        WindowEffects.setBlurRegion(popupWin, [
+            { "x": 0, "y": 0, "width": popupWin.width, "height": popupWin.height }
+        ], 14)
+    }
+
     onVisibleChanged: {
         if (visible) {
             openedAtMs = Date.now()
             appState.refreshLiveSnapshots()
             contentLoaded = true
             companionContentUnloadTimer.stop()
-            WindowEffects.setBlurBehind(popupWin, true)
+            Qt.callLater(updateBlurRegion)
         } else {
             showCompleted = false
             showLater = false
+            WindowEffects.setBlurBehind(popupWin, false)
             if (contentLoaded) companionContentUnloadTimer.restart()
         }
     }
+    onHeightChanged: if (visible) Qt.callLater(updateBlurRegion)
+    onWidthChanged: if (visible) Qt.callLater(updateBlurRegion)
 
     // Keep the companion instant on quick reopen, but release its full tree
     // (lists, cards and effects) after it has stayed closed for a while.
@@ -76,7 +86,7 @@ Window {
         ? Qt.rgba(0.165, 0.165, 0.173, blurAvailable ? 0.86 : 0.98)
         : Qt.rgba(0.965, 0.965, 0.973, blurAvailable ? 0.84 : 0.98)
 
-    Component.onCompleted: WindowEffects.setBlurBehind(popupWin, true)
+    Component.onCompleted: if (visible) Qt.callLater(updateBlurRegion)
 
     function compactDuration(totalSeconds) {
         var total = Math.max(0, totalSeconds)
@@ -99,19 +109,9 @@ Window {
         return elapsed + " · 还剩 " + compactDuration(appState.focusSecondsRemaining)
     }
 
-    RectangularShadow {
-        anchors.fill: panel
-        radius: panel.radius
-        blur: 30
-        color: Qt.rgba(0, 0, 0, 0.24)
-        offset: Qt.point(0, 10)
-        z: -1
-    }
-
     Rectangle {
         id: panel
         anchors.fill: parent
-        anchors.topMargin: 8
         radius: 14
         color: popupWin.surfaceColor
         border.width: 0.75

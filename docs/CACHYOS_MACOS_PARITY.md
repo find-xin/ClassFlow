@@ -517,3 +517,59 @@
 - 用户截图确认 `StudyFocusView` 自定义目标弹窗中说明文字与 `ValueField` 超出 360px 圆角面板右缘：内层 `Column` 仅设置左右 `padding`，但子项宽度仍绑定父级整宽 `parent.width`。
 - 修复：内容列改为 `x: 20; width: parent.width - 40` 并移除左右 padding；`Text` 与 `ValueField` 以 320px 内容宽度对齐，右侧保留 20px 边距。Android 自定义目标入口与「自由专注」统一单行高度（移除多余 `heightIn(min=48.dp)`，保留 12dp 横/8dp 纵内边距）。
 - 验证/产物：`qmllint` 通过；`dist/classflow-1.2.0-145-x86_64.pkg.tar.zst`（SHA-256 `df80b3a0a3714f62aac248219b8265007f54be3922020d9de78def30d3a0b91b`）打包、桌面文件与 MCP 30 工具校验通过并安装为 `classflow 1.2.0-145`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.33 CachyOS build 146：提醒 HUD 模糊区域收紧到卡片圆角（移除窗口外圈色边）
+
+- 用户截图确认提醒 HUD 卡片外出现一圈矩形色边：`KWindowEffects` 整窗 `enableBlurBehind` 覆盖了窗口为圆角和阴影预留的透明边距，导致桌面背景被模糊着色后从边距透出。
+- 修复：`WindowEffects` 新增 `setBlurRegion(window, rects, radius)`，以卡片圆角矩形区域（逻辑像素）调用 `KWindowEffects::enableBlurBehind(window, true, region)`；`ReminderHudWindow` 在显示/窗口缩放/提醒变化/卡片高度变化时更新模糊区域，隐藏时关闭模糊。外围阴影与透明边距恢复为无模糊背景。
+- 验证/产物：`qmllint` 通过；`M4ReminderHudTest.ActiveReminderShowsAndDismissesOffscreen` 通过；`dist/classflow-1.2.0-146-x86_64.pkg.tar.zst`（SHA-256 `19d4ebe474d35034ccc3b8f4a67ace180526bfbf05b4c194c9ed0c2d880aa031`）打包、桌面文件与 MCP 30 工具校验通过并安装为 `classflow 1.2.0-146`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.34 CachyOS build 147：提醒 HUD 去外侧阴影/边距
+
+- 用户反馈 build 146 后外圈仍有淡色层：除整窗模糊外，窗口为 `RectangularShadow` 预留的外边距也会形成一圈可见矩形/阴影。
+- 修复：`ReminderHudWindow` 窗口宽度收紧为 368、内容列 `x:0,y:0,width:parent.width`，高度等于卡片列高度；移除 `RectangularShadow` 外阴影，卡片圆角直接贴合窗口边界；模糊区域继续只覆盖卡片圆角。窗口外不再预留任何可见层。
+- 验证/产物：`qmllint` 通过；`M4ReminderHudTest` 通过；`dist/classflow-1.2.0-147-x86_64.pkg.tar.zst`（SHA-256 `0cdcf3153b598a4bffa563be70cd8fb943942606b628f47f5d6796c6543d7a86`）打包校验并安装为 `classflow 1.2.0-147`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.35 CachyOS build 148：修复提醒 HUD 首次显示高度 0 导致 Wayland 闪退
+
+- 用户点击「预览浮窗」后应用退出：系统日志显示 `zwlr_layer_surface_v1: error 1: the layer surface has a height of 0`。build 147 收紧 HUD 高度后，首次显示时卡片列尚未布局，`cardColumn.implicitHeight` 为 0，layer-shell 因 anchor 仅 top/right 拒绝 0 高度并终止客户端。
+- 修复：HUD 高度改为 `Math.max(1, Math.min(560, Math.max(0, cardColumn.implicitHeight)))`，布局完成后自动更新为实际卡片高度；回归测试增加 `hudWindow->height() > 0` 断言。
+- 验证/产物：`qmllint` 通过；`M4ReminderHudTest.ActiveReminderShowsAndDismissesOffscreen` 通过；`dist/classflow-1.2.0-148-x86_64.pkg.tar.zst`（SHA-256 `81dbfb6fb0b2706c33c8f0053a406d884f163f1788bbaf4d3f8221ffcc295cfb`）打包校验并安装为 `classflow 1.2.0-148`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.36 CachyOS build 149：桌面伴侣弹窗改为圆角面板区域模糊（去外圈色边）
+
+- 用户截图确认顶部栏图标打开的「桌面伴侣」弹窗也存在与提醒 HUD 相同的外围矩形层：`TrayCompanionPopup` 对整窗启用 `WindowEffects.setBlurBehind`，同时窗口为 `RectangularShadow` 与 `anchors.topMargin: 8` 预留了透明外圈。
+- 修复：移除 `RectangularShadow` 与顶部 8px 外边距，面板紧贴 300px 窗口边界（高度公式同步去掉多余 8px）；显示/隐藏/尺寸变化时调用 `WindowEffects.setBlurRegion(popupWin, [面板矩形], 14)`，隐藏时关闭模糊；保留原有打开统计、内容加载与内存回收逻辑。
+- 验证/产物：`qmllint` 通过；`M4AppStateTest.DomainMutations*` 与 `M4ReminderHudTest.*` 共 2/2 通过；`dist/classflow-1.2.0-149-x86_64.pkg.tar.zst`（SHA-256 `a759ababc6ffb11423922d1b0ea33065917d8b8984f1c41332977f2d1d1392ca`）打包校验并安装为 `classflow 1.2.0-149`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.37 CachyOS build 150：桌面伴侣进行中/下一项卡片收起空副标题行
+
+- 用户截图确认进行中卡片标题与进度条之间多出一行空白、整个弹窗高度偏高：`CompanionOngoingCard` 与 `CompanionNextCard` 的副标题 `Text` 固定 `height: 16`，即使无地点/节次副标题也占位；macOS `MenuBarExtraController` 仅在 `subtitleText/detailLine` 非空时才渲染该行。
+- 修复：两个组件副标题改为 `visible: text.length > 0` 并移除固定高度，无副标题时卡片高度与窗口高度同步收缩，与 macOS 一致。
+- 验证/产物：`qmllint` 通过；相关 GUI 测试 2/2 通过；`dist/classflow-1.2.0-150-x86_64.pkg.tar.zst`（SHA-256 `f0b520537e17fb710aa70c978574387f806656e2e3ff99b9a0597f86aa12a270`）打包校验并安装为 `classflow 1.2.0-150`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.38 CachyOS build 151：桌面伴侣弹窗下移，与顶部栏留出间距
+
+- 截图确认桌面伴侣面板顶部紧贴顶部栏下缘（layer-shell 上边距 28 逻辑像素恰好等于顶栏高度，间隔为 0）。
+- 修复：`main.cpp` 中桌面伴侣 layer-shell 上边距由 28 调整为 36（逻辑像素），与顶部栏保持约 8px 间距，贴合 macOS 菜单栏 popover 的悬停距离。
+- 验证/产物：编译通过；`dist/classflow-1.2.0-151-x86_64.pkg.tar.zst`（SHA-256 `c202654b4788d0b3f9b408a92d05ee14292c2b2ededed1863932aa097b1e34de`）打包校验并安装为 `classflow 1.2.0-151`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.39 CachyOS build 152：偏好设置独立窗口去圆角阴影残留；悬浮专注条改用圆角模糊区域
+
+- 截图确认偏好设置窗口底部两角出现模糊灰白弧块：`SettingsDialog` 为独立透明窗口，`SheetBackground` 的 `RectangularShadow` 在窗口等于面板尺寸时只能画进透明圆角区域，被窗口边界裁切后形成残留；窗口内 Dialog 的阴影可正常外扩，不受影响。
+- 修复：`SheetBackground` 增加 `shadowEnabled` 属性（默认 true）；`SettingsDialog` 关闭阴影，圆角外保持纯透明。审计其余独立透明窗口后，`FocusPillWindow` 仍在用整窗 `setBlurBehind`（会在圆角外形成模糊方块），改为 `setBlurRegion(..., radius 14)` 并随显示/尺寸更新，隐藏时关闭模糊；其余 `ReminderHudWindow`、`TrayCompanionPopup` 已按区域模糊处理。
+- 验证/产物：`qmllint` 通过；相关 GUI 测试 2/2 通过；`dist/classflow-1.2.0-152-x86_64.pkg.tar.zst`（SHA-256 `db27cc75d9a1bbf5a31cf0ec065fcdddac9071e2309cc47cacfaf110e07b1b16`）打包校验并安装为 `classflow 1.2.0-152`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.40 CachyOS build 153：课程/日程详情弹窗未与卡片垂直居中对齐导致箭头错位
+
+- 截图确认日程详情弹窗左侧箭头指向两卡片之间的空白：`placePopoverForRect` 在 `popover.open()` 后的下一个事件循环就读取 `popover.height` 计算居中位置；此时弹窗内容宽度/布局尚未稳定（可换行文本的临时高度偏大），随后高度收缩但 y 不再更新，弹窗整体偏高、箭头偏离被点击卡片中心。
+- 修复：`MainWindow` 记录 `popoverAnchorRect` 与 `popoverPreferredEdge`，新增 `layoutPopoverAtAnchor()` 统一定位；弹窗显示后以及 `height/width` 每次变化（含布局稳定后的收缩）都重新按锚点居中对齐，关闭时清空锚点；`placePopover(x,y)` 路径清空锚点保持旧行为。
+- 验证/产物：`qmllint` 通过；相关 GUI 测试 2/2 通过；`dist/classflow-1.2.0-153-x86_64.pkg.tar.zst`（SHA-256 `7b3fc2dbc27e7d64eedb393aa41a1a0031d9cf9198648c2d63bf8de2bd94f5f8`）打包校验并安装为 `classflow 1.2.0-153`。未 commit/push/发布；macOS 未改动。
