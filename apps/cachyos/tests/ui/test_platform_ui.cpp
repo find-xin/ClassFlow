@@ -1616,3 +1616,50 @@ TEST(M4FocusParityTest, StartFocusForCourseLinksOrCreatesTaskAndJumpsToStudy) {
     EXPECT_EQ(state.tasksModel().size(), 3);
     EXPECT_FALSE(state.focusHasSession());
 }
+
+TEST(M4WidgetDeepLinkTest, OpenOccurrenceByIdSwitchesToOccurrenceWeekAndEmitsMatchingPlan) {
+    TempDir tmp("widget_deeplink");
+    classflow::LocalDatabase db(tmp.dir / "database.json");
+    db.save(classflow::LocalDatabase::makeBootstrapData());
+    classflow::NotificationService notif(nullptr, [](const std::string&, const std::string&, int) { return true; });
+    classflow::WallpaperCache wp;
+    classflow::AppState state(nullptr, db, &notif, nullptr, &wp, false);
+
+    const QString courseId = state.addCourse({
+        {"name", "小组件深链测试课"},
+        {"dayOfWeek", 1},
+        {"startSection", 1},
+        {"endSection", 2},
+        {"startWeek", 1},
+        {"endWeek", 20},
+    });
+    ASSERT_FALSE(courseId.isEmpty());
+
+    const QVariantList cards = state.computeTimetableLayout(120.0, 64.0, 4.0);
+    ASSERT_FALSE(cards.isEmpty());
+    const QVariantMap target = cards.first().toMap();
+    const QString occurrenceId = target.value("id").toString();
+    ASSERT_FALSE(occurrenceId.isEmpty());
+    const int occurrenceWeek = target.value("weekNumber").toInt();
+    ASSERT_GE(occurrenceWeek, 1);
+
+    // Put the app cache on a different week than the widget's clicked card.
+    state.selectWeek(occurrenceWeek == 1 ? 2 : 1);
+
+    bool planReceived = false;
+    QString planId;
+    QObject::connect(&state, &classflow::AppState::openReminderRequested,
+                     [&](const QVariantMap& plan) {
+                         planReceived = true;
+                         planId = plan.value("id").toString();
+                     });
+    state.openOccurrenceById(occurrenceId);
+    QEventLoop loop;
+    QTimer::singleShot(300, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    EXPECT_TRUE(planReceived);
+    EXPECT_EQ(planId, occurrenceId);
+    EXPECT_EQ(state.selectedWeek(), occurrenceWeek);
+    EXPECT_EQ(state.selectedDayOfWeek(), 1);
+}

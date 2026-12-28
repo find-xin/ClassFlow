@@ -1037,8 +1037,37 @@ void AppState::openReminder(const QString& id) {
 }
 
 void AppState::openOccurrenceById(const QString& id) {
+    const TimelineItem* found = nullptr;
     for (const auto& item : cachedWeekOccurrences_) {
-        if (id != QString::fromStdString(item.id)) continue;
+        if (id == QString::fromStdString(item.id)) {
+            found = &item;
+            break;
+        }
+    }
+    // Desktop widgets can show the current (or next rolled-over) week while the
+    // app is still displaying another week in its cache. Occurrence ids end
+    // with their ISO date, so jump to that date's week before looking up again.
+    if (!found && cachedSemester_) {
+        const std::string raw = id.toStdString();
+        if (raw.size() > 11 && raw[raw.size() - 11] == '_') {
+            const std::string date = raw.substr(raw.size() - 10);
+            if (parseIsoDate(date)) {
+                WeekCalculator calc(cachedSemester_->timeZone);
+                if (auto week = calc.weekIndex(date, cachedSemester_->startDate);
+                    week && *week >= 1 && *week <= cachedSemester_->totalWeeks) {
+                    selectWeek(*week);
+                    for (const auto& item : cachedWeekOccurrences_) {
+                        if (id == QString::fromStdString(item.id)) {
+                            found = &item;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (found) {
+        const TimelineItem item = *found;
         updateSettings({{"selectedTab", "timetable"}});
         if (item.weekNumber > 0) selectWeek(item.weekNumber);
         if (item.dayOfWeek > 0) setSelectedDayOfWeek(item.dayOfWeek);

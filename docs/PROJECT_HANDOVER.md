@@ -2150,3 +2150,9 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 ### 2026-12-27 第五十三轮 课程/日程详情弹窗锚点居中与箭头对齐（CachyOS build 153）
 
 - `placePopoverForRect` 记录锚点矩形并在弹窗高度稳定/变化时重新居中，修复弹窗偏高、箭头指向空白的问题；`qmllint` 与相关 GUI 测试通过；`dist/classflow-1.2.0-153-x86_64.pkg.tar.zst`（SHA-256 `7b3fc2dbc27e7d64eedb393aa41a1a0031d9cf9198648c2d63bf8de2bd94f5f8`）打包校验并安装为 `classflow 1.2.0-153`。未 commit/push/发布；macOS 未改动。
+
+
+### 2026-12-28 第五十四轮 小组件点击课程/日程打开错误详情修复（CachyOS build 154）
+
+- `openOccurrenceById` 仅查当前 selectedWeek 缓存，小组件条目跨周或应用停留在其他周时找不到 ID，导致不刷新详情/沿用旧弹窗；改为从 occurrence ID 尾部日期反推所在周、切换并重建缓存后精确匹配。新增 M4WidgetDeepLinkTest 回归。
+- 验证/产物：相关 GUI 测试 3/3 通过；`dist/classflow-1.2.0-154-x86_64.pkg.tar.zst`（SHA-256 `c33badcdbcc117804f9be44a896c9b4d29b20307f3881359f5218472e90dc897`）打包校验并安装为 `classflow 1.2.0-154`。未 commit/push/发布；macOS 未改动。

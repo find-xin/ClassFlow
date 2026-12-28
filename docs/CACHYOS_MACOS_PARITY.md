@@ -573,3 +573,10 @@
 - 截图确认日程详情弹窗左侧箭头指向两卡片之间的空白：`placePopoverForRect` 在 `popover.open()` 后的下一个事件循环就读取 `popover.height` 计算居中位置；此时弹窗内容宽度/布局尚未稳定（可换行文本的临时高度偏大），随后高度收缩但 y 不再更新，弹窗整体偏高、箭头偏离被点击卡片中心。
 - 修复：`MainWindow` 记录 `popoverAnchorRect` 与 `popoverPreferredEdge`，新增 `layoutPopoverAtAnchor()` 统一定位；弹窗显示后以及 `height/width` 每次变化（含布局稳定后的收缩）都重新按锚点居中对齐，关闭时清空锚点；`placePopover(x,y)` 路径清空锚点保持旧行为。
 - 验证/产物：`qmllint` 通过；相关 GUI 测试 2/2 通过；`dist/classflow-1.2.0-153-x86_64.pkg.tar.zst`（SHA-256 `7b3fc2dbc27e7d64eedb393aa41a1a0031d9cf9198648c2d63bf8de2bd94f5f8`）打包校验并安装为 `classflow 1.2.0-153`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.41 CachyOS build 154：桌面小组件深链定位到被点击课程/日程所在周
+
+- 用户反馈点击桌面小组件具体课程/日程后，主窗口「课程」页弹出的是别的详情：`AppState::openOccurrenceById` 只在当前 `selectedWeek_` 的 `cachedWeekOccurrences_` 中查找 ID；小组件展示当前周（或跨周本地滚动到下一周）的条目，当运行中应用处于其他周（或跨周后仍缓存旧周）时查找失败，不会更新弹窗，旧弹窗/旧选中态被重新显示成「别的详情」。
+- 修复：未在当前周缓存命中时，从 occurrence ID 末尾的 `_YYYY-MM-DD` 解析日期，利用学期时区 `WeekCalculator` 计算所在周并 `selectWeek` 重建缓存后再次精确匹配 ID，再按 `weekNumber/dayOfWeek` 定位并延迟打开详情；新增回归 `M4WidgetDeepLinkTest.OpenOccurrenceByIdSwitchesToOccurrenceWeekAndEmitsMatchingPlan`。
+- 验证/产物：相关 GUI 测试 3/3 通过；`qmllint` 通过（无 QML 改动）；`dist/classflow-1.2.0-154-x86_64.pkg.tar.zst`（SHA-256 `c33badcdbcc117804f9be44a896c9b4d29b20307f3881359f5218472e90dc897`）打包校验并安装为 `classflow 1.2.0-154`。未 commit/push/发布；macOS 未改动。
