@@ -328,8 +328,7 @@ public struct SettingsView: View {
                         } label: {
                             Text("清空历史")
                                 .font(.system(size: 12.5, weight: .medium))
-                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
-                                .opacity(appState.pomodoroRecords.isEmpty ? 0.45 : 1.0)
+                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5, isEnabled: !appState.pomodoroRecords.isEmpty)
                         }
                         .buttonStyle(.plain)
                         .disabled(appState.pomodoroRecords.isEmpty)

@@ -528,8 +528,12 @@ public struct NotificationSettingsTab: View {
                             } label: {
                                 Text(isTestingNotification ? "发送中…" : "测试通知")
                                     .font(.system(size: 12, weight: .medium))
-                                    .classFlowPill(.material, horizontalPadding: 11, verticalPadding: 5)
-                                    .opacity((isTestingNotification || !isAuthorized) ? 0.45 : 1.0)
+                                    .classFlowPill(
+                                        .material,
+                                        horizontalPadding: 11,
+                                        verticalPadding: 5,
+                                        isEnabled: !(isTestingNotification || !isAuthorized)
+                                    )
                             }
                             .buttonStyle(.plain)
                             .disabled(isTestingNotification || !isAuthorized)

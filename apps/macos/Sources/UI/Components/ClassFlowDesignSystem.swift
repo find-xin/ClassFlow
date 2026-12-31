@@ -63,56 +63,91 @@ public enum ClassFlowPillTone {
     case danger
 }
 
+private struct ClassFlowPillBorderRing: Shape {
+    let lineWidth: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        guard rect.width > 0, rect.height > 0 else { return Path() }
+        let outerRadius = min(rect.width, rect.height) / 2
+        let insetRect = rect.insetBy(dx: lineWidth, dy: lineWidth)
+        var path = Path()
+        path.addRoundedRect(
+            in: rect,
+            cornerSize: CGSize(width: outerRadius, height: outerRadius),
+            style: .circular
+        )
+        if insetRect.width > 0, insetRect.height > 0 {
+            let innerRadius = min(insetRect.width, insetRect.height) / 2
+            path.addRoundedRect(
+                in: insetRect,
+                cornerSize: CGSize(width: innerRadius, height: innerRadius),
+                style: .circular
+            )
+        }
+        return path
+    }
+}
+
 @MainActor
 public extension View {
-    /// Unified capsule button treatment (`.primary` accent CTA, `.tinted` quick jump, or `.material` secondary pill).
+    /// Unified capsule button treatment (`.primary` accent CTA, `.tinted` quick jump, `.material` secondary pill, or `.danger`).
     @ViewBuilder
     func classFlowPill(
         _ tone: ClassFlowPillTone,
         horizontalPadding: CGFloat = 12,
-        verticalPadding: CGFloat = 5.5
+        verticalPadding: CGFloat = 5.5,
+        isEnabled: Bool = true
     ) -> some View {
-        switch tone {
-        case .primary:
+        if !isEnabled {
+            let fillOpacity: Double = (tone == .primary) ? 0.08 : (tone == .danger ? 0.06 : 0.05)
+            let strokeOpacity: Double = (tone == .primary) ? 0.10 : (tone == .danger ? 0.09 : 0.08)
+            let textColor: Color = (tone == .primary || tone == .danger) ? .secondary : .secondary.opacity(0.8)
             self
-                .foregroundColor(.white)
+                .foregroundColor(textColor)
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
-                .background(Capsule().fill(Color.accentColor))
-                .contentShape(Capsule())
-        case .tinted:
-            self
-                .foregroundColor(.accentColor)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .background(
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.13))
-                        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 0.5))
-                )
-                .contentShape(Capsule())
-        case .material:
-            self
-                .foregroundColor(.primary)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .background(
-                    Capsule()
-                        .fill(.ultraThinMaterial)
-                        .overlay(Capsule().strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6))
-                )
-                .contentShape(Capsule())
-        case .danger:
-            self
-                .foregroundColor(.red)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .background(
-                    Capsule()
-                        .fill(Color.red.opacity(0.11))
-                        .overlay(Capsule().strokeBorder(Color.red.opacity(0.24), lineWidth: 0.5))
-                )
-                .contentShape(Capsule())
+                .background(Capsule(style: .circular).fill(Color.primary.opacity(fillOpacity)))
+                .clipShape(Capsule(style: .circular))
+                .overlay(ClassFlowPillBorderRing(lineWidth: 0.75).fill(Color.primary.opacity(strokeOpacity), style: FillStyle(eoFill: true)))
+                .contentShape(Capsule(style: .circular))
+        } else {
+            switch tone {
+            case .primary:
+                self
+                    .foregroundColor(.white)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .background(Capsule(style: .circular).fill(Color.accentColor))
+                    .clipShape(Capsule(style: .circular))
+                    .contentShape(Capsule(style: .circular))
+            case .tinted:
+                self
+                    .foregroundColor(.accentColor)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .background(Capsule(style: .circular).fill(Color.accentColor.opacity(0.13)))
+                    .clipShape(Capsule(style: .circular))
+                    .overlay(ClassFlowPillBorderRing(lineWidth: 0.75).fill(Color.accentColor.opacity(0.22), style: FillStyle(eoFill: true)))
+                    .contentShape(Capsule(style: .circular))
+            case .material:
+                self
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .background(Capsule(style: .circular).fill(Color(nsColor: .controlBackgroundColor).opacity(0.92)))
+                    .clipShape(Capsule(style: .circular))
+                    .overlay(ClassFlowPillBorderRing(lineWidth: 0.75).fill(ClassFlowDesign.hairlineBorder, style: FillStyle(eoFill: true)))
+                    .contentShape(Capsule(style: .circular))
+            case .danger:
+                self
+                    .foregroundColor(.red)
+                    .padding(.horizontal, horizontalPadding)
+                    .padding(.vertical, verticalPadding)
+                    .background(Capsule(style: .circular).fill(Color.red.opacity(0.11)))
+                    .clipShape(Capsule(style: .circular))
+                    .overlay(ClassFlowPillBorderRing(lineWidth: 0.75).fill(Color.red.opacity(0.24), style: FillStyle(eoFill: true)))
+                    .contentShape(Capsule(style: .circular))
+            }
         }
     }
 
@@ -266,8 +301,7 @@ public struct ClassFlowFormHeader<Center: View>: View {
                     Button(action: onConfirm) {
                         Text(confirmTitle)
                             .font(.system(size: 13, weight: .bold))
-                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
-                            .opacity(confirmEnabled ? 1.0 : 0.45)
+                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5, isEnabled: confirmEnabled)
                     }
                     .buttonStyle(.plain)
                     .disabled(!confirmEnabled)

@@ -415,4 +415,53 @@ struct MacOSParityAndAuditTests {
         }
         #expect(threwDisabledError)
     }
+
+    @Test("Widget deep link resolves occurrences across weeks and clears stale selection on miss")
+    @MainActor
+    func widgetDeepLinkResolvesAcrossWeeksAndClearsStaleSelection() throws {
+        let sem = Semester(
+            name: "2026 秋季",
+            startDate: "2026-10-19",
+            endDate: "2027-02-07",
+            totalWeeks: 16,
+            isCurrent: true
+        )
+        let sched = CourseSchedule(
+            dayOfWeek: 2,
+            startSection: 3,
+            endSection: 4,
+            classroom: "一教 302",
+            weekPattern: .range(start: 1, end: 16)
+        )
+        let course = Course(semesterId: sem.id, name: "编译原理", schedules: [sched])
+        let fixture = try Fixture(semesters: [sem], courses: [course])
+        defer { fixture.cleanup() }
+        let app = fixture.app
+
+        // App is currently viewing week 1 while widget links to week 3 Tuesday (2026-11-03).
+        app.selectedWeek = 1
+        let week3Id = "course_occ_\(sched.id.uuidString)_2026-11-03"
+        let week3URL = try #require(URL(string: "classflow://occurrence?id=\(week3Id)"))
+        app.handleDeepLink(week3URL)
+
+        #expect(app.selectedWeek == 3)
+        #expect(app.selectedDayOfWeek == 2)
+        #expect(app.selectedOccurrence?.id == week3Id)
+
+        // UUID fallback with embedded week 4 date (e.g. stale day suffix in week 4) resolves week 4, not week 1.
+        app.selectedWeek = 1
+        let staleWeek4Id = "course_occ_\(sched.id.uuidString)_2026-11-11"
+        let staleWeek4URL = try #require(URL(string: "classflow://occurrence?id=\(staleWeek4Id)"))
+        app.handleDeepLink(staleWeek4URL)
+
+        #expect(app.selectedWeek == 4)
+        #expect(app.selectedOccurrence?.date == "2026-11-10")
+
+        // Unmatched deep link clears stale selectedOccurrence so no unrelated popover remains open.
+        let missingURL = try #require(URL(string: "classflow://occurrence?id=course_occ_\(UUID().uuidString)_2026-11-10"))
+        app.handleDeepLink(missingURL)
+
+        #expect(app.selectedOccurrence == nil)
+        #expect(app.settings.selectedTab == "timetable")
+    }
 }

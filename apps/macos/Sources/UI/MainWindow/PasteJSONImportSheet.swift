@@ -74,8 +74,7 @@ public struct PasteJSONImportSheet: View {
                     } label: {
                         Text("解析并导入")
                             .font(.system(size: 13, weight: .bold))
-                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 6)
-                            .opacity(canImport ? 1.0 : 0.45)
+                            .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 6, isEnabled: canImport)
                     }
                     .buttonStyle(.plain)
                     .disabled(!canImport)

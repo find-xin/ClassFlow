@@ -115,11 +115,13 @@ public struct SyncSettingsTab: View {
                             HStack(spacing: 12) {
                                 Text("Endpoint 服务地址")
                                     .font(.system(size: 14))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.9)
                                 Spacer(minLength: 10)
                                 TextField("", text: $endpoint, prompt: Text("例如：https://s3.cn-south-1.qiniucs.com"))
                                     .labelsHidden()
                                     .textFieldStyle(.roundedBorder)
-                                    .frame(maxWidth: 250)
+                                    .frame(width: 220)
                                     .onChange(of: endpoint) { _, newEndpoint in
                                         if newEndpoint.contains("cn-south-1") && (region.isEmpty || region == "cn-east-1") {
                                             region = "cn-south-1"
@@ -156,8 +158,7 @@ public struct SyncSettingsTab: View {
                             } label: {
                                 Text("保存配置")
                                     .font(.system(size: 12.5, weight: .medium))
-                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
-                                    .opacity(!hasLoadedCredentials ? 0.45 : 1.0)
+                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5, isEnabled: hasLoadedCredentials)
                             }
                             .buttonStyle(.plain)
                             .disabled(!hasLoadedCredentials)
@@ -172,8 +173,12 @@ public struct SyncSettingsTab: View {
                                         Text(isTesting ? "测试中…" : "测试云端连接")
                                     }
                                     .font(.system(size: 12.5, weight: .medium))
-                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
-                                    .opacity((isTesting || !isConfigInputReady) ? 0.45 : 1.0)
+                                    .classFlowPill(
+                                        .material,
+                                        horizontalPadding: 12,
+                                        verticalPadding: 5,
+                                        isEnabled: !(isTesting || !isConfigInputReady)
+                                    )
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(isTesting || !isConfigInputReady)
@@ -279,8 +284,12 @@ public struct SyncSettingsTab: View {
                             } label: {
                                 Text("覆盖本地")
                                     .font(.system(size: 12.5, weight: .medium))
-                                    .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
-                                    .opacity((isSyncing || isForcePulling || !isConfigInputReady) ? 0.45 : 1.0)
+                                    .classFlowPill(
+                                        .danger,
+                                        horizontalPadding: 12,
+                                        verticalPadding: 5,
+                                        isEnabled: !(isSyncing || isForcePulling || !isConfigInputReady)
+                                    )
                             }
                             .buttonStyle(.plain)
                             .disabled(isSyncing || isForcePulling || !isConfigInputReady)
@@ -290,8 +299,12 @@ public struct SyncSettingsTab: View {
                             } label: {
                                 Text("立即双向同步")
                                     .font(.system(size: 12.5, weight: .bold))
-                                    .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
-                                    .opacity((isSyncing || isForcePulling || !isConfigInputReady) ? 0.45 : 1.0)
+                                    .classFlowPill(
+                                        .primary,
+                                        horizontalPadding: 14,
+                                        verticalPadding: 5,
+                                        isEnabled: !(isSyncing || isForcePulling || !isConfigInputReady)
+                                    )
                             }
                             .buttonStyle(.plain)
                             .disabled(isSyncing || isForcePulling || !isConfigInputReady)
@@ -338,17 +351,19 @@ public struct SyncSettingsTab: View {
         HStack(spacing: 12) {
             Text(label)
                 .font(.system(size: 14))
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
             Spacer(minLength: 10)
             if let prompt {
                 TextField("", text: text, prompt: Text(prompt))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 250)
+                    .frame(width: 220)
             } else {
                 TextField("", text: text)
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 250)
+                    .frame(width: 220)
             }
         }
         .padding(.horizontal, 14)
@@ -359,11 +374,13 @@ public struct SyncSettingsTab: View {
         HStack(spacing: 12) {
             Text(label)
                 .font(.system(size: 14))
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
             Spacer(minLength: 10)
             SecureField("", text: text)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 250)
+                .frame(width: 220)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

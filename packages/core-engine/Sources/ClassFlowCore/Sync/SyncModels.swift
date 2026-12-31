@@ -73,7 +73,7 @@ public struct DeviceSyncManifest: Codable, Sendable, Equatable {
         schemaVersion: Int = 1,
         deviceId: String,
         deviceName: String,
-        clientVersion: String = "1.0.0",
+        clientVersion: String = ClassFlowVersion.version,
         lastUpdated: String = FastISODate.iso8601String(),
         latestSequence: Int,
         latestRevisionFile: String,

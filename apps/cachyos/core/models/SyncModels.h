@@ -112,7 +112,7 @@ struct DeviceSyncManifest {
     int schemaVersion = 1;
     std::string deviceId;
     std::string deviceName = "CachyOS Desktop";
-    std::string clientVersion = "1.2.0";
+    std::string clientVersion = "2.0.0";
     std::string lastUpdated;
     int latestSequence = 0;
     std::string latestRevisionFile;

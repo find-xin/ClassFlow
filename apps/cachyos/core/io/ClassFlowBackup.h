@@ -17,7 +17,7 @@ namespace classflow {
 
 struct BackupManifest {
     int formatVersion = 2;
-    std::string appVersion = "1.2.0";
+    std::string appVersion = "2.0.0";
     std::string exportedAt;
     std::string checksum;
     int semestersCount = 0;

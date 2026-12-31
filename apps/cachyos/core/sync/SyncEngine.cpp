@@ -635,7 +635,7 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         manifest.schemaVersion = 1;
         manifest.deviceId = deviceId_;
         manifest.deviceName = deviceName_;
-        manifest.clientVersion = "1.2.0";
+        manifest.clientVersion = "2.0.0";
         manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
         manifest.latestSequence = publishedSequence;
         manifest.latestRevisionFile = latestRevFile;
@@ -832,7 +832,7 @@ SyncEngine::SyncSummary SyncEngine::executeForcePull(
     manifest.schemaVersion = 1;
     manifest.deviceId = deviceId_;
     manifest.deviceName = deviceName_;
-    manifest.clientVersion = "1.2.0";
+    manifest.clientVersion = "2.0.0";
     manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
     manifest.latestSequence = localSequence_;
     manifest.latestRevisionFile = "revisions/latest.json";

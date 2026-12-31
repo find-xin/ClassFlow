@@ -234,6 +234,8 @@ extension AppState {
                 openOccurrenceInTimetable(occ)
                 return
             }
+            let embeddedDate = Self.occurrenceDateSuffix(from: decodedId)
+            var targetWeekOccurrences: [TimelineItem]?
             if let semester = currentSemester {
                 let currentCourses = courses.filter { $0.semesterId == semester.id }
                 let defaultSemId = semesters.first?.id
@@ -242,7 +244,6 @@ extension AppState {
                 }
                 // Occurrence IDs embed the occurrence date; resolve only that teaching week first
                 // instead of regenerating every week's occurrences on the main actor.
-                let embeddedDate = Self.occurrenceDateSuffix(from: decodedId)
                 let targetWeek = embeddedDate.flatMap {
                     timelineEngine.weekCalculator.weekIndex(for: $0, semesterStartDate: semester.startDate)
                 }
@@ -265,6 +266,9 @@ extension AppState {
                     )
                     occs.append(contentsOf: CalendarEventProjector().project(
                         events: currentEvents, semester: semester, week: w, exceptions: exceptions))
+                    if targetWeek == w {
+                        targetWeekOccurrences = occs
+                    }
                     if let occ = occs.first(where: { $0.id == decodedId }) {
                         openOccurrenceInTimetable(occ)
                         return
@@ -272,7 +276,7 @@ extension AppState {
                 }
             }
 
-            // Fallback when a widget snapshot predates a schedule refresh: match course/event UUID in current week.
+            // Fallback when a widget snapshot predates a schedule refresh: prefer the embedded date's week first.
             let rawUUIDString: String
             if decodedId.hasPrefix("event_occ_") {
                 rawUUIDString = String(decodedId.dropFirst("event_occ_".count))
@@ -285,15 +289,28 @@ extension AppState {
             }
             let uuidToken = String(rawUUIDString.prefix(36))
             if let targetUUID = UUID(uuidString: uuidToken) {
-                let candidates = currentWeekOccurrences.filter {
+                let preferredDate = embeddedDate ?? todayStr
+                let searchPool = targetWeekOccurrences ?? currentWeekOccurrences
+                let candidates = searchPool.filter {
                     $0.courseId == targetUUID || $0.calendarEventId == targetUUID || $0.scheduleId == targetUUID
                 }
-                if let fallback = candidates.first(where: { $0.date == todayStr }) ?? candidates.first {
+                if let fallback = candidates.first(where: { $0.date == preferredDate }) ?? candidates.first {
                     openOccurrenceInTimetable(fallback)
                     return
                 }
+                if targetWeekOccurrences != nil {
+                    let currentCandidates = currentWeekOccurrences.filter {
+                        $0.courseId == targetUUID || $0.calendarEventId == targetUUID || $0.scheduleId == targetUUID
+                    }
+                    if let fallback = currentCandidates.first(where: { $0.date == todayStr }) ?? currentCandidates.first {
+                        openOccurrenceInTimetable(fallback)
+                        return
+                    }
+                }
             }
 
+            clearPendingOccurrenceNavigation()
+            selectedOccurrence = nil
             settings.selectedTab = "timetable"
             bringMainWindowToFront()
             return

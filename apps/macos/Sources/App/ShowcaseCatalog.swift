@@ -427,7 +427,7 @@ enum ShowcaseCatalog {
             folder: "04_sheets_and_dialogs", filename: "35_timetable_appearance_sheet.png",
             title: "课表外观与皮肤定制弹窗",
             sourceView: "TimetableAppearanceSheet", cachyosTarget: "ui/settings/AppearanceDialog.qml",
-            size: CGSize(width: 520, height: 680), darkMode: false, studioBackdrop: false
+            size: CGSize(width: 520, height: 660), darkMode: false, studioBackdrop: false
         ) { state, _, _ in
             AnyView(TimetableAppearanceSheet(appState: state, isPresented: .constant(true)))
         })
@@ -481,7 +481,7 @@ enum ShowcaseCatalog {
             folder: "04_sheets_and_dialogs", filename: "41_import_preview_sheet.png",
             title: "导入 .classflow 备份文件预检与合并确认弹窗",
             sourceView: "ImportPreviewSheet", cachyosTarget: "ui/dialogs/ImportPreviewDialog.qml",
-            size: CGSize(width: 480, height: 480), darkMode: false, studioBackdrop: false
+            size: CGSize(width: 480, height: 540), darkMode: false, studioBackdrop: false
         ) { _, _, preview in
             AnyView(ImportPreviewSheet(preview: preview, onConfirm: { _ in }, onDismiss: {}))
         })

@@ -1,6 +1,6 @@
 # Maintainer: ClassFlow Contributors
 pkgname=classflow
-pkgver=1.2.0
+pkgver=2.0.0
 pkgrel=1
 pkgdesc="Native desktop course timetable, productivity focus timer, BYOC sync & local MCP client for CachyOS/Arch Linux"
 arch=('x86_64')

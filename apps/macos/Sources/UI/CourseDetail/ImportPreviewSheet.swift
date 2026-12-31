@@ -37,14 +37,14 @@ public struct ImportPreviewSheet: View {
             )
 
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     // 1. Diagnostics Overview Card
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("数据概览")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.secondary)
 
-                        VStack(spacing: 8) {
+                        VStack(spacing: 6) {
                             statRow(title: "包含学期", value: preview.semesterNames.joined(separator: ", "))
                             Divider()
                             statRow(title: "课程总数", value: "\(preview.totalCoursesCount) 门")
@@ -59,17 +59,17 @@ public struct ImportPreviewSheet: View {
                             Divider()
                             statRow(title: "例外规则", value: "\(preview.exceptionsCount) 条调课/停课记录")
                         }
-                        .padding(14)
+                        .padding(12)
                         .classFlowFormCard()
                     }
 
                     // 2. Import Strategy Radio Cards
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("导入策略")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.secondary)
 
-                        VStack(spacing: 10) {
+                        VStack(spacing: 8) {
                             strategyCard(
                                 mode: .merge,
                                 title: "合并导入 (推荐)",
@@ -127,7 +127,8 @@ public struct ImportPreviewSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 480, height: 480)
+        .frame(width: 480)
+        .frame(minHeight: 480, idealHeight: 540, maxHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .confirmationDialog("确认清空并覆盖现有课表数据？", isPresented: $isConfirmingReplace, titleVisibility: .visible) {
             Button("确认覆盖导入", role: .destructive) {

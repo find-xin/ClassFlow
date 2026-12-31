@@ -14,7 +14,7 @@
         "License": "MIT",
         "Name": "ClassFlow 课表",
         "Name[en]": "ClassFlow Timetable",
-        "Version": "1.2.0"
+        "Version": "2.0.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-MainScript": "ui/main.qml"

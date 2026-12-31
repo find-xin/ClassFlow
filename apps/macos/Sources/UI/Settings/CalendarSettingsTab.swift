@@ -236,8 +236,12 @@ public struct CalendarSettingsTab: View {
                                     Text("同步到系统日历")
                                 }
                                 .font(.system(size: 12.5, weight: .bold))
-                                .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5)
-                                .opacity((isExecuting || accessStatus != .fullAccess) ? 0.45 : 1.0)
+                                .classFlowPill(
+                                    .primary,
+                                    horizontalPadding: 14,
+                                    verticalPadding: 5,
+                                    isEnabled: !(isExecuting || accessStatus != .fullAccess)
+                                )
                             }
                             .buttonStyle(.plain)
                             .disabled(isExecuting || accessStatus != .fullAccess)
@@ -247,8 +251,12 @@ public struct CalendarSettingsTab: View {
                             } label: {
                                 Text("清空已同步日程")
                                     .font(.system(size: 12.5, weight: .medium))
-                                    .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
-                                    .opacity((isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty) ? 0.45 : 1.0)
+                                    .classFlowPill(
+                                        .danger,
+                                        horizontalPadding: 12,
+                                        verticalPadding: 5,
+                                        isEnabled: !(isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty)
+                                    )
                             }
                             .buttonStyle(.plain)
                             .disabled(isExecuting || accessStatus != .fullAccess || appState.calendarMappings.isEmpty)

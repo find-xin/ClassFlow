@@ -1,6 +1,6 @@
 {
   "name": "classflow-band",
-  "version": "1.1.11",
+  "version": "2.0.0",
   "description": "ClassFlow Xiaomi Band QuickApp",
   "engines": {
     "node": ">=14"

@@ -31,7 +31,7 @@ class AndroidAutomation(private val store: AutomationStore, val contract: Automa
             val result = when (request.optString("method")) {
                 "initialize" -> JSONObject().put("protocolVersion", "2025-03-26")
                     .put("capabilities", JSONObject().put("tools", JSONObject()))
-                    .put("serverInfo", JSONObject().put("name", "ClassFlow Android").put("version", "1.2.0-android.1"))
+                    .put("serverInfo", JSONObject().put("name", "ClassFlow Android").put("version", "2.0.0-android.1"))
                     .put("instructions", "操作本 Android 设备；课程和日程批量编辑仅支持完整系列。Mac 和运行中专注会话不在此连接范围。")
                 "ping" -> JSONObject()
                 "tools/list" -> JSONObject().put("tools", contract.tools)

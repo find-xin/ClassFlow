@@ -245,7 +245,7 @@ private fun AboutInfoRow(
 private fun packageVersionInfo(context: Context): Pair<String, Long> {
     return runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val name = info.versionName ?: "1.2.0"
+        val name = info.versionName ?: "2.0.0"
         val code = if (android.os.Build.VERSION.SDK_INT >= 28) {
             info.longVersionCode
         } else {
@@ -254,5 +254,5 @@ private fun packageVersionInfo(context: Context): Pair<String, Long> {
             legacyCode.toLong()
         }
         name to code
-    }.getOrDefault("1.2.0" to 0L)
+    }.getOrDefault("2.0.0" to 0L)
 }

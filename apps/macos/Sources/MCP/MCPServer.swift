@@ -121,7 +121,7 @@ public final class MCPServer: Sendable {
                 ],
                 "serverInfo": [
                     "name": "classflow-mcp",
-                    "version": "1.2.0"
+                    "version": ClassFlowVersion.version
                 ]
             ]
             sendResult(id: id, result: result)
@@ -805,7 +805,7 @@ public final class MCPServer: Sendable {
             "openapi": "3.1.0",
             "info": [
                 "title": "ClassFlow API",
-                "version": "1.2.0",
+                "version": ClassFlowVersion.version,
                 "description": "OpenAPI specification for ClassFlow local macOS companion."
             ],
             "servers": [
@@ -866,7 +866,7 @@ public final class MCPServer: Sendable {
     private static func printHelp() {
         print("""
         ClassFlow MCP (Model Context Protocol) Server & CLI
-        Version 1.0.0 (Native Apple Silicon macOS)
+        Version \(ClassFlowVersion.version) (Native Apple Silicon macOS)
 
         USAGE:
             classflow-mcp                     Run MCP JSON-RPC stdio server (for ChatGPT Desktop / Claude Desktop)

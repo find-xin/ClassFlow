@@ -119,7 +119,7 @@ class ChatGPTService : Service() {
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("X-Tunnel-Client-Instance-Id", instanceId)
             connection.setRequestProperty("X-Tunnel-Client-Name", "classflow-android")
-            connection.setRequestProperty("X-Tunnel-Client-Version", "1.2.0-android.1")
+            connection.setRequestProperty("X-Tunnel-Client-Version", "2.0.0-android.1")
             connection.setRequestProperty("X-Tunnel-MCP-Server-Info", "{\"version\":1,\"channels\":[{\"name\":\"main\",\"proc_affinity\":true}]}")
             if (shard != null) connection.setRequestProperty("X-Tunnel-Shard-Token", shard)
             if (body != null) {

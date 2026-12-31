@@ -14,7 +14,7 @@ public struct BackupManifest: Codable, Sendable, Equatable {
 
     public init(
         formatVersion: Int = 1,
-        appVersion: String = "1.0.0",
+        appVersion: String = ClassFlowVersion.version,
         exportedAt: String,
         checksum: String,
         semestersCount: Int,
@@ -158,7 +158,7 @@ public struct ClassFlowBackupService: Sendable {
 
         let manifest = BackupManifest(
             formatVersion: 2,
-            appVersion: "1.0.0",
+            appVersion: ClassFlowVersion.version,
             exportedAt: nowStr,
             checksum: checksumHex,
             semestersCount: semesters.count,

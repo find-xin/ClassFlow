@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-31
+
+### Changed
+- **Cross-Platform Version Bump to 2.0.0**: Standardized semantic version `2.0.0` across Core Engine (`ClassFlowVersion.swift`, backup/sync defaults), macOS (`2.0.0` Build 64, MCP server & OpenAPI/help output), CachyOS (`CoreVersion.h`, `CMakeLists.txt`, `PKGBUILD`, Plasma metadata, backup/sync defaults, smoke test), Android (`versionName "2.0.0"` / `versionCode 115`, About fallback, backup/sync/automation/tunnel headers), Xiaomi Band QuickApp (`versionName "2.0.0"` / `versionCode 14`, `package.json`), and local Work/Codex plugin (`2.0.0`). About views on macOS, CachyOS, and Android now reflect `2.0.0`. Legacy `"1.0.0"` decoder fallbacks remain intact for backward compatibility.
+- **macOS Showcase Sync (Build 64 · 48 Screens)**: Re-exported all 48 high-resolution screens with the unified window/dialog design, fixed `ImportPreviewSheet` strategy card framing, and aligned `SyncSettingsTab` input widths.
+
+### Fixed
+- **macOS Widget Cross-Week Deep Link & Stale Popover (CachyOS Build 154 Parity)**: `AppState.handleDeepLink` (`host == "occurrence"`) now prefers `targetWeekOccurrences` resolved from the embedded `_YYYY-MM-DD` date during UUID fallback matching before falling back to `currentWeekOccurrences`, and clears pending navigation / `selectedOccurrence` on a complete miss so no stale popover remains open.
+- **macOS Pill Border Rendering Artifact & Disabled Contrast**: Replaced `Capsule().strokeBorder` with an even-odd concentric circular ring shape (`ClassFlowPillBorderRing`) and `Capsule(style: .circular)` in `classFlowPill` to eliminate detached 1px vertical edge artifacts under macOS 15 `NSHostingView` rendering, and added an explicit neutral `isEnabled` disabled style.
+
+---
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

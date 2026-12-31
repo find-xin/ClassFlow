@@ -54,8 +54,7 @@ struct TunnelSettingsSection: View {
                     } label: {
                         Text("保存连接配置")
                             .font(.system(size: 12.5, weight: .medium))
-                            .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
-                            .opacity(manager.state.isActive ? 0.45 : 1.0)
+                            .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5, isEnabled: !manager.state.isActive)
                     }
                     .buttonStyle(.plain)
                     .disabled(manager.state.isActive)
@@ -72,8 +71,7 @@ struct TunnelSettingsSection: View {
                         } label: {
                             Text("移除密钥")
                                 .font(.system(size: 12.5, weight: .medium))
-                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
-                                .opacity(manager.state.isActive ? 0.45 : 1.0)
+                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5, isEnabled: !manager.state.isActive)
                         }
                         .buttonStyle(.plain)
                         .disabled(manager.state.isActive)
@@ -113,8 +111,7 @@ struct TunnelSettingsSection: View {
                         } label: {
                             Text("停止连接")
                                 .font(.system(size: 12.5, weight: .medium))
-                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5)
-                                .opacity(manager.state == .stopping ? 0.45 : 1.0)
+                                .classFlowPill(.danger, horizontalPadding: 12, verticalPadding: 5, isEnabled: manager.state != .stopping)
                         }
                         .buttonStyle(.plain)
                         .disabled(manager.state == .stopping)
@@ -163,8 +160,7 @@ struct TunnelSettingsSection: View {
                             } label: {
                                 Text("选择…")
                                     .font(.system(size: 12, weight: .medium))
-                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 4.5)
-                                    .opacity(manager.state.isActive ? 0.45 : 1.0)
+                                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 4.5, isEnabled: !manager.state.isActive)
                             }
                             .buttonStyle(.plain)
                             .disabled(manager.state.isActive)

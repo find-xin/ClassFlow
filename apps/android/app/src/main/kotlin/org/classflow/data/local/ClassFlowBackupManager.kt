@@ -108,7 +108,7 @@ object ClassFlowBackupManager {
         // Manifest JSON
         val manifestObj = JSONObject()
         manifestObj.put("formatVersion", 2)
-        manifestObj.put("appVersion", "1.2.0")
+        manifestObj.put("appVersion", "2.0.0")
         manifestObj.put("exportedAt", getIso8601Timestamp())
         manifestObj.put("checksum", checksumHex)
         manifestObj.put("semestersCount", semesters.size)
