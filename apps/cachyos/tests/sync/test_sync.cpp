@@ -314,6 +314,42 @@ TEST(M2S3SigV4Test, MatchesOfficialAwsTestVectorAndEndpointStyles) {
     EXPECT_EQ(items[0].etag, "\"abc123\"");
 }
 
+TEST(M2S3Test, PaginationAndXmlEntityUnescaping) {
+    const std::string truncatedXml = R"(<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <IsTruncated> true </IsTruncated>
+  <NextContinuationToken>tok&amp;123</NextContinuationToken>
+  <Contents>
+    <Key>classflow-sync/a&amp;b.json</Key>
+    <Size>42</Size>
+    <ETag>&quot;e1&quot;</ETag>
+  </Contents>
+</ListBucketResult>)";
+    auto items = classflow::S3StorageProvider::parseListBucketXml(truncatedXml);
+    ASSERT_EQ(items.size(), 1u);
+    EXPECT_EQ(items[0].key, "classflow-sync/a&b.json");
+    EXPECT_EQ(items[0].size, 42);
+    EXPECT_EQ(items[0].etag, "\"e1\"");
+    EXPECT_EQ(classflow::S3StorageProvider::parseNextContinuationToken(truncatedXml), "tok&123");
+
+    const std::string upperTruncatedXml = R"(<ListBucketResult>
+  <IsTruncated>TRUE</IsTruncated>
+  <NextContinuationToken>page-2</NextContinuationToken>
+</ListBucketResult>)";
+    EXPECT_EQ(classflow::S3StorageProvider::parseNextContinuationToken(upperTruncatedXml), "page-2");
+
+    const std::string notTruncatedXml = R"(<ListBucketResult>
+  <IsTruncated>false</IsTruncated>
+  <NextContinuationToken>ignored</NextContinuationToken>
+</ListBucketResult>)";
+    EXPECT_FALSE(classflow::S3StorageProvider::parseNextContinuationToken(notTruncatedXml).has_value());
+
+    const std::string missingTokenXml = R"(<ListBucketResult>
+  <IsTruncated>true</IsTruncated>
+</ListBucketResult>)";
+    EXPECT_FALSE(classflow::S3StorageProvider::parseNextContinuationToken(missingTokenXml).has_value());
+}
+
 TEST(M2WebDAVTest, ValidatesConfigAndParsesPropfindXml) {
     classflow::WebDAVStorageProvider invalid({"ftp://bad.example.com", "u", "p"});
     EXPECT_FALSE(invalid.validateConfiguration().isValid);

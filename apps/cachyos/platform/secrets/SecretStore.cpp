@@ -20,12 +20,9 @@ bool runKeychainJob(QKeychain::Job* job, QString* errorOut) {
     QTimer timer;
     timer.setSingleShot(true);
 
-    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
-        if (*timedOut) {
-            job->deleteLater();
-            return;
-        }
-        loop.quit();
+    QObject::connect(job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+    QObject::connect(job, &QKeychain::Job::finished, job, [job, timedOut]() {
+        if (*timedOut) job->deleteLater();
     });
     QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
         *timedOut = true;
@@ -69,12 +66,9 @@ std::optional<QString> SecretStore::readSecret(const QString& account, QString* 
     auto timedOut = std::make_shared<bool>(false);
     QTimer timer;
     timer.setSingleShot(true);
-    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
-        if (*timedOut) {
-            job->deleteLater();
-            return;
-        }
-        loop.quit();
+    QObject::connect(job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+    QObject::connect(job, &QKeychain::Job::finished, job, [job, timedOut]() {
+        if (*timedOut) job->deleteLater();
     });
     QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
         *timedOut = true;
@@ -153,12 +147,9 @@ bool SecretStore::deleteSecret(const QString& account, QString* errorOut) const 
     auto timedOut = std::make_shared<bool>(false);
     QTimer timer;
     timer.setSingleShot(true);
-    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
-        if (*timedOut) {
-            job->deleteLater();
-            return;
-        }
-        loop.quit();
+    QObject::connect(job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+    QObject::connect(job, &QKeychain::Job::finished, job, [job, timedOut]() {
+        if (*timedOut) job->deleteLater();
     });
     QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
         *timedOut = true;

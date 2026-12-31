@@ -456,7 +456,7 @@ void AppState::updateSettings(const QVariantMap& patch) {
     if (patch.contains("themeMode")) s.themeMode = patch.value("themeMode").toString().toStdString();
     if (patch.contains("headerColorHex")) {
         const QString hex = patch.value("headerColorHex").toString().trimmed();
-        s.headerColorHex = hex.isEmpty() ? std::string("#FF5A5F") : hex.toStdString();
+        s.headerColorHex = hex.isEmpty() ? std::string("#1F1F1F") : hex.toStdString();
     }
     if (patch.contains("selectedTab")) s.selectedTab = patch.value("selectedTab").toString().toStdString();
     if (patch.contains("enableMenuBarExtra")) s.enableMenuBarExtra = patch.value("enableMenuBarExtra").toBool();

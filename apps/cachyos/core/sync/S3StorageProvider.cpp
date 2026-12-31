@@ -413,16 +413,9 @@ std::vector<StorageObjectSummary> S3StorageProvider::listObjects(const std::stri
         auto page = parseListBucketXml(resp.body);
         all.insert(all.end(), std::make_move_iterator(page.begin()), std::make_move_iterator(page.end()));
 
-        std::smatch m;
-        static const std::regex kTruncatedRe("<IsTruncated>\\s*true\\s*</IsTruncated>", std::regex::icase);
-        static const std::regex kTokenRe("<NextContinuationToken>([^<]+)</NextContinuationToken>");
-        if (std::regex_search(resp.body, kTruncatedRe) && std::regex_search(resp.body, m, kTokenRe) && m.size() > 1) {
-            const std::string nextToken = trimAscii(m[1].str());
-            if (!nextToken.empty() && seenTokens.insert(nextToken).second) {
-                token = nextToken;
-            } else {
-                break;
-            }
+        if (auto nextToken = parseNextContinuationToken(resp.body);
+            nextToken.has_value() && seenTokens.insert(*nextToken).second) {
+            token = *nextToken;
         } else {
             break;
         }
@@ -456,6 +449,15 @@ StorageObjectMetadata S3StorageProvider::getObjectMetadata(const std::string& pa
         meta.contentType = it->second;
     }
     return meta;
+}
+
+std::optional<std::string> S3StorageProvider::parseNextContinuationToken(const std::string& xml) {
+    if (toLowerAscii(extractSimpleXmlTag(xml, "IsTruncated")) != "true") {
+        return std::nullopt;
+    }
+    std::string nextToken = extractSimpleXmlTag(xml, "NextContinuationToken");
+    if (nextToken.empty()) return std::nullopt;
+    return nextToken;
 }
 
 std::vector<StorageObjectSummary> S3StorageProvider::parseListBucketXml(const std::string& xml) {

@@ -2,6 +2,7 @@
 
 #include "core/sync/S3SignatureV4.h"
 #include "core/sync/StorageProvider.h"
+#include <optional>
 #include <string>
 
 namespace classflow {
@@ -37,6 +38,7 @@ public:
     StorageObjectMetadata getObjectMetadata(const std::string& path) override;
 
     static std::vector<StorageObjectSummary> parseListBucketXml(const std::string& xml);
+    static std::optional<std::string> parseNextContinuationToken(const std::string& xml);
     std::string makeObjectUrl(const std::string& sanitizedKey) const;
     std::string makeListUrl(const std::string& fullPrefix,
                             const std::string& continuationToken = "") const;
