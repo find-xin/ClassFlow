@@ -293,7 +293,7 @@ class Build55ParityTest {
         assertTrue(schedules.any { it.id == "sched-b" })
     }
 
-    @Test fun widgetPlanArmsFifteenMinuteFallbackRefresh() {
+    @Test fun widgetPlanUsesBoundaryWithoutFifteenMinutePolling() {
         val now = ZonedDateTime.parse("2026-11-07T10:00:00+08:00[Asia/Shanghai]")
         val item = TimelineItem(
             id = "late", title = "late", date = "2026-11-07", dayOfWeek = 6,
@@ -301,8 +301,8 @@ class Build55ParityTest {
         )
         val plan = NextClassWidgetPlan.build(listOf(item), now)
         assertEquals(now.plusHours(2).toInstant(), plan.refreshAt)
-        assertEquals(now.plusMinutes(15).toInstant(), plan.fallbackAt)
+        assertEquals(plan.refreshAt, plan.fallbackAt)
         val midnightPlan = NextClassWidgetPlan.build(emptyList(), now)
-        assertEquals(now.plusMinutes(15).toInstant(), midnightPlan.fallbackAt)
+        assertEquals(midnightPlan.refreshAt, midnightPlan.fallbackAt)
     }
 }

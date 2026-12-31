@@ -606,63 +606,52 @@ internal fun NotificationsSettingsView() {
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                SettingsSecondaryButton(
-                                    label = "测试通知",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        ReminderScheduler.sendTestNotification(context)
-                                        queueNotice = if (notificationsAllowed) "将在 2 秒后发送测试通知" else "请先允许系统通知权限"
-                                    }
-                                )
-                            }
-                            Box(Modifier.weight(1f)) {
-                                SettingsSecondaryButton(
-                                    label = "预览提醒",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        ReminderScheduler.sendPreviewReminder(context)
-                                        queueNotice = if (notificationsAllowed) "已发送带贪睡/查看动作的预览提醒" else "请先允许系统通知权限"
-                                    }
-                                )
-                            }
+                        Box(Modifier.weight(1f)) {
+                            SettingsSecondaryButton(
+                                label = "测试通知",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    ReminderScheduler.sendTestNotification(context)
+                                    queueNotice = if (notificationsAllowed) "将在 2 秒后发送测试通知" else "请先允许系统通知权限"
+                                }
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                SettingsSecondaryButton(
-                                    label = "刷新排期",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        ReminderScheduler.requestRebuild(context, rearm = true)
-                                        pendingRefreshKey++
-                                        queueNotice = "已重新排期（含日程/待办/早间摘要）"
-                                    }
-                                )
-                            }
-                            Box(Modifier.weight(1f)) {
-                                SettingsSecondaryButton(
-                                    label = "取消全部",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        ReminderScheduler.cancelAllKnown(context)
-                                        pendingRefreshKey++
-                                        queueNotice = "已取消全部提醒"
-                                    }
-                                )
-                            }
+                        Box(Modifier.weight(1f)) {
+                            SettingsSecondaryButton(
+                                label = "预览提醒",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    ReminderScheduler.sendPreviewReminder(context)
+                                    queueNotice = if (notificationsAllowed) "已发送带贪睡/查看动作的预览提醒" else "请先允许系统通知权限"
+                                }
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SettingsSecondaryButton(
+                                label = "刷新排期",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    ReminderScheduler.requestRebuild(context, rearm = true)
+                                    pendingRefreshKey++
+                                    queueNotice = "已重新排期（含日程/待办/早间摘要）"
+                                }
+                            )
+                        }
+                        Box(Modifier.weight(1f)) {
+                            SettingsSecondaryButton(
+                                label = "取消全部",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    ReminderScheduler.cancelAllKnown(context)
+                                    pendingRefreshKey++
+                                    queueNotice = "已取消全部提醒"
+                                }
+                            )
                         }
                     }
                     val status = queueNotice
