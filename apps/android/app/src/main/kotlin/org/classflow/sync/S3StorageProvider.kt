@@ -2,6 +2,7 @@ package org.classflow.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -27,6 +28,12 @@ class S3StorageProvider(
     private val secretKey: String,
     pathPrefix: String = "classflow-sync/"
 ) {
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+        private const val MAX_LIST_PAGES = 100
+        private const val MAX_ERROR_BYTES = 64 * 1024
+    }
+
     private val normalizedEndpoint = run {
         var ep = endpoint.trim().trimEnd('/')
         if (ep.isNotEmpty() && !ep.startsWith("http://") && !ep.startsWith("https://")) {
@@ -42,12 +49,31 @@ class S3StorageProvider(
         if (p.isEmpty()) "classflow-sync/" else p
     }
 
+    private fun readBytesBounded(stream: InputStream, maxBytes: Int = MAX_RESPONSE_BYTES): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("响应体积超过上限 (${maxBytes} 字节)")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun hostHeader(url: URL): String =
+        if (url.port != -1 && url.port != url.defaultPort) "${url.host}:${url.port}" else url.host
+
     private fun requireSecureEndpoint(): Result<Unit> {
         val lower = normalizedEndpoint.lowercase()
         if (lower.startsWith("https://")) return Result.success(Unit)
         if (lower.startsWith("http://")) {
             val host = runCatching { URL(normalizedEndpoint).host.lowercase() }.getOrDefault("")
-            if (host == "localhost" || host == "127.0.0.1" || host == "::1") return Result.success(Unit)
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]") return Result.success(Unit)
         }
         return Result.failure(IllegalArgumentException("S3 Endpoint 必须使用 HTTPS（避免明文传输签名与密钥）"))
     }
@@ -174,7 +200,7 @@ class S3StorageProvider(
         allHeaders["x-amz-date"] = amzDate
         allHeaders["x-amz-content-sha256"] = payloadHash
         if (!allHeaders.containsKey("host")) {
-            allHeaders["host"] = url.host
+            allHeaders["host"] = hostHeader(url)
         }
 
         val sortedKeys = allHeaders.keys.map { it.lowercase() }.sorted()
@@ -269,25 +295,29 @@ class S3StorageProvider(
         requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveObjectUrl(path)
-            val sig = signRequest("GET", url, mapOf("host" to url.host), null)
+            val host = hostHeader(url)
+            val sig = signRequest("GET", url, mapOf("host" to host), null)
 
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Host", url.host)
-            conn.setRequestProperty("x-amz-date", sig.amzDate)
-            conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
-            conn.setRequestProperty("Authorization", sig.authorizationHeader)
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Host", host)
+                conn.setRequestProperty("x-amz-date", sig.amzDate)
+                conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
+                conn.setRequestProperty("Authorization", sig.authorizationHeader)
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
 
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val bytes = conn.inputStream.use { it.readBytes() }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val bytes = conn.inputStream.use { readBytesBounded(it) }
+                    Result.success(bytes)
+                } else {
+                    Result.failure(Exception("读取对象失败 HTTP $code: $path"))
+                }
+            } finally {
                 conn.disconnect()
-                Result.success(bytes)
-            } else {
-                conn.disconnect()
-                Result.failure(Exception("读取对象失败 HTTP $code: $path"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -301,30 +331,35 @@ class S3StorageProvider(
         requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveObjectUrl(path)
+            val host = hostHeader(url)
             val headers = mapOf(
-                "host" to url.host,
+                "host" to host,
                 "content-type" to contentType
             )
             val sig = signRequest("PUT", url, headers, data)
 
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "PUT"
-            conn.setRequestProperty("Host", url.host)
-            conn.setRequestProperty("Content-Type", contentType)
-            conn.setRequestProperty("x-amz-date", sig.amzDate)
-            conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
-            conn.setRequestProperty("Authorization", sig.authorizationHeader)
-            conn.doOutput = true
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
+            val code = try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "PUT"
+                conn.setRequestProperty("Host", host)
+                conn.setRequestProperty("Content-Type", contentType)
+                conn.setRequestProperty("x-amz-date", sig.amzDate)
+                conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
+                conn.setRequestProperty("Authorization", sig.authorizationHeader)
+                conn.doOutput = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
 
-            conn.outputStream.use { os ->
-                os.write(data)
-                os.flush()
+                conn.outputStream.use { os ->
+                    os.write(data)
+                    os.flush()
+                }
+
+                conn.responseCode
+            } finally {
+                conn.disconnect()
             }
-
-            val code = conn.responseCode
-            conn.disconnect()
 
             if (code in 200..299) {
                 Result.success(true)
@@ -346,38 +381,43 @@ class S3StorageProvider(
             val allKeys = mutableListOf<String>()
             var continuationToken: String? = null
             val seenTokens = mutableSetOf<String>()
-            while (true) {
+            var pages = 0
+            while (pages++ < MAX_LIST_PAGES) {
                 var query = "list-type=2&prefix=$encodedPrefix"
                 if (continuationToken != null) {
                     query += "&continuation-token=${rfc3986Encode(continuationToken!!)}"
                 }
                 val url = URL("$normalizedEndpoint/$bucket?$query")
-                val sig = signRequest("GET", url, mapOf("host" to url.host), null)
+                val host = hostHeader(url)
+                val sig = signRequest("GET", url, mapOf("host" to host), null)
 
                 val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.setRequestProperty("Host", url.host)
-                conn.setRequestProperty("x-amz-date", sig.amzDate)
-                conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
-                conn.setRequestProperty("Authorization", sig.authorizationHeader)
-                conn.connectTimeout = 15000
-                conn.readTimeout = 15000
+                val xml = try {
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("Host", host)
+                    conn.setRequestProperty("x-amz-date", sig.amzDate)
+                    conn.setRequestProperty("x-amz-content-sha256", sig.payloadHash)
+                    conn.setRequestProperty("Authorization", sig.authorizationHeader)
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 15000
 
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val errorBody = try {
-                        conn.errorStream?.use { String(it.readBytes(), StandardCharsets.UTF_8) }
-                    } catch (_: Exception) { null }
-                    conn.disconnect()
-                    val msg = when (code) {
-                        403 -> "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
-                        404 -> "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
-                        else -> "列出对象失败 HTTP $code" + (if (!errorBody.isNullOrBlank()) ": $errorBody" else "")
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val errorBody = try {
+                            conn.errorStream?.use { String(readBytesBounded(it, MAX_ERROR_BYTES), StandardCharsets.UTF_8) }
+                        } catch (_: Exception) { null }
+                        val msg = when (code) {
+                            403 -> "鉴权或区域不匹配 (HTTP 403)：请检查 AccessKey/SecretKey，且确保 Endpoint 与 Region 和存储桶实际区域一致（如华南-广东须填 cn-south-1）"
+                            404 -> "存储桶不存在 (HTTP 404)：请检查存储桶 Bucket 名称是否与云平台完全一致"
+                            else -> "列出对象失败 HTTP $code" + (if (!errorBody.isNullOrBlank()) ": $errorBody" else "")
+                        }
+                        return@withContext Result.failure(Exception(msg))
                     }
-                    return@withContext Result.failure(Exception(msg))
+                    conn.inputStream.use { String(readBytesBounded(it), StandardCharsets.UTF_8) }
+                } finally {
+                    conn.disconnect()
                 }
-                val xml = conn.inputStream.use { String(it.readBytes(), StandardCharsets.UTF_8) }
-                conn.disconnect()
 
                 Regex("<Key>([^<]+)</Key>").findAll(xml).forEach { match ->
                     val fullKey = decodeXmlEntities(match.groupValues[1])

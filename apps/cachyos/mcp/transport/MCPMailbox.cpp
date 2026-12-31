@@ -60,7 +60,7 @@ bool MCPMailbox::hasLiveExecutor(const std::filesystem::path& dir) {
         long pidLong = std::stol(txt);
         if (pidLong <= 0) return false;
         pid_t pid = static_cast<pid_t>(pidLong);
-        if (::kill(pid, 0) != 0 && errno != EPERM) {
+        if (::kill(pid, 0) != 0) {
             return false;
         }
         return true;
@@ -262,6 +262,7 @@ void MCPMailboxReceiver::drain() {
         if (req.contains("expiresAtMs") && req.at("expiresAtMs").is_number_integer() &&
             req.at("expiresAtMs").get<int64_t>() < nowMs) {
             std::filesystem::remove(reqPath, ec);
+            unacknowledgedRequests_.erase(fname);
             continue;
         }
 
@@ -281,8 +282,22 @@ void MCPMailboxReceiver::drain() {
 
         try {
             LocalDatabase::atomicWriteFile(respPath, respJson.dump(), true);
+            unacknowledgedRequests_.erase(fname);
         } catch (...) {
             unacknowledgedRequests_.insert(fname);
+        }
+    }
+    // Garbage-collect orphaned .response.json files older than 5 minutes.
+    const auto staleCutoff = std::filesystem::file_time_type::clock::now() - std::chrono::minutes(5);
+    for (const auto& entry : std::filesystem::directory_iterator(dir_, ec)) {
+        if (ec) break;
+        const std::string name = entry.path().filename().string();
+        if (name.size() > 14 && name.compare(name.size() - 14, 14, ".response.json") == 0) {
+            std::error_code mtimeEc;
+            auto mtime = std::filesystem::last_write_time(entry.path(), mtimeEc);
+            if (!mtimeEc && mtime < staleCutoff) {
+                std::filesystem::remove(entry.path(), mtimeEc);
+            }
         }
     }
 }

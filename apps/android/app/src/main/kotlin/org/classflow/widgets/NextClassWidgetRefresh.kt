@@ -64,7 +64,8 @@ internal object NextClassWidgetRefresh {
                     it.semesterId == semester.id || (it.semesterId.isNullOrBlank() && isDefaultSemester)
                 },
                 selectedWeek = week, currentWeek = week,
-                sectionTimes = CourseDataManager.loadSectionTimes(context), totalWeeks = semester.totalWeeks,
+                sectionTimes = semester.sections.ifEmpty { CourseDataManager.loadSectionTimes(context) },
+                totalWeeks = semester.totalWeeks,
                 showNonCurrentWeekCourses = false, semesterStartDate = semester.startDate,
                 exceptions = CourseDataManager.loadExceptions(context)
             )
@@ -176,7 +177,7 @@ internal object NextClassWidgetRefresh {
                 return
             }
         } catch (_: SecurityException) { /* Permission changed; fall back to a batched alarm. */ }
-        manager.setAndAllowWhileIdle(AlarmManager.RTC, time, pending)
+        manager.set(AlarmManager.RTC, time, pending)
     }
 
     fun receive(context: Context, action: String?, result: BroadcastReceiver.PendingResult) {

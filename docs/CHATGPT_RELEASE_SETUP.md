@@ -5,9 +5,9 @@
 | 你使用的入口 | 需要下载什么 | 如何连接 |
 | --- | --- | --- |
 | 普通 ChatGPT 聊天 | macOS App；本说明 | 在 App 设置中连接 Secure MCP Tunnel，然后在 ChatGPT 添加同一隧道 |
-| 本地 Work / Codex | macOS App；`ClassFlow-Local-Plugin-1.2.0.zip` | 解压后运行下面的本地安装脚本 |
+| 本地 Work / Codex | macOS App；`ClassFlow-Local-Plugin-2.0.1.zip` | 解压后运行下面的本地安装脚本 |
 
-插件版本 1.2.0 与 App 版本 1.2.0 分别编号。插件包包含本地插件、安装脚本、许可证和接入文档，不含 App、官方隧道客户端或任何人的密钥。
+插件版本 2.0.1 与 App 版本 2.0.1 分别编号。插件包包含本地插件、安装脚本、许可证和接入文档，不含 App、官方隧道客户端或任何人的密钥。
 
 ## 普通 ChatGPT 聊天
 

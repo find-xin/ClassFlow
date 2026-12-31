@@ -279,6 +279,11 @@ val obj = JSONObject(jsonStr)
         )
     }
 
+    private fun isCryptoCorruption(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any {
+            it is java.security.GeneralSecurityException || it is javax.crypto.AEADBadTagException
+        }
+
     private fun openSecureSyncPreferences(context: Context): SharedPreferences {
         cachedSecurePrefs?.let { return it }
         synchronized(this) {
@@ -287,6 +292,7 @@ val obj = JSONObject(jsonStr)
             val created = try {
                 createSecureSyncPreferences(appContext)
             } catch (first: Throwable) {
+                if (!isCryptoCorruption(first)) throw first
                 // A restored/corrupted encrypted store is unreadable; recreate an empty
                 // Keystore-backed store rather than falling back to plaintext prefs.
                 runCatching { appContext.deleteSharedPreferences(PREFS_SYNC_SECURE) }

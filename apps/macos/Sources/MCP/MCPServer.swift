@@ -77,6 +77,7 @@ public final class MCPServer: Sendable {
 
         let inputHandle = FileHandle.standardInput
         var buffer = Data()
+        let maxBufferBytes = 16 * 1024 * 1024
 
         while true {
             let chunk = inputHandle.availableData
@@ -85,12 +86,21 @@ public final class MCPServer: Sendable {
                 break
             }
             buffer.append(chunk)
+            if buffer.count > maxBufferBytes && buffer.firstIndex(of: UInt8(ascii: "\n")) == nil {
+                sendError(id: nil, code: -32600, message: "Invalid Request: Message exceeds 16 MiB limit")
+                buffer.removeAll()
+                break
+            }
 
             // Process newline-separated JSON-RPC messages
             while let newlineIndex = buffer.firstIndex(of: UInt8(ascii: "\n")) {
                 let lineData = buffer.subdata(in: 0..<newlineIndex)
                 buffer.removeSubrange(0...newlineIndex)
 
+                if lineData.count > maxBufferBytes {
+                    sendError(id: nil, code: -32600, message: "Invalid Request: Message exceeds 16 MiB limit")
+                    continue
+                }
                 if let lineStr = String(data: lineData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !lineStr.isEmpty {
                     handleMessage(lineStr)

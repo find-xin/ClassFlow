@@ -14,7 +14,8 @@ struct MenuBarFocusBannerView: View {
 
     var body: some View {
         if session.pausedAt == nil && isVisible {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            let alignedOrigin = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate))
+            TimelineView(.periodic(from: alignedOrigin, by: 1)) { context in
                 bannerCard(now: context.date)
             }
         } else {

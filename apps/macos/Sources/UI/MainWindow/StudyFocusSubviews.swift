@@ -18,7 +18,8 @@ struct FocusLiveClockView: View {
 
     var body: some View {
         if isRunning && isVisible {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            let alignedOrigin = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate))
+            TimelineView(.periodic(from: alignedOrigin, by: 1)) { context in
                 clockBody(now: context.date)
             }
         } else {
@@ -132,6 +133,7 @@ struct StudyTaskRowView: View {
                     .foregroundColor(task.isCompleted ? Color(hex: "#56A3A6") : .secondary.opacity(0.6))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(task.isCompleted ? "标记为未完成" : "标记为已完成")
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
@@ -253,6 +255,7 @@ struct StudyTaskRowView: View {
             }
             .buttonStyle(.plain)
             .help("删除待办")
+            .accessibilityLabel("删除待办")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

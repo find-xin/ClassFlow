@@ -62,6 +62,7 @@ public struct TimelineEngine: Sendable {
                     }
                 }
 
+                guard (1...7).contains(schedule.dayOfWeek) else { continue }
                 let dayIdx = schedule.dayOfWeek - 1
                 let dateStr: String
                 if dayIdx >= 0 && dayIdx < weekDates.count {

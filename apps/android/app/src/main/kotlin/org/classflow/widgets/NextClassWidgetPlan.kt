@@ -63,7 +63,6 @@ internal object NextClassWidgetPlan {
         val next = timed.asSequence().flatMap { sequenceOf(it.start, it.end) }
             .filter { it > instant }.minOrNull()
         val boundary = minOf(midnight, next ?: midnight)
-        val fallback = instant.plusSeconds(15 * 60)
-        return Plan(entries, timed.isNotEmpty(), boundary, minOf(boundary, fallback))
+        return Plan(entries, timed.isNotEmpty(), boundary, boundary)
     }
 }

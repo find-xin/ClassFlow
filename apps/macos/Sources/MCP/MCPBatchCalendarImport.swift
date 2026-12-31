@@ -107,11 +107,24 @@ extension MCPToolHandlers {
         if !dryRun {
             payload.calendarEvents.append(contentsOf: inserted)
             if payload.calendarImportReceipts == nil { payload.calendarImportReceipts = [:] }
-            payload.calendarImportReceipts?[batchID] = CalendarImportReceipt(digest: digest, result: result)
+            let storedResult = result.utf8.count > 16_384 ? String(result.prefix(16_000)) : result
+            payload.calendarImportReceipts?[batchID] = CalendarImportReceipt(digest: digest, result: storedResult)
+            Self.trimImportReceipts(&payload.calendarImportReceipts)
             try database.save(payload)
             notifyAppAndWidgets(payload: payload)
         }
         return result
+    }
+
+    static func trimImportReceipts(_ receipts: inout [String: CalendarImportReceipt]?, maxCount: Int = 50) {
+        guard let map = receipts, map.count > maxCount else { return }
+        let keepKeys = map.keys.sorted().suffix(maxCount)
+        var trimmed: [String: CalendarImportReceipt] = [:]
+        trimmed.reserveCapacity(maxCount)
+        for key in keepKeys {
+            trimmed[key] = map[key]
+        }
+        receipts = trimmed
     }
 
     private func importJSON(_ value: [String: Any]) throws -> String {

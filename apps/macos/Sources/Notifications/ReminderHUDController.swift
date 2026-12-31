@@ -295,6 +295,7 @@ private struct FloatingReminderCardView: View {
                     }
                     .buttonStyle(.plain)
                     .help("关闭提醒")
+                    .accessibilityLabel("关闭提醒")
                 }
 
                 // Title & details
@@ -357,7 +358,8 @@ private struct ReminderCountdownBadgeView: View {
         if reminder.category == .dailyBriefing || reminder.category == .focusComplete || reminder.eventStartDate == nil {
             badgeLabel(for: reminder.startTimeText)
         } else {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
+            let alignedOrigin = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate))
+            TimelineView(.periodic(from: alignedOrigin, by: 15)) { context in
                 badgeLabel(for: relativeCountdown(now: context.date))
             }
         }

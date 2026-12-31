@@ -23,15 +23,20 @@ public struct ICSExporter: Sendable {
         lines.append("CALSCALE:GREGORIAN")
         lines.append("METHOD:PUBLISH")
         lines.append("X-WR-CALNAME:\(escapeICS(semester.name))")
-        lines.append("X-WR-TIMEZONE:\(semester.timeZone)")
+        let cleanedTimeZoneId = semester.timeZone
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+        let resolvedTimeZone = TimeZone(identifier: cleanedTimeZoneId)
+        let safeTimeZoneId = resolvedTimeZone?.identifier ?? "Asia/Shanghai"
+        lines.append("X-WR-TIMEZONE:\(safeTimeZoneId)")
         // CalendarEvent is fully Encodable; no optional field is dropped during native round trips.
         lines += try CalendarEventICSMetadata.lines(events: calendarEvents)
 
         // RFC 5545 VTIMEZONE covering the semester window, including daylight-saving transitions.
-        let timeZone = TimeZone(identifier: semester.timeZone) ?? TimeZone(secondsFromGMT: 8 * 3600) ?? .current
+        let timeZone = resolvedTimeZone ?? TimeZone(secondsFromGMT: 8 * 3600) ?? .current
         lines += vtimezoneLines(
             timeZone: timeZone,
-            tzid: semester.timeZone,
+            tzid: safeTimeZoneId,
             startDate: semester.startDate,
             endDate: semester.endDate
         )
@@ -63,8 +68,8 @@ public struct ICSExporter: Sendable {
 
                 let dtStart = formatDateTime(date: occ.date, time: startTime)
                 let dtEnd = formatDateTime(date: occ.date, time: endTime)
-                lines.append("DTSTART;TZID=\(semester.timeZone):\(dtStart)")
-                lines.append("DTEND;TZID=\(semester.timeZone):\(dtEnd)")
+                lines.append("DTSTART;TZID=\(safeTimeZoneId):\(dtStart)")
+                lines.append("DTEND;TZID=\(safeTimeZoneId):\(dtEnd)")
 
                 lines.append("SUMMARY:\(escapeICS(occ.title))")
 
@@ -191,7 +196,9 @@ public struct ICSExporter: Sendable {
     }
 
     private func escapeICS(_ string: String) -> String {
-        var str = string.replacingOccurrences(of: "\\", with: "\\\\")
+        var str = string.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        str = str.replacingOccurrences(of: "\\", with: "\\\\")
         str = str.replacingOccurrences(of: ";", with: "\\;")
         str = str.replacingOccurrences(of: ",", with: "\\,")
         str = str.replacingOccurrences(of: "\n", with: "\\n")

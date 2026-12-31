@@ -45,6 +45,22 @@ object FullSyncManager {
     var lastSyncStatus: String = "尚未同步"
     private val syncMutex = kotlinx.coroutines.sync.Mutex()
 
+    private fun isValidPeerId(peerId: String): Boolean =
+        peerId.isNotBlank() && peerId.length <= 128 && peerId != "." && peerId != ".." &&
+            peerId.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }
+
+    private fun safeSnapshotRelPath(raw: String?): String {
+        val candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty() || !candidate.startsWith("snapshots/") || '\\' in candidate || ".." in candidate) {
+            return "snapshots/snapshot.json"
+        }
+        val parts = candidate.split('/')
+        if (parts.any { it.isEmpty() || it == "." || it == ".." }) {
+            return "snapshots/snapshot.json"
+        }
+        return candidate
+    }
+
     /**
      * Serializes FullSyncBundle to JSON String.
      */
@@ -646,7 +662,7 @@ object FullSyncManager {
         put("schemaVersion", 1)
         put("deviceId", deviceId)
         put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
-        put("clientVersion", "2.0.0")
+        put("clientVersion", "2.0.1")
         put("lastUpdated", formatter.format(Date()))
         put("latestSequence", sequence)
         put("latestRevisionFile", revisionFile)
@@ -790,7 +806,7 @@ object FullSyncManager {
                 val peerKeys = devicesMap.keys()
                 while (peerKeys.hasNext()) {
                     val peerId = peerKeys.next()
-                    if (peerId == deviceId) continue
+                    if (peerId == deviceId || !isValidPeerId(peerId)) continue
                     peersFound++
 
                     val manifestRead = provider.readObject("devices/$peerId/device_manifest.json")
@@ -804,7 +820,7 @@ object FullSyncManager {
                     val peerSeq = manifestSeq ?: if (hasNeverSynced) 1 else 0
                     if (peerSeq <= previousSeen && !hasNeverSynced) continue
 
-                    val snapRel = peerManifest?.optString("snapshotFile")?.ifBlank { null } ?: "snapshots/snapshot.json"
+                    val snapRel = safeSnapshotRelPath(peerManifest?.optString("snapshotFile"))
                     val peerSnapRead = provider.readObject("devices/$peerId/$snapRel")
                     if (peerSnapRead.isSuccess) {
                         try {
@@ -924,7 +940,7 @@ object FullSyncManager {
                 val peerKeys = devicesMap.keys()
                 while (peerKeys.hasNext()) {
                     val peerId = peerKeys.next()
-                    if (peerId == deviceId) continue
+                    if (peerId == deviceId || !isValidPeerId(peerId)) continue
                     peersFound++
 
                     val manifestRead = provider.downloadFile("devices/$peerId/device_manifest.json")
@@ -938,7 +954,7 @@ object FullSyncManager {
                     val peerSeq = manifestSeq ?: if (hasNeverSynced) 1 else 0
                     if (peerSeq <= previousSeen && !hasNeverSynced) continue
 
-                    val snapRel = peerManifest?.optString("snapshotFile")?.ifBlank { null } ?: "snapshots/snapshot.json"
+                    val snapRel = safeSnapshotRelPath(peerManifest?.optString("snapshotFile"))
                     val peerSnapRead = provider.downloadFile("devices/$peerId/$snapRel")
                     if (peerSnapRead.isSuccess) {
                         try {
@@ -1008,22 +1024,27 @@ object FullSyncManager {
                 lastSyncStatus = "同步期间本地数据已变化，已保留本地编辑"
                 return@withContext Result.failure(Exception("同步期间本地数据已变化，已保留本地编辑；请重新同步"))
             }
-            // Save local merged state
-            org.classflow.data.local.CourseDataManager.saveCourses(context, localCourses)
-            org.classflow.data.local.CourseDataManager.saveSchedules(context, localSchedules)
-            org.classflow.data.local.CourseDataManager.saveExceptions(context, localExceptions)
-            org.classflow.data.local.CourseDataManager.saveSemesters(context, localSemesters)
+            // Atomically save local merged state under lock after re-verifying data signature
             val activeSem = localSemesters.find { it.isCurrent } ?: localSemesters.firstOrNull()
-            if (activeSem != null && activeSem.sections.isNotEmpty()) {
-                org.classflow.data.local.CourseDataManager.saveSectionTimes(context, activeSem.sections)
-            }
-            org.classflow.data.local.CourseDataManager.saveFocusRecords(context, localFocusRecords)
-            org.classflow.data.local.CourseDataManager.saveDailyMinutes(
-                context, org.classflow.data.local.CourseDataManager.deriveDailyMinutes(localFocusRecords)
+            val committed = org.classflow.data.local.CourseDataManager.commitSyncState(
+                context = context,
+                courses = localCourses,
+                schedules = localSchedules,
+                exceptions = localExceptions,
+                semesters = localSemesters,
+                sectionTimes = activeSem?.sections?.takeIf { it.isNotEmpty() },
+                focusRecords = localFocusRecords,
+                studyTasks = localStudyTasks,
+                tombstones = localTombstones,
+                timetableProfiles = localTimetableProfiles,
+                preserveLocalScheduleExclusions = true,
+                expectedSignature = { currentDataSignature() == loadedSignature }
             )
-            org.classflow.data.local.CourseDataManager.saveStudyTasks(context, localStudyTasks)
-            org.classflow.data.local.CourseDataManager.saveTombstones(context, localTombstones)
-            org.classflow.data.local.CourseDataManager.saveTimetableProfiles(context, localTimetableProfiles)
+            if (!committed) {
+                org.classflow.data.local.SettingsManager.setSyncSequence(context, finalSeq)
+                lastSyncStatus = "同步期间本地数据已变化，已保留本地编辑"
+                return@withContext Result.failure(Exception("同步期间本地数据已变化，已保留本地编辑；请重新同步"))
+            }
             org.classflow.data.local.SettingsManager.setSyncSequence(context, finalSeq)
             cursorUpdates.forEach { (peerId, sequence) ->
                 org.classflow.data.local.SettingsManager.setPeerSyncSequence(context, peerId, sequence)
@@ -1171,11 +1192,11 @@ object FullSyncManager {
             val keys = devicesMap.keys()
             while (keys.hasNext()) {
                 val peerId = keys.next()
-                if (peerId == deviceId) continue
+                if (peerId == deviceId || !isValidPeerId(peerId)) continue
                 val manifestObj = readObjectForProvider("devices/$peerId/device_manifest.json").getOrNull()?.let {
                     runCatching { JSONObject(String(it, Charsets.UTF_8)) }.getOrNull()
                 }
-                val snapRelPath = manifestObj?.optString("snapshotFile")?.ifBlank { null } ?: "snapshots/snapshot.json"
+                val snapRelPath = safeSnapshotRelPath(manifestObj?.optString("snapshotFile"))
                 val peerSnapRead = readObjectForProvider("devices/$peerId/$snapRelPath")
                 if (peerSnapRead.isSuccess) {
                     runCatching {
@@ -1241,32 +1262,32 @@ object FullSyncManager {
 
             // A peer snapshot without semesters must not erase local semesters or publish an empty
             // semester list while courses still reference them (macOS keeps local in this case).
-            val resolvedSemesters = if (semesters.isNotEmpty()) {
-                org.classflow.data.local.CourseDataManager.saveSemesters(context, semesters)
-                semesters
-            } else {
+            val resolvedSemesters = if (semesters.isNotEmpty()) semesters else {
                 org.classflow.data.local.CourseDataManager.loadSemesters(context)
             }
-            org.classflow.data.local.CourseDataManager.saveCourses(context, courses)
-            org.classflow.data.local.CourseDataManager.replaceSchedules(context, scheds)
-            org.classflow.data.local.CourseDataManager.saveExceptions(context, exceptions)
-            if (semesters.isNotEmpty()) {
+            val resolvedSectionTimes = if (semesters.isNotEmpty()) {
                 val activeSem = resolvedSemesters.find { it.isCurrent } ?: resolvedSemesters.firstOrNull()
-                if (activeSem != null && activeSem.sections.isNotEmpty()) {
-                    org.classflow.data.local.CourseDataManager.saveSectionTimes(context, activeSem.sections)
-                }
-            }
-            org.classflow.data.local.CourseDataManager.saveFocusRecords(context, focusRecords)
-            org.classflow.data.local.CourseDataManager.saveDailyMinutes(
-                context, org.classflow.data.local.CourseDataManager.deriveDailyMinutes(focusRecords)
-            )
-            org.classflow.data.local.CourseDataManager.saveStudyTasks(context, studyTasks)
-            org.classflow.data.local.CourseDataManager.saveTombstones(context, targetTombstones)
-            val resolvedTimetableProfiles = if (pulledTimetableProfiles.isNotEmpty()) {
-                org.classflow.data.local.CourseDataManager.saveTimetableProfiles(context, pulledTimetableProfiles)
-                pulledTimetableProfiles
-            } else {
+                activeSem?.sections?.takeIf { it.isNotEmpty() }
+            } else null
+            val resolvedTimetableProfiles = if (pulledTimetableProfiles.isNotEmpty()) pulledTimetableProfiles else {
                 org.classflow.data.local.CourseDataManager.loadTimetableProfiles(context)
+            }
+            val committed = org.classflow.data.local.CourseDataManager.commitSyncState(
+                context = context,
+                courses = courses,
+                schedules = scheds,
+                exceptions = exceptions,
+                semesters = if (semesters.isNotEmpty()) semesters else null,
+                sectionTimes = resolvedSectionTimes,
+                focusRecords = focusRecords,
+                studyTasks = studyTasks,
+                tombstones = targetTombstones,
+                timetableProfiles = if (pulledTimetableProfiles.isNotEmpty()) pulledTimetableProfiles else null,
+                preserveLocalScheduleExclusions = false
+            )
+            if (!committed) {
+                lastSyncStatus = "本地写入失败，已取消恢复"
+                return@withContext Result.failure(Exception("本地写入失败，已取消恢复"))
             }
 
             // Publish Android's newly overwritten state directly without merging stale peer snapshots back in.
@@ -1304,7 +1325,7 @@ object FullSyncManager {
                 put("schemaVersion", 1)
                 put("deviceId", deviceId)
                 put("deviceName", "Android Device (${android.os.Build.MODEL ?: "Phone"})")
-                put("clientVersion", "2.0.0")
+                put("clientVersion", "2.0.1")
                 put("lastUpdated", isoDateFormatter.format(Date()))
                 put("latestSequence", nextSeq)
                 put("latestRevisionFile", "revisions/$revFileName")

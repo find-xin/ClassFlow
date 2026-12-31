@@ -159,8 +159,14 @@ public struct TimetableProfileEditSheet: View {
                                         .multilineTextAlignment(.center)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 4)
-                                        .background(Color(nsColor: .textBackgroundColor).opacity(0.8))
-                                        .cornerRadius(6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(ClassFlowDesign.innerRowFill)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                        .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                                                )
+                                        )
                                         .onChange(of: draft.startTime) { _, newStart in
                                             if fixedDuration {
                                                 draft.endTime = computeEndTime(start: newStart, minutes: sectionDurationMinutes)
@@ -177,8 +183,14 @@ public struct TimetableProfileEditSheet: View {
                                         .multilineTextAlignment(.center)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 4)
-                                        .background(Color(nsColor: .textBackgroundColor).opacity(0.8))
-                                        .cornerRadius(6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(ClassFlowDesign.innerRowFill)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                        .strokeBorder(ClassFlowDesign.hairlineBorder, lineWidth: 0.6)
+                                                )
+                                        )
                                 }
 
                                 if sections.count > 1 {
@@ -190,6 +202,7 @@ public struct TimetableProfileEditSheet: View {
                                             .foregroundColor(.red.opacity(0.8))
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityLabel("删除节次")
                                     .padding(.leading, 6)
                                 }
                             }

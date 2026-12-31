@@ -10,8 +10,18 @@ struct CalendarCancellationMaintenanceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("迁移后清理冗余取消记录", isOn: $removeRedundant).onChange(of: removeRedundant) { plan = nil }
-            Button("预览批量清理") { plan = appState.previewCalendarCancellationCleanup(removeRedundant: removeRedundant); message = nil }
+            Toggle("迁移后清理冗余取消记录", isOn: $removeRedundant)
+                .toggleStyle(.switch)
+                .onChange(of: removeRedundant) { plan = nil }
+            Button {
+                plan = appState.previewCalendarCancellationCleanup(removeRedundant: removeRedundant)
+                message = nil
+            } label: {
+                Text("预览批量清理")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .classFlowPill(.material, horizontalPadding: 12, verticalPadding: 5)
+            }
+            .buttonStyle(.plain)
             if let plan {
                 Text("涉及 \(plan.affectedSeries.count) 个系列，新增 \(plan.migratedDates) 个排除日期，清理 \(plan.removed.count) 条（重复 \(plan.duplicateRecords) 条），保留 \(plan.skippedRecords) 条。")
                     .font(.caption).textSelection(.enabled)
@@ -22,14 +32,21 @@ struct CalendarCancellationMaintenanceView: View {
                         }
                     }
                 }.frame(maxHeight: 110)
-                Button("执行迁移与清理") {
+                let canApply = !(applying || (plan.changedSeries == 0 && plan.removed.isEmpty))
+                Button {
                     applying = true
                     Task {
                         do { try await appState.applyCalendarCancellationCleanup(plan); message = "已完成清理。"; self.plan = nil }
                         catch { message = error.localizedDescription; self.plan = nil }
                         applying = false
                     }
-                }.disabled(applying || (plan.changedSeries == 0 && plan.removed.isEmpty))
+                } label: {
+                    Text("执行迁移与清理")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .classFlowPill(.primary, horizontalPadding: 14, verticalPadding: 5, isEnabled: canApply)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canApply)
             }
             if let message { Text(message).font(.caption).textSelection(.enabled) }
         }

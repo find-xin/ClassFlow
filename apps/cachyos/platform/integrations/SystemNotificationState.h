@@ -1,10 +1,12 @@
 #pragma once
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
 class QFileSystemWatcher;
+class QTimer;
 
 /// Read-only state of the desktop notification service.
 ///
@@ -47,6 +49,9 @@ private:
     void updateDaemonInhibited(bool inhibited);
 
     QFileSystemWatcher* configWatcher_ = nullptr;
+    QTimer* debounceTimer_ = nullptr;
+    QDateTime lastConfigModified_;
+    qint64 lastConfigSize_ = -1;
     bool daemonInhibited_ = false;
     bool configNotificationsMuted_ = false;
     bool configSoundsMuted_ = false;

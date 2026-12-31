@@ -39,7 +39,7 @@ Window {
 
     readonly property string accentHex: appState.focusIsPaused
                                         ? "#FF9F0A"
-                                        : (appState.focusMode === "count_up" ? "#56A3A6" : Theme.colorHex(Theme.accent))
+                                        : (appState.focusMode === "count_up" ? "#56A3A6" : ("#" + Theme.colorHex(Theme.accent)))
 
     readonly property string secondaryLine: {
         if (!appState.focusHasSession) return ""

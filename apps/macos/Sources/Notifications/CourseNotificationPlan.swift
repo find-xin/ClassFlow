@@ -240,9 +240,8 @@ enum CourseNotificationPlan {
                 ?? semesters.first else { continue }
             let rawFirstWeek = calculator.weekIndex(for: todayStr, semesterStartDate: semester.startDate) ?? 1
             let rawLastWeek = calculator.weekIndex(for: horizonStr, semesterStartDate: semester.startDate) ?? rawFirstWeek
-            guard rawLastWeek >= 1 else { continue }
-            let firstWeek = max(1, rawFirstWeek)
-            let lastWeek = max(firstWeek, rawLastWeek)
+            let firstWeek = max(-520, min(520, rawFirstWeek))
+            let lastWeek = max(firstWeek, min(520, rawLastWeek))
             if var existing = groupedBySemester[semester.id] {
                 existing.firstWeek = min(existing.firstWeek, firstWeek)
                 existing.lastWeek = max(existing.lastWeek, lastWeek)

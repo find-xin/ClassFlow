@@ -19,8 +19,7 @@ public struct CalendarEventProjector: Sendable {
         events: [CalendarEvent], semester: Semester, week: Int,
         exceptions: [ScheduleException] = []
     ) -> [TimelineItem] {
-        guard !events.isEmpty else { return [] }
-        precondition(week >= 1, "weekNumber must be >= 1")
+        guard !events.isEmpty, (-520...520).contains(week) else { return [] }
         guard let semesterStartDay = FastISODate.parseDayNumber(semester.startDate) else { return [] }
         let firstMondayDay = semesterStartDay - (FastISODate.weekdayISO(dayNumber: semesterStartDay) - 1)
         let firstDay = firstMondayDay + (week - 1) * 7

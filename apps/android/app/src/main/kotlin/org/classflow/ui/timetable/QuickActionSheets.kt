@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -829,6 +830,7 @@ fun WebDAVSettingsDialog(onDismiss: () -> Unit) {
             value = password,
             onValueChange = { password = it; testResult = null },
             label = { Text("密码 / 应用授权码") },
+            visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
@@ -923,6 +925,7 @@ fun S3SettingsDialog(onDismiss: () -> Unit) {
             value = accessKey,
             onValueChange = { accessKey = it; testResult = null },
             label = { Text("Access Key (AK)") },
+            visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()
@@ -931,6 +934,7 @@ fun S3SettingsDialog(onDismiss: () -> Unit) {
             value = secretKey,
             onValueChange = { secretKey = it; testResult = null },
             label = { Text("Secret Key (SK)") },
+            visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth()

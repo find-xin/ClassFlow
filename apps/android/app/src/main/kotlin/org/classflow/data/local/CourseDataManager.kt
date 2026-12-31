@@ -197,6 +197,7 @@ object CourseDataManager {
         return filterByTombstones(deserializeCourses(jsonStr))
     }
 
+    @Synchronized
     fun saveCourses(context: Context, courses: List<Course>) {
         val consolidated = courses
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -393,6 +394,7 @@ object CourseDataManager {
         return deserializeSectionTimes(jsonStr)
     }
 
+    @Synchronized
     fun saveSectionTimes(context: Context, sections: List<SectionTime>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_SECTIONS, serializeSectionTimes(sections)).apply()
@@ -537,6 +539,7 @@ object CourseDataManager {
         return defaults
     }
 
+    @Synchronized
     fun saveTimetableProfiles(context: Context, profiles: List<TimetableProfile>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_TIMETABLE_PROFILES, serializeTimetableProfiles(profiles)).apply()
@@ -564,6 +567,7 @@ object CourseDataManager {
         return deserializeSemesters(jsonStr)
     }
 
+    @Synchronized
     fun saveSemesters(context: Context, semesters: List<Semester>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_SEMESTERS, serializeSemesters(semesters)).apply()
@@ -687,6 +691,7 @@ object CourseDataManager {
         return deserializeFocusRecords(jsonStr)
     }
 
+    @Synchronized
     fun saveFocusRecords(context: Context, records: List<FocusRecord>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_FOCUS_RECORDS, serializeFocusRecords(records)).apply()
@@ -804,6 +809,7 @@ object CourseDataManager {
         return if (tombstones.isEmpty()) tasks else tasks.filterNot { it.id.lowercase() in tombstones }
     }
 
+    @Synchronized
     fun saveStudyTasks(context: Context, tasks: List<StudyTask>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_STUDY_TASKS, serializeStudyTasks(tasks)).apply()
@@ -857,6 +863,7 @@ object CourseDataManager {
         return deserializeDailyMinutes(jsonStr)
     }
 
+    @Synchronized
     fun saveDailyMinutes(context: Context, map: Map<String, Int>) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_DAILY_MINUTES, serializeDailyMinutes(map)).apply()
@@ -1022,10 +1029,57 @@ object CourseDataManager {
         return gced
     }
 
+    @Synchronized
     fun saveTombstones(context: Context, tombstones: List<SyncTombstone>) {
         val gced = garbageCollectTombstones(tombstones)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_TOMBSTONES, serializeTombstones(gced)).apply()
+    }
+
+    /** Atomically commits all synced entities in a single SharedPreferences commit under lock. */
+    @Synchronized
+    fun commitSyncState(
+        context: Context,
+        courses: List<Course>,
+        schedules: List<CalendarEvent>,
+        exceptions: List<ScheduleException>,
+        semesters: List<Semester>?,
+        sectionTimes: List<SectionTime>?,
+        focusRecords: List<FocusRecord>,
+        studyTasks: List<StudyTask>,
+        tombstones: List<SyncTombstone>,
+        timetableProfiles: List<TimetableProfile>?,
+        preserveLocalScheduleExclusions: Boolean,
+        expectedSignature: (() -> Boolean)? = null
+    ): Boolean {
+        if (expectedSignature != null && !expectedSignature()) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val resolvedSchedules = if (preserveLocalScheduleExclusions) {
+            val local = deserializeSchedules(prefs.getString(KEY_SCHEDULES, "[]") ?: "[]").associateBy { it.id.lowercase() }
+            schedules.map { incoming ->
+                incoming.copy(excludedDates = (incoming.excludedDates + (local[incoming.id.lowercase()]?.excludedDates ?: emptyList())).distinct().sorted())
+            }
+        } else {
+            schedules
+        }
+        val editor = prefs.edit()
+            .putString(KEY_COURSES, serializeCourses(courses))
+            .putString(KEY_SCHEDULES, serializeSchedules(resolvedSchedules))
+            .putString(KEY_EXCEPTIONS, serializeExceptions(exceptions))
+            .putString(KEY_FOCUS_RECORDS, serializeFocusRecords(focusRecords))
+            .putString(KEY_DAILY_MINUTES, serializeDailyMinutes(deriveDailyMinutes(focusRecords)))
+            .putString(KEY_STUDY_TASKS, serializeStudyTasks(studyTasks))
+            .putString(KEY_TOMBSTONES, serializeTombstones(garbageCollectTombstones(tombstones)))
+        if (semesters != null) {
+            editor.putString(KEY_SEMESTERS, serializeSemesters(semesters))
+        }
+        if (sectionTimes != null) {
+            editor.putString(KEY_SECTIONS, serializeSectionTimes(sectionTimes))
+        }
+        if (timetableProfiles != null) {
+            editor.putString(KEY_TIMETABLE_PROFILES, serializeTimetableProfiles(timetableProfiles))
+        }
+        return editor.commit()
     }
 
     fun addTombstone(context: Context, entityId: String, entityType: String) {

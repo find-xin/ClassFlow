@@ -532,7 +532,7 @@ bool AppState::deleteCalendarEvent(const QString& eventId, const QString& scopeS
     if (scopeStr == QStringLiteral("thisAndFuture") && !occurrenceDate.isEmpty() && recurring) {
         auto occSd = parseIsoDate(occurrenceDate.toStdString());
         if (occSd && occurrenceDate.toStdString() > eventEffectiveStartDate(*it)) {
-            it->endRepeatType = "until";
+            it->endRepeatType = "untilDate";
             it->endRepeatUntil = formatIsoDate(addDays(*occSd, -1));
             saveAndRefresh(true);
             setToast(QStringLiteral("已终止 %1 及之后的重复日程").arg(occurrenceDate));
@@ -544,7 +544,13 @@ bool AppState::deleteCalendarEvent(const QString& eventId, const QString& scopeS
     payload_.calendarEvents.erase(it);
     payload_.exceptions.erase(
         std::remove_if(payload_.exceptions.begin(), payload_.exceptions.end(),
-                       [&](const ScheduleException& ex) { return equalsIgnoreCase(ex.scheduleId, eid); }),
+                       [&](const ScheduleException& ex) {
+                           if (equalsIgnoreCase(ex.scheduleId, eid)) {
+                               payload_.tombstones.push_back(SyncTombstone{ex.id, "exception"});
+                               return true;
+                           }
+                           return false;
+                       }),
         payload_.exceptions.end());
     saveAndRefresh(true);
     setToast(QStringLiteral("已删除日程"));

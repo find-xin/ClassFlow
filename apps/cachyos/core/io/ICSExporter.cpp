@@ -25,7 +25,9 @@ std::string replaceAll(std::string s, std::string_view from, std::string_view to
 }
 
 std::string escapeICS(const std::string& s) {
-    std::string out = replaceAll(s, "\\", "\\\\");
+    std::string out = replaceAll(s, "\r\n", "\n");
+    out = replaceAll(out, "\r", "\n");
+    out = replaceAll(out, "\\", "\\\\");
     out = replaceAll(out, ";", "\\;");
     out = replaceAll(out, ",", "\\,");
     out = replaceAll(out, "\n", "\\n");
@@ -184,7 +186,10 @@ std::string ICSExporter::exportToICS(
     auto metaLines = CalendarEventICSMetadata::lines(calendarEvents);
     lines.insert(lines.end(), metaLines.begin(), metaLines.end());
 
-    auto tzLines = vtimezoneLines(semester.timeZone, semester.startDate, semester.endDate);
+    std::string safeTz = replaceAll(semester.timeZone, "\r", "");
+    safeTz = replaceAll(safeTz, "\n", "");
+    if (safeTz.empty()) safeTz = "Asia/Shanghai";
+    auto tzLines = vtimezoneLines(safeTz, semester.startDate, semester.endDate);
     lines.insert(lines.end(), tzLines.begin(), tzLines.end());
 
     std::string dtstamp = formatICSStampNow();
@@ -215,8 +220,8 @@ std::string ICSExporter::exportToICS(
                 lines.push_back("X-CLASSFLOW-SOURCE:CALENDAR_EVENT");
             }
             lines.push_back("DTSTAMP:" + dtstamp);
-            lines.push_back("DTSTART;TZID=" + semester.timeZone + ":" + formatICSDateTime(occ.date, *occ.startTime));
-            lines.push_back("DTEND;TZID=" + semester.timeZone + ":" + formatICSDateTime(occ.date, *occ.endTime));
+            lines.push_back("DTSTART;TZID=" + safeTz + ":" + formatICSDateTime(occ.date, *occ.startTime));
+            lines.push_back("DTEND;TZID=" + safeTz + ":" + formatICSDateTime(occ.date, *occ.endTime));
             lines.push_back("SUMMARY:" + escapeICS(occ.title));
             if (occ.location && !occ.location->empty()) {
                 lines.push_back("LOCATION:" + escapeICS(*occ.location));
@@ -245,7 +250,7 @@ std::string ICSExporter::exportToICS(
             }
             std::string descJoined;
             for (size_t i = 0; i < descParts.size(); ++i) {
-                if (i > 0) descJoined += "\\n";
+                if (i > 0) descJoined += "\n";
                 descJoined += descParts[i];
             }
             lines.push_back("DESCRIPTION:" + escapeICS(descJoined));

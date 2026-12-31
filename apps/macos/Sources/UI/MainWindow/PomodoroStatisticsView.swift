@@ -27,10 +27,7 @@ public struct PomodoroStatisticsView: View {
 
     public init(appState: AppState) {
         self.appState = appState
-        _cachedAnalytics = State(initialValue: Self.computeAnalytics(
-            records: appState.pomodoroRecords,
-            tasks: appState.currentSemesterPomodoroTasks
-        ))
+        _cachedAnalytics = State(initialValue: .empty)
     }
 
     // MARK: - Thread-Safe Cached DateFormatters
@@ -56,7 +53,7 @@ public struct PomodoroStatisticsView: View {
 
     // MARK: - Pre-Calculated Analytics Snapshot for 120Hz Fluid Scrolling
 
-    public struct HeatmapDayItem: Identifiable {
+    public struct HeatmapDayItem: Identifiable, Sendable {
         public var id: String { dateKey }
         public let dateKey: String
         public let minutes: Int
@@ -65,13 +62,13 @@ public struct PomodoroStatisticsView: View {
         public let isToday: Bool
     }
 
-    public struct HeatmapWeekItem: Identifiable {
+    public struct HeatmapWeekItem: Identifiable, Sendable {
         public var id: Int { weekOffset }
         public let weekOffset: Int
         public let days: [HeatmapDayItem]
     }
 
-    public struct AnalyticsSnapshot {
+    public struct AnalyticsSnapshot: Sendable {
         public let dailyMinutes: [String: Int]
         public let dailyCounts: [String: Int]
         public let streakDays: Int
@@ -84,6 +81,21 @@ public struct PomodoroStatisticsView: View {
         public let completedPercentage: Int
         public let heatmapWeeks: [HeatmapWeekItem]
         public let dataSignature: Int
+
+        public static let empty = AnalyticsSnapshot(
+            dailyMinutes: [:],
+            dailyCounts: [:],
+            streakDays: 0,
+            totalActiveDays: 0,
+            totalMinutes: 0,
+            totalPomodoros: 0,
+            dailyAverageMinutes: 0,
+            completedTaskCount: 0,
+            totalTaskCount: 0,
+            completedPercentage: 0,
+            heatmapWeeks: [],
+            dataSignature: 0
+        )
     }
 
     @State private var cachedAnalytics: AnalyticsSnapshot
@@ -265,6 +277,9 @@ public struct PomodoroStatisticsView: View {
                     .frame(maxWidth: .infinity)
             }
         }
+        .onAppear {
+            cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
+        }
         .onChange(of: appState.pomodoroRecords) { _, _ in
             cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
@@ -272,6 +287,9 @@ public struct PomodoroStatisticsView: View {
             cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
         .onChange(of: appState.currentSemesterId) { _, _ in
+            cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
+        }
+        .onChange(of: appState.currentCalendarDay) { _, _ in
             cachedAnalytics = Self.computeAnalytics(records: appState.pomodoroRecords, tasks: appState.currentSemesterPomodoroTasks)
         }
     }

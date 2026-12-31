@@ -3,18 +3,25 @@
 #include "core/utils/Uuid.h"
 
 #include <chrono>
+#include <cctype>
 #include <cstring>
 #include <curl/curl.h>
-#include <regex>
 
 namespace classflow {
 
 namespace {
 
+constexpr size_t kMaxHttpResponseBytes = 32 * 1024 * 1024;
+
 size_t webdavWriteCb(void* contents, size_t size, size_t nmemb, void* userp) {
     auto* str = static_cast<std::string*>(userp);
-    str->append(static_cast<const char*>(contents), size * nmemb);
-    return size * nmemb;
+    if (nmemb != 0 && size > kMaxHttpResponseBytes / nmemb) return 0;
+    size_t total = size * nmemb;
+    if (str->size() > kMaxHttpResponseBytes || total > kMaxHttpResponseBytes - str->size()) {
+        return 0;
+    }
+    str->append(static_cast<const char*>(contents), total);
+    return total;
 }
 
 size_t webdavReadCb(char* buffer, size_t size, size_t nitems, void* userdata) {
@@ -67,6 +74,9 @@ DavResponse performWebDavRequest(
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+#ifdef CURLOPT_PROTOCOLS_STR
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#endif
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, webdavWriteCb);
@@ -96,6 +106,12 @@ DavResponse performWebDavRequest(
 
     struct curl_slist* headerList = nullptr;
     for (const auto& [k, v] : reqHeaders) {
+        if (k.find('\r') != std::string::npos || k.find('\n') != std::string::npos ||
+            v.find('\r') != std::string::npos || v.find('\n') != std::string::npos) {
+            curl_slist_free_all(headerList);
+            curl_easy_cleanup(curl);
+            throw StorageException(400, "Invalid CR/LF in WebDAV request header");
+        }
         headerList = curl_slist_append(headerList, (k + ": " + v).c_str());
     }
     if (headerList) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headerList);
@@ -137,14 +153,130 @@ std::string percentDecodeHref(std::string_view s) {
     return out;
 }
 
+std::string unescapeXmlEntities(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '&') {
+            auto semi = input.find(';', i + 1);
+            if (semi != std::string_view::npos && semi - i <= 8) {
+                std::string_view ent = input.substr(i + 1, semi - i - 1);
+                if (ent == "amp") { out.push_back('&'); i = semi; continue; }
+                if (ent == "lt") { out.push_back('<'); i = semi; continue; }
+                if (ent == "gt") { out.push_back('>'); i = semi; continue; }
+                if (ent == "quot") { out.push_back('"'); i = semi; continue; }
+                if (ent == "apos") { out.push_back('\''); i = semi; continue; }
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+bool isTagNameChar(char c) {
+    auto u = static_cast<unsigned char>(c);
+    return std::isalnum(u) || c == '_' || c == '-' || c == ':';
+}
+
+bool tagLocalNameMatches(std::string_view fullName, std::string_view localName) {
+    auto colon = fullName.rfind(':');
+    std::string_view local = (colon == std::string_view::npos) ? fullName : fullName.substr(colon + 1);
+    return toLowerAscii(std::string(local)) == toLowerAscii(std::string(localName));
+}
+
+bool findXmlElement(std::string_view xml,
+                    std::string_view localTag,
+                    size_t startPos,
+                    std::string_view& innerOut,
+                    size_t& nextPosOut) {
+    size_t pos = startPos;
+    while (pos < xml.size()) {
+        size_t lt = xml.find('<', pos);
+        if (lt == std::string_view::npos) return false;
+        if (lt + 1 < xml.size() && (xml[lt + 1] == '/' || xml[lt + 1] == '?' || xml[lt + 1] == '!')) {
+            pos = lt + 2;
+            continue;
+        }
+        size_t nameStart = lt + 1;
+        size_t nameEnd = nameStart;
+        while (nameEnd < xml.size() && isTagNameChar(xml[nameEnd])) ++nameEnd;
+        if (nameEnd == nameStart) { pos = lt + 1; continue; }
+        std::string_view openName = xml.substr(nameStart, nameEnd - nameStart);
+        size_t gt = xml.find('>', nameEnd);
+        if (gt == std::string_view::npos) return false;
+        bool selfClosing = (gt > nameEnd && xml[gt - 1] == '/');
+        if (!tagLocalNameMatches(openName, localTag)) {
+            pos = gt + 1;
+            continue;
+        }
+        if (selfClosing) {
+            innerOut = {};
+            nextPosOut = gt + 1;
+            return true;
+        }
+        size_t contentStart = gt + 1;
+        size_t closeSearch = contentStart;
+        while (closeSearch < xml.size()) {
+            size_t clt = xml.find("</", closeSearch);
+            if (clt == std::string_view::npos) return false;
+            size_t cnStart = clt + 2;
+            size_t cnEnd = cnStart;
+            while (cnEnd < xml.size() && isTagNameChar(xml[cnEnd])) ++cnEnd;
+            size_t cgt = xml.find('>', cnEnd);
+            if (cgt == std::string_view::npos) return false;
+            std::string_view closeName = xml.substr(cnStart, cnEnd - cnStart);
+            if (tagLocalNameMatches(closeName, localTag)) {
+                innerOut = xml.substr(contentStart, clt - contentStart);
+                nextPosOut = cgt + 1;
+                return true;
+            }
+            closeSearch = cgt + 1;
+        }
+        return false;
+    }
+    return false;
+}
+
 std::string extractXmlTag(const std::string& tag, const std::string& text) {
-    std::string pattern = "<(?:[a-zA-Z0-9_]+:)?" + tag + "[^>]*>([\\s\\S]*?)</(?:[a-zA-Z0-9_]+:)?" + tag + ">";
-    std::regex re(pattern, std::regex::icase);
-    std::smatch m;
-    if (std::regex_search(text, m, re) && m.size() > 1) {
-        return trimAscii(m[1].str());
+    std::string_view inner;
+    size_t nextPos = 0;
+    if (findXmlElement(text, tag, 0, inner, nextPos)) {
+        return trimAscii(unescapeXmlEntities(inner));
     }
     return "";
+}
+
+bool containsCollectionTag(std::string_view block) {
+    std::string_view inner;
+    size_t nextPos = 0;
+    return findXmlElement(block, "collection", 0, inner, nextPos);
+}
+
+std::string percentEncodePathSegment(std::string_view seg) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(seg.size());
+    for (unsigned char c : seg) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0F]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
+}
+
+std::string extractBasePathFromUrl(const std::string& serverUrl) {
+    auto schemeEnd = serverUrl.find("://");
+    size_t start = (schemeEnd == std::string::npos) ? 0 : schemeEnd + 3;
+    auto slash = serverUrl.find('/', start);
+    if (slash == std::string::npos) return "/";
+    std::string p = serverUrl.substr(slash);
+    if (p.empty() || p.back() != '/') p.push_back('/');
+    return p;
 }
 
 } // namespace
@@ -201,7 +333,25 @@ std::string WebDAVStorageProvider::buildUrl(const std::string& relativePath) con
     if (rel.rfind(config_.pathPrefix, 0) != 0) {
         rel = config_.pathPrefix + rel;
     }
-    return config_.serverURL + rel;
+    bool trailingSlash = (!rel.empty() && rel.back() == '/');
+    std::string encoded;
+    size_t pos = 0;
+    while (pos <= rel.size()) {
+        size_t slash = rel.find('/', pos);
+        std::string seg = (slash == std::string::npos) ? rel.substr(pos) : rel.substr(pos, slash - pos);
+        if (!seg.empty()) {
+            std::string decoded = percentDecodeHref(seg);
+            if (decoded == "..") {
+                throw StorageException(400, "Invalid path traversal in WebDAV path");
+            }
+            if (!encoded.empty()) encoded.push_back('/');
+            encoded += percentEncodePathSegment(decoded);
+        }
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+    if (trailingSlash && !encoded.empty()) encoded.push_back('/');
+    return config_.serverURL + encoded;
 }
 
 std::string WebDAVStorageProvider::parentPath(const std::string& path) {
@@ -318,7 +468,20 @@ std::vector<StorageObjectSummary> WebDAVStorageProvider::listObjects(const std::
         throw StorageException(static_cast<int>(resp.status),
                                "列举 WebDAV 对象失败: HTTP " + std::to_string(resp.status));
     }
-    return parseWebDAVPropfindXml(resp.body);
+    auto results = parseWebDAVPropfindXml(resp.body);
+    const std::string basePath = percentDecodeHref(extractBasePathFromUrl(config_.serverURL));
+    for (auto& item : results) {
+        if (!basePath.empty() && basePath != "/" && item.key.rfind(basePath, 0) == 0) {
+            item.key.erase(0, basePath.size());
+        }
+        while (!item.key.empty() && item.key.front() == '/') {
+            item.key.erase(item.key.begin());
+        }
+        if (!config_.pathPrefix.empty() && item.key.rfind(config_.pathPrefix, 0) == 0) {
+            item.key.erase(0, config_.pathPrefix.size());
+        }
+    }
+    return results;
 }
 
 StorageObjectMetadata WebDAVStorageProvider::getObjectMetadata(const std::string& path) {
@@ -345,23 +508,18 @@ StorageObjectMetadata WebDAVStorageProvider::getObjectMetadata(const std::string
 
 std::vector<StorageObjectSummary> WebDAVStorageProvider::parseWebDAVPropfindXml(const std::string& xml) {
     std::vector<StorageObjectSummary> out;
-    static const std::regex kResponseRe("<(?:[a-zA-Z0-9_]+:)?response[^>]*>([\\s\\S]*?)</(?:[a-zA-Z0-9_]+:)?response>",
-                                        std::regex::icase);
-    auto begin = std::sregex_iterator(xml.begin(), xml.end(), kResponseRe);
-    auto end = std::sregex_iterator();
+    std::string_view view(xml);
+    std::string_view blockView;
+    size_t pos = 0;
 
-    for (auto it = begin; it != end; ++it) {
-        std::string block = (*it)[1].str();
+    while (findXmlElement(view, "response", pos, blockView, pos)) {
+        std::string block(blockView);
         std::string href = extractXmlTag("href", block);
         if (href.empty()) continue;
 
-        // Collection elements may use a namespace prefix, attributes or an
-        // explicit closing tag; hrefs may also end with a trailing slash.
-        static const std::regex kCollectionRe(
-            "<(?:[a-zA-Z0-9_]+:)?collection(?:\\s[^>]*)?/?>", std::regex::icase);
         std::string decodedHref = percentDecodeHref(href);
         if ((!decodedHref.empty() && decodedHref.back() == '/') ||
-            std::regex_search(block, kCollectionRe)) {
+            containsCollectionTag(block)) {
             continue;
         }
 

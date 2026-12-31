@@ -2,9 +2,12 @@ package org.classflow.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.Base64
 
 /**
@@ -18,15 +21,35 @@ class WebDAVStorageProvider(
     private val appPassword: String,
     private val rootDirectory: String = "ClassFlow"
 ) {
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+    }
+
     private val normalizedServerUrl: String = serverUrl.trimEnd('/')
     private val normalizedRootDir: String = rootDirectory.trim('/')
+
+    private fun readBytesBounded(stream: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_RESPONSE_BYTES) {
+                throw IllegalStateException("响应体积超过 32MB 上限")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
 
     private fun requireSecureEndpoint(): Result<Unit> {
         val lower = normalizedServerUrl.lowercase()
         if (lower.startsWith("https://")) return Result.success(Unit)
         if (lower.startsWith("http://")) {
             val host = runCatching { URL(normalizedServerUrl).host.lowercase() }.getOrDefault("")
-            if (host == "localhost" || host == "127.0.0.1" || host == "::1") return Result.success(Unit)
+            if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]") return Result.success(Unit)
         }
         return Result.failure(IllegalArgumentException("WebDAV 地址必须使用 HTTPS（避免明文传输账号与密码）"))
     }
@@ -36,12 +59,26 @@ class WebDAVStorageProvider(
         return "Basic " + Base64.getEncoder().encodeToString(credentials.toByteArray(Charsets.UTF_8))
     }
 
+    private fun encodePathSegment(segment: String): String =
+        URLEncoder.encode(segment, StandardCharsets.UTF_8.name())
+            .replace("+", "%20")
+            .replace("%7E", "~")
+
     private fun resolveUrl(relativePath: String): URL {
-        val cleanPath = relativePath.trimStart('/')
-        val fullPath = if (normalizedRootDir.isEmpty()) {
-            "$normalizedServerUrl/$cleanPath"
+        val segments = mutableListOf<String>()
+        for (raw in listOf(normalizedRootDir, relativePath)) {
+            for (seg in raw.split('/')) {
+                if (seg.isEmpty()) continue
+                if (seg == "." || seg == "..") {
+                    throw IllegalArgumentException("非法路径片段")
+                }
+                segments.add(encodePathSegment(seg))
+            }
+        }
+        val fullPath = if (segments.isEmpty()) {
+            "$normalizedServerUrl/"
         } else {
-            "$normalizedServerUrl/$normalizedRootDir/$cleanPath"
+            "$normalizedServerUrl/${segments.joinToString("/")}"
         }
         return URL(fullPath)
     }
@@ -54,14 +91,17 @@ class WebDAVStorageProvider(
         try {
             val url = resolveUrl("")
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "PROPFIND"
-            conn.setRequestProperty("Authorization", getBasicAuthHeader())
-            conn.setRequestProperty("Depth", "0")
-            conn.connectTimeout = 10000
-            conn.readTimeout = 10000
-
-            val code = conn.responseCode
-            conn.disconnect()
+            val code = try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "PROPFIND"
+                conn.setRequestProperty("Authorization", getBasicAuthHeader())
+                conn.setRequestProperty("Depth", "0")
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                conn.responseCode
+            } finally {
+                conn.disconnect()
+            }
 
             if (code in 200..299 || code == 404) {
                 // If 404, directory might not exist yet, which is fine
@@ -80,16 +120,20 @@ class WebDAVStorageProvider(
      * Creates a directory (MKCOL) if it does not exist.
      */
     suspend fun createDirectory(relativePath: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveUrl(relativePath)
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "MKCOL"
-            conn.setRequestProperty("Authorization", getBasicAuthHeader())
-            conn.connectTimeout = 10000
-            conn.readTimeout = 10000
-
-            val code = conn.responseCode
-            conn.disconnect()
+            val code = try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "MKCOL"
+                conn.setRequestProperty("Authorization", getBasicAuthHeader())
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                conn.responseCode
+            } finally {
+                conn.disconnect()
+            }
 
             if (code in 200..299 || code == 405 || code == 301) { // 405/301 typically mean it already exists
                 Result.success(true)
@@ -122,6 +166,7 @@ class WebDAVStorageProvider(
      * when a server reports a missing collection.
      */
     suspend fun uploadFile(relativePath: String, content: ByteArray): Result<Boolean> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         val ensured = ensureParentDirectories(relativePath)
         if (ensured.isFailure) {
             return@withContext Result.failure(ensured.exceptionOrNull() ?: Exception("创建目录失败"))
@@ -131,20 +176,24 @@ class WebDAVStorageProvider(
             try {
                 val url = resolveUrl(relativePath)
                 val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "PUT"
-                conn.setRequestProperty("Authorization", getBasicAuthHeader())
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                conn.doOutput = true
-                conn.connectTimeout = 15000
-                conn.readTimeout = 15000
+                val code = try {
+                    conn.instanceFollowRedirects = false
+                    conn.requestMethod = "PUT"
+                    conn.setRequestProperty("Authorization", getBasicAuthHeader())
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    conn.doOutput = true
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 15000
 
-                conn.outputStream.use { os ->
-                    os.write(content)
-                    os.flush()
+                    conn.outputStream.use { os ->
+                        os.write(content)
+                        os.flush()
+                    }
+
+                    conn.responseCode
+                } finally {
+                    conn.disconnect()
                 }
-
-                val code = conn.responseCode
-                conn.disconnect()
 
                 if (code in 200..299) {
                     return@withContext Result.success(true)
@@ -167,22 +216,26 @@ class WebDAVStorageProvider(
      * Downloads file content (GET) from the WebDAV destination.
      */
     suspend fun downloadFile(relativePath: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        requireSecureEndpoint().onFailure { return@withContext Result.failure(it) }
         try {
             val url = resolveUrl(relativePath)
             val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Authorization", getBasicAuthHeader())
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("Authorization", getBasicAuthHeader())
+                conn.connectTimeout = 15000
+                conn.readTimeout = 15000
 
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val bytes = conn.inputStream.use { it.readBytes() }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val bytes = conn.inputStream.use { readBytesBounded(it) }
+                    Result.success(bytes)
+                } else {
+                    Result.failure(Exception("下载文件失败 HTTP $code"))
+                }
+            } finally {
                 conn.disconnect()
-                Result.success(bytes)
-            } else {
-                conn.disconnect()
-                Result.failure(Exception("下载文件失败 HTTP $code"))
             }
         } catch (e: Exception) {
             Result.failure(e)

@@ -10,7 +10,13 @@
 
 namespace classflow {
 
-WallpaperCache::WallpaperCache(QObject* parent) : QObject(parent) {}
+WallpaperCache::WallpaperCache(QObject* parent)
+    : QObject(parent), state_(std::make_shared<SharedState>()) {}
+
+WallpaperCache::~WallpaperCache() {
+    QMutexLocker locker(&state_->mutex);
+    state_->destroyed = true;
+}
 
 QSize WallpaperCache::computeScaledSize(const QSize& original, int maxEdge) {
     if (!original.isValid() || original.width() <= 0 || original.height() <= 0 || maxEdge <= 0) {
@@ -58,9 +64,9 @@ double WallpaperCache::luminance(const QString& filePath, bool topOnly) {
     if (filePath.isEmpty()) return 0.5;
     const QString key = filePath + (topOnly ? QStringLiteral("#top") : QStringLiteral("#all"));
     {
-        QMutexLocker locker(&mutex_);
-        auto it = luminanceCache_.find(key);
-        if (it != luminanceCache_.end()) return it->second;
+        QMutexLocker locker(&state_->mutex);
+        auto it = state_->luminanceCache.find(key);
+        if (it != state_->luminanceCache.end()) return it->second;
     }
     const QImage img = image(filePath, kDefaultMaxEdge);
     if (img.isNull()) return 0.5;
@@ -79,92 +85,98 @@ double WallpaperCache::luminance(const QString& filePath, bool topOnly) {
         }
     }
     const double value = count > 0 ? sum / count : 0.5;
-    QMutexLocker locker(&mutex_);
-    luminanceCache_[key] = value;
+    QMutexLocker locker(&state_->mutex);
+    state_->luminanceCache[key] = value;
     return value;
 }
 
 QImage WallpaperCache::image(const QString& filePath, int maxEdge) {
     if (filePath.isEmpty()) return {};
     {
-        QMutexLocker locker(&mutex_);
-        auto it = cache_.find(filePath);
-        if (it != cache_.end()) {
-            lruOrder_.remove(filePath);
-            lruOrder_.push_front(filePath);
+        QMutexLocker locker(&state_->mutex);
+        auto it = state_->cache.find(filePath);
+        if (it != state_->cache.end()) {
+            state_->lruOrder.remove(filePath);
+            state_->lruOrder.push_front(filePath);
             return it->second;
         }
     }
     QImage img = loadDownsampledImage(filePath, maxEdge);
     if (!img.isNull()) {
-        QMutexLocker locker(&mutex_);
-        insertLocked(filePath, img);
+        QMutexLocker locker(&state_->mutex);
+        state_->insertLocked(filePath, img);
     }
     return img;
 }
 
 void WallpaperCache::requestAsync(const QString& filePath, int maxEdge) {
     if (filePath.isEmpty()) return;
+    quint64 generation = 0;
     {
-        QMutexLocker locker(&mutex_);
-        if (cache_.find(filePath) != cache_.end()) {
+        QMutexLocker locker(&state_->mutex);
+        if (state_->cache.find(filePath) != state_->cache.end()) {
             emit imageReady(filePath);
             return;
         }
+        generation = state_->generation;
     }
-    const quint64 generation = generation_;
-    QThreadPool::globalInstance()->start([this, filePath, maxEdge, generation]() {
+    auto state = state_;
+    WallpaperCache* owner = this;
+    QThreadPool::globalInstance()->start([owner, state, filePath, maxEdge, generation]() {
         QImage img = loadDownsampledImage(filePath, maxEdge);
         if (img.isNull()) return;
-        {
-            QMutexLocker locker(&mutex_);
-            if (generation != generation_) return;
-            if (!activePath_.isEmpty() && filePath != activePath_) return;
-            insertLocked(filePath, img);
-        }
+        QMutexLocker locker(&state->mutex);
+        if (state->destroyed || generation != state->generation) return;
+        if (!state->activePath.isEmpty() && filePath != state->activePath) return;
+        state->insertLocked(filePath, img);
         QMetaObject::invokeMethod(
-            this,
-            [this, filePath]() { emit imageReady(filePath); },
+            owner,
+            [owner, state, filePath]() {
+                QMutexLocker cbLocker(&state->mutex);
+                if (!state->destroyed) {
+                    emit owner->imageReady(filePath);
+                }
+            },
             Qt::QueuedConnection);
     });
 }
 
 void WallpaperCache::setActivePath(const QString& filePath) {
-    QMutexLocker locker(&mutex_);
-    if (activePath_ == filePath) return;
-    activePath_ = filePath;
-    ++generation_;
-    luminanceCache_.clear();
+    QMutexLocker locker(&state_->mutex);
+    if (state_->activePath == filePath) return;
+    state_->activePath = filePath;
+    ++state_->generation;
+    state_->luminanceCache.clear();
     if (filePath.isEmpty()) {
-        cache_.clear();
-        lruOrder_.clear();
+        state_->cache.clear();
+        state_->lruOrder.clear();
     }
 }
 
 void WallpaperCache::clear() {
-    QMutexLocker locker(&mutex_);
-    ++generation_;
-    activePath_.clear();
-    cache_.clear();
-    lruOrder_.clear();
-    luminanceCache_.clear();
+    QMutexLocker locker(&state_->mutex);
+    ++state_->generation;
+    state_->activePath.clear();
+    state_->cache.clear();
+    state_->lruOrder.clear();
+    state_->luminanceCache.clear();
 }
 
-void WallpaperCache::insertLocked(const QString& key, const QImage& img) {
-    auto it = cache_.find(key);
-    if (it != cache_.end()) {
+void WallpaperCache::SharedState::insertLocked(const QString& key, const QImage& img) {
+    auto it = cache.find(key);
+    if (it != cache.end()) {
         it->second = img;
-        lruOrder_.remove(key);
-        lruOrder_.push_front(key);
+        lruOrder.remove(key);
+        lruOrder.push_front(key);
         return;
     }
-    while (cache_.size() >= kMaxEntries && !lruOrder_.empty()) {
-        QString oldest = lruOrder_.back();
-        lruOrder_.pop_back();
-        cache_.erase(oldest);
+    while (cache.size() >= kMaxEntries && !lruOrder.empty()) {
+        QString oldest = lruOrder.back();
+        lruOrder.pop_back();
+        cache.erase(oldest);
     }
-    cache_.emplace(key, img);
-    lruOrder_.push_front(key);
+    cache.emplace(key, img);
+    lruOrder.push_front(key);
 }
 
 WallpaperImageProvider::WallpaperImageProvider(WallpaperCache* cache)
@@ -175,7 +187,7 @@ QImage WallpaperImageProvider::requestImage(const QString& id, QSize* size, cons
     QString decodedPath = QUrl::fromPercentEncoding(id.toUtf8());
     QImage img = cache_->image(decodedPath, WallpaperCache::kDefaultMaxEdge);
     if (img.isNull()) return {};
-    if (requestedSize.isValid() && (requestedSize.width() > 0 || requestedSize.height() > 0) &&
+    if (requestedSize.isValid() && (requestedSize.width() > 0 && requestedSize.height() > 0) &&
         (requestedSize.width() < img.width() || requestedSize.height() < img.height())) {
         img = img.scaled(requestedSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
     }

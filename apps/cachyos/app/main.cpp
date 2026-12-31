@@ -55,16 +55,35 @@ int runNotifyDaemon(int argc, char* argv[]) {
             if (!sem && !payload.semesters.empty()) sem = payload.semesters.front();
             if (!sem) return;
 
+            // Skip daemon notifications when the live GUI process is already running to avoid duplicates.
+            const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+            if (!runtimeDir.isEmpty()) {
+                QLocalSocket probe;
+                probe.connectToServer(runtimeDir + QStringLiteral("/classflow-gui.sock"));
+                if (probe.waitForConnected(80)) {
+                    probe.disconnectFromServer();
+                    return;
+                }
+            }
+
             classflow::WeekCalculator calc(sem->timeZone);
             auto [today, _] = classflow::localDateAndMinutes(std::chrono::system_clock::now(), sem->timeZone);
             int wk = calc.weekIndex(today, sem->startDate).value_or(1);
+            int endWk = std::min(std::max(1, sem->totalWeeks), wk + 1);
             classflow::TimelineEngine engine(sem->timeZone);
-            auto occs = engine.generateOccurrences(*sem, payload.courses, payload.exceptions, wk, wk, true);
+            auto occs = engine.generateOccurrences(*sem, payload.courses, payload.exceptions, wk, endWk, true);
             classflow::CalendarEventProjector projector(sem->timeZone);
             auto evs = projector.project(payload.calendarEvents, *sem, wk, payload.exceptions);
             occs.insert(occs.end(), evs.begin(), evs.end());
+            if (endWk != wk) {
+                auto nextEvs = projector.project(payload.calendarEvents, *sem, endWk, payload.exceptions);
+                occs.insert(occs.end(), nextEvs.begin(), nextEvs.end());
+            }
+            // Headless daemon has no GUI window for floating HUD cards; always deliver via D-Bus notifications.
+            auto daemonSettings = payload.settings;
+            daemonSettings.enableFloatingReminderHUD = false;
             notifications.rebuildSchedule(
-                payload.settings, occs, payload.calendarEvents,
+                daemonSettings, occs, payload.calendarEvents,
                 payload.pomodoroTasks, payload.semesters, payload.exceptions, sem->timeZone);
         } catch (...) {
         }
@@ -345,6 +364,7 @@ int main(int argc, char* argv[]) {
     }
 
     QLocalServer ipcServer;
+    ipcServer.setSocketOptions(QLocalServer::UserAccessOption);
     QLocalServer::removeServer(ipcPath);
     if (!ipcServer.listen(ipcPath)) {
         std::cerr << "ClassFlow IPC unavailable: "
@@ -353,6 +373,7 @@ int main(int argc, char* argv[]) {
 
     const QString settingsIpcPath = runtimeDir + QStringLiteral("/classflow-widget-settings-v2.sock");
     QLocalServer settingsIpcServer;
+    settingsIpcServer.setSocketOptions(QLocalServer::UserAccessOption);
     QLocalServer::removeServer(settingsIpcPath);
     if (!settingsIpcServer.listen(settingsIpcPath)) {
         std::cerr << "ClassFlow settings IPC unavailable: "
@@ -406,11 +427,26 @@ int main(int argc, char* argv[]) {
         while (auto* socket = settingsIpcServer.nextPendingConnection()) {
             QObject::connect(socket, &QLocalSocket::readyRead, socket, [&appState, socket]() {
                 while (socket->canReadLine()) {
-                    const auto doc = QJsonDocument::fromJson(socket->readLine().trimmed());
+                    const QByteArray rawLine = socket->readLine(8192).trimmed();
+                    if (rawLine.isEmpty()) continue;
+                    const auto doc = QJsonDocument::fromJson(rawLine);
                     if (!doc.isObject()) continue;
-                    const QJsonObject patch = doc.object().value(QStringLiteral("settingsPatch")).toObject();
-                    if (patch.isEmpty()) continue;
-                    appState.updateSettings(patch.toVariantMap());
+                    const QJsonObject rawPatch = doc.object().value(QStringLiteral("settingsPatch")).toObject();
+                    if (rawPatch.isEmpty()) continue;
+                    QVariantMap allowedPatch;
+                    static const QStringList kWidgetKeys = {
+                        QStringLiteral("widgetWeekDisplayMode"),
+                        QStringLiteral("widgetWeekTimeRangeMode"),
+                        QStringLiteral("widgetExtraLargeDisplayMode"),
+                        QStringLiteral("widgetExtraLargeTimeRangeMode"),
+                    };
+                    for (const QString& key : kWidgetKeys) {
+                        if (rawPatch.contains(key)) {
+                            allowedPatch.insert(key, rawPatch.value(key).toVariant());
+                        }
+                    }
+                    if (allowedPatch.isEmpty()) continue;
+                    appState.updateSettings(allowedPatch);
                     appState.flushPendingWrites();
                     socket->write("ok\n");
                     socket->flush();
@@ -424,7 +460,8 @@ int main(int argc, char* argv[]) {
         while (auto* socket = ipcServer.nextPendingConnection()) {
             QObject::connect(socket, &QLocalSocket::readyRead, socket, [&appState, socket]() {
                 while (socket->canReadLine()) {
-                    const QByteArray line = socket->readLine().trimmed();
+                    const QByteArray line = socket->readLine(8192).trimmed();
+                    if (line.isEmpty()) continue;
                     const auto doc = QJsonDocument::fromJson(line);
                     if (!doc.isObject()) continue;
                     const auto obj = doc.object();
@@ -510,9 +547,9 @@ int main(int argc, char* argv[]) {
                     layer->setMargins(QMargins(0, top, 16, 0));
                 };
                 QObject::connect(&appState, &classflow::AppState::focusTick,
-                                 &appState, updateHudMargin);
+                                 reminderWin, updateHudMargin);
                 QObject::connect(&appState, &classflow::AppState::settingsChanged,
-                                 &appState, updateHudMargin);
+                                 reminderWin, updateHudMargin);
                 updateHudMargin();
             }
         }

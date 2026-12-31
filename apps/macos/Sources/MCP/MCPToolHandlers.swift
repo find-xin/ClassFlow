@@ -482,7 +482,12 @@ public struct MCPToolHandlers: Sendable {
 
         let devId = payload.syncDeviceId ?? ("dev_mac_" + UUID().uuidString.prefix(8).lowercased())
         let seq = payload.syncSequence ?? 0
-        let syncEngine = SyncEngine(deviceId: devId, deviceName: Host.current().localizedName ?? "Apple Silicon Mac", initialSequence: seq)
+        let syncEngine = SyncEngine(
+            deviceId: devId,
+            deviceName: Host.current().localizedName ?? "Apple Silicon Mac",
+            initialSequence: seq,
+            initialPeerSequences: payload.syncPeerSequences ?? [:]
+        )
 
         var localCourses = payload.courses
         var localExceptions = payload.exceptions
@@ -515,6 +520,7 @@ public struct MCPToolHandlers: Sendable {
         payload.tombstones = localTombstones
         payload.syncDeviceId = syncEngine.deviceId
         payload.syncSequence = syncEngine.latestSequence
+        payload.syncPeerSequences = syncEngine.peerSequenceSnapshot
 
         try database.save(payload)
         notifyAppAndWidgets(payload: payload)

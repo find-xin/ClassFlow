@@ -7,6 +7,7 @@ Item {
     id: root
 
     property var entry: ({})
+    property int concurrentCount: 0
     signal openRequested(var entry)
     signal focusRequested(var entry)
 
@@ -29,16 +30,16 @@ Item {
         width: parent.width - 20
         spacing: 6
 
-        Row {
+        RowLayout {
             width: parent.width
             spacing: 6
 
             Rectangle {
-                width: 6
-                height: 6
+                Layout.preferredWidth: 6
+                Layout.preferredHeight: 6
+                Layout.alignment: Qt.AlignVCenter
                 radius: 3
                 color: root.accent
-                anchors.verticalCenter: parent.verticalCenter
             }
 
             Text {
@@ -47,16 +48,17 @@ Item {
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 color: root.accent
-                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
             }
-
-            Item { width: parent.width - 210; height: 1 }
 
             Rectangle {
                 objectName: "ongoingFocusPill"
                 visible: appState.settingsMap.enableStudyModule !== false
-                width: focusPillRow.implicitWidth + 14
-                height: 21
+                Layout.preferredWidth: focusPillRow.implicitWidth + 14
+                Layout.preferredHeight: 21
+                Layout.alignment: Qt.AlignVCenter
                 radius: 10.5
                 color: Theme.alpha(root.accent, 0.12)
 
@@ -84,9 +86,9 @@ Item {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                            appState.startFocusForItem(root.entry.title || "专注", "")
-                            root.focusRequested(root.entry)
-                        }
+                        appState.startFocusForItem(root.entry.title || "专注", "")
+                        root.focusRequested(root.entry)
+                    }
                 }
             }
         }
@@ -115,9 +117,9 @@ Item {
                     visible: text.length > 0
                     text: {
                         var base = root.entry.subtitleText || ""
-                        if ((snap.concurrentCount || 0) > 0) {
-                            base = base.length > 0 ? base + " · +" + snap.concurrentCount + " 并行"
-                                                    : "+" + snap.concurrentCount + " 项并行"
+                        if (root.concurrentCount > 0) {
+                            base = base.length > 0 ? base + " · +" + root.concurrentCount + " 并行"
+                                                    : "+" + root.concurrentCount + " 项并行"
                         }
                         return base
                     }
@@ -158,6 +160,7 @@ Item {
     }
 
     MouseArea {
+        z: -1
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: root.openRequested(root.entry)

@@ -345,9 +345,6 @@ public struct SettingsView: View {
 
     public static var displayVersionString: String {
         let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ClassFlowVersion.version
-        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
-            return "v\(shortVersion) (Build \(build))"
-        }
         return "v\(shortVersion)"
     }
 

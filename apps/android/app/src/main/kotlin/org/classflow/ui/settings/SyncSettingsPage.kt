@@ -147,22 +147,27 @@ internal fun SyncSettingsView(
     }
 
     var pendingCredentialSave by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var credsDirty by remember { mutableStateOf(false) }
     val latestCreds by rememberUpdatedState(creds)
+    val latestDirty by rememberUpdatedState(credsDirty)
     fun persistCredsNow() {
         pendingCredentialSave?.cancel()
         pendingCredentialSave = null
+        credsDirty = false
         val snapshot = creds
         scope.launch { withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, snapshot) } }
     }
     suspend fun persistCredsAndWait() {
         pendingCredentialSave?.cancel()
         pendingCredentialSave = null
+        credsDirty = false
         val snapshot = creds
         withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, snapshot) }
     }
     fun updateCreds(transform: (SettingsManager.SyncCredentials) -> SettingsManager.SyncCredentials) {
         val updated = transform(creds)
         creds = updated
+        credsDirty = true
         testResult = null
         savedNotice = null
         // Publish the draft immediately so re-entering the category cannot race the pending
@@ -172,15 +177,18 @@ internal fun SyncSettingsView(
         pendingCredentialSave = scope.launch {
             delay(350)
             withContext(Dispatchers.IO) { SettingsManager.saveSyncCredentials(context, updated) }
+            credsDirty = false
             pendingCredentialSave = null
         }
     }
     DisposableEffect(Unit) {
         onDispose {
             pendingCredentialSave?.cancel()
-            val snapshot = latestCreds
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                SettingsManager.saveSyncCredentials(context, snapshot)
+            if (latestDirty) {
+                val snapshot = latestCreds
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    SettingsManager.saveSyncCredentials(context, snapshot)
+                }
             }
         }
     }

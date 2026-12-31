@@ -111,8 +111,9 @@ object CalendarEventProjection {
             val windowStart = maxOf(start, monday.minusDays(span))
             val windowEnd = minOf(effectiveLast, weekEnd)
             var cursor = if (isCountLimited) start else windowStart
+            var matchedCount = 0
             while (cursor <= windowEnd) {
-                if (isCountLimited && origins.size >= maxCount) break
+                if (isCountLimited && matchedCount >= maxCount) break
                 val day = cursor.dayOfWeek.value
                 var matches = when (frequency) {
                     "daily" -> true
@@ -127,11 +128,16 @@ object CalendarEventProjection {
                     matches = day in customDaysSet
                 }
                 if (matches && (customWeeksSet != null || interval > 1)) {
-                    val activeWeek = ((ChronoUnit.DAYS.between(baseMonday, cursor) - (day - 1)) / 7).toInt() + 1
+                    val activeWeek = Math.floorDiv(ChronoUnit.DAYS.between(baseMonday, cursor) - (day - 1), 7L).toInt() + 1
                     if (customWeeksSet != null) matches = activeWeek in customWeeksSet
-                    if (interval > 1) matches = matches && (activeWeek - baseWeek) % interval == 0
+                    if (interval > 1) matches = matches && Math.floorMod(activeWeek - baseWeek, interval) == 0
                 }
-                if (matches) origins.add(cursor)
+                if (matches) {
+                    matchedCount++
+                    if (cursor >= windowStart) {
+                        origins.add(cursor)
+                    }
+                }
                 cursor = cursor.plusDays(1)
             }
         }

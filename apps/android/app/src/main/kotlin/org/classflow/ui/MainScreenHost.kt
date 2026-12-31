@@ -582,7 +582,15 @@ fun MainScreenHost(
     var bandPushStatus by rememberSaveable { mutableStateOf("") }
     var pendingBandPush by remember { mutableStateOf(false) }
     var bandPushInProgress by remember { mutableStateOf(false) }
-    var lastAutoBandSignature by remember { mutableStateOf<Int?>(null) }
+    val bandPrefs = remember(context) {
+        context.getSharedPreferences("classflow_band_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var lastAutoBandSignature by remember {
+        mutableStateOf<Int?>(
+            if (bandPrefs.contains("last_pushed_signature")) bandPrefs.getInt("last_pushed_signature", 0) else null
+        )
+    }
+    var lastAttemptedAutoBandSignature by remember { mutableStateOf<Int?>(null) }
     val bandPushScope = rememberCoroutineScope()
     val bandBluetoothPermissions = if (android.os.Build.VERSION.SDK_INT >= 31) {
         arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
@@ -590,7 +598,7 @@ fun MainScreenHost(
         arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
-    fun startBandPush(auto: Boolean = false) {
+    fun startBandPush(auto: Boolean = false, signatureToPersist: Int? = null) {
         if (bandPushInProgress) return
         bandPushInProgress = true
         if (!auto) bandPushStatus = "正在生成课表数据..."
@@ -619,6 +627,10 @@ fun MainScreenHost(
             if (!auto) bandPushStatus = "正在连接手环并推送..."
             org.classflow.band.BandWearableBridge.push(context, payload) { ok, message ->
                 bandPushInProgress = false
+                if (ok && signatureToPersist != null) {
+                    lastAutoBandSignature = signatureToPersist
+                    bandPrefs.edit().putInt("last_pushed_signature", signatureToPersist).apply()
+                }
                 if (!auto || ok) bandPushStatus = message
                 else bandPushStatus = "自动推送失败：$message"
                 if (!auto || ok) {
@@ -672,15 +684,15 @@ fun MainScreenHost(
         ).hashCode()
     }
     LaunchedEffect(bandAutoSignature) {
-        if (lastAutoBandSignature == bandAutoSignature) return@LaunchedEffect
+        if (lastAutoBandSignature == bandAutoSignature || lastAttemptedAutoBandSignature == bandAutoSignature) return@LaunchedEffect
         val permissionsGranted = bandBluetoothPermissions.all { permission ->
             androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
         }
         if (!permissionsGranted) return@LaunchedEffect
         delay(1500L)
-        lastAutoBandSignature = bandAutoSignature
-        startBandPush(auto = true)
+        lastAttemptedAutoBandSignature = bandAutoSignature
+        startBandPush(auto = true, signatureToPersist = bandAutoSignature)
     }
 
     // Reactively project occurrences for the selected timetable week

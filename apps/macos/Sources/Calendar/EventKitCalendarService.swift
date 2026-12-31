@@ -86,7 +86,7 @@ public final class EventKitCalendarService: @unchecked Sendable, CalendarService
     /// Finds or creates a dedicated calendar for ClassFlow.
     public func getOrCreateCalendar(named title: String) throws -> EKCalendar {
         let calendars = eventStore.calendars(for: .event)
-        if let existing = calendars.first(where: { $0.title == title }) {
+        if let existing = calendars.first(where: { $0.title == title && $0.allowsContentModifications }) {
             return existing
         }
 

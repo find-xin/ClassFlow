@@ -32,7 +32,7 @@ std::vector<uint8_t> ClassFlowBackupService::exportBackup(
 
     BackupManifest manifest;
     manifest.formatVersion = 2;
-    manifest.appVersion = "2.0.0";
+    manifest.appVersion = "2.0.1";
     manifest.exportedAt = formatIsoTimestampUtc(std::chrono::system_clock::now());
     manifest.checksum = checksumHex;
     manifest.semestersCount = static_cast<int>(semesters.size());

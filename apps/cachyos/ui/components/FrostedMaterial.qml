@@ -21,13 +21,13 @@ Item {
     property real radius: 14
     property real blurAmount: 0.55
     property bool frosted: true
-    property bool liveBackdrop: true
+    property bool liveBackdrop: false
 
     readonly property bool hasBackdrop: backdrop !== null && backdrop !== undefined
 
     ShaderEffectSource {
         id: blurredSource
-        sourceItem: root.backdrop
+        sourceItem: root.visible && root.frosted && root.hasBackdrop ? root.backdrop : null
         hideSource: false
         visible: false
         live: root.visible && root.liveBackdrop && root.hasBackdrop
@@ -78,7 +78,7 @@ Item {
         if (!root.hasBackdrop) return;
         const p = root.mapToItem(root.backdrop, 0, 0);
         blurredSource.sourceRect = Qt.rect(p.x, p.y, root.width, root.height);
-        if (blurredSource.live) blurredSource.scheduleUpdate();
+        if (!blurredSource.live) blurredSource.scheduleUpdate();
     }
 
     Component.onCompleted: refresh()

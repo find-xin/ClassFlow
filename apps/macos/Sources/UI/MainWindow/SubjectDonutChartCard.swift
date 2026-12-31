@@ -25,9 +25,8 @@ struct SubjectDonutChartSection: View {
     init(records: [PomodoroRecord], dataSignature: Int) {
         self.records = records
         self.dataSignature = dataSignature
-        let initial = Self.computeDonut(records: records, range: .month)
-        self._cachedSlices = State(initialValue: initial.slices)
-        self._cachedTotalMinutes = State(initialValue: initial.totalMinutes)
+        self._cachedSlices = State(initialValue: [])
+        self._cachedTotalMinutes = State(initialValue: 0)
     }
 
     private func sliceColor(for paletteIndex: Int) -> Color {
@@ -195,6 +194,7 @@ struct SubjectDonutChartSection: View {
             }
         }
         .classFlowCard()
+        .onAppear { rebuildDonut() }
         .onChange(of: selectedDonutRange) { _, _ in rebuildDonut() }
         .onChange(of: dataSignature) { _, _ in rebuildDonut() }
     }

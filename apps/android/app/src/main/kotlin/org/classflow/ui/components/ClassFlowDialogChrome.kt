@@ -84,6 +84,7 @@ fun ClassFlowDialogFrame(
     maxHeight: Dp = 660.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val maxDialogHeight = maxHeight
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -102,8 +103,7 @@ fun ClassFlowDialogFrame(
                 .padding(horizontal = 8.dp, vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
-            val availableHeight = maxHeight
-            val resolvedHeight = minOf(fixedHeight ?: maxHeight, availableHeight)
+            val resolvedHeight = minOf(fixedHeight ?: maxDialogHeight, maxHeight)
             val sizeModifier = if (fixedHeight != null) {
                 Modifier
                     .widthIn(max = maxWidth)

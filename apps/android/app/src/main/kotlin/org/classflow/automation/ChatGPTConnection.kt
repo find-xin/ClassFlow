@@ -29,6 +29,11 @@ object ChatGPTConnection {
         runCatching { app.deleteSharedPreferences("classflow_chatgpt_private") }
     }
 
+    private fun isCryptoCorruption(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any {
+            it is java.security.GeneralSecurityException || it is javax.crypto.AEADBadTagException
+        }
+
     private fun prefs(context: Context): android.content.SharedPreferences {
         cachedPrefs?.let { return it }
         synchronized(this) {
@@ -37,6 +42,7 @@ object ChatGPTConnection {
             val created = try {
                 createPrefs(app)
             } catch (first: Throwable) {
+                if (!isCryptoCorruption(first)) throw first
                 resetSecureStore(app)
                 runCatching { createPrefs(app) }.getOrElse { throw first }
             }
@@ -93,6 +99,7 @@ object ChatGPTConnection {
         return try {
             prefs(context).let { it.getString("tunnel", "")!! to it.getString("key", "")!! }
         } catch (first: Throwable) {
+            if (!isCryptoCorruption(first)) throw first
             resetSecureStore(context)
             try {
                 prefs(context).let { it.getString("tunnel", "")!! to it.getString("key", "")!! }
@@ -107,7 +114,9 @@ object ChatGPTConnection {
         val saved = runCatching {
             check(prefs(context).edit().putString("tunnel", tunnel).putString("key", key).commit()) { "安全保存失败" }
         }
-        if (saved.isFailure) {
+        val err = saved.exceptionOrNull()
+        if (err != null) {
+            if (!isCryptoCorruption(err)) throw err
             // Corrupted encrypted store: recreate an empty Keystore-backed store and save again.
             resetSecureStore(context)
             check(prefs(context).edit().putString("tunnel", tunnel).putString("key", key).commit()) { "安全保存失败" }

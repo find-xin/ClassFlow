@@ -464,4 +464,46 @@ struct MacOSParityAndAuditTests {
         #expect(app.selectedOccurrence == nil)
         #expect(app.settings.selectedTab == "timetable")
     }
+
+    @Test("MCP list_calendar_events and CalendarAlertPlan safely handle pre-semester dates")
+    func preSemesterCalendarEventsAndAlerts() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("classflow-presem-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let db = LocalDatabase(customURL: root.appendingPathComponent("db.json"))
+        let sem = Semester(name: "Fall", startDate: "2026-10-19", endDate: "2027-02-07", totalWeeks: 16, isCurrent: true)
+        var ev = CalendarEvent(
+            semesterId: sem.id,
+            title: "开学前例会",
+            startTime: "2026-10-10 14:00",
+            endTime: "2026-10-10 15:00",
+            alertMinutesBefore: 15,
+            startDate: "2026-10-10"
+        )
+        ev.reminderConfigured = true
+        try db.save(LocalDatabase.DatabasePayload(semesters: [sem], calendarEvents: [ev]))
+
+        let handlers = MCPToolHandlers(database: db, enablesAppIntegration: false)
+        let listed = handlers.listCalendarEvents(date: "2026-10-10")
+        #expect(listed.count == 1)
+        #expect(listed.first?["title"] as? String == "开学前例会")
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let now = try #require(FastISODate.parseDate("2026-10-10 10:00", format: "yyyy-MM-dd HH:mm", timeZone: cal.timeZone))
+        let planned = CalendarAlertPlan.make(
+            events: [ev],
+            semesters: [sem],
+            exceptions: [],
+            now: now,
+            defaultAlertMinutes: 15,
+            allDayAlertHour: 8,
+            allDayAlertMinute: 0,
+            calendar: cal
+        )
+        #expect(planned.count == 1)
+        #expect(planned.first?.title.contains("开学前例会") == true)
+    }
 }

@@ -43,7 +43,11 @@ extension ScheduleItemCreateSheet {
         }
 
         let safeEndDate = max(eventDate, eventEndDate)
-        let resolvedEndDate = (frequency == .none && isAllDay) ? SharedFormatters.formatYYYYMMDD(safeEndDate) : nil
+        let startDateOnly = Calendar.current.startOfDay(for: eventDate)
+        let endDateOnly = Calendar.current.startOfDay(for: safeEndDate)
+        let resolvedEndDate = (frequency == .none && (isAllDay || endDateOnly > startDateOnly))
+            ? SharedFormatters.formatYYYYMMDD(safeEndDate)
+            : nil
         let trimmedLoc = location.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNotes = eventNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedEndRepeatType = (frequency != .none) ? endRepeatType : "never"

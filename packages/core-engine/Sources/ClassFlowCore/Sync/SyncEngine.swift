@@ -140,7 +140,11 @@ public final class SyncEngine: @unchecked Sendable {
             payload: payload,
             clientVectorClock: vectorClock
         )
-        pendingOperations.append(op)
+        if let existingIdx = pendingOperations.lastIndex(where: { $0.entityType == entityType && $0.entityId == entityId }) {
+            pendingOperations[existingIdx] = op
+        } else {
+            pendingOperations.append(op)
+        }
         return op
     }
 
@@ -286,6 +290,7 @@ public final class SyncEngine: @unchecked Sendable {
 
         // 3. Scan and ingest peer device revisions & snapshots
         for (peerId, _) in registry.devices where peerId != deviceId {
+            guard peerId.range(of: #"^[A-Za-z0-9._-]{1,128}$"#, options: .regularExpression) != nil else { continue }
             let peerManifestPath = "devices/\(peerId)/device_manifest.json"
             var peerManifest: DeviceSyncManifest? = nil
             if let peerManifestData = try? await storage.readObject(path: peerManifestPath) {
@@ -298,7 +303,16 @@ public final class SyncEngine: @unchecked Sendable {
 
             if peerSeq > previousSeenSeq || hasNeverSyncedWithPeer {
                 var appliedSeq = previousSeenSeq
-                let snapRelPath = peerManifest?.snapshotFile ?? "snapshots/snapshot.json"
+                let rawSnapRel = peerManifest?.snapshotFile ?? "snapshots/snapshot.json"
+                let snapRelPath: String
+                if !rawSnapRel.isEmpty
+                    && !rawSnapRel.hasPrefix("/")
+                    && !rawSnapRel.contains("\\")
+                    && !rawSnapRel.split(separator: "/").contains("..") {
+                    snapRelPath = rawSnapRel
+                } else {
+                    snapRelPath = "snapshots/snapshot.json"
+                }
                 let snapFullPath = "devices/\(peerId)/\(snapRelPath)"
                 if let snapData = try? await storage.readObject(path: snapFullPath),
                    let peerSnapshot = try? decoder.decode(DeviceSnapshot.self, from: snapData) {
@@ -318,8 +332,9 @@ public final class SyncEngine: @unchecked Sendable {
                 }
 
                 // Skip already-consumed revision files by prefix sequence before issuing HTTPS reads.
+                let snapshotCaughtUp = (peerManifest?.latestSequence).map { appliedSeq >= $0 } ?? false
                 let prefix = "devices/\(peerId)/revisions/"
-                if let revObjects = try? await storage.listObjects(prefix: prefix) {
+                if !snapshotCaughtUp, let revObjects = try? await storage.listObjects(prefix: prefix) {
                     for obj in revObjects.sorted(by: { $0.key < $1.key }) {
                         if let filenameSeq = Self.revisionSequence(fromObjectKey: obj.key),
                            filenameSeq <= appliedSeq {

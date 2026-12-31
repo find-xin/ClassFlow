@@ -554,8 +554,29 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
     tombstones = garbageCollectTombstones(tombstones);
 
     // 3. Ingest peers
+    auto isValidPeerId = [](const std::string& id) -> bool {
+        if (id.empty() || id.size() > 128) return false;
+        for (unsigned char c : id) {
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+            if (!ok) return false;
+        }
+        return true;
+    };
+    auto isSafeRelPath = [](const std::string& p) -> bool {
+        if (p.empty() || p.front() == '/' || p.find('\\') != std::string::npos) return false;
+        size_t pos = 0;
+        while (pos <= p.size()) {
+            size_t slash = p.find('/', pos);
+            std::string seg = (slash == std::string::npos) ? p.substr(pos) : p.substr(pos, slash - pos);
+            if (seg == "..") return false;
+            if (slash == std::string::npos) break;
+            pos = slash + 1;
+        }
+        return true;
+    };
     for (const auto& [peerId, _] : registry.devices) {
-        if (peerId == deviceId_) continue;
+        if (peerId == deviceId_ || !isValidPeerId(peerId)) continue;
 
         std::optional<DeviceSyncManifest> peerManifest;
         try {
@@ -569,9 +590,10 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         int peerSeq = peerManifest ? peerManifest->latestSequence : (hasNeverSynced ? 1 : 0);
 
         if (peerSeq > lastSeenSeq || hasNeverSynced) {
-            std::string snapRel = (peerManifest && peerManifest->snapshotFile)
-                                      ? *peerManifest->snapshotFile
-                                      : "snapshots/snapshot.json";
+            std::string rawSnapRel = (peerManifest && peerManifest->snapshotFile)
+                                         ? *peerManifest->snapshotFile
+                                         : "snapshots/snapshot.json";
+            std::string snapRel = isSafeRelPath(rawSnapRel) ? rawSnapRel : "snapshots/snapshot.json";
             try {
                 auto snapData = storage.readObject("devices/" + peerId + "/" + snapRel);
                 auto peerSnapshot = nlohmann::json::parse(snapData).get<DeviceSnapshot>();
@@ -582,7 +604,8 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
             } catch (...) {
             }
 
-            try {
+            const bool snapshotCaughtUp = (peerManifest && lastSeenSeq >= peerManifest->latestSequence);
+            if (!snapshotCaughtUp) try {
                 auto revObjects = storage.listObjects("devices/" + peerId + "/revisions/");
                 std::sort(revObjects.begin(), revObjects.end(),
                           [](const StorageObjectSummary& a, const StorageObjectSummary& b) {
@@ -631,17 +654,7 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
             snapshotFile = "snapshots/snapshot_seq" + std::to_string(publishedSequence) + ".json";
         }
 
-        DeviceSyncManifest manifest;
-        manifest.schemaVersion = 1;
-        manifest.deviceId = deviceId_;
-        manifest.deviceName = deviceName_;
-        manifest.clientVersion = "2.0.0";
-        manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
-        manifest.latestSequence = publishedSequence;
-        manifest.latestRevisionFile = latestRevFile;
-        manifest.snapshotFile = snapshotFile;
-        storage.writeObject("devices/" + deviceId_ + "/device_manifest.json", nlohmann::json(manifest).dump(2));
-
+        // Publish snapshot(s) before manifest so peers never observe a manifest pointing at a stale/missing snapshot.
         DeviceSnapshot snapshot;
         snapshot.deviceId = deviceId_;
         snapshot.sequence = publishedSequence;
@@ -658,6 +671,17 @@ SyncEngine::SyncSummary SyncEngine::executeSync(
         if (snapshotFile != "snapshots/snapshot.json") {
             storage.writeObject("devices/" + deviceId_ + "/snapshots/snapshot.json", snapDump);
         }
+
+        DeviceSyncManifest manifest;
+        manifest.schemaVersion = 1;
+        manifest.deviceId = deviceId_;
+        manifest.deviceName = deviceName_;
+        manifest.clientVersion = "2.0.1";
+        manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
+        manifest.latestSequence = publishedSequence;
+        manifest.latestRevisionFile = latestRevFile;
+        manifest.snapshotFile = snapshotFile;
+        storage.writeObject("devices/" + deviceId_ + "/device_manifest.json", nlohmann::json(manifest).dump(2));
         hasPublishedToStorage = true;
         summary.snapshotPublished = true;
     }
@@ -832,7 +856,7 @@ SyncEngine::SyncSummary SyncEngine::executeForcePull(
     manifest.schemaVersion = 1;
     manifest.deviceId = deviceId_;
     manifest.deviceName = deviceName_;
-    manifest.clientVersion = "2.0.0";
+    manifest.clientVersion = "2.0.1";
     manifest.lastUpdated = formatIsoTimestampUtc(std::chrono::system_clock::now());
     manifest.latestSequence = localSequence_;
     manifest.latestRevisionFile = "revisions/latest.json";
@@ -1099,13 +1123,31 @@ void SyncEngine::applyPeerOperation(
     std::vector<PomodoroRecord>& pomodoroRecords,
     std::vector<TimetableProfile>& timetableProfiles,
     std::vector<SyncTombstone>& tombstones) {
+    std::set<std::string> tombstoneIds;
+    for (const auto& t : tombstones) {
+        tombstoneIds.insert(toLowerAscii(t.entityId));
+    }
+    auto upsertTombstone = [&](const std::string& id, const std::string& type) {
+        const std::string lowerId = toLowerAscii(id);
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::system_clock::now().time_since_epoch())
+                                  .count();
+        auto it = std::find_if(tombstones.begin(), tombstones.end(), [&](const SyncTombstone& t) {
+            return t.entityType == type && toLowerAscii(t.entityId) == lowerId;
+        });
+        if (it != tombstones.end()) {
+            if (nowMs > it->deletedAt) it->deletedAt = nowMs;
+        } else {
+            tombstones.push_back(SyncTombstone{id, type, nowMs});
+        }
+    };
     if (op.entityType == "course") {
         if (op.action == "INSERT" && op.payloadJson) {
             auto peerCourse = nlohmann::json::parse(*op.payloadJson).get<Course>();
             bool exists = std::any_of(courses.begin(), courses.end(), [&](const Course& c) {
                 return equalsIgnoreCase(c.id, peerCourse.id);
             });
-            if (!exists) courses.push_back(std::move(peerCourse));
+            if (!containsIdCI(tombstoneIds, peerCourse.id) && !exists) courses.push_back(std::move(peerCourse));
         } else if (op.action == "UPDATE" && op.payloadJson) {
             auto peerCourse = nlohmann::json::parse(*op.payloadJson).get<Course>();
             std::set<std::string> deletedSchedIds;
@@ -1138,7 +1180,7 @@ void SyncEngine::applyPeerOperation(
                               return equalsIgnoreCase(c.id, op.entityId);
                           }),
                           courses.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "course"});
+            upsertTombstone(op.entityId, "course");
         }
     } else if (op.entityType == "schedule" || op.entityType == "courseSchedule") {
         if (op.action == "DELETE") {
@@ -1152,7 +1194,7 @@ void SyncEngine::applyPeerOperation(
                                  return equalsIgnoreCase(ex.scheduleId, op.entityId);
                              }),
                              exceptions.end());
-            tombstones.push_back(SyncTombstone{op.entityId, op.entityType});
+            upsertTombstone(op.entityId, op.entityType);
         }
     } else if (op.entityType == "exception") {
         if (op.action == "INSERT" && op.payloadJson) {
@@ -1160,13 +1202,15 @@ void SyncEngine::applyPeerOperation(
             bool exists = std::any_of(exceptions.begin(), exceptions.end(), [&](const ScheduleException& e) {
                 return equalsIgnoreCase(e.id, peerEx.id);
             });
-            if (!exists) exceptions.push_back(std::move(peerEx));
+            if (!containsIdCI(tombstoneIds, peerEx.id) && !containsIdCI(tombstoneIds, peerEx.scheduleId) && !exists) {
+                exceptions.push_back(std::move(peerEx));
+            }
         } else if (op.action == "DELETE") {
             exceptions.erase(std::remove_if(exceptions.begin(), exceptions.end(), [&](const ScheduleException& e) {
                                  return equalsIgnoreCase(e.id, op.entityId);
                              }),
                              exceptions.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "exception"});
+            upsertTombstone(op.entityId, "exception");
         }
     } else if (op.entityType == "semester") {
         if (op.action == "INSERT" && op.payloadJson) {
@@ -1174,7 +1218,7 @@ void SyncEngine::applyPeerOperation(
             bool exists = std::any_of(semesters.begin(), semesters.end(), [&](const Semester& s) {
                 return equalsIgnoreCase(s.id, peerSem.id);
             });
-            if (!exists) semesters.push_back(std::move(peerSem));
+            if (!containsIdCI(tombstoneIds, peerSem.id) && !exists) semesters.push_back(std::move(peerSem));
         } else if (op.action == "UPDATE" && op.payloadJson) {
             auto peerSem = nlohmann::json::parse(*op.payloadJson).get<Semester>();
             auto it = std::find_if(semesters.begin(), semesters.end(), [&](const Semester& s) {
@@ -1187,7 +1231,7 @@ void SyncEngine::applyPeerOperation(
                                 return equalsIgnoreCase(s.id, op.entityId);
                             }),
                             semesters.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "semester"});
+            upsertTombstone(op.entityId, "semester");
         }
     } else if (op.entityType == "calendarEvent") {
         if (op.action == "INSERT" && op.payloadJson) {
@@ -1195,7 +1239,7 @@ void SyncEngine::applyPeerOperation(
             bool exists = std::any_of(calendarEvents.begin(), calendarEvents.end(), [&](const CalendarEvent& ev) {
                 return equalsIgnoreCase(ev.id, peerEv.id);
             });
-            if (!exists) calendarEvents.push_back(std::move(peerEv));
+            if (!containsIdCI(tombstoneIds, peerEv.id) && !exists) calendarEvents.push_back(std::move(peerEv));
         } else if (op.action == "UPDATE" && op.payloadJson) {
             auto peerEv = nlohmann::json::parse(*op.payloadJson).get<CalendarEvent>();
             auto it = std::find_if(calendarEvents.begin(), calendarEvents.end(), [&](const CalendarEvent& ev) {
@@ -1211,7 +1255,7 @@ void SyncEngine::applyPeerOperation(
                                      return equalsIgnoreCase(ev.id, op.entityId);
                                  }),
                                  calendarEvents.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "calendarEvent"});
+            upsertTombstone(op.entityId, "calendarEvent");
         }
     } else if (op.entityType == "pomodoroTask") {
         if (op.action == "INSERT" && op.payloadJson) {
@@ -1219,7 +1263,7 @@ void SyncEngine::applyPeerOperation(
             bool exists = std::any_of(pomodoroTasks.begin(), pomodoroTasks.end(), [&](const PomodoroTask& t) {
                 return equalsIgnoreCase(t.id, peerTask.id);
             });
-            if (!exists) pomodoroTasks.push_back(std::move(peerTask));
+            if (!containsIdCI(tombstoneIds, peerTask.id) && !exists) pomodoroTasks.push_back(std::move(peerTask));
         } else if (op.action == "UPDATE" && op.payloadJson) {
             auto peerTask = nlohmann::json::parse(*op.payloadJson).get<PomodoroTask>();
             auto it = std::find_if(pomodoroTasks.begin(), pomodoroTasks.end(), [&](const PomodoroTask& t) {
@@ -1242,7 +1286,7 @@ void SyncEngine::applyPeerOperation(
                                     return equalsIgnoreCase(t.id, op.entityId);
                                 }),
                                 pomodoroTasks.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "pomodoroTask"});
+            upsertTombstone(op.entityId, "pomodoroTask");
         }
     } else if (op.entityType == "pomodoroRecord") {
         if (op.action == "INSERT" && op.payloadJson) {
@@ -1250,17 +1294,23 @@ void SyncEngine::applyPeerOperation(
             bool exists = std::any_of(pomodoroRecords.begin(), pomodoroRecords.end(), [&](const PomodoroRecord& r) {
                 return equalsIgnoreCase(r.id, peerRec.id);
             });
-            if (!exists) pomodoroRecords.push_back(std::move(peerRec));
+            if (!containsIdCI(tombstoneIds, peerRec.id) && !exists) pomodoroRecords.push_back(std::move(peerRec));
         } else if (op.action == "DELETE") {
             pomodoroRecords.erase(std::remove_if(pomodoroRecords.begin(), pomodoroRecords.end(),
                                                  [&](const PomodoroRecord& r) {
                                                      return equalsIgnoreCase(r.id, op.entityId);
                                                  }),
                                   pomodoroRecords.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "pomodoroRecord"});
+            upsertTombstone(op.entityId, "pomodoroRecord");
         }
     } else if (op.entityType == "timetableProfile") {
-        if ((op.action == "INSERT" || op.action == "UPDATE") && op.payloadJson) {
+        if (op.action == "INSERT" && op.payloadJson) {
+            auto peerProf = nlohmann::json::parse(*op.payloadJson).get<TimetableProfile>();
+            bool exists = std::any_of(timetableProfiles.begin(), timetableProfiles.end(), [&](const TimetableProfile& p) {
+                return equalsIgnoreCase(p.id, peerProf.id);
+            });
+            if (!containsIdCI(tombstoneIds, peerProf.id) && !exists) timetableProfiles.push_back(std::move(peerProf));
+        } else if (op.action == "UPDATE" && op.payloadJson) {
             auto peerProf = nlohmann::json::parse(*op.payloadJson).get<TimetableProfile>();
             auto it = std::find_if(timetableProfiles.begin(), timetableProfiles.end(), [&](const TimetableProfile& p) {
                 return equalsIgnoreCase(p.id, peerProf.id);
@@ -1272,7 +1322,7 @@ void SyncEngine::applyPeerOperation(
                                         return equalsIgnoreCase(p.id, op.entityId);
                                     }),
                                     timetableProfiles.end());
-            tombstones.push_back(SyncTombstone{op.entityId, "timetableProfile"});
+            upsertTombstone(op.entityId, "timetableProfile");
         }
     }
 }

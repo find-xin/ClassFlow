@@ -109,7 +109,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
 
         let start = Date()
         do {
-            let fullURL = buildURL(for: config.pathPrefix)
+            let fullURL = try buildURL(for: config.pathPrefix)
             var request = URLRequest(url: fullURL)
             request.httpMethod = "PROPFIND"
             request.setValue("0", forHTTPHeaderField: "Depth")
@@ -171,7 +171,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     // MARK: - CRUD Operations
 
     public func readObject(path: String) async throws -> Data {
-        let fullURL = buildURL(for: path)
+        let fullURL = try buildURL(for: path)
         var request = URLRequest(url: fullURL)
         request.httpMethod = "GET"
         applyAuthorization(to: &request)
@@ -191,7 +191,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     }
 
     public func writeObject(path: String, data: Data, metadata: [String: String]?) async throws {
-        let fullURL = buildURL(for: path)
+        let fullURL = try buildURL(for: path)
         var request = URLRequest(url: fullURL)
         request.httpMethod = "PUT"
         request.httpBody = data
@@ -203,6 +203,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
             throw NSError(domain: "WebDAVStorageProvider", code: 500, userInfo: [NSLocalizedDescriptionKey: "无效的网络响应"])
         }
 
+        var effectiveStatusCode = httpResp.statusCode
         // If 404 or 409 parent conflict, create parent folders recursively and retry
         if httpResp.statusCode == 404 || httpResp.statusCode == 409 {
             let parentDir = parentPath(of: path)
@@ -210,23 +211,26 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
                 try await createDirectory(path: parentDir)
                 // Retry PUT
                 let (_, retryResp) = try await session.data(for: request)
-                if let retryHttp = retryResp as? HTTPURLResponse, (200...299).contains(retryHttp.statusCode) {
-                    return
+                if let retryHttp = retryResp as? HTTPURLResponse {
+                    effectiveStatusCode = retryHttp.statusCode
+                    if (200...299).contains(retryHttp.statusCode) {
+                        return
+                    }
                 }
             }
         }
 
-        guard (200...299).contains(httpResp.statusCode) || httpResp.statusCode == 201 || httpResp.statusCode == 204 else {
+        guard (200...299).contains(effectiveStatusCode) || effectiveStatusCode == 201 || effectiveStatusCode == 204 else {
             throw NSError(
                 domain: "WebDAVStorageProvider",
-                code: httpResp.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "写入 WebDAV 对象失败: HTTP \(httpResp.statusCode)"]
+                code: effectiveStatusCode,
+                userInfo: [NSLocalizedDescriptionKey: "写入 WebDAV 对象失败: HTTP \(effectiveStatusCode)"]
             )
         }
     }
 
     public func deleteObject(path: String) async throws {
-        let fullURL = buildURL(for: path)
+        let fullURL = try buildURL(for: path)
         var request = URLRequest(url: fullURL)
         request.httpMethod = "DELETE"
         applyAuthorization(to: &request)
@@ -246,7 +250,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     }
 
     public func listObjects(prefix: String) async throws -> [StorageObjectSummary] {
-        let fullURL = buildURL(for: prefix)
+        let fullURL = try buildURL(for: prefix)
         var request = URLRequest(url: fullURL)
         request.httpMethod = "PROPFIND"
         request.setValue("1", forHTTPHeaderField: "Depth")
@@ -276,7 +280,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
     }
 
     public func getObjectMetadata(path: String) async throws -> StorageObjectMetadata {
-        let fullURL = buildURL(for: path)
+        let fullURL = try buildURL(for: path)
         var request = URLRequest(url: fullURL)
         request.httpMethod = "HEAD"
         applyAuthorization(to: &request)
@@ -330,7 +334,7 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
         var cumulative = ""
         for segment in segments {
             cumulative += segment + "/"
-            let fullURL = buildURL(for: cumulative)
+            let fullURL = try buildURL(for: cumulative)
             var request = URLRequest(url: fullURL)
             request.httpMethod = "MKCOL"
             applyAuthorization(to: &request)
@@ -352,8 +356,15 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
         request.setValue(basicAuthHeader, forHTTPHeaderField: "Authorization")
     }
 
-    private func buildURL(for relativePath: String) -> URL {
+    private func buildURL(for relativePath: String) throws -> URL {
         let cleanBase = config.serverURL.hasSuffix("/") ? config.serverURL : config.serverURL + "/"
+        guard URL(string: cleanBase) != nil else {
+            throw NSError(
+                domain: "WebDAVStorageProvider",
+                code: 400,
+                userInfo: [NSLocalizedDescriptionKey: "无效的 WebDAV 服务器地址"]
+            )
+        }
         var cleanRel = relativePath
         while cleanRel.hasPrefix("/") {
             cleanRel.removeFirst()
@@ -368,7 +379,32 @@ public final class WebDAVStorageProvider: StorageProvider, @unchecked Sendable {
         } else {
             effectiveRel = prefix + cleanRel
         }
-        return URL(string: cleanBase + effectiveRel) ?? URL(string: cleanBase)!
+        let hadTrailingSlash = effectiveRel.hasSuffix("/")
+        let segments = effectiveRel.split(separator: "/", omittingEmptySubsequences: true)
+        if segments.contains("..") {
+            throw NSError(
+                domain: "WebDAVStorageProvider",
+                code: 400,
+                userInfo: [NSLocalizedDescriptionKey: "非法的 WebDAV 路径"]
+            )
+        }
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+        let encodedSegments = segments.map { segment -> String in
+            let decoded = segment.removingPercentEncoding ?? String(segment)
+            return decoded.addingPercentEncoding(withAllowedCharacters: allowed) ?? String(segment)
+        }
+        var encodedRel = encodedSegments.joined(separator: "/")
+        if hadTrailingSlash && !encodedRel.isEmpty {
+            encodedRel += "/"
+        }
+        guard let finalURL = URL(string: cleanBase + encodedRel) else {
+            throw NSError(
+                domain: "WebDAVStorageProvider",
+                code: 400,
+                userInfo: [NSLocalizedDescriptionKey: "无法构建有效的 WebDAV 请求 URL"]
+            )
+        }
+        return finalURL
     }
 
     private func parentPath(of path: String) -> String {

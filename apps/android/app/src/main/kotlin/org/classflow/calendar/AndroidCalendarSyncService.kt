@@ -32,10 +32,15 @@ class AndroidCalendarSyncService(private val context: Context) {
     )
 
     fun hasCalendarPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
+        val hasRead = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.READ_CALENDAR
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasWrite = ContextCompat.checkSelfPermission(
             context,
             android.Manifest.permission.WRITE_CALENDAR
         ) == PackageManager.PERMISSION_GRANTED
+        return hasRead && hasWrite
     }
 
     /**

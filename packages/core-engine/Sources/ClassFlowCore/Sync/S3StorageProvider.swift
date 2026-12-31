@@ -408,9 +408,9 @@ final class S3ListBucketParser: NSObject, XMLParserDelegate, @unchecked Sendable
 }
 
 // MARK: - BYOC Session Delegate
-/// Custom URLSessionDelegate that trusts server certificates for BYOC self-hosted storage
-/// (e.g., self-signed MinIO, local NAS WebDAV, or corporate proxy/VPN networks).
-public final class BYOCSessionDelegate: NSObject, URLSessionDelegate, Sendable {
+/// Custom URLSessionDelegate enforcing standard OS TLS certificate validation and blocking
+/// cross-origin or HTTPS-downgrade redirects that could leak Authorization credentials.
+public final class BYOCSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, Sendable {
     public override init() {
         super.init()
     }
@@ -420,11 +420,31 @@ public final class BYOCSessionDelegate: NSObject, URLSessionDelegate, Sendable {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let serverTrust = challenge.protectionSpace.serverTrust {
-            completionHandler(.useCredential, URLCredential(trust: serverTrust))
-        } else {
-            completionHandler(.performDefaultHandling, nil)
+        completionHandler(.performDefaultHandling, nil)
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let originalURL = task.originalRequest?.url,
+              let newURL = request.url else {
+            completionHandler(nil)
+            return
         }
+        let originalScheme = originalURL.scheme?.lowercased()
+        let newScheme = newURL.scheme?.lowercased()
+        let schemeDowngrade = (originalScheme == "https" && newScheme != "https")
+        let crossOrigin = (originalScheme != newScheme)
+            || (originalURL.host?.lowercased() != newURL.host?.lowercased())
+            || (originalURL.port != newURL.port)
+        if schemeDowngrade || crossOrigin {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 }

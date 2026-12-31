@@ -104,57 +104,62 @@ public struct CoursePopoverView: View {
             Divider()
 
             // Time & Location Details
-            VStack(alignment: .leading, spacing: 8) {
-                let timeString: String = {
-                    if item.isAllDay {
-                        return "全天"
-                    } else if showsSectionRange {
-                        let secStr = ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection, spaced: true)
-                        return "\(secStr) (\(item.startTime ?? "--") ~ \(item.endTime ?? "--"))"
-                    } else if let s = item.startTime, let e = item.endTime {
-                        return "\(s) ~ \(e)"
-                    } else {
-                        return item.startTime ?? "全天"
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    let timeString: String = {
+                        if item.isAllDay {
+                            return "全天"
+                        } else if showsSectionRange {
+                            let secStr = ScheduleDisplayFormatters.sectionRangeLabel(start: item.startSection, end: item.endSection, spaced: true)
+                            return "\(secStr) (\(item.startTime ?? "--") ~ \(item.endTime ?? "--"))"
+                        } else if let s = item.startTime, let e = item.endTime {
+                            return "\(s) ~ \(e)"
+                        } else {
+                            return item.startTime ?? "全天"
+                        }
+                    }()
+
+                    detailRow(
+                        icon: "clock",
+                        title: "时间",
+                        content: timeString
+                    )
+
+                    if let location = item.location, !location.isEmpty {
+                        detailRow(
+                            icon: "mappin.and.ellipse",
+                            title: item.sourceType == .calendarEvent ? "地点" : "教室",
+                            content: location
+                        )
                     }
-                }()
 
-                detailRow(
-                    icon: "clock",
-                    title: "时间",
-                    content: timeString
-                )
+                    if let credit = item.credit, credit > 0 {
+                        let creditText = credit.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(credit)) 学分" : "\(credit) 学分"
+                        detailRow(
+                            icon: "graduationcap",
+                            title: "学分",
+                            content: creditText
+                        )
+                    }
 
-                if let location = item.location, !location.isEmpty {
                     detailRow(
-                        icon: "mappin.and.ellipse",
-                        title: item.sourceType == .calendarEvent ? "地点" : "教室",
-                        content: location
+                        icon: "calendar",
+                        title: "日期",
+                        content: item.weekNumber >= 1 ? "\(item.date) (第 \(item.weekNumber) 周)" : item.date
                     )
-                }
 
-                if let credit = item.credit, credit > 0 {
-                    let creditText = credit.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(credit)) 学分" : "\(credit) 学分"
-                    detailRow(
-                        icon: "graduationcap",
-                        title: "学分",
-                        content: creditText
-                    )
+                    if let notes = item.notes, !notes.isEmpty {
+                        detailRow(
+                            icon: "note.text",
+                            title: "备注",
+                            content: notes
+                        )
+                    }
                 }
-
-                detailRow(
-                    icon: "calendar",
-                    title: "日期",
-                    content: item.weekNumber >= 1 ? "\(item.date) (第 \(item.weekNumber) 周)" : item.date
-                )
-
-                if let notes = item.notes, !notes.isEmpty {
-                    detailRow(
-                        icon: "note.text",
-                        title: "备注",
-                        content: notes
-                    )
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
 
             // Conflict warning banner if applicable
             if item.status == .cancelled {

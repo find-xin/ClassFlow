@@ -454,6 +454,10 @@ void AppState::updateSettings(const QVariantMap& patch) {
         wallpaperCache_->setActivePath(QString());
     }
     if (patch.contains("themeMode")) s.themeMode = patch.value("themeMode").toString().toStdString();
+    if (patch.contains("headerColorHex")) {
+        const QString hex = patch.value("headerColorHex").toString().trimmed();
+        s.headerColorHex = hex.isEmpty() ? std::string("#FF5A5F") : hex.toStdString();
+    }
     if (patch.contains("selectedTab")) s.selectedTab = patch.value("selectedTab").toString().toStdString();
     if (patch.contains("enableMenuBarExtra")) s.enableMenuBarExtra = patch.value("enableMenuBarExtra").toBool();
     if (patch.contains("enableStudyModule")) {
@@ -903,6 +907,7 @@ bool AppState::deleteTimetableProfile(const QString& profileId) {
                        [&](const TimetableProfile& p) { return p.id == pid; }),
         payload_.timetableProfiles.end());
     if (payload_.timetableProfiles.size() == before) return false;
+    payload_.tombstones.push_back(SyncTombstone{pid, "timetableProfile"});
     if (activeProfileId_ == profileId) {
         activeProfileId_ = payload_.timetableProfiles.empty()
                                ? QString()

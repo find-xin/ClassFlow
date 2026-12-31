@@ -293,6 +293,10 @@ object ReminderScheduler {
     }
 
     internal fun receive(context: Context, intent: Intent, pending: BroadcastReceiver.PendingResult) {
+        receive(context, intent) { pending.finish() }
+    }
+
+    internal fun receive(context: Context, intent: Intent, onFinished: () -> Unit) {
         val app = context.applicationContext
         val action = intent.action
         val key = intent.data?.lastPathSegment
@@ -305,7 +309,7 @@ object ReminderScheduler {
                         else -> rebuild(app, rearm = true)
                     }
                 }
-            } finally { pending.finish() }
+            } finally { onFinished() }
         }
     }
 
@@ -443,7 +447,9 @@ object ReminderScheduler {
         val targetMinute = if (pick.isOngoing) pick.endMinutes else pick.startMinutes
         val targetDate = runCatching { java.time.LocalDate.parse(pick.item.date.take(10)) }.getOrNull()
         if (targetDate != null) {
-            val target = targetDate.atTime(targetMinute / 60, targetMinute % 60)
+            val extraDays = (targetMinute / 1440).toLong()
+            val modMinute = targetMinute % 1440
+            val target = targetDate.plusDays(extraDays).atTime(modMinute / 60, modMinute % 60)
                 .atZone(zone).toInstant().toEpochMilli() + 1000L
             if (target > now) return minOf(target, midnight)
         }
@@ -788,6 +794,18 @@ class ReminderSystemReceiver : BroadcastReceiver() {
                 Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
                 AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) return
         runCatching { FocusNotificationController.rescheduleAfterClockChange(context) }
-        ReminderScheduler.receive(context, intent, goAsync())
+        val pending = goAsync()
+        val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+        val finishOne = {
+            if (remaining.decrementAndGet() == 0) {
+                pending.finish()
+            }
+        }
+        try {
+            org.classflow.widgets.NextClassWidgetRefresh.request(context) { finishOne() }
+        } catch (_: Throwable) {
+            finishOne()
+        }
+        ReminderScheduler.receive(context, intent) { finishOne() }
     }
 }

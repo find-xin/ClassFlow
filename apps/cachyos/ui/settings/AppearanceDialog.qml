@@ -512,7 +512,7 @@ Dialog {
                                             spacing: 10
                                             ValueSlider {
                                                 width: 240
-                                                from: 0.20
+                                                from: 0.25
                                                 to: 1.0
                                                 stepSize: 0.05
                                                 value: settings.cardOpacity || 0.88
@@ -627,7 +627,7 @@ Dialog {
 
                                     SettingRow {
                                         width: parent.width
-                                        title: "格子前显示授课老师"
+                                        title: "格子内显示授课老师"
                                         ToggleSwitch {
                                             checked: settings.showTeacherInCard !== false
                                             onToggled: appState.updateSettings({ showTeacherInCard: checked })

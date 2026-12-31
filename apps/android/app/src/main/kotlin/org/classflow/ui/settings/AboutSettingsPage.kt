@@ -101,8 +101,8 @@ internal fun AboutSettingsView() {
     val context = LocalContext.current
     val palette = settingsPalette()
     val clipboard = LocalClipboardManager.current
-    val (versionName, versionCode) = remember { packageVersionInfo(context) }
-    val versionDisplay = if (versionCode > 0) "v$versionName (Build $versionCode)" else "v$versionName"
+    val versionName = remember { packageVersionName(context) }
+    val versionDisplay = "v$versionName"
     val platformValue = "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
     val clipboardSummary = "ClassFlow $versionDisplay | Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
     var copied by remember { mutableStateOf(false) }
@@ -242,17 +242,9 @@ private fun AboutInfoRow(
     }
 }
 
-private fun packageVersionInfo(context: Context): Pair<String, Long> {
+private fun packageVersionName(context: Context): String {
     return runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val name = info.versionName ?: "2.0.0"
-        val code = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            info.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            val legacyCode = info.versionCode
-            legacyCode.toLong()
-        }
-        name to code
-    }.getOrDefault("2.0.0" to 0L)
+        info.versionName ?: "2.0.1"
+    }.getOrDefault("2.0.1")
 }

@@ -7,6 +7,7 @@
 #include <QSize>
 #include <QString>
 #include <list>
+#include <memory>
 #include <unordered_map>
 
 namespace classflow {
@@ -18,6 +19,7 @@ public:
     static constexpr size_t kMaxEntries = 2;
 
     explicit WallpaperCache(QObject* parent = nullptr);
+    ~WallpaperCache() override;
 
     static QSize computeScaledSize(const QSize& original, int maxEdge = kDefaultMaxEdge);
     static QImage loadDownsampledImage(const QString& filePath, int maxEdge = kDefaultMaxEdge);
@@ -34,14 +36,19 @@ signals:
     void imageReady(const QString& filePath);
 
 private:
-    mutable QMutex mutex_;
-    std::list<QString> lruOrder_;
-    std::unordered_map<QString, QImage> cache_;
-    std::unordered_map<QString, double> luminanceCache_;
-    QString activePath_;
-    quint64 generation_ = 0;
+    struct SharedState {
+        mutable QMutex mutex;
+        std::list<QString> lruOrder;
+        std::unordered_map<QString, QImage> cache;
+        std::unordered_map<QString, double> luminanceCache;
+        QString activePath;
+        quint64 generation = 0;
+        bool destroyed = false;
 
-    void insertLocked(const QString& key, const QImage& img);
+        void insertLocked(const QString& key, const QImage& img);
+    };
+
+    std::shared_ptr<SharedState> state_;
 };
 
 class WallpaperImageProvider : public QQuickImageProvider {

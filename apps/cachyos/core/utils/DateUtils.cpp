@@ -149,7 +149,7 @@ std::optional<std::chrono::system_clock::time_point> parseIsoTimestamp(std::stri
         auto localTp = std::chrono::local_days{std::chrono::year_month_day{*dayOpt}} +
                        std::chrono::hours{hh} + std::chrono::minutes{mm} + std::chrono::seconds{ss};
         const auto* tz = std::chrono::current_zone();
-        auto zt = std::chrono::zoned_time{tz, localTp};
+        auto zt = std::chrono::zoned_time{tz, localTp, std::chrono::choose::earliest};
         return std::chrono::time_point_cast<std::chrono::system_clock::duration>(zt.get_sys_time());
     } catch (...) {
         return std::chrono::time_point_cast<std::chrono::system_clock::duration>(sysSecs);
@@ -159,7 +159,11 @@ std::optional<std::chrono::system_clock::time_point> parseIsoTimestamp(std::stri
 std::optional<std::chrono::system_clock::time_point> parseJsonTimestamp(const nlohmann::json& j) {
     if (j.is_number()) {
         double refSec = j.get<double>();
+        if (!std::isfinite(refSec)) return std::nullopt;
         double unixSec = refSec + kAppleReferenceEpochOffsetSeconds;
+        if (!std::isfinite(unixSec) || unixSec < -62135596800.0 || unixSec > 253402300799.0) {
+            return std::nullopt;
+        }
         auto dur = std::chrono::duration_cast<std::chrono::system_clock::duration>(
             std::chrono::duration<double>(unixSec));
         return std::chrono::system_clock::time_point{dur};

@@ -8,7 +8,7 @@
 [![CachyOS / Arch Linux](https://img.shields.io/badge/Linux-CachyOS%20%2F%20Arch%20%28Qt6%20%2B%20Kirigami%206%29-1793D1?logo=archlinux)](#cachyos--arch-linux-客户端构建与打包)
 [![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B%20%2F%20HyperOS-green?logo=android)](#target-platforms)
 [![MCP Server: 30 Tools](https://img.shields.io/badge/MCP%20Server-30%20Tools%20Ready-purple?logo=openai)](#chatgpt--ai-全功能接管套件)
-[![Release: v2.0.0](https://img.shields.io/badge/Release-v2.0.0-orange)](https://github.com/find-xin/ClassFlow/releases/tag/v2.0.0)
+[![Release: v2.0.1](https://img.shields.io/badge/Release-v2.0.1-orange)](https://github.com/find-xin/ClassFlow/releases/tag/v2.0.1)
 
 ---
 
@@ -59,7 +59,7 @@
 | 模块 / 特性 | 实现栈 | 测试覆盖 | 验证状态 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Core Engine** | Swift 6 Package | 119 单元测试通过 | `[VERIFIED]` | 覆盖冲突检测、周次计算、纯整数 `FastISODate` 投影（含历史跳过与早退）、ICS 编解码、ZIP 备份包、共享 `URLSession` S3/WebDAV 协议与指纹增量 3-way 合并 |
-| **macOS Client** | SwiftUI + AppKit | 218 全量 / 本轮 44 针对性通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v2.0.0 build 64），已补齐 CachyOS build 154 小组件跨周深链与旧弹窗清理修复、统一全部偏好设置页与模态弹窗设计（48pt 透明顶栏、20pt 边距、无 `.bar` 白条与统一卡片流）、修复胶囊边框垂直残影与禁用态对比度，并同步更新 [48 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
+| **macOS Client** | SwiftUI + AppKit | 220 全量通过 | `[VERIFIED]` | macOS 15.8 Sequoia 原生运行（v2.0.1 build 66），完成多端审计安全/性能/内存/CPU/UI 修复、关于页移除 Build 号、Core 125 / macOS 220 全量测试通过，并同步更新 [48 屏完整 UI 展示图库](docs/showcase/macos/README.md) |
 | **CachyOS / Arch Client** | C++20 + Qt 6 Quick / Kirigami 6 | GUI 78 + Headless 57 项 CTest + `.pkg.tar.zst` | `[VERIFIED]`（钥匙串与物理机通知待真机复核） | 本地 Build 143 已安装（1.2.0-143，详情确认弹窗与课程专注联动修复）；Build 130–143 已推送并更新 Release（小部件右键切换显示模式/时间轴，Smart XL 排版与圆角安全区）；详见 [macOS ↔ CachyOS 对照与同步清单](docs/CACHYOS_MACOS_PARITY.md#13-macos-build-2749-迭代变更总览与-cachyos-双端对齐清单) |
 | **macOS Widget** | WidgetKit Extension | 已嵌入并本地签名 | `[VERIFIED]` | 独立 `.appex` 扩展，支持系统桌面与通知中心课表微件 |
 | **MCP AI Server** | Model Context Protocol | 自动化测试通过 | `[VERIFIED]` | 30 个标准工具覆盖课程、日程、待办、番茄专注、云同步与学期切换 |
@@ -142,17 +142,17 @@ ClassFlow 提供本地 stdio MCP 与云端 Secure MCP Tunnel 两种连接方式�
 
 ### v1.2.0 最新修订（macOS build 63 / CachyOS build 153 / Android build 114 / 小米手环 1.1.11）
 
-> 最新交付：**v2.0.0 全端版本号统一**（macOS `2.0.0` Build 64 已打包并附 48 屏统一弹窗 Showcase；Android `2.0.0`/115、CachyOS `2.0.0`、小米手环 `2.0.0`/14 源码与「关于」界面已更新，目标工具链二进制包待在对应环境构建；详见 [v2.0.0 发布说明](RELEASE_NOTES_v2.0.0.md)）。以下保留历史 v1.2.0 交付记录。
+> 最新交付：**v2.0.1 多端审计修复与关于页精简**（macOS `2.0.1` Build 66 已打包并附 48 屏 Showcase；Android `2.0.1`/116、CachyOS `2.0.1`、小米手环 `2.0.1`/15 源码与共享脚本已修复并升级版本号，目标工具链二进制包待在对应环境构建；详见 [v2.0.1 发布说明](RELEASE_NOTES_v2.0.1.md) 与 [历史 v2.0.0](RELEASE_NOTES_v2.0.0.md)）。以下保留历史 v1.2.0 交付记录。
 
-| 下载 (`v2.0.0`) | 版本与用途 |
+| 下载 (`v2.0.1`) | 版本与用途 |
 | --- | --- |
-| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-2.0.0-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-2.0.0-macOS-arm64.zip) | 2.0.0 build 64，Apple Silicon，macOS 15.8+ |
-| [macOS UI 展示图库 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-2.0.0-macOS-Showcase.zip) | Build 64 全部 48 屏高分视觉截图与索引（统一弹窗设计） |
-| [本地 Work / Codex 插件](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-Local-Plugin-2.0.0.zip) | 插件 2.0.0，工具由已安装 App 提供 |
-| [小米手环源码 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-2.0.0-xiaomi-band.zip) | 2.0.0 源码模板（`.rpk` 待 `aiot-toolkit` + 证书环境编译） |
-| [CachyOS / Android / 手环 RPK 上一预编译包 (`v1.2.0`)](https://github.com/find-xin/ClassFlow/releases/tag/v1.2.0) | CachyOS 1.2.0-153 / Android 1.2.0 build 114 / 手环 1.1.11 RPK（`2.0.0` 二进制包待对应工具链编译） |
+| [macOS DMG](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-2.0.1-macOS-arm64.dmg) · [ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-2.0.1-macOS-arm64.zip) | 2.0.1 build 66，Apple Silicon，macOS 15.8+ |
+| [macOS UI 展示图库 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-2.0.1-macOS-Showcase.zip) | Build 66 全部 48 屏高分视觉截图与索引（关于页仅显示 `v2.0.1`） |
+| [本地 Work / Codex 插件](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-Local-Plugin-2.0.1.zip) | 插件 2.0.1，工具由已安装 App 提供 |
+| [小米手环源码 ZIP](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-2.0.1-xiaomi-band.zip) | 2.0.1 源码模板（`.rpk` 待 `aiot-toolkit` + 证书环境编译） |
+| [CachyOS / Android / 手环 RPK 上一预编译包 (`v1.2.0`)](https://github.com/find-xin/ClassFlow/releases/tag/v1.2.0) | CachyOS 1.2.0-153 / Android 1.2.0 build 114 / 手环 1.1.11 RPK（`2.0.1` 二进制包待对应工具链编译） |
 
-校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名。
+校验文件见 [SHA256SUMS.txt](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/SHA256SUMS.txt)，同名附件也提供单独的 `.sha256` 文件。macOS 沿用本地开发签名。
 
 > 历史记录（v1.2.0）：**macOS build 63**（Core 119/119、macOS 218/218；补齐学习自定义专注目标、单卡 BYOC 云同步与关闭驱动、日视图去今日列高亮、跨端同步墓碑与 MCP 修复，并完成全应用窗口/偏好设置/弹窗设计统一）、**CachyOS build 153**（修复提醒 HUD / 桌面伴侣 / 偏好设置 / 悬浮专注条的圆角外圈模糊或阴影残留，收紧桌面伴侣弹窗高度与顶部间距，修复课程/日程详情弹窗与卡片居中对齐及箭头错位，本机已安装 1.2.0-153）、**Android build 114**（学习页自定义专注目标输入，app 239 + adapter 2 = 241 项测试通过）、**小米手环 1.1.11**（真机安装并完成互联推送；右滑小部件 `[BLOCKED]`）。完整历史变更见 [RELEASE_NOTES_v1.2.0.md](RELEASE_NOTES_v1.2.0.md)。
 
@@ -212,8 +212,8 @@ bash scripts/package_cachyos.sh
 
 | 入口 | Release 下载 | 安装方式 |
 | --- | --- | --- |
-| 普通 ChatGPT 聊天 | macOS App + [接入说明](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-ChatGPT-Setup.md) | 安装官方 tunnel-client，在 App 的 AI / ChatGPT 设置填写 Tunnel ID 和专用运行密钥，再在 ChatGPT 添加同一 Tunnel 连接 |
-| 本地 Work / Codex | macOS App + [本地插件包 2.0.0](https://github.com/find-xin/ClassFlow/releases/download/v2.0.0/ClassFlow-Local-Plugin-2.0.0.zip) | 解压插件包，在其目录运行 `bash scripts/install_mcp.sh`，新建本地会话选用插件 |
+| 普通 ChatGPT 聊天 | macOS App + [接入说明](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-ChatGPT-Setup.md) | 安装官方 tunnel-client，在 App 的 AI / ChatGPT 设置填写 Tunnel ID 和专用运行密钥，再在 ChatGPT 添加同一 Tunnel 连接 |
+| 本地 Work / Codex | macOS App + [本地插件包 2.0.1](https://github.com/find-xin/ClassFlow/releases/download/v2.0.1/ClassFlow-Local-Plugin-2.0.1.zip) | 解压插件包，在其目录运行 `bash scripts/install_mcp.sh`，新建本地会话选用插件 |
 | 本地 Google Antigravity | macOS App | 添加 ClassFlow stdio MCP，见 [Antigravity 接入指南](docs/ANTIGRAVITY_INTEGRATION.md) |
 
 本地插件包不等于普通云端聊天的连接方式，也不代表已上架 ChatGPT 官方公共目录。插件版本与 App 版本分别编号。详见 [简明接入说明](docs/CHATGPT_RELEASE_SETUP.md)。
@@ -224,13 +224,13 @@ bash scripts/package_cachyos.sh
 
 新开 AI 对话时，复制 [项目接手提示词](docs/AI_HANDOFF_PROMPT.md)，并填写最后一行的具体任务。
 
-- **桌面展示与双端对照图库**：[macOS Build 64 完整 48 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-2.0.0-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
+- **桌面展示与双端对照图库**：[macOS Build 66 完整 48 屏 UI 视觉图库 (`docs/showcase/macos/`)](docs/showcase/macos/README.md)（随 Release 附带 `ClassFlow-2.0.1-macOS-Showcase.zip` 离线打包，供效果展示及 CachyOS 双端逐项对齐）。
 - 🍏 [macOS 维护与架构开发手册 (MACOS_MAINTENANCE.md)](docs/MACOS_MAINTENANCE.md)
 - 🐧 [CachyOS / Linux 维护手册 (LINUX_MAINTENANCE.md)](docs/LINUX_MAINTENANCE.md)
 - 📘 [系统架构设计 (ARCHITECTURE.md)](docs/ARCHITECTURE.md)
 - 🧠 [ChatGPT 与 AI 接管集成指南 (CHATGPT_INTEGRATION.md)](docs/CHATGPT_INTEGRATION.md)
 - 📋 [跨平台测试计划与验收报告 (TEST_PLAN.md)](docs/TEST_PLAN.md)
-- 📦 [版本发布记录 (RELEASE_NOTES_v2.0.0.md)](RELEASE_NOTES_v2.0.0.md) · [历史 v1.2.0](RELEASE_NOTES_v1.2.0.md)
+- 📦 [版本发布记录 (RELEASE_NOTES_v2.0.1.md)](RELEASE_NOTES_v2.0.1.md) · [历史 v2.0.0](RELEASE_NOTES_v2.0.0.md) · [历史 v1.2.0](RELEASE_NOTES_v1.2.0.md)
 - 🤝 [贡献者与开发规范 (AGENTS.md)](AGENTS.md)
 - 📐 [架构决策记录 (docs/ADR/)](docs/ADR/)
 

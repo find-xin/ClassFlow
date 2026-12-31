@@ -15,7 +15,7 @@ if match is None:
 print(match.group(1))
 PYVERSION
 )
-BUILD_NUMBER="64"
+BUILD_NUMBER="66"
 BUNDLE_DIR="${DIST_DIR}/${APP_NAME}.app"
 DMG_NAME="${APP_NAME}-${APP_VERSION}-macOS-arm64.dmg"
 
@@ -98,7 +98,7 @@ cat << EOF > "${BUNDLE_DIR}/Contents/Info.plist"
     </array>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <key>NSAllowsArbitraryLoads</key>
+        <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
     <key>NSHumanReadableCopyright</key>
@@ -110,16 +110,22 @@ EOF
 # 4. Compile and Embed WidgetKit Extension (.appex)
 echo "[4/6] Compiling and embedding WidgetKit Extension (ClassFlowWidgets.appex)..."
 WIDGET_DIR="${BUNDLE_DIR}/Contents/PlugIns/ClassFlowWidgets.appex"
+CLANG_CACHE_DIR="$(mktemp -d /tmp/classflow-clang-cache-XXXXXX)"
+STAGING_DIR="${DIST_DIR}/staging"
+cleanup() {
+    rm -rf "${CLANG_CACHE_DIR}" "${STAGING_DIR}"
+}
+trap cleanup EXIT
+
 mkdir -p "${WIDGET_DIR}/Contents/MacOS"
 mkdir -p "${WIDGET_DIR}/Contents/Resources"
-mkdir -p /tmp/clang-cache
 
 WIDGET_DATA_SRC="${MACOS_DIR}/Sources/Widgets"
 COLOR_HEX_SRC="${MACOS_DIR}/Sources/UI/Components/Color+Hex.swift"
 SDK_PATH=$(xcrun --show-sdk-path --sdk macosx)
 
 swiftc \
-    -module-cache-path /tmp/clang-cache \
+    -module-cache-path "${CLANG_CACHE_DIR}" \
     -parse-as-library \
     -application-extension \
     -DWIDGET_EXTENSION \
@@ -271,7 +277,7 @@ ditto -c -k --sequesterRsrc --keepParent "${APP_NAME}.app" "${APP_NAME}-${APP_VE
 
 # 6. Create DMG Disk Image with Applications symlink
 echo "[6/6] Building Apple DMG disk image..."
-STAGING_DIR="${DIST_DIR}/staging"
+rm -rf "${STAGING_DIR}"
 mkdir -p "${STAGING_DIR}"
 cp -R "${BUNDLE_DIR}" "${STAGING_DIR}/"
 ln -s /Applications "${STAGING_DIR}/Applications"

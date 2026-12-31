@@ -132,16 +132,20 @@ fun WallpaperBackground(
 ) {
     val context = LocalContext.current
 
-    // Load a downsampled custom image off the main thread (bounds memory to ~2048px).
-    val customBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = customWallpaperUri) {
-        if (customWallpaperUri.isNullOrBlank()) {
+    // Load a downsampled custom image off the main thread (bounds memory to ~1440px).
+    val customBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = customWallpaperUri,
+        key2 = usePureColorBackground
+    ) {
+        if (usePureColorBackground || customWallpaperUri.isNullOrBlank()) {
             value = null
         } else {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     val file = java.io.File(customWallpaperUri)
                     if (file.exists() && file.canRead()) {
-                        decodeSampledWallpaper(file, 2048)
+                        decodeSampledWallpaper(file, 1440)
                     } else {
                         val uri = Uri.parse(customWallpaperUri)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -150,7 +154,7 @@ fun WallpaperBackground(
                         }
                         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
                         var sample = 1
-                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1440) sample *= 2
                         context.contentResolver.openInputStream(uri)?.use { stream ->
                             BitmapFactory.decodeStream(
                                 stream, null,

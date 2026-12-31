@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.1] - 2026-12-31
+
+### Changed
+- **About Screen Cleanup (All Platforms)**: Removed the redundant Build number from the About screen on macOS and Android (now displays `v2.0.1`); CachyOS already omitted it.
+- **Cross-Platform Version Bump to 2.0.1**: Bumped Core Engine, macOS (`2.0.1` Build 66), CachyOS (`2.0.1`), Android (`versionName "2.0.1"` / `versionCode 116`), Xiaomi Band QuickApp (`versionName "2.0.1"` / `versionCode 15`), and local Work/Codex plugin (`2.0.1`).
+
+### Fixed
+- **Core Engine & macOS Audit Fixes**: Restored TLS verification and blocked HTTPS downgrade/cross-origin redirects in `S3StorageProvider`; strict segment encoding and `..` rejection in `WebDAVStorageProvider`; sync op deduplication, case-insensitive tombstones, `peerId`/`snapshotFile` validation, skip `listObjects` when caught up, preserve custom sections during semester merge; `ICSExporter` timezone/newline sanitization; MCP 16 MiB stdio cap, receipt caps, and CLI `triggerCloudSync` cursor persistence; `TunnelChildProcess.dispose()` exit notification; isolated 1Hz menu bar countdown leaf view, filtered `NSPanel` visibility observers, integer-second `TimelineView` alignment, widget payload slimming for small/medium sizes, async `PomodoroStatisticsView` analytics, credential `.privacySensitive()` masking, and `package_macos.sh` `NSAllowsLocalNetworking` + per-run clang cache.
+- **CachyOS / Arch Linux Audit Fixes**: Eliminated async UAF/races in `SecretStore` and `WallpaperCache`; added 32 MiB caps, protocol whitelists, non-regex XML scanners, and WebDAV PROPFIND href base-path stripping; validated `peerId`/`snapRel` and ordered snapshot before manifest in `SyncEngine`; hardened `--notify-daemon` & IPC permissions/whitelist; enforced streaming `ZipArchive` limits and `0600` database permissions; QML fixes (`FrostedMaterial`, `FocusPillWindow`, `CompanionOngoingCard`, `StudyFocusView`, `TimetableGridView`, `AppearanceDialog`, `MenuPopup`) and `PKGBUILD`/`waybar` fixes.
+- **Android Audit Fixes**: Enforced HTTPS (incl. `[::1]`), disabled redirects, `try/finally disconnect()`, and 32 MiB bounded reads in `WebDAVStorageProvider`/`S3StorageProvider`/`QiniuStorageProvider`; WebDAV segment encoding and S3 SigV4 `host:port` + 100-page cap; `@Synchronized` saves and atomic `commitSyncState()` in `CourseDataManager`/`FullSyncManager` with `peerId`/`snapRel` validation; tighter ZIP/ICS limits and `Math.floorDiv`/`Math.floorMod` projection; crypto-only Keystore reset; off-main-thread `ChatGPTService.disconnect()`; dirty-guarded `SyncSettingsPage` dispose write; read+write calendar permission check; moved system broadcasts off non-exported `NextClassWidgetClockReceiver` to `ReminderSystemReceiver`; `targetMinute >= 1440` guard; stopped 15-minute overnight widget alarms; Glance 10-child tick chunking; `WeekPatternRules` in `BandSyncManager`; main-looper serialization and chunk caps in `BandWearableBridge`; persisted band signature only on push success; UI fixes (`ClassFlowDialogChrome` shadowing, scrollable compact settings tabs, 2x2 notification buttons, 1440px wallpaper decode, `FocusTopBar` ellipsis, password masking).
+- **Xiaomi Band & Shared Scripts Audit Fixes**: Added shared `apps/band-xiaomi/src/common/schedule-engine.js` with integer weekday math, O(1) `count` repeats, `biweekly`/`monthly`/`customWeeks`/multi-day `none` support, strict payload normalization, out-of-semester guard, and Sunday-night next-week Hero; hardened interconnect chunking/TTL/storage-ack-after-write, minute-aligned `setTimeout` + `onHide`/`onShow` power management, coalesced reminders with midnight reset and tracked vibration timers, 212×520 layout polish, widget `system.storage` feature and removed `origin: "*"`; fixed `generate_band_schedule.py` semester/pattern/exceptions export and hardened `connect_chatgpt.py`, `test_mcp_transport.py`, and `package_chatgpt.py` (atomic writes, symlink rejection).
+
+---
+
 ## [2.0.0] - 2026-12-31
 
 ### Changed

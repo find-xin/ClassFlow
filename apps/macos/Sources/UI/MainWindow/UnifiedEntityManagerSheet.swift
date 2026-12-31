@@ -127,6 +127,7 @@ public struct UnifiedEntityManagerSheet: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除搜索")
                 }
             }
             .padding(.horizontal, 12)

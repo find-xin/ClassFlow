@@ -426,6 +426,7 @@ struct NotificationExperienceTests {
 
         // About version never regresses to stale hardcoded 1.0.0
         #expect(SettingsView.displayVersionString.contains(ClassFlowVersion.version))
+        #expect(!SettingsView.displayVersionString.contains("Build"))
     }
 
     @Test("SettingsView uses compact CachyOS-aligned dimensions and six canonical categories")
@@ -564,7 +565,8 @@ struct NotificationExperienceTests {
             minute: 30,
             now: beforeSemester
         )
-        #expect(alerts.isEmpty)
+        #expect(alerts.count == 1)
+        #expect(alerts.first?.title == "暑期夏令营")
         #expect(briefings.count == 6)
     }
 

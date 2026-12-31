@@ -37,14 +37,14 @@ Item {
 
     Component.onCompleted: {
         applyingPreferences = true
-        localMode = settings.preferredFocusMode === "countUp" ? "countup" : "pomodoro"
+        localMode = (settings.preferredFocusMode === "count_up" || settings.preferredFocusMode === "countUp") ? "countup" : "pomodoro"
         selectedMinutes = Math.max(1, Math.min(360, settings.preferredFocusMinutes || 25))
         applyingPreferences = false
     }
 
     onLocalModeChanged: {
         if (!applyingPreferences) {
-            appState.updateSettings({ preferredFocusMode: localMode === "countup" ? "countUp" : "pomodoro" })
+            appState.updateSettings({ preferredFocusMode: localMode === "countup" ? "count_up" : "pomodoro" })
         }
     }
     onSelectedMinutesChanged: {

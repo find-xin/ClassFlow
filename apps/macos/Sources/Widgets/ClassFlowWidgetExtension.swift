@@ -57,10 +57,18 @@ public struct ClassFlowTimelineProvider: TimelineProvider {
             maxCount: 4,
             lookaheadMinutes: lookahead
         )
+        let compactFamily = (context.family == .systemSmall || context.family == .systemMedium)
+        func trimmedPayload(_ source: WidgetTimelinePayload) -> WidgetTimelinePayload {
+            guard compactFamily else { return source }
+            var compact = source
+            compact.weekSchedule = []
+            compact.nextWeekSchedule = nil
+            return compact
+        }
         let entries = dates.map { entryDate in
             ClassFlowWidgetEntry(
                 date: entryDate,
-                payload: WidgetWeekLayoutEngine.recomputeLivePayload(livePayload, at: entryDate)
+                payload: trimmedPayload(WidgetWeekLayoutEngine.recomputeLivePayload(livePayload, at: entryDate))
             )
         }
 

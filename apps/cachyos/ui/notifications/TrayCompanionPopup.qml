@@ -167,6 +167,7 @@ Window {
                 width: parent.width
                 visible: !!snap.hasOngoing
                 entry: snap.ongoing || ({})
+                concurrentCount: snap.concurrentCount || 0
                 onOpenRequested: function(entry) {
                     popupWin.visible = false
                     popupWin.requestOpenOccurrence(entry)

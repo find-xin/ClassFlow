@@ -33,6 +33,7 @@ public struct PomodoroTaskCreateSheet: View {
     private var canCreate: Bool {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if frequency == .customWeeks && customWeeks.isEmpty { return false }
+        if frequency == .customDays && customDaysOfWeek.isEmpty { return false }
         return true
     }
 

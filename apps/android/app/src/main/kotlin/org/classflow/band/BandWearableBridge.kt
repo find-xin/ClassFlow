@@ -37,6 +37,8 @@ class BandWearableBridge private constructor(
         private const val LAUNCH_RETRY_MS = 1000L
         private const val SCHEDULE_ACK_TIMEOUT_MS = 25000L
         private const val OVERALL_TIMEOUT_MS = 45000L
+        private const val MAX_INCOMING_CHUNKS = 32
+        private const val MAX_CHUNK_DEPTH = 1
 
         fun push(context: Context, payload: JSONObject, onFinished: (Boolean, String) -> Unit) {
             BandWearableBridge(context.applicationContext, payload, onFinished).start()
@@ -139,29 +141,40 @@ class BandWearableBridge private constructor(
         try {
             auth.checkPermission(found.id, Permission.DEVICE_MANAGER)
                 .addOnSuccessListener { granted ->
-                    if (granted) {
-                        installListener(found)
-                    } else {
-                        requestPermission(found)
+                    handler.post {
+                        if (finished) return@post
+                        if (granted) {
+                            installListener(found)
+                        } else {
+                            requestPermission(found)
+                        }
                     }
                 }
-                .addOnFailureListener { requestPermission(found) }
+                .addOnFailureListener {
+                    handler.post { if (!finished) requestPermission(found) }
+                }
         } catch (error: Throwable) {
             requestPermission(found)
         }
     }
 
     private fun requestPermission(found: Node) {
+        if (finished) return
         val auth = authApi ?: return finish(false, "小米互联授权模块不可用")
         try {
             auth.requestPermission(found.id, Permission.DEVICE_MANAGER)
                 .addOnSuccessListener { permissions ->
-                    val allowed = permissions?.any { it.name == Permission.DEVICE_MANAGER.name } == true
-                    if (allowed) installListener(found)
-                    else finish(false, "小米运动健康未允许互联权限，请在小程序授权弹窗中允许后重试")
+                    handler.post {
+                        if (finished) return@post
+                        val allowed = permissions?.any { it.name == Permission.DEVICE_MANAGER.name } == true
+                        if (allowed) installListener(found)
+                        else finish(false, "小米运动健康未允许互联权限，请在小程序授权弹窗中允许后重试")
+                    }
                 }
                 .addOnFailureListener { error ->
-                    finish(false, "请求小米互联权限失败：${error.message ?: "未知错误"}")
+                    handler.post {
+                        finish(false, "请求小米互联权限失败：${error.message ?: "未知错误"}")
+                    }
                 }
         } catch (error: Throwable) {
             finish(false, "请求小米互联权限失败：${error.message ?: error.javaClass.simpleName}")
@@ -169,29 +182,38 @@ class BandWearableBridge private constructor(
     }
 
     private fun installListener(found: Node) {
+        if (finished) return
         val api = messageApi ?: return finish(false, "小米互联消息模块不可用")
         val install = {
-            try {
-                api.addListener(found.id, listener)
-                    .addOnSuccessListener {
-                        listenerInstalled = true
-                        handler.post {
-                            if (!finished && !deviceInfoReceived) {
-                                startLaunchLoop(found)
+            if (!finished) {
+                try {
+                    api.addListener(found.id, listener)
+                        .addOnSuccessListener {
+                            handler.post {
+                                if (finished) {
+                                    runCatching { api.removeListener(found.id) }
+                                    return@post
+                                }
+                                listenerInstalled = true
+                                if (!deviceInfoReceived) {
+                                    startLaunchLoop(found)
+                                }
                             }
                         }
-                    }
-                    .addOnFailureListener { error ->
-                        finish(false, "注册手环消息通道失败：${error.message ?: "未知错误"}")
-                    }
-            } catch (error: Throwable) {
-                finish(false, "注册手环消息通道失败：${error.message ?: error.javaClass.simpleName}")
+                        .addOnFailureListener { error ->
+                            handler.post {
+                                finish(false, "注册手环消息通道失败：${error.message ?: "未知错误"}")
+                            }
+                        }
+                } catch (error: Throwable) {
+                    finish(false, "注册手环消息通道失败：${error.message ?: error.javaClass.simpleName}")
+                }
             }
         }
         try {
             api.removeListener(found.id)
-                .addOnSuccessListener { install() }
-                .addOnFailureListener { install() }
+                .addOnSuccessListener { handler.post { install() } }
+                .addOnFailureListener { handler.post { install() } }
         } catch (error: Throwable) {
             install()
         }
@@ -216,18 +238,29 @@ class BandWearableBridge private constructor(
         )
     }
 
-    private fun handleIncoming(raw: String) {
+    private fun handleIncoming(raw: String, depth: Int = 0) {
+        if (depth > MAX_CHUNK_DEPTH) return
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
         if (json.optBoolean("__c")) {
             val id = json.optString("id")
             val total = json.optInt("t")
             val index = json.optInt("i")
             if (id.isBlank() || total !in 1..512 || index !in 0 until total) return
-            val parts = incomingChunks.getOrPut(id) { arrayOfNulls(total) }
+            val existing = incomingChunks[id]
+            val parts = if (existing != null) {
+                if (existing.size != total) {
+                    incomingChunks.remove(id)
+                    return
+                }
+                existing
+            } else {
+                if (incomingChunks.size >= MAX_INCOMING_CHUNKS) return
+                arrayOfNulls<String?>(total).also { incomingChunks[id] = it }
+            }
             parts[index] = json.optString("d")
             if (parts.all { it != null }) {
                 incomingChunks.remove(id)
-                handleIncoming(parts.joinToString("") { it.orEmpty() })
+                handleIncoming(parts.joinToString("") { it.orEmpty() }, depth + 1)
             }
             return
         }
@@ -377,6 +410,7 @@ class BandWearableBridge private constructor(
                     handler.post {
                         if (message.type == "__hs__") {
                             sendInFlight = false
+                            drainOutgoing()
                         } else {
                             finish(false, "发送到手环失败：${error.message ?: "未知错误"}")
                         }
@@ -388,16 +422,21 @@ class BandWearableBridge private constructor(
     }
 
     private fun finish(success: Boolean, message: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { finish(success, message) }
+            return
+        }
         if (finished) return
         finished = true
         handler.removeCallbacks(launchRetry)
         handler.removeCallbacks(ackTimeout)
         handler.removeCallbacks(overallTimeout)
         synchronized(outgoing) { outgoing.clear() }
+        incomingChunks.clear()
         if (listenerInstalled) {
             runCatching { messageApi?.removeListener(node?.id ?: "") }
             listenerInstalled = false
         }
-        handler.post { onFinished(success, message) }
+        onFinished(success, message)
     }
 }

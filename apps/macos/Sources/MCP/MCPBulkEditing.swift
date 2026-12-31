@@ -146,7 +146,9 @@ extension MCPToolHandlers {
         if !dryRun {
             payload = staging.load()
             if payload.calendarImportReceipts == nil { payload.calendarImportReceipts = [:] }
-            payload.calendarImportReceipts?[key] = CalendarImportReceipt(digest: digest, result: result)
+            let storedResult = result.utf8.count > 16_384 ? String(result.prefix(16_000)) : result
+            payload.calendarImportReceipts?[key] = CalendarImportReceipt(digest: digest, result: storedResult)
+            Self.trimImportReceipts(&payload.calendarImportReceipts)
             try saveEdit(payload)
         }
         return result

@@ -1661,25 +1661,29 @@ internal fun WeekTimelineBoard(
         }
         // Time axis labels are positioned against the same piecewise time scale as the cards.
         Box(modifier = GlanceModifier.width(axisWidth.dp).height(height.coerceAtLeast(1f).dp)) {
-            hourTicks.forEach { minute ->
-                val y = yForMinute(minute).coerceIn(0f, height)
-                val top = (y - 7f).coerceIn(0f, (height - 12f).coerceAtLeast(0f))
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .padding(top = top.dp),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Text(
-                        text = if (dense) String.format(java.util.Locale.ROOT, "%02d", minute / 60) else formatMinute(minute),
-                        style = TextStyle(
-                            fontSize = if (dense) 8.sp else 8.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace,
-                            color = ColorProvider(axisColor)
-                        ),
-                        maxLines = 1
-                    )
+            hourTicks.chunked(6).forEach { chunk ->
+                Box(modifier = GlanceModifier.fillMaxSize()) {
+                    chunk.forEach { minute ->
+                        val y = yForMinute(minute).coerceIn(0f, height)
+                        val top = (y - 7f).coerceIn(0f, (height - 12f).coerceAtLeast(0f))
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .padding(top = top.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = if (dense) String.format(java.util.Locale.ROOT, "%02d", minute / 60) else formatMinute(minute),
+                                style = TextStyle(
+                                    fontSize = if (dense) 8.sp else 8.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = ColorProvider(axisColor)
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1856,37 +1860,19 @@ private fun BoardCards(
                 Box(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .background(borderColor)
-                        .cornerRadius(corner.dp)
-                        .padding(0.5.dp)
                         .background(fillColor)
                         .cornerRadius(innerCorner.dp)
                         .clickable(actionStartActivity(widgetOccurrenceIntent(context, item)))
                 ) {
                     if (isCourse) {
-                        // Glass reflection: top ~half fades from white 0.18/0.08 to transparent.
-                        val bandHeight = (cardHeight * 0.16f).coerceAtMost(8f)
+                        val bandHeight = (cardHeight * 0.22f).coerceAtMost(10f)
                         if (bandHeight > 0.4f) {
-                            Column(modifier = GlanceModifier.fillMaxWidth()) {
-                                Box(
-                                    modifier = GlanceModifier
-                                        .fillMaxWidth()
-                                        .height(bandHeight.dp)
-                                        .background(Color.White.copy(alpha = if (isDark) 0.07f else 0.16f))
-                                ) {}
-                                Box(
-                                    modifier = GlanceModifier
-                                        .fillMaxWidth()
-                                        .height(bandHeight.dp)
-                                        .background(Color.White.copy(alpha = if (isDark) 0.045f else 0.10f))
-                                ) {}
-                                Box(
-                                    modifier = GlanceModifier
-                                        .fillMaxWidth()
-                                        .height(bandHeight.dp)
-                                        .background(Color.White.copy(alpha = if (isDark) 0.015f else 0.04f))
-                                ) {}
-                            }
+                            Box(
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .height(bandHeight.dp)
+                                    .background(Color.White.copy(alpha = if (isDark) 0.06f else 0.12f))
+                            ) {}
                         }
                     }
                     if (isCourse) {

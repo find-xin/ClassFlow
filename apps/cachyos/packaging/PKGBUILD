@@ -1,17 +1,18 @@
 # Maintainer: ClassFlow Contributors
 pkgname=classflow
-pkgver=2.0.0
+pkgver=2.0.1
 pkgrel=1
 pkgdesc="Native desktop course timetable, productivity focus timer, BYOC sync & local MCP client for CachyOS/Arch Linux"
 arch=('x86_64')
 url="https://github.com/classflow/ClassFlow"
-license=('MIT')
+license=('Apache-2.0')
 depends=(
   'qt6-base>=6.9'
   'qt6-declarative>=6.9'
   'qt6-svg'
   'qt6-wayland'
   'kirigami'
+  'qqc2-desktop-style'
   'kstatusnotifieritem'
   'kwindowsystem'
   'layer-shell-qt'
@@ -30,6 +31,7 @@ makedepends=(
 optdepends=(
   'waybar: Status bar timetable widget via classflow --waybar-status'
   'plasma-workspace: Plasma 桌面小组件'
+  'libcanberra: 提醒系统提示音播放'
   'kwallet: KDE Secret Service credential storage'
   'gnome-keyring: GNOME Secret Service credential storage'
 )
@@ -78,7 +80,7 @@ package() {
   install -Dm644 "${ui_files}/icons/LICENSE-lucide" \
     "${pkgdir}/usr/share/licenses/classflow/LICENSE-lucide"
   install -d "${pkgdir}/usr/share/plasma/plasmoids"
-  cp -r "${pkg_files}/plasmoids/org.classflow.ClassFlow" \
+  cp -a --no-preserve=ownership "${pkg_files}/plasmoids/org.classflow.ClassFlow" \
     "${pkgdir}/usr/share/plasma/plasmoids/org.classflow.ClassFlow"
   if [[ -f "${mcp_example}" ]]; then
     install -Dm644 "${mcp_example}" \

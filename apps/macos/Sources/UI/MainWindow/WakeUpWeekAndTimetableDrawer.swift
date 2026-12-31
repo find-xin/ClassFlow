@@ -350,36 +350,40 @@ public struct WakeUpWeekPopoverView: View {
                 controlWidth: 328
             )
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
-                ForEach(1...max(1, totalWeeks), id: \.self) { w in
-                    let isSel = (w == appState.selectedWeek)
-                    let isCur = (w == appState.calculatedCurrentWeek)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                    ForEach(1...max(1, totalWeeks), id: \.self) { w in
+                        let isSel = (w == appState.selectedWeek)
+                        let isCur = (w == appState.calculatedCurrentWeek)
 
-                    Button(action: {
-                        appState.selectedWeek = w
-                    }) {
-                        ZStack(alignment: .topTrailing) {
-                            Text("\(w)")
-                                .font(.system(size: 12, weight: isSel ? .bold : .medium))
-                                .foregroundColor(isSel ? .white : .primary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 28)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(isSel ? Color.accentColor : Color.primary.opacity(0.05))
-                                )
+                        Button(action: {
+                            appState.selectedWeek = w
+                        }) {
+                            ZStack(alignment: .topTrailing) {
+                                Text("\(w)")
+                                    .font(.system(size: 12, weight: isSel ? .bold : .medium))
+                                    .foregroundColor(isSel ? .white : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 28)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(isSel ? Color.accentColor : Color.primary.opacity(0.05))
+                                    )
 
-                            if isCur && !isSel {
-                                Circle()
-                                    .fill(Color.accentColor)
-                                    .frame(width: 5, height: 5)
-                                    .padding(4)
+                                if isCur && !isSel {
+                                    Circle()
+                                        .fill(Color.accentColor)
+                                        .frame(width: 5, height: 5)
+                                        .padding(4)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+            .frame(maxHeight: totalWeeks > 20 ? 220 : nil)
+            .fixedSize(horizontal: false, vertical: totalWeeks <= 20)
 
             Divider()
 

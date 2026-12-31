@@ -143,7 +143,7 @@ public struct SyncSettingsTab: View {
                             formTextFieldRow(label: "存储路径前缀", text: $pathPrefix, prompt: "classflow-sync/")
 
                             Divider().padding(.leading, 14)
-                            formTextFieldRow(label: "Access Key (AK)", text: $accessKey)
+                            formSecureFieldRow(label: "Access Key (AK)", text: $accessKey)
 
                             Divider().padding(.leading, 14)
                             formSecureFieldRow(label: "Secret Key (SK)", text: $secretKey)
@@ -344,6 +344,9 @@ public struct SyncSettingsTab: View {
             if hasLoadedCredentials {
                 saveCredentials()
             }
+            webdavPassword = ""
+            accessKey = ""
+            secretKey = ""
         }
     }
 
@@ -380,6 +383,7 @@ public struct SyncSettingsTab: View {
             SecureField("", text: text)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
+                .privacySensitive()
                 .frame(width: 220)
         }
         .padding(.horizontal, 14)

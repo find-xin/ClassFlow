@@ -125,6 +125,14 @@ extension AppState {
             }
         }
         record(before.courses, after.courses, type: "course")
+        let afterCourseById = Dictionary(after.courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for oldCourse in before.courses {
+            guard let newCourse = afterCourseById[oldCourse.id] else { continue }
+            let newSchedIds = Set(newCourse.schedules.map(\.id))
+            for oldSched in oldCourse.schedules where !newSchedIds.contains(oldSched.id) {
+                _ = syncEngine.recordOperation(action: "DELETE", entityType: "schedule", entityId: oldSched.id)
+            }
+        }
         record(before.semesters, after.semesters, type: "semester")
         record(before.exceptions, after.exceptions, type: "exception")
         record(before.calendarEvents, after.calendarEvents, type: "calendarEvent")

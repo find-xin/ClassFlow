@@ -314,7 +314,7 @@ public struct CourseCardView: View, Equatable {
     private func statusPill(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 8.5, weight: .bold))
-            .foregroundColor(Color.black.opacity(0.88))
+            .foregroundColor(color == .red ? .white : Color.black.opacity(0.88))
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)
             .background(color)

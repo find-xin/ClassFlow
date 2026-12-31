@@ -119,6 +119,7 @@ public struct SemesterManageSheet: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help("编辑基本信息")
+                                .accessibilityLabel("编辑基本信息")
 
                                 Button(action: {
                                     semesterToDelete = sem
@@ -135,6 +136,7 @@ public struct SemesterManageSheet: View {
                                 .buttonStyle(.plain)
                                 .disabled(appState.semesters.count <= 1)
                                 .help(appState.semesters.count <= 1 ? "至少保留一个课表" : "删除课表")
+                                .accessibilityLabel("删除课表")
                             }
                         }
                         .classFlowCard(cornerRadius: 14, padding: 14)

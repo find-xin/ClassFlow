@@ -2,6 +2,7 @@
 
 #include <QEventLoop>
 #include <QTimer>
+#include <memory>
 #include <qt6keychain/keychain.h>
 
 namespace classflow {
@@ -15,13 +16,19 @@ bool runKeychainJob(QKeychain::Job* job, QString* errorOut) {
     job->setInsecureFallback(false);
 
     QEventLoop loop;
-    bool timedOut = false;
+    auto timedOut = std::make_shared<bool>(false);
     QTimer timer;
     timer.setSingleShot(true);
 
-    QObject::connect(job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
-        timedOut = true;
+    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
+        if (*timedOut) {
+            job->deleteLater();
+            return;
+        }
+        loop.quit();
+    });
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
+        *timedOut = true;
         loop.quit();
     });
 
@@ -30,15 +37,14 @@ bool runKeychainJob(QKeychain::Job* job, QString* errorOut) {
     loop.exec();
     timer.stop();
 
-    if (timedOut) {
+    if (*timedOut) {
         if (errorOut) *errorOut = QStringLiteral("Secret Service timed out");
         return false;
     }
-    if (job->error() != QKeychain::NoError) {
-        if (errorOut) *errorOut = job->errorString();
-        return false;
-    }
-    return true;
+    const bool ok = (job->error() == QKeychain::NoError);
+    if (!ok && errorOut) *errorOut = job->errorString();
+    job->deleteLater();
+    return ok;
 }
 
 } // namespace
@@ -47,44 +53,54 @@ SecretStore::SecretStore(QString serviceName)
     : serviceName_(std::move(serviceName)) {}
 
 bool SecretStore::saveSecret(const QString& account, const QString& secret, QString* errorOut) const {
-    QKeychain::WritePasswordJob job(serviceName_);
-    job.setKey(account);
-    job.setTextData(secret);
-    return runKeychainJob(&job, errorOut);
+    auto* job = new QKeychain::WritePasswordJob(serviceName_);
+    job->setKey(account);
+    job->setTextData(secret);
+    return runKeychainJob(job, errorOut);
 }
 
 std::optional<QString> SecretStore::readSecret(const QString& account, QString* errorOut) const {
-    QKeychain::ReadPasswordJob job(serviceName_);
-    job.setKey(account);
-    job.setAutoDelete(false);
-    job.setInsecureFallback(false);
+    auto* job = new QKeychain::ReadPasswordJob(serviceName_);
+    job->setKey(account);
+    job->setAutoDelete(false);
+    job->setInsecureFallback(false);
 
     QEventLoop loop;
-    bool timedOut = false;
+    auto timedOut = std::make_shared<bool>(false);
     QTimer timer;
     timer.setSingleShot(true);
-    QObject::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
-        timedOut = true;
+    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
+        if (*timedOut) {
+            job->deleteLater();
+            return;
+        }
+        loop.quit();
+    });
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
+        *timedOut = true;
         loop.quit();
     });
     timer.start(kKeychainTimeoutMs);
-    job.start();
+    job->start();
     loop.exec();
     timer.stop();
 
-    if (timedOut) {
+    if (*timedOut) {
         if (errorOut) *errorOut = QStringLiteral("Secret Service timed out");
         return std::nullopt;
     }
-    if (job.error() == QKeychain::EntryNotFound) {
+    if (job->error() == QKeychain::EntryNotFound) {
+        job->deleteLater();
         return std::nullopt;
     }
-    if (job.error() != QKeychain::NoError) {
-        if (errorOut) *errorOut = job.errorString();
+    if (job->error() != QKeychain::NoError) {
+        if (errorOut) *errorOut = job->errorString();
+        job->deleteLater();
         return std::nullopt;
     }
-    return job.textData();
+    QString data = job->textData();
+    job->deleteLater();
+    return data;
 }
 
 void SecretStore::readSecretAsync(const QString& account,
@@ -98,8 +114,22 @@ void SecretStore::readSecretAsync(const QString& account,
     job->setKey(account);
     job->setAutoDelete(false);
     job->setInsecureFallback(false);
+    auto completed = std::make_shared<bool>(false);
+    auto sharedCallback = std::make_shared<std::function<void(std::optional<QString>, QString)>>(std::move(callback));
+
+    QTimer::singleShot(kKeychainTimeoutMs, context, [completed, sharedCallback]() {
+        if (*completed) return;
+        *completed = true;
+        if (*sharedCallback) (*sharedCallback)(std::nullopt, QStringLiteral("Secret Service timed out"));
+    });
+
     QObject::connect(job, &QKeychain::Job::finished, context,
-                     [job, callback = std::move(callback)]() {
+                     [job, completed, sharedCallback]() {
+        if (*completed) {
+            job->deleteLater();
+            return;
+        }
+        *completed = true;
         std::optional<QString> value;
         QString error;
         if (job->error() == QKeychain::NoError) {
@@ -107,40 +137,48 @@ void SecretStore::readSecretAsync(const QString& account,
         } else if (job->error() != QKeychain::EntryNotFound) {
             error = job->errorString();
         }
-        if (callback) callback(value, error);
+        if (*sharedCallback) (*sharedCallback)(value, error);
         job->deleteLater();
     });
     job->start();
 }
 
 bool SecretStore::deleteSecret(const QString& account, QString* errorOut) const {
-    QKeychain::DeletePasswordJob job(serviceName_);
-    job.setKey(account);
-    job.setAutoDelete(false);
-    job.setInsecureFallback(false);
+    auto* job = new QKeychain::DeletePasswordJob(serviceName_);
+    job->setKey(account);
+    job->setAutoDelete(false);
+    job->setInsecureFallback(false);
 
     QEventLoop loop;
-    bool timedOut = false;
+    auto timedOut = std::make_shared<bool>(false);
     QTimer timer;
     timer.setSingleShot(true);
-    QObject::connect(&job, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
-        timedOut = true;
+    QObject::connect(job, &QKeychain::Job::finished, &loop, [job, &loop, timedOut]() {
+        if (*timedOut) {
+            job->deleteLater();
+            return;
+        }
+        loop.quit();
+    });
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, timedOut]() {
+        *timedOut = true;
         loop.quit();
     });
     timer.start(kKeychainTimeoutMs);
-    job.start();
+    job->start();
     loop.exec();
     timer.stop();
 
-    if (timedOut) {
+    if (*timedOut) {
         if (errorOut) *errorOut = QStringLiteral("Secret Service timed out");
         return false;
     }
-    if (job.error() == QKeychain::NoError || job.error() == QKeychain::EntryNotFound) {
+    if (job->error() == QKeychain::NoError || job->error() == QKeychain::EntryNotFound) {
+        job->deleteLater();
         return true;
     }
-    if (errorOut) *errorOut = job.errorString();
+    if (errorOut) *errorOut = job->errorString();
+    job->deleteLater();
     return false;
 }
 

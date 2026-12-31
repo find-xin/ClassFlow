@@ -22,8 +22,9 @@ extension AppState {
             self?.handlePotentialDayRollover()
         }
         reminderCoordinator.onMenuBarTick = { [weak self] in
-            self?.handlePotentialDayRollover()
-            self?.refreshMenuBarCountdown()
+            guard let self else { return }
+            self.handlePotentialDayRolloverIfMinuteChanged()
+            self.refreshMenuBarCountdown()
         }
         reminderCoordinator.activeFocusRemainingSeconds = { [weak self] now in
             guard let self,
@@ -186,7 +187,10 @@ extension AppState {
                 NSNotification.Name.NSSystemTimeZoneDidChange
             ]
             windowVisibilityObservers = names.map { name in
-                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notif in
+                    if let window = notif.object as? NSWindow, window is NSPanel {
+                        return
+                    }
                     Task { @MainActor [weak self] in
                         if name == NSWindow.didBecomeMainNotification {
                             self?.closeDuplicateMainWindowsIfNeeded()
@@ -230,6 +234,20 @@ extension AppState {
             refreshMenuBarCountdown()
         }
         updateMainWindowVisibility()
+    }
+
+    private static var lastRolloverCheckMinuteBucket: Int = Int.min
+    private static var lastRolloverCheckTimeZoneId: String = ""
+
+    func handlePotentialDayRolloverIfMinuteChanged(now: Date = Date()) {
+        let bucket = Int(now.timeIntervalSinceReferenceDate) / 60
+        let tzId = TimeZone.current.identifier
+        guard bucket != Self.lastRolloverCheckMinuteBucket || tzId != Self.lastRolloverCheckTimeZoneId else {
+            return
+        }
+        Self.lastRolloverCheckMinuteBucket = bucket
+        Self.lastRolloverCheckTimeZoneId = tzId
+        handlePotentialDayRollover(now: now)
     }
 
     public func handlePotentialDayRollover(now: Date = Date()) {

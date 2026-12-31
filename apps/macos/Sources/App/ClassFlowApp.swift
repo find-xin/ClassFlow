@@ -132,15 +132,7 @@ struct ClassFlowApp: App {
             MenuBarCompanionView(appState: appState)
                 .preferredColorScheme(colorScheme(for: appState.settings.themeMode))
         } label: {
-            if let countdown = appState.menuBarCountdownText {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar.badge.clock")
-                    Text(countdown)
-                        .monospacedDigit()
-                }
-            } else {
-                Image(systemName: "calendar.badge.clock")
-            }
+            MenuBarStatusLabelView(appState: appState)
         }
         .menuBarExtraStyle(.window)
 
@@ -196,5 +188,22 @@ final class ClassFlowAppDelegate: NSObject, NSApplicationDelegate {
         Self.sharedAppState?.flushPendingSaves()
         Self.sharedAppState?.stopReminderServices()
         TunnelManager.shared.shutdown()
+    }
+}
+
+/// Isolated leaf view so 1Hz `menuBarCountdownText` mutations never invalidate `ClassFlowApp.body`.
+private struct MenuBarStatusLabelView: View {
+    let appState: AppState
+
+    var body: some View {
+        if let countdown = appState.menuBarCountdownText {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar.badge.clock")
+                Text(countdown)
+                    .monospacedDigit()
+            }
+        } else {
+            Image(systemName: "calendar.badge.clock")
+        }
     }
 }

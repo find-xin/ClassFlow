@@ -262,7 +262,18 @@ std::string resolveColorHex(const std::optional<std::string>& color) {
     if (!color) return "#4F46E5";
     std::string c = toLowerAscii(trimAscii(*color));
     if (c.empty()) return "#4F46E5";
-    if (c[0] == '#' && (c.size() == 7 || c.size() == 9)) return c;
+    if (c[0] == '#' && (c.size() == 7 || c.size() == 9)) {
+        bool allHex = true;
+        for (size_t i = 1; i < c.size(); ++i) {
+            unsigned char ch = static_cast<unsigned char>(c[i]);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+                allHex = false;
+                break;
+            }
+        }
+        if (allHex) return c;
+        throw MCPError("颜色十六进制格式无效。");
+    }
     static const std::map<std::string, std::string> kPresets{
         {"blue", "#3B82F6"}, {"蓝", "#3B82F6"}, {"蓝色", "#3B82F6"},
         {"purple", "#8B5CF6"}, {"紫", "#8B5CF6"}, {"紫色", "#8B5CF6"},

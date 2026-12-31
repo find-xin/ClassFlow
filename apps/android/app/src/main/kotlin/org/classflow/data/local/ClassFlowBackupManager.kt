@@ -43,8 +43,9 @@ data class ClassFlowImportResult(
  */
 object ClassFlowBackupManager {
     const val MAX_ARCHIVE_ENTRIES = 4096
-    const val MAX_ARCHIVE_ENTRY_BYTES = 128L * 1024 * 1024
-    const val MAX_ARCHIVE_TOTAL_BYTES = 256L * 1024 * 1024
+    const val MAX_ARCHIVE_ENTRY_BYTES = 16L * 1024 * 1024
+    const val MAX_ARCHIVE_TOTAL_BYTES = 32L * 1024 * 1024
+    const val MAX_ICS_BYTES = 8 * 1024 * 1024
 
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -108,7 +109,7 @@ object ClassFlowBackupManager {
         // Manifest JSON
         val manifestObj = JSONObject()
         manifestObj.put("formatVersion", 2)
-        manifestObj.put("appVersion", "2.0.0")
+        manifestObj.put("appVersion", "2.0.1")
         manifestObj.put("exportedAt", getIso8601Timestamp())
         manifestObj.put("checksum", checksumHex)
         manifestObj.put("semestersCount", semesters.size)
@@ -505,8 +506,10 @@ object ClassFlowBackupManager {
         val baseWeek = icsWeekIndex(semesterStartDate, event.date) ?: 1
         val days = rule.customDaysOfWeek.ifEmpty { listOf(event.dayOfWeek) }
         val out = mutableListOf<String>()
-        var cursor = startDate
-        while (!cursor.isAfter(lastDate) && (until == null || !cursor.isAfter(until))) {
+        var cursor = if (rule.endRepeatType != "count" && startDate.isBefore(firstMonday)) firstMonday else startDate
+        var steps = 0
+        val maxSteps = 365 * 20
+        while (steps++ < maxSteps && !cursor.isAfter(lastDate) && (until == null || !cursor.isAfter(until))) {
             val week = icsWeekIndex(semesterStartDate, cursor.toString()) ?: baseWeek
             val matches = when (rule.frequency) {
                 "daily" -> true
@@ -540,8 +543,19 @@ object ClassFlowBackupManager {
         semesterId: String? = null,
         semesterSections: List<SectionTime> = emptyList()
     ): ClassFlowImportResult {
-        val reader = BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8))
-        val lines = unfoldIcsLines(reader.readLines())
+        val bytesOut = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_ICS_BYTES) {
+                throw IllegalArgumentException("ICS 文件体积超过上限")
+            }
+            bytesOut.write(buffer, 0, read)
+        }
+        val lines = unfoldIcsLines(String(bytesOut.toByteArray(), StandardCharsets.UTF_8).lineSequence().toList())
         val schedules = CalendarEventICSMetadata.eventsFromUnfoldedLines(lines).toMutableList()
         val parsedEvents = mutableListOf<ParsedIcsEvent>()
 

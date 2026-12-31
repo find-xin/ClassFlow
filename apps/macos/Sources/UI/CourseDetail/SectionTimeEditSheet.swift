@@ -138,6 +138,7 @@ public struct SectionTimeEditSheet: View {
                             .buttonStyle(.plain)
                             .disabled(sections.count <= 4)
                             .help(sections.count <= 4 ? "至少保留4节课" : "删除此节次")
+                            .accessibilityLabel("删除此节次")
                             .padding(.leading, 4)
                         }
                         .padding(.horizontal, 16)

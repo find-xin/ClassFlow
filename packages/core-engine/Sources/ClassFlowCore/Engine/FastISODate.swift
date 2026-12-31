@@ -113,6 +113,11 @@ public enum FastISODate {
 
     private static let formatterLock = NSLock()
     nonisolated(unsafe) private static let sharedISO8601 = ISO8601DateFormatter()
+    nonisolated(unsafe) private static let sharedISO8601Fractional: ISO8601DateFormatter = {
+        let df = ISO8601DateFormatter()
+        df.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return df
+    }()
     nonisolated(unsafe) private static var dateFormatterCache: [String: DateFormatter] = [:]
 
     private static func cachedDateFormatter(format: String, timeZone: TimeZone, localeId: String = "en_US_POSIX") -> DateFormatter {
@@ -136,7 +141,7 @@ public enum FastISODate {
 
     public static func parseISO8601(_ string: String) -> Date? {
         formatterLock.withLock {
-            sharedISO8601.date(from: string)
+            sharedISO8601.date(from: string) ?? sharedISO8601Fractional.date(from: string)
         }
     }
 

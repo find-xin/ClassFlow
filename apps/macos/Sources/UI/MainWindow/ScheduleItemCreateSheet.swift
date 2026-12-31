@@ -99,8 +99,7 @@ public struct ScheduleItemCreateSheet: View {
             if let sDate = ev.startDate, let d = SharedFormatters.parseYYYYMMDD(sDate) {
                 self._eventDate = State(initialValue: d)
                 self._eventEndDate = State(initialValue: d)
-            } else if let prefix10 = ev.startTime.split(separator: " ").first.map(String.init),
-                      let d = SharedFormatters.parseYYYYMMDD(prefix10) {
+            } else if let d = SharedFormatters.parseYYYYMMDD(String(ev.startTime.prefix(10))) {
                 self._eventDate = State(initialValue: d)
                 self._eventEndDate = State(initialValue: d)
             }
@@ -266,6 +265,7 @@ public struct ScheduleItemCreateSheet: View {
         if mode == .event {
             guard !eventTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             if frequency == .customWeeks && customWeeks.isEmpty { return false }
+            if frequency == .customDays && customDaysOfWeek.isEmpty { return false }
             if !isAllDay && timeMode == .byTime {
                 guard let s = SharedFormatters.parseClockMinutes(startTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)),
                       let e = SharedFormatters.parseClockMinutes(endTimeStr.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -275,6 +275,7 @@ public struct ScheduleItemCreateSheet: View {
         } else {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             if taskFrequency == .customWeeks && customWeeks.isEmpty { return false }
+            if taskFrequency == .customDays && customDaysOfWeek.isEmpty { return false }
             return true
         }
     }

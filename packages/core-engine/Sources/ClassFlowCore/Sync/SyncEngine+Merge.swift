@@ -19,15 +19,16 @@ extension SyncEngine {
         var tombstoneIndexByEntity: [String: Int] = [:]
         tombstoneIndexByEntity.reserveCapacity(tombstones.count)
         for (idx, t) in tombstones.enumerated() {
-            tombstoneIndexByEntity[t.entityId] = idx
+            tombstoneIndexByEntity[t.entityId.lowercased()] = idx
         }
         for pt in validPeerTombstones {
-            if let idx = tombstoneIndexByEntity[pt.entityId] {
+            let key = pt.entityId.lowercased()
+            if let idx = tombstoneIndexByEntity[key] {
                 if pt.deletedAt > tombstones[idx].deletedAt {
                     tombstones[idx] = pt
                 }
             } else {
-                tombstoneIndexByEntity[pt.entityId] = tombstones.count
+                tombstoneIndexByEntity[key] = tombstones.count
                 tombstones.append(pt)
             }
         }
@@ -239,7 +240,8 @@ extension SyncEngine {
         var merged = local
         merged.totalWeeks = max(merged.totalWeeks, peer.totalWeeks)
         let isCurDefault = merged.sections.isEmpty || merged.sections == standardSections
-        if !peer.sections.isEmpty && (isCurDefault || peer.sections != merged.sections) {
+        let isPeerDefault = peer.sections == standardSections
+        if !peer.sections.isEmpty && (isCurDefault || (!isPeerDefault && peer.sections != merged.sections)) {
             merged.sections = peer.sections
         }
         if merged.sections.isEmpty {
@@ -534,12 +536,24 @@ extension SyncEngine {
         tombstones: inout [SyncTombstone],
         decoder: JSONDecoder
     ) {
+        let tombstoneIds = Self.tombstoneIdSet(from: tombstones)
+        func appendTombstoneIfNeeded(entityId: UUID, entityType: String) {
+            let key = entityId.uuidString.lowercased()
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            if let idx = tombstones.firstIndex(where: { $0.entityType == entityType && $0.entityId.lowercased() == key }) {
+                if nowMs > tombstones[idx].deletedAt {
+                    tombstones[idx] = SyncTombstone(entityId: entityId.uuidString, entityType: entityType, deletedAt: nowMs)
+                }
+            } else {
+                tombstones.append(SyncTombstone(entityId: entityId.uuidString, entityType: entityType, deletedAt: nowMs))
+            }
+        }
         if op.entityType == "course" {
             switch op.action {
             case "INSERT":
                 if let payload = op.payload,
                    let peerCourse = try? decoder.decode(Course.self, from: payload) {
-                    if !courses.contains(where: { $0.id == peerCourse.id }) {
+                    if !tombstoneIds.contains(peerCourse.id.uuidString) && !courses.contains(where: { $0.id == peerCourse.id }) {
                         courses.append(peerCourse)
                     }
                 }
@@ -566,7 +580,7 @@ extension SyncEngine {
                 }
             case "DELETE":
                 courses.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "course"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "course")
             default:
                 break
             }
@@ -576,20 +590,22 @@ extension SyncEngine {
                     courses[i].schedules.removeAll(where: { $0.id == op.entityId })
                 }
                 exceptions.removeAll(where: { $0.scheduleId == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "schedule"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "schedule")
             }
         } else if op.entityType == "exception" {
             switch op.action {
             case "INSERT":
                 if let payload = op.payload,
                    let peerEx = try? decoder.decode(ScheduleException.self, from: payload) {
-                    if !exceptions.contains(where: { $0.id == peerEx.id }) {
+                    if !tombstoneIds.contains(peerEx.id.uuidString)
+                        && !tombstoneIds.contains(peerEx.scheduleId.uuidString)
+                        && !exceptions.contains(where: { $0.id == peerEx.id }) {
                         exceptions.append(peerEx)
                     }
                 }
             case "DELETE":
                 exceptions.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "exception"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "exception")
             default:
                 break
             }
@@ -598,7 +614,7 @@ extension SyncEngine {
             case "INSERT":
                 if let payload = op.payload,
                    let peerSem = try? decoder.decode(Semester.self, from: payload) {
-                    if !semesters.contains(where: { $0.id == peerSem.id }) {
+                    if !tombstoneIds.contains(peerSem.id.uuidString) && !semesters.contains(where: { $0.id == peerSem.id }) {
                         semesters.append(peerSem)
                     }
                 }
@@ -613,7 +629,7 @@ extension SyncEngine {
                 }
             case "DELETE":
                 semesters.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "semester"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "semester")
             default:
                 break
             }
@@ -622,7 +638,7 @@ extension SyncEngine {
             case "INSERT":
                 if let payload = op.payload,
                    let peerEvent = try? decoder.decode(CalendarEvent.self, from: payload) {
-                    if !calendarEvents.contains(where: { $0.id == peerEvent.id }) {
+                    if !tombstoneIds.contains(peerEvent.id.uuidString) && !calendarEvents.contains(where: { $0.id == peerEvent.id }) {
                         calendarEvents.append(peerEvent)
                     }
                 }
@@ -637,7 +653,7 @@ extension SyncEngine {
                 }
             case "DELETE":
                 calendarEvents.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "calendarEvent"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "calendarEvent")
             default:
                 break
             }
@@ -646,7 +662,7 @@ extension SyncEngine {
             case "INSERT":
                 if let payload = op.payload,
                    let peerTask = try? decoder.decode(PomodoroTask.self, from: payload) {
-                    if !pomodoroTasks.contains(where: { $0.id == peerTask.id }) {
+                    if !tombstoneIds.contains(peerTask.id.uuidString) && !pomodoroTasks.contains(where: { $0.id == peerTask.id }) {
                         pomodoroTasks.append(peerTask)
                     }
                 }
@@ -667,7 +683,7 @@ extension SyncEngine {
                 }
             case "DELETE":
                 pomodoroTasks.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "pomodoroTask"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "pomodoroTask")
             default:
                 break
             }
@@ -676,19 +692,26 @@ extension SyncEngine {
             case "INSERT":
                 if let payload = op.payload,
                    let peerRecord = try? decoder.decode(PomodoroRecord.self, from: payload) {
-                    if !pomodoroRecords.contains(where: { $0.id == peerRecord.id }) {
+                    if !tombstoneIds.contains(peerRecord.id.uuidString) && !pomodoroRecords.contains(where: { $0.id == peerRecord.id }) {
                         pomodoroRecords.append(peerRecord)
                     }
                 }
             case "DELETE":
                 pomodoroRecords.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "pomodoroRecord"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "pomodoroRecord")
             default:
                 break
             }
         } else if op.entityType == "timetableProfile" {
             switch op.action {
-            case "INSERT", "UPDATE":
+            case "INSERT":
+                if let payload = op.payload,
+                   let peerProfile = try? decoder.decode(TimetableProfile.self, from: payload) {
+                    if !tombstoneIds.contains(peerProfile.id.uuidString) && !timetableProfiles.contains(where: { $0.id == peerProfile.id }) {
+                        timetableProfiles.append(peerProfile)
+                    }
+                }
+            case "UPDATE":
                 if let payload = op.payload,
                    let peerProfile = try? decoder.decode(TimetableProfile.self, from: payload) {
                     if let idx = timetableProfiles.firstIndex(where: { $0.id == peerProfile.id }) {
@@ -699,7 +722,7 @@ extension SyncEngine {
                 }
             case "DELETE":
                 timetableProfiles.removeAll(where: { $0.id == op.entityId })
-                tombstones.append(SyncTombstone(entityId: op.entityId.uuidString, entityType: "timetableProfile"))
+                appendTombstoneIfNeeded(entityId: op.entityId, entityType: "timetableProfile")
             default:
                 break
             }

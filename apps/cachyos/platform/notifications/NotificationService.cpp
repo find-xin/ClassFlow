@@ -396,7 +396,8 @@ std::vector<NotificationPlanItem> NotificationPlanner::buildTaskAlerts(
                                                                " 分钟（" + timeText + "）");
         std::string body = "待办事项即将截止，请及时处理。";
         if (task.notes.has_value() && !task.notes->empty()) {
-            body = "截止：" + timeText + " | " + task.notes->substr(0, 60);
+            const QString truncated = QString::fromStdString(*task.notes).left(60);
+            body = "截止：" + timeText + " | " + truncated.toStdString();
         }
         plans.push_back(NotificationPlanItem{
             "classflow_task_" + task.id,

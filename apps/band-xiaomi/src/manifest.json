@@ -1,8 +1,8 @@
 {
   "package": "org.classflow",
   "name": "ClassFlow 课程表",
-  "versionName": "2.0.0",
-  "versionCode": 14,
+  "versionName": "2.0.1",
+  "versionCode": 15,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -25,11 +25,6 @@
       "name": "system.prompt"
     }
   ],
-  "permissions": [
-    {
-      "origin": "*"
-    }
-  ],
   "config": {
     "logLevel": "off",
     "designWidth": "device-width"
@@ -47,7 +42,11 @@
         "description": "下一项课程与日程",
         "component": "schedule",
         "path": "/widgets/schedule",
-        "features": [],
+        "features": [
+          {
+            "name": "system.storage"
+          }
+        ],
         "assets": []
       }
     }

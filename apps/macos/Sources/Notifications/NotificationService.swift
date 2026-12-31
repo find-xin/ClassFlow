@@ -219,16 +219,38 @@ public final class NotificationService: NSObject, @unchecked Sendable, Notificat
 
         let selected = Array(prioritizedAlerts) + Array(briefings)
         var acceptedCalendar = 0
+        let soundName = options.soundName
+        let timeSensitive = options.enableTimeSensitiveAlerts
+        let maxConcurrency = 8
 
-        for reminder in selected {
-            let request = makeRequest(for: reminder, soundName: options.soundName, timeSensitive: options.enableTimeSensitiveAlerts)
-            do {
-                try await center.add(request)
-                if reminder.category == .calendarEvent {
+        await withTaskGroup(of: Bool.self) { group in
+            var nextIndex = 0
+            func enqueue(_ reminder: ScheduledReminder) {
+                let request = makeRequest(for: reminder, soundName: soundName, timeSensitive: timeSensitive)
+                let isCalendar = reminder.category == .calendarEvent
+                let reminderId = reminder.id
+                group.addTask {
+                    do {
+                        try await UNUserNotificationCenter.current().add(request)
+                        return isCalendar
+                    } catch {
+                        NSLog("[NotificationService] Failed to schedule reminder %@ (%@)", reminderId, String(describing: type(of: error)))
+                        return false
+                    }
+                }
+            }
+            while nextIndex < min(maxConcurrency, selected.count) {
+                enqueue(selected[nextIndex])
+                nextIndex += 1
+            }
+            for await addedCalendar in group {
+                if addedCalendar {
                     acceptedCalendar += 1
                 }
-            } catch {
-                NSLog("[NotificationService] Failed to schedule reminder %@ (%@)", reminder.id, String(describing: type(of: error)))
+                if nextIndex < selected.count {
+                    enqueue(selected[nextIndex])
+                    nextIndex += 1
+                }
             }
         }
 

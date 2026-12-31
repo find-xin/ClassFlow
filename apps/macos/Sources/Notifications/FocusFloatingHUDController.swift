@@ -334,7 +334,8 @@ private struct FocusMiniPillView: View {
 
         return Group {
             if shouldTick {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                let alignedOrigin = Date(timeIntervalSinceReferenceDate: floor(Date().timeIntervalSinceReferenceDate))
+                TimelineView(.periodic(from: alignedOrigin, by: 1)) { context in
                     pillShellContent(session: session, isPaused: isPaused, isCountUp: isCountUp, accent: accent, now: context.date)
                 }
             } else {
@@ -434,6 +435,7 @@ private struct FocusMiniPillView: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 

@@ -439,21 +439,8 @@ public final class AppState {
         return hasher.finalize()
     }
 
-    public func save() {
-        guard isInitialLoadComplete else { return }
-        for idx in self.semesters.indices {
-            if self.semesters[idx].sections.isEmpty {
-                self.semesters[idx].sections = timetableProfiles.first?.sections ?? Semester.standardDefaultSections
-            }
-        }
-        let domainFP = computeScheduleDomainFingerprint()
-        let scheduleChanged = (domainFP != lastScheduleDomainFingerprint)
-        if scheduleChanged {
-            lastScheduleDomainFingerprint = domainFP
-            invalidateOccurrencesCache()
-        }
-        self.tombstones = SyncEngine.garbageCollectTombstones(tombstones)
-        let payload = LocalDatabase.DatabasePayload(
+    func makeCurrentDatabasePayloadSnapshot() -> LocalDatabase.DatabasePayload {
+        LocalDatabase.DatabasePayload(
             semesters: semesters,
             courses: courses,
             exceptions: exceptions,
@@ -471,6 +458,23 @@ public final class AppState {
             focusSession: focusSession,
             calendarImportReceipts: calendarImportReceipts
         )
+    }
+
+    public func save() {
+        guard isInitialLoadComplete else { return }
+        for idx in self.semesters.indices {
+            if self.semesters[idx].sections.isEmpty {
+                self.semesters[idx].sections = timetableProfiles.first?.sections ?? Semester.standardDefaultSections
+            }
+        }
+        let domainFP = computeScheduleDomainFingerprint()
+        let scheduleChanged = (domainFP != lastScheduleDomainFingerprint)
+        if scheduleChanged {
+            lastScheduleDomainFingerprint = domainFP
+            invalidateOccurrencesCache()
+        }
+        self.tombstones = SyncEngine.garbageCollectTombstones(tombstones)
+        let payload = makeCurrentDatabasePayloadSnapshot()
         if database.isInMemoryWorkspace {
             do {
                 try database.save(payload)

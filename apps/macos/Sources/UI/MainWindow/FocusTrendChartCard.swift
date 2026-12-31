@@ -23,11 +23,7 @@ struct FocusTrendChartSection: View {
         self.dailyMinutes = dailyMinutes
         self.dailyCounts = dailyCounts
         self.dataSignature = dataSignature
-        self._cachedPoints = State(initialValue: Self.computeTrendPoints(
-            for: .past7Days,
-            dailyMinutes: dailyMinutes,
-            dailyCounts: dailyCounts
-        ))
+        self._cachedPoints = State(initialValue: [])
     }
 
     private var trendAccent: Color {
@@ -156,6 +152,7 @@ struct FocusTrendChartSection: View {
             .padding(.top, 4)
         }
         .classFlowCard()
+        .onAppear { rebuildPoints() }
         .onChange(of: selectedTrendPeriod) { _, _ in rebuildPoints() }
         .onChange(of: dataSignature) { _, _ in rebuildPoints() }
     }

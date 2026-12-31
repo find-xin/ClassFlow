@@ -60,18 +60,18 @@ class BandSyncManager(private val context: Context) {
         val courseArray = JSONArray()
         for (course in courses) {
             for (schedule in course.schedules) {
-                val weeks: List<Int> = when (schedule.weekPattern) {
-                    WeekPatternType.ALL -> (1..totalWeeks).toList()
-                    WeekPatternType.ODD -> (1..totalWeeks).filter { it % 2 == 1 }
-                    WeekPatternType.EVEN -> (1..totalWeeks).filter { it % 2 == 0 }
-                    WeekPatternType.CUSTOM -> {
-                        val explicit = schedule.customWeeks.filter { it in 1..totalWeeks }.distinct().sorted()
-                        if (explicit.isNotEmpty()) explicit else {
-                            val start = schedule.startWeek.coerceIn(1, totalWeeks)
-                            val end = schedule.endWeek.coerceIn(start, totalWeeks)
-                            (start..end).toList()
-                        }
-                    }
+                val weeks: List<Int> = if (schedule.weekPattern == WeekPatternType.CUSTOM && schedule.customWeeks.isEmpty()) {
+                    val start = schedule.startWeek.coerceIn(1, totalWeeks)
+                    val end = schedule.endWeek.coerceIn(start, totalWeeks)
+                    (start..end).toList()
+                } else {
+                    org.classflow.data.local.WeekPatternRules.expandedWeeks(
+                        type = schedule.weekPattern,
+                        startWeek = schedule.startWeek,
+                        endWeek = schedule.endWeek,
+                        customWeeks = schedule.customWeeks,
+                        totalWeeks = totalWeeks
+                    ).sorted()
                 }
                 if (weeks.isEmpty()) continue
                 courseArray.put(JSONObject().apply {

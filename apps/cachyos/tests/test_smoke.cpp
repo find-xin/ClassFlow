@@ -3,5 +3,5 @@
 #include <gtest/gtest.h>
 
 TEST(SmokeTest, CoreVersionMatchesBaseline) {
-    EXPECT_EQ(classflow::coreVersion(), "2.0.0");
+    EXPECT_EQ(classflow::coreVersion(), "2.0.1");
 }

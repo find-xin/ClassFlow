@@ -63,9 +63,8 @@ struct CalendarAlertPlan: Equatable {
             let horizonStr = calculator.formatDate(horizon)
             let rawFirstWeek = calculator.weekIndex(for: nowDateStr, semesterStartDate: semester.startDate) ?? 1
             let rawLastWeek = calculator.weekIndex(for: horizonStr, semesterStartDate: semester.startDate) ?? rawFirstWeek
-            guard rawLastWeek >= 1 else { continue }
-            let firstWeek = max(1, rawFirstWeek)
-            let lastWeek = max(firstWeek, rawLastWeek)
+            let firstWeek = max(-520, min(520, rawFirstWeek))
+            let lastWeek = max(firstWeek, min(520, rawLastWeek))
 
             let eligible = EligibleEvent(
                 event: event,

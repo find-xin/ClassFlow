@@ -444,26 +444,49 @@ extension AppState {
 
     public func commitClassFlowImport(mode: ImportPreviewSheet.ImportMode) {
         guard let package = stagedImportPackage else { return }
+        let encoder = JSONEncoder()
 
         switch mode {
         case .merge:
             for s in package.semesters {
                 if !semesters.contains(where: { $0.id == s.id }) {
                     semesters.append(s)
+                    if let data = try? encoder.encode(s) {
+                        _ = syncEngine.recordOperation(action: "INSERT", entityType: "semester", entityId: s.id, payload: data)
+                    }
                 }
             }
             for c in package.courses {
                 if !courses.contains(where: { $0.id == c.id }) {
                     courses.append(c)
+                    if let data = try? encoder.encode(c) {
+                        _ = syncEngine.recordOperation(action: "INSERT", entityType: "course", entityId: c.id, payload: data)
+                    }
                 }
             }
             for event in package.calendarEvents {
                 if let index = calendarEvents.firstIndex(where: { $0.id == event.id }) {
-                    calendarEvents[index] = calendarEvents[index].preservingExclusions(from: event)
-                } else { calendarEvents.append(event) }
+                    let merged = calendarEvents[index].preservingExclusions(from: event)
+                    if merged != calendarEvents[index] {
+                        calendarEvents[index] = merged
+                        if let data = try? encoder.encode(merged) {
+                            _ = syncEngine.recordOperation(action: "UPDATE", entityType: "calendarEvent", entityId: merged.id, payload: data)
+                        }
+                    }
+                } else {
+                    calendarEvents.append(event)
+                    if let data = try? encoder.encode(event) {
+                        _ = syncEngine.recordOperation(action: "INSERT", entityType: "calendarEvent", entityId: event.id, payload: data)
+                    }
+                }
             }
             let existingExceptionIDs = Set(exceptions.map(\.id))
-            exceptions.append(contentsOf: package.exceptions.filter { !existingExceptionIDs.contains($0.id) })
+            for ex in package.exceptions where !existingExceptionIDs.contains(ex.id) {
+                exceptions.append(ex)
+                if let data = try? encoder.encode(ex) {
+                    _ = syncEngine.recordOperation(action: "INSERT", entityType: "exception", entityId: ex.id, payload: data)
+                }
+            }
 
         case .replace:
             let oldSemesters = self.semesters
@@ -488,6 +511,12 @@ extension AppState {
                 tombstones.append(SyncTombstone(entityId: oldSem.id.uuidString, entityType: "semester"))
                 _ = syncEngine.recordOperation(action: "DELETE", entityType: "semester", entityId: oldSem.id)
             }
+            for s in self.semesters {
+                let existed = oldSemesters.contains(where: { $0.id == s.id })
+                if let data = try? encoder.encode(s) {
+                    _ = syncEngine.recordOperation(action: existed ? "UPDATE" : "INSERT", entityType: "semester", entityId: s.id, payload: data)
+                }
+            }
             for oldCourse in oldCourses {
                 if let newScheduleIds = newScheduleIdsByCourse[oldCourse.id] {
                     for sched in oldCourse.schedules where !newScheduleIds.contains(sched.id) {
@@ -503,14 +532,31 @@ extension AppState {
                     _ = syncEngine.recordOperation(action: "DELETE", entityType: "course", entityId: oldCourse.id)
                 }
             }
+            for c in self.courses {
+                let existed = oldCourses.contains(where: { $0.id == c.id })
+                if let data = try? encoder.encode(c) {
+                    _ = syncEngine.recordOperation(action: existed ? "UPDATE" : "INSERT", entityType: "course", entityId: c.id, payload: data)
+                }
+            }
             for oldEx in oldExceptions where !newExceptionIds.contains(oldEx.id) {
                 tombstones.append(SyncTombstone(entityId: oldEx.id.uuidString, entityType: "exception"))
                 _ = syncEngine.recordOperation(action: "DELETE", entityType: "exception", entityId: oldEx.id)
+            }
+            for ex in self.exceptions where !oldExceptions.contains(where: { $0.id == ex.id }) {
+                if let data = try? encoder.encode(ex) {
+                    _ = syncEngine.recordOperation(action: "INSERT", entityType: "exception", entityId: ex.id, payload: data)
+                }
             }
             if package.manifest.formatVersion >= 2 {
                 for oldEv in oldEvents where !newEventIds.contains(oldEv.id) {
                     tombstones.append(SyncTombstone(entityId: oldEv.id.uuidString, entityType: "calendarEvent"))
                     _ = syncEngine.recordOperation(action: "DELETE", entityType: "calendarEvent", entityId: oldEv.id)
+                }
+                for ev in self.calendarEvents {
+                    let existed = oldEvents.contains(where: { $0.id == ev.id })
+                    if let data = try? encoder.encode(ev) {
+                        _ = syncEngine.recordOperation(action: existed ? "UPDATE" : "INSERT", entityType: "calendarEvent", entityId: ev.id, payload: data)
+                    }
                 }
             }
 

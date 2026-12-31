@@ -64,6 +64,8 @@ Popup {
                     visible: !row.isSeparator
                     anchors.left: parent.left
                     anchors.leftMargin: 9
+                    anchors.right: parent.right
+                    anchors.rightMargin: 9
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
@@ -77,10 +79,12 @@ Popup {
                     }
 
                     Text {
+                        width: Math.max(0, parent.width - (row.modelData.icon ? ((menu.large ? 17 : 14) + 8) : 0))
                         text: row.modelData.label || ""
                         font.family: Theme.fontFamily
                         font.pixelSize: menu.large ? 17 : 13
                         color: row.modelData.destructive ? Theme.redAccent : Theme.textPrimary
+                        elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }

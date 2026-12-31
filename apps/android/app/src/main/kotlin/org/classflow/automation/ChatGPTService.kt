@@ -119,7 +119,7 @@ class ChatGPTService : Service() {
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("X-Tunnel-Client-Instance-Id", instanceId)
             connection.setRequestProperty("X-Tunnel-Client-Name", "classflow-android")
-            connection.setRequestProperty("X-Tunnel-Client-Version", "2.0.0-android.1")
+            connection.setRequestProperty("X-Tunnel-Client-Version", "2.0.1-android.1")
             connection.setRequestProperty("X-Tunnel-MCP-Server-Info", "{\"version\":1,\"channels\":[{\"name\":\"main\",\"proc_affinity\":true}]}")
             if (shard != null) connection.setRequestProperty("X-Tunnel-Shard-Token", shard)
             if (body != null) {
@@ -142,7 +142,12 @@ class ChatGPTService : Service() {
     }
     override fun onDestroy() {
         ChatGPTConnection.reportRunning(false)
-        active?.disconnect(); scope.cancel()
+        val conn = active
+        active = null
+        if (conn != null) {
+            Thread { runCatching { conn.disconnect() } }.apply { isDaemon = true; start() }
+        }
+        scope.cancel()
         // Keep the concrete startup failure visible instead of overwriting it with “已停止”.
         if (!startupFailureReported) ChatGPTConnection.report("已停止")
         super.onDestroy()

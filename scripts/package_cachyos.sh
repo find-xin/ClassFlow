@@ -24,8 +24,15 @@ else
   prev=0
   if [[ -f "${BUILD_NUM_FILE}" ]]; then
     prev=$(tr -d '[:space:]' < "${BUILD_NUM_FILE}" || echo "0")
+    if ! [[ "${prev}" =~ ^[0-9]+$ ]]; then
+      prev=0
+    fi
   fi
   BUILD_NUMBER=$((prev + 1))
+fi
+if ! [[ "${BUILD_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Error: BUILD_NUMBER must be a positive integer (got '${BUILD_NUMBER}')" >&2
+  exit 1
 fi
 echo "${BUILD_NUMBER}" > "${BUILD_NUM_FILE}"
 
@@ -48,7 +55,6 @@ cp -a "${CACHYOS_DIR}/mcp" "${STAGE_DIR}/cachyos/"
 cp -a "${CACHYOS_DIR}/platform" "${STAGE_DIR}/cachyos/"
 cp -a "${CACHYOS_DIR}/app" "${STAGE_DIR}/cachyos/"
 cp -a "${CACHYOS_DIR}/ui" "${STAGE_DIR}/cachyos/"
-cp -a "${CACHYOS_DIR}/tests" "${STAGE_DIR}/cachyos/"
 cp -a "${CACHYOS_DIR}/packaging" "${STAGE_DIR}/cachyos/"
 cp -a "${CACHYOS_DIR}/CMakeLists.txt" "${STAGE_DIR}/cachyos/"
 cp -a "${ROOT_DIR}/examples/antigravity/mcp_config_linux.json" "${STAGE_DIR}/cachyos/packaging/"

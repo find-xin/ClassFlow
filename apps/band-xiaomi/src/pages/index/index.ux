@@ -18,18 +18,18 @@
           <div class="status-pill" style="background-color: {{ nextClass.statusBg }}">
             <text class="status-text" style="color: {{ nextClass.statusColor }}">{{ nextClass.statusText }}</text>
           </div>
+          <text class="hero-time">{{ nextClass.timeText }}</text>
         </div>
         <text class="hero-title">{{ nextClass.title }}</text>
         <div class="hero-foot">
           <text class="hero-detail">{{ nextClass.detailText }}</text>
-          <text class="hero-time">{{ nextClass.timeText }}</text>
         </div>
       </div>
     </div>
     <div class="hero hero-empty" else>
       <text class="empty-emoji">☕</text>
       <text class="empty-title">本周暂无后续安排</text>
-      <text class="empty-sub">{{ semesterName }} · 第{{ currentWeek }}周</text>
+      <text class="empty-sub">{{ emptySub }}</text>
     </div>
 
     <div class="day-row">
@@ -68,339 +68,87 @@
 
 <script>
 import scheduleData from '../../common/schedule-data.js'
+import {
+  DAY_NAMES,
+  pad2,
+  todayNumber,
+  dateNumberToIso,
+  isoWeekday,
+  normalizeSchedulePayload,
+  createEngineState,
+  actualWeekNumber,
+  displayWeekNumber,
+  projectWeek,
+  buildHero,
+  formatEmptySub
+} from '../../common/schedule-engine.js'
 import storage from '@system.storage'
 import interconnect from '@system.interconnect'
 import device from '@system.device'
 import vibrator from '@system.vibrator'
 import prompt from '@system.prompt'
 
-let activeData = scheduleData
-let activeExceptionMap = {}
-let activeScheduleLookup = {}
-const EXCEPTION_TYPES = ['cancel', 'reschedule', 'room_change', 'makeup']
+const MAX_CHUNKS = 16
+const MAX_CHUNK_BYTES = 131072
+const CHUNK_TTL_MS = 30000
+const MAX_CHUNK_DEPTH = 1
 
-const DAY_NAMES = ['一', '二', '三', '四', '五', '六', '日']
-const DAY_MS = 24 * 60 * 60 * 1000
-
-function pad2(n) {
-  return n < 10 ? '0' + n : '' + n
+const rt = {
+  engineState: createEngineState(scheduleData),
+  weekData: [[], [], [], [], [], [], []],
+  actualWeek: 1,
+  conn: null,
+  connected: false,
+  ready: false,
+  sessionId: '',
+  chunks: Object.create(null),
+  bufferedChunkBytes: 0,
+  lastHeartbeatAck: 0,
+  remindedKeys: Object.create(null),
+  lastRemindedDate: '',
+  timerId: null,
+  bridgeTimer: null,
+  bannerTimer: null,
+  vibrateTimers: []
 }
 
-function makeDayNumber(year, month, day) {
-  return Math.floor(Date.UTC(year, month - 1, day) / DAY_MS)
-}
-
-function todayNumber(now) {
-  return makeDayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate())
-}
-
-function parseDateNumber(value) {
-  if (!value) return null
-  const parts = String(value).substring(0, 10).split('-')
-  if (parts.length !== 3) return null
-  return makeDayNumber(parseInt(parts[0], 10), parseInt(parts[1], 10), parseInt(parts[2], 10))
-}
-
-function dateNumberToIso(num) {
-  const d = new Date(num * DAY_MS)
-  return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate())
-}
-
-function isoWeekday(num) {
-  const d = new Date(num * DAY_MS)
-  const wd = d.getUTCDay()
-  return wd === 0 ? 7 : wd
-}
-
-function timeToMinutes(value) {
-  if (!value) return 0
-  const parts = String(value).split(':')
-  return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10)
-}
-
-function exceptionRank(ex) {
-  const ty = String((ex && ex.ty) || '').toLowerCase()
-  if (ty === 'cancel') return ex.rs === '单次删除' ? 5 : 4
-  if (ty === 'reschedule') return 3
-  if (ty === 'room_change') return 2
-  if (ty === 'makeup') return 1
-  return 0
-}
-
-function rebuildActiveLookup() {
-  activeExceptionMap = {}
-  const exceptions = activeData.exceptions || []
-  for (let i = 0; i < exceptions.length; i++) {
-    const ex = exceptions[i]
-    const ty = String(ex.ty || '').toLowerCase()
-    if (EXCEPTION_TYPES.indexOf(ty) < 0) continue
-    const key = String(ex.sid || '').toLowerCase() + '|' + String(ex.od || '').substring(0, 10)
-    const current = activeExceptionMap[key]
-    if (!current || exceptionRank(ex) > exceptionRank(current)) activeExceptionMap[key] = ex
-  }
-  activeScheduleLookup = {}
-  const courses = activeData.courses || []
-  for (let i = 0; i < courses.length; i++) {
-    const c = courses[i]
-    if (c.i) activeScheduleLookup[String(c.i).toLowerCase()] = c
-  }
-}
-
-function exceptionFor(scheduleId, dateIso) {
-  if (!scheduleId) return null
-  return activeExceptionMap[String(scheduleId).toLowerCase() + '|' + dateIso] || null
-}
-
-function firstMondayNumber() {
-  const sd = parseDateNumber(activeData.semester && activeData.semester.sd)
-  if (sd === null) return todayNumber(new Date())
-  return sd - (isoWeekday(sd) - 1)
-}
-
-function currentWeekNumber(now) {
-  const tw = Math.max(1, (activeData.semester && activeData.semester.tw) || 20)
-  const today = todayNumber(now)
-  const monday = today - (isoWeekday(today) - 1)
-  const week = Math.floor((monday - firstMondayNumber()) / 7) + 1
-  return Math.max(1, Math.min(tw, week))
-}
-
-function eventMatchesDay(ev, dayNum, dateIso) {
-  if (ev.f === 'none') return dateIso === ev.sd
-  if (dateIso < ev.sd) return false
-  if (ev.ed && dateIso > ev.ed) return false
-  if (ev.et === 'untilDate' && ev.eu && dateIso > ev.eu) return false
-  const wd = isoWeekday(dayNum)
-  if (ev.d && ev.d.length && ev.d.indexOf(wd) < 0) return false
-  if (ev.f === 'workdays' && wd > 5) return false
-  if (ev.f === 'weekends' && wd < 6) return false
-  if (ev.f === 'weekly' && !(ev.d && ev.d.length)) {
-    const sdNum = parseDateNumber(ev.sd)
-    if (sdNum !== null && isoWeekday(sdNum) !== wd) return false
-  }
-  if (ev.et === 'count' && ev.ec > 0) {
-    let count = 0
-    const sdNum = parseDateNumber(ev.sd)
-    if (sdNum !== null) {
-      for (let n = sdNum; n <= dayNum; n++) {
-        const curWeekday = isoWeekday(n)
-        let match = ev.d && ev.d.length ? ev.d.indexOf(curWeekday) >= 0 : true
-        if (ev.f === 'workdays' && curWeekday > 5) match = false
-        if (ev.f === 'weekends' && curWeekday < 6) match = false
-        if (ev.f === 'weekly' && !(ev.d && ev.d.length) && curWeekday !== isoWeekday(sdNum)) match = false
-        if (match) count++
-      }
-    }
-    if (count > ev.ec) return false
-  }
-  if (ev.ex && ev.ex.indexOf(dateIso) >= 0) return false
-  return true
-}
-
-function decorateItem(item) {
-  const details = []
-  if (item.isCourse) details.push('第' + item.startSection + '-' + item.endSection + '节')
-  if (item.location) details.push('📍 ' + item.location)
-  if (item.teacher) details.push(item.teacher)
-  item.detailText = details.join(' · ')
-  return item
-}
-
-function projectDay(week, dayIndex) {
-  const firstMonday = firstMondayNumber()
-  const dayNum = firstMonday + (week - 1) * 7 + dayIndex
-  const dateIso = dateNumberToIso(dayNum)
-  const weekday = dayIndex + 1
-  const items = []
-
-  for (let i = 0; i < activeData.courses.length; i++) {
-    const c = activeData.courses[i]
-    if (c.d !== weekday || c.w.indexOf(week) < 0) continue
-    const ex = exceptionFor(c.i, dateIso)
-    if (ex && (ex.ty === 'cancel' || ex.ty === 'reschedule')) continue
-    const startSec = activeData.sections.filter(function (s) { return s.n === c.a })[0]
-    const endSec = activeData.sections.filter(function (s) { return s.n === c.b })[0]
-    if (!startSec || !endSec) continue
-    let location = c.l || ''
-    if (ex && ex.ty === 'room_change' && ex.tc) location = ex.tc
-    items.push(decorateItem({
-      key: dateIso + '|' + (c.i || c.t) + '|' + startSec.s,
-      scheduleId: c.i || '',
-      title: c.t,
-      start: startSec.s,
-      end: endSec.e,
-      sMin: timeToMinutes(startSec.s),
-      eMin: timeToMinutes(endSec.e),
-      color: c.c,
-      isCourse: true,
-      startSection: c.a,
-      endSection: c.b,
-      location: location,
-      teacher: c.r || ''
-    }))
-  }
-
-  const allExceptions = activeData.exceptions || []
-  for (let i = 0; i < allExceptions.length; i++) {
-    const ex = allExceptions[i]
-    const ty = String(ex.ty || '').toLowerCase()
-    if (ty !== 'reschedule' && ty !== 'makeup') continue
-    if (String(ex.td || '').substring(0, 10) !== dateIso) continue
-    const c = activeScheduleLookup[String(ex.sid || '').toLowerCase()]
-    if (!c) continue
-    const first = Number(ex.sa || c.a)
-    const last = Number(ex.sb || c.b)
-    const startSec = activeData.sections.filter(function (s) { return s.n === first })[0]
-    const endSec = activeData.sections.filter(function (s) { return s.n === last })[0]
-    if (!startSec || !endSec) continue
-    const arrival = decorateItem({
-      key: dateIso + '|ex' + String(ex.i || c.i || c.t) + '|' + startSec.s,
-      scheduleId: c.i || '',
-      title: c.t,
-      start: startSec.s,
-      end: endSec.e,
-      sMin: timeToMinutes(startSec.s),
-      eMin: timeToMinutes(endSec.e),
-      color: c.c,
-      isCourse: true,
-      startSection: first,
-      endSection: last,
-      location: ex.tc || c.l || '',
-      teacher: c.r || ''
-    })
-    arrival.detailText = (ty === 'reschedule' ? '调课 · ' : '补课 · ') + (arrival.detailText || '')
-    items.push(arrival)
-  }
-
-  for (let i = 0; i < activeData.events.length; i++) {
-    const ev = activeData.events[i]
-    if (!eventMatchesDay(ev, dayNum, dateIso)) continue
-    const ex = exceptionFor(ev.i, dateIso)
-    if (ex && ex.ty === 'cancel') continue
-    let location = ev.l || ''
-    if (ex && ex.ty === 'room_change' && ex.tc) location = ex.tc
-    const sMin = timeToMinutes(ev.s)
-    const eMin = timeToMinutes(ev.e)
-    if (sMin >= eMin) continue
-    items.push(decorateItem({
-      key: dateIso + '|' + (ev.i || ev.t) + '|' + ev.s,
-      scheduleId: ev.i || '',
-      title: ev.t,
-      start: ev.s,
-      end: ev.e,
-      sMin: sMin,
-      eMin: eMin,
-      color: ev.c || '#FF5A5F',
-      isCourse: false,
-      startSection: 0,
-      endSection: 0,
-      location: location,
-      teacher: ''
-    }))
-  }
-
-  // Dedupe identical schedule entries and let active courses suppress overlapping events.
-  items.sort(function (a, b) {
-    if (a.sMin !== b.sMin) return a.sMin - b.sMin
-    if (a.eMin !== b.eMin) return a.eMin - b.eMin
-    if (a.isCourse !== b.isCourse) return a.isCourse ? -1 : 1
-    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0)
-  })
-  const seen = {}
-  const deduped = []
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i]
-    const key = it.title + '|' + it.start + '|' + it.end
-    if (seen[key]) continue
-    seen[key] = true
-    deduped.push(it)
-  }
-  const courses = deduped.filter(function (it) { return it.isCourse })
-  const finalItems = []
-  for (let i = 0; i < deduped.length; i++) {
-    const it = deduped[i]
-    if (it.isCourse) {
-      finalItems.push(it)
-      continue
-    }
-    let overlapsCourse = false
-    for (let j = 0; j < courses.length; j++) {
-      const c = courses[j]
-      if (it.sMin < c.eMin && c.sMin < it.eMin) {
-        overlapsCourse = true
-        break
-      }
-    }
-    if (!overlapsCourse) finalItems.push(it)
-  }
-  return finalItems
-}
-
-function projectWeek(week) {
-  const data = []
-  for (let d = 0; d < 7; d++) data.push(projectDay(week, d))
-  return data
-}
-
-function buildHero(weekData, now) {
-  const nowIdx = isoWeekday(todayNumber(now)) - 1
-  const nowMin = now.getHours() * 60 + now.getMinutes()
-  const todayItems = weekData[nowIdx] || []
-
-  for (let i = 0; i < todayItems.length; i++) {
-    const it = todayItems[i]
-    if (nowMin < it.eMin) {
-      let statusText = '下一项'
-      let statusBg = '#10283F'
-      let statusColor = '#64D2FF'
-      if (nowMin >= it.sMin) {
-        const left = Math.max(1, Math.ceil(it.eMin - nowMin))
-        statusText = '进行中 · 剩' + left + '分钟'
-        statusBg = '#12331F'
-        statusColor = '#30D158'
-      } else {
-        const wait = it.sMin - nowMin
-        if (wait <= 60) statusText = wait + '分钟后'
-      }
-      return {
-        title: it.title,
-        statusText: statusText,
-        statusBg: statusBg,
-        statusColor: statusColor,
-        metaText: it.isCourse ? '课程' : '日程',
-        detailText: it.detailText,
-        timeText: it.start + ' - ' + it.end,
-        color: it.color
-      }
+function pruneStaleChunks(nowMs) {
+  const keys = Object.keys(rt.chunks)
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]
+    const group = rt.chunks[k]
+    if (!group || nowMs - group.createdAt > CHUNK_TTL_MS) {
+      if (group && group.bytes) rt.bufferedChunkBytes -= group.bytes
+      delete rt.chunks[k]
     }
   }
+  if (rt.bufferedChunkBytes < 0) rt.bufferedChunkBytes = 0
+}
 
-  for (let offset = 1; offset < 7; offset++) {
-    const idx = nowIdx + offset
-    if (idx >= 7) break
-    const nextItems = weekData[idx] || []
-    if (nextItems.length > 0) {
-      const it = nextItems[0]
-      const prefix = offset === 1 ? '明天' : ('周' + DAY_NAMES[idx])
-      return {
-        title: it.title,
-        statusText: prefix + ' ' + it.start,
-        statusBg: '#1C1C1E',
-        statusColor: '#A1A1A6',
-        metaText: it.isCourse ? '课程' : '日程',
-        detailText: it.detailText,
-        timeText: it.start + ' - ' + it.end,
-        color: it.color
-      }
-    }
+function clearChunks() {
+  rt.chunks = Object.create(null)
+  rt.bufferedChunkBytes = 0
+}
+
+function clearVibrateTimers() {
+  for (let i = 0; i < rt.vibrateTimers.length; i++) {
+    clearTimeout(rt.vibrateTimers[i])
   }
-  return null
+  rt.vibrateTimers = []
+}
+
+function stopBridgeTimer() {
+  if (rt.bridgeTimer) {
+    clearInterval(rt.bridgeTimer)
+    rt.bridgeTimer = null
+  }
 }
 
 export default {
   private: {
     semesterName: (scheduleData.semester && scheduleData.semester.n) || '',
     currentWeek: 1,
+    emptySub: formatEmptySub((scheduleData.semester && scheduleData.semester.n) || '', 1),
     currentTime: '--:--',
     selectedDayIndex: 0,
     selectedDayName: DAY_NAMES[0],
@@ -409,63 +157,108 @@ export default {
       { name: '一' }, { name: '二' }, { name: '三' }, { name: '四' },
       { name: '五' }, { name: '六' }, { name: '日' }
     ],
-    weekData: [[], [], [], [], [], [], []],
     currentDayCourses: [],
     currentDayCount: 0,
     emptyDayTitle: '这天没有安排',
     emptyDaySub: '切换其他星期看看',
     reminderBanner: '',
-    remindedKeys: null,
-    bannerTimer: null,
-    nextClass: null,
-    timerId: null,
-    bridgeTimer: null,
-    conn: null,
-    connected: false,
-    ready: false,
-    sessionId: '',
-    chunks: {},
-    lastHeartbeatAck: 0
+    nextClass: null
   },
 
   onInit() {
-    this.remindedKeys = {}
+    rt.engineState = createEngineState(scheduleData)
+    rt.remindedKeys = Object.create(null)
+    rt.lastRemindedDate = ''
+    clearChunks()
     const now = new Date()
     this.todayIndex = isoWeekday(todayNumber(now)) - 1
     this.selectedDayIndex = this.todayIndex
-    this.currentWeek = currentWeekNumber(now)
+    this.syncWeekNumbers(now)
     this.refreshWeekData()
     this.loadStoredSchedule()
     this.startInterconnect()
     this.updateClock()
-    const self = this
-    this.timerId = setInterval(function () {
-      self.updateClock()
-    }, 30000)
+    this.scheduleClockTick()
+  },
+
+  onShow() {
+    this.updateClock()
+    this.scheduleClockTick()
+    if (rt.ready && rt.connected) {
+      this.startBridgeTimer()
+    }
+  },
+
+  onHide() {
+    if (rt.timerId) {
+      clearTimeout(rt.timerId)
+      rt.timerId = null
+    }
+    stopBridgeTimer()
+    clearVibrateTimers()
   },
 
   onDestroy() {
-    if (this.timerId) {
-      clearInterval(this.timerId)
-      this.timerId = null
+    if (rt.timerId) {
+      clearTimeout(rt.timerId)
+      rt.timerId = null
     }
-    if (this.bridgeTimer) {
-      clearInterval(this.bridgeTimer)
-      this.bridgeTimer = null
+    stopBridgeTimer()
+    clearVibrateTimers()
+    if (rt.conn) {
+      rt.conn.onmessage = null
+      rt.conn.onopen = null
+      rt.conn.onclose = null
+      rt.conn.onerror = null
+      rt.conn = null
     }
-    if (this.conn) {
-      this.conn.onmessage = null
-      this.conn.onopen = null
-      this.conn.onclose = null
-      this.conn.onerror = null
-      this.conn = null
+    if (rt.bannerTimer) {
+      clearTimeout(rt.bannerTimer)
+      rt.bannerTimer = null
     }
-    if (this.bannerTimer) {
-      clearTimeout(this.bannerTimer)
-      this.bannerTimer = null
+    clearChunks()
+    rt.connected = false
+    rt.ready = false
+  },
+
+  syncWeekNumbers(now) {
+    rt.actualWeek = actualWeekNumber(rt.engineState, now)
+    this.currentWeek = displayWeekNumber(rt.engineState, now)
+    this.semesterName = rt.engineState.data.semester.n || ''
+    this.emptySub = formatEmptySub(this.semesterName, this.currentWeek)
+  },
+
+  scheduleClockTick() {
+    if (rt.timerId) {
+      clearTimeout(rt.timerId)
+      rt.timerId = null
     }
-    this.connected = false
-    this.ready = false
+    const self = this
+    const now = new Date()
+    const delay = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 200
+    rt.timerId = setTimeout(function () {
+      rt.timerId = null
+      self.updateClock()
+      self.scheduleClockTick()
+    }, Math.max(1000, delay))
+  },
+
+  startBridgeTimer() {
+    if (rt.bridgeTimer || !rt.ready) return
+    const self = this
+    rt.bridgeTimer = setInterval(function () {
+      if (!rt.ready) {
+        stopBridgeTimer()
+        return
+      }
+      if (rt.lastHeartbeatAck > 0 && Date.now() - rt.lastHeartbeatAck > 20000) {
+        rt.ready = false
+        stopBridgeTimer()
+        self.sendMessage({ type: 'app_ready', phase: 'heartbeat_timeout', timestamp: Date.now() })
+        return
+      }
+      self.sendMessage({ type: 'heartbeat', origin: 'watch', timestamp: Date.now() })
+    }, 5000)
   },
 
   loadStoredSchedule() {
@@ -477,10 +270,10 @@ export default {
           if (!value) return
           try {
             const parsed = JSON.parse(value)
-            if (parsed && parsed.semester && parsed.sections) {
-              activeData = parsed
-              self.semesterName = parsed.semester.n || ''
-              self.currentWeek = currentWeekNumber(new Date())
+            const normalized = normalizeSchedulePayload(parsed)
+            if (normalized) {
+              rt.engineState = createEngineState(normalized)
+              self.syncWeekNumbers(new Date())
               self.refreshWeekData()
             }
           } catch (error) {}
@@ -494,43 +287,39 @@ export default {
   startInterconnect() {
     const self = this
     try {
-      this.conn = interconnect.instance()
+      rt.conn = interconnect.instance()
     } catch (error) {
-      this.conn = null
+      rt.conn = null
       return
     }
-    if (!this.conn) return
-    this.conn.onmessage = function (messageObj) {
+    if (!rt.conn) return
+    rt.conn.onmessage = function (messageObj) {
       const data = messageObj && messageObj.data !== undefined ? messageObj.data : messageObj
-      self.handleAndroidMessage(data)
+      self.handleAndroidMessage(data, 0)
     }
-    this.conn.onopen = function () {
-      self.connected = true
+    rt.conn.onopen = function () {
+      rt.connected = true
       self.sendMessage({ type: 'app_ready', phase: 'open', timestamp: Date.now() })
     }
-    this.conn.onclose = function () {
-      self.connected = false
-      self.ready = false
-      self.sessionId = ''
-      self.chunks = {}
+    rt.conn.onclose = function () {
+      rt.connected = false
+      rt.ready = false
+      rt.sessionId = ''
+      clearChunks()
+      stopBridgeTimer()
     }
-    this.conn.onerror = function () {
-      self.connected = false
+    rt.conn.onerror = function () {
+      rt.connected = false
+      rt.ready = false
+      clearChunks()
+      stopBridgeTimer()
     }
-    this.bridgeTimer = setInterval(function () {
-      if (!self.ready) return
-      if (self.lastHeartbeatAck > 0 && Date.now() - self.lastHeartbeatAck > 20000) {
-        self.ready = false
-        self.sendMessage({ type: 'app_ready', phase: 'heartbeat_timeout', timestamp: Date.now() })
-      }
-      self.sendMessage({ type: 'heartbeat', origin: 'watch', timestamp: Date.now() })
-    }, 5000)
   },
 
   sendMessage(message) {
-    if (!this.conn) return
+    if (!rt.conn) return
     try {
-      this.conn.send({
+      rt.conn.send({
         data: message,
         success: function () {},
         fail: function () {},
@@ -539,68 +328,97 @@ export default {
     } catch (error) {}
   },
 
-  handleAndroidMessage(data) {
+  handleAndroidMessage(data, depth) {
+    const curDepth = typeof depth === 'number' ? depth : 0
+    if (curDepth > MAX_CHUNK_DEPTH) return
     let message = data
     if (typeof data === 'string') {
+      if (data.length > MAX_CHUNK_BYTES) return
       try {
         message = JSON.parse(data)
       } catch (error) {
         return
       }
     }
-    if (!message) return
+    if (!message || typeof message !== 'object') return
     if (message.__c) {
+      const nowMs = Date.now()
+      pruneStaleChunks(nowMs)
       const id = String(message.id || '')
-      const total = Number(message.t || 0)
+      const total = Number(message.t)
       const index = Number(message.i)
-      if (!id || total < 1 || total > 512 || index < 0 || index >= total) return
-      let group = this.chunks[id]
+      const chunkData = String(message.d || '')
+      if (
+        !id ||
+        !Number.isInteger(total) || total < 1 || total > 512 ||
+        !Number.isInteger(index) || index < 0 || index >= total
+      ) {
+        return
+      }
+      let group = rt.chunks[id]
       if (!group || group.total !== total) {
-        group = { total: total, count: 0, parts: [], createdAt: Date.now() }
-        this.chunks[id] = group
+        if (group && group.bytes) rt.bufferedChunkBytes -= group.bytes
+        if (!group && Object.keys(rt.chunks).length >= MAX_CHUNKS) return
+        group = { total: total, count: 0, parts: new Array(total), createdAt: nowMs, bytes: 0 }
+        rt.chunks[id] = group
+      }
+      const prevLen = typeof group.parts[index] === 'string' ? group.parts[index].length : 0
+      const deltaBytes = chunkData.length - prevLen
+      if (rt.bufferedChunkBytes + deltaBytes > MAX_CHUNK_BYTES) {
+        rt.bufferedChunkBytes -= group.bytes
+        delete rt.chunks[id]
+        return
       }
       if (typeof group.parts[index] !== 'string') group.count += 1
-      group.parts[index] = String(message.d || '')
+      group.parts[index] = chunkData
+      group.bytes += deltaBytes
+      rt.bufferedChunkBytes += deltaBytes
       if (group.count === total) {
         const joined = group.parts.join('')
-        delete this.chunks[id]
-        this.handleAndroidMessage(joined)
+        rt.bufferedChunkBytes -= group.bytes
+        if (rt.bufferedChunkBytes < 0) rt.bufferedChunkBytes = 0
+        delete rt.chunks[id]
+        this.handleAndroidMessage(joined, curDepth + 1)
       }
       return
     }
     if (!message.type) return
     if (message.type === '__hs__') {
-      this.connected = true
+      rt.connected = true
       const session = String(message.session || '')
-      if (session && session !== this.sessionId) {
-        this.sessionId = session
-        this.ready = false
+      if (session && session !== rt.sessionId) {
+        rt.sessionId = session
+        rt.ready = false
+        stopBridgeTimer()
       }
       const count = Number(message.count)
       if (count >= 0 && count < 2) {
-        this.sendMessage({ type: '__hs__', count: count + 1, version: 1, session: this.sessionId })
+        this.sendMessage({ type: '__hs__', count: count + 1, version: 1, session: rt.sessionId })
       }
-      this.sendMessage({ type: 'app_ready', phase: 'handshake', session: this.sessionId, timestamp: Date.now() })
-      if (!this.ready) this.sendDeviceInfo()
+      this.sendMessage({ type: 'app_ready', phase: 'handshake', session: rt.sessionId, timestamp: Date.now() })
+      if (!rt.ready) this.sendDeviceInfo()
     } else if (message.type === 'device_info_ack') {
-      if (!this.sessionId || String(message.session || '') !== this.sessionId) return
-      this.ready = true
-      this.lastHeartbeatAck = Date.now()
-      this.sendMessage({ type: 'band_ready_ack', session: this.sessionId, week: this.currentWeek })
+      if (!rt.sessionId || String(message.session || '') !== rt.sessionId) return
+      rt.ready = true
+      rt.lastHeartbeatAck = Date.now()
+      this.startBridgeTimer()
+      this.sendMessage({ type: 'band_ready_ack', session: rt.sessionId, week: this.currentWeek })
     } else if (message.type === 'heartbeat') {
-      if (!this.ready) return
-      this.lastHeartbeatAck = Date.now()
+      if (!rt.ready) return
+      rt.lastHeartbeatAck = Date.now()
       this.sendMessage({ type: 'heartbeatAck', timestamp: Date.now() })
     } else if (message.type === 'heartbeatAck') {
-      this.lastHeartbeatAck = Date.now()
+      rt.lastHeartbeatAck = Date.now()
     } else if (message.type === 'band_schedule') {
+      if (!rt.ready) return
       this.applyIncomingSchedule(message)
     } else if (message.type === 'request_schedule') {
-      if (this.ready) {
+      if (rt.ready) {
+        const curData = rt.engineState.data
         this.sendMessage({
-          type: 'band_schedule_ack', ok: true, session: this.sessionId,
-          week: this.currentWeek, sections: activeData.sections.length,
-          courses: activeData.courses.length, events: activeData.events.length,
+          type: 'band_schedule_ack', ok: true, session: rt.sessionId,
+          week: this.currentWeek, sections: curData.sections.length,
+          courses: curData.courses.length, events: curData.events.length,
           updatedAt: Date.now()
         })
       }
@@ -608,9 +426,9 @@ export default {
   },
 
   sendDeviceInfo() {
-    if (!this.sessionId || this.ready) return
+    if (!rt.sessionId || rt.ready) return
     const self = this
-    const session = this.sessionId
+    const session = rt.sessionId
     const send = function (info) {
       const data = info || {}
       self.sendMessage({
@@ -636,49 +454,97 @@ export default {
   },
 
   applyIncomingSchedule(message) {
-    const data = message.data !== undefined ? message.data : message.schedule
-    if (!data || !data.semester || !data.sections) {
-      this.sendMessage({ type: 'band_schedule_ack', ok: false, session: this.sessionId, error: 'invalid_payload', updatedAt: Date.now() })
+    const raw = message.data !== undefined ? message.data : message.schedule
+    const normalized = normalizeSchedulePayload(raw)
+    if (!normalized) {
+      this.sendMessage({
+        type: 'band_schedule_ack',
+        ok: false,
+        session: rt.sessionId,
+        error: 'invalid_payload',
+        updatedAt: Date.now()
+      })
       return
     }
-    activeData = data
-    this.semesterName = data.semester.n || ''
-    this.currentWeek = currentWeekNumber(new Date())
-    this.refreshWeekData()
+    const self = this
+    const session = rt.sessionId
+    let serialized = ''
     try {
-      storage.set({ key: 'classflow_schedule_v1', value: JSON.stringify(data), success: function () {}, fail: function () {}, complete: function () {} })
-    } catch (error) {}
-    this.sendMessage({
-      type: 'band_schedule_ack', ok: true, session: this.sessionId,
-      week: this.currentWeek, sections: data.sections.length,
-      courses: data.courses.length, events: data.events.length,
-      updatedAt: Date.now()
-    })
+      serialized = JSON.stringify(normalized)
+    } catch (error) {
+      this.sendMessage({
+        type: 'band_schedule_ack',
+        ok: false,
+        session: session,
+        error: 'serialize_failed',
+        updatedAt: Date.now()
+      })
+      return
+    }
+    try {
+      storage.set({
+        key: 'classflow_schedule_v1',
+        value: serialized,
+        success: function () {
+          rt.engineState = createEngineState(normalized)
+          self.syncWeekNumbers(new Date())
+          self.refreshWeekData()
+          self.sendMessage({
+            type: 'band_schedule_ack',
+            ok: true,
+            session: session,
+            week: self.currentWeek,
+            sections: normalized.sections.length,
+            courses: normalized.courses.length,
+            events: normalized.events.length,
+            updatedAt: Date.now()
+          })
+          stopBridgeTimer()
+        },
+        fail: function () {
+          self.sendMessage({
+            type: 'band_schedule_ack',
+            ok: false,
+            session: session,
+            error: 'storage_failed',
+            updatedAt: Date.now()
+          })
+        },
+        complete: function () {}
+      })
+    } catch (error) {
+      this.sendMessage({
+        type: 'band_schedule_ack',
+        ok: false,
+        session: session,
+        error: 'storage_exception',
+        updatedAt: Date.now()
+      })
+    }
   },
 
   refreshWeekData() {
-    rebuildActiveLookup()
-    this.weekData = projectWeek(this.currentWeek)
+    const now = new Date()
+    rt.weekData = projectWeek(rt.engineState, this.currentWeek)
     this.applySelectedDay()
-    this.nextClass = buildHero(this.weekData, new Date())
+    this.nextClass = buildHero(rt.engineState, rt.weekData, now, rt.actualWeek)
   },
 
   applySelectedDay() {
-    const all = this.weekData[this.selectedDayIndex] || []
+    const all = rt.weekData[this.selectedDayIndex] || []
     const isToday = this.selectedDayIndex === this.todayIndex
     let shown
     if (isToday) {
       const now = new Date()
       const nowMin = now.getHours() * 60 + now.getMinutes()
       const remaining = all.filter(function (it) { return it.eMin > nowMin })
-      // The hero card owns the current/next item; the list only carries up to two follow-ups.
-      shown = remaining.slice(1, 3)
+      shown = remaining.slice(1)
       if (shown.length === 0) {
         this.emptyDayTitle = '今日后续暂无安排'
         this.emptyDaySub = '上方显示当前或下一项'
       }
     } else {
-      shown = all.slice(0, 2)
+      shown = all
       this.emptyDayTitle = '这天没有安排'
       this.emptyDaySub = '切换其他星期看看'
     }
@@ -693,38 +559,54 @@ export default {
   },
 
   checkReminders(now) {
-    if (!this.remindedKeys) this.remindedKeys = {}
-    const today = isoWeekday(todayNumber(now)) - 1
-    const dateIso = dateNumberToIso(todayNumber(now))
-    const items = this.weekData[today] || []
+    const tw = Math.max(1, rt.engineState.data.semester.tw || 20)
+    if (rt.actualWeek < 1 || rt.actualWeek > tw) return
+    const dayNum = todayNumber(now)
+    const today = isoWeekday(dayNum) - 1
+    const dateIso = dateNumberToIso(dayNum)
+    if (dateIso !== rt.lastRemindedDate) {
+      rt.remindedKeys = Object.create(null)
+      rt.lastRemindedDate = dateIso
+    }
+    const items = rt.weekData[today] || []
     const nowMin = now.getHours() * 60 + now.getMinutes()
+    const triggers = []
     for (let i = 0; i < items.length; i++) {
       const it = items[i]
       const baseKey = it.key || (dateIso + '|' + it.title + '|' + it.start)
       const diff = it.sMin - nowMin
-      if (diff > 0 && diff <= 10 && !this.remindedKeys[baseKey + '|pre']) {
-        this.remindedKeys[baseKey + '|pre'] = true
-        this.triggerReminder('10分钟后 · ' + it.title)
+      if (diff > 0 && diff <= 10 && !rt.remindedKeys[baseKey + '|pre']) {
+        rt.remindedKeys[baseKey + '|pre'] = true
+        triggers.push(diff + '分钟后 · ' + it.title)
+      } else if (diff <= 0 && diff >= -1 && !rt.remindedKeys[baseKey + '|start']) {
+        rt.remindedKeys[baseKey + '|start'] = true
+        triggers.push('现在开始 · ' + it.title)
       }
-      if (diff <= 0 && diff > -1 && !this.remindedKeys[baseKey + '|start']) {
-        this.remindedKeys[baseKey + '|start'] = true
-        this.triggerReminder('现在开始 · ' + it.title)
-      }
+    }
+    if (triggers.length === 1) {
+      this.triggerReminder(triggers[0])
+    } else if (triggers.length > 1) {
+      this.triggerReminder(triggers[0] + ' 等' + triggers.length + '项')
     }
   },
 
   triggerReminder(message) {
     this.reminderBanner = message
     const self = this
-    if (this.bannerTimer) clearTimeout(this.bannerTimer)
-    this.bannerTimer = setTimeout(function () {
+    if (rt.bannerTimer) clearTimeout(rt.bannerTimer)
+    rt.bannerTimer = setTimeout(function () {
       self.reminderBanner = ''
-      self.bannerTimer = null
+      rt.bannerTimer = null
     }, 8000)
     try { prompt.showToast({ message: message, duration: 3000 }) } catch (error) {}
+    clearVibrateTimers()
     try { vibrator.vibrate({ mode: 'short' }) } catch (error) {}
-    setTimeout(function () { try { vibrator.vibrate({ mode: 'short' }) } catch (error) {} }, 350)
-    setTimeout(function () { try { vibrator.vibrate({ mode: 'short' }) } catch (error) {} }, 700)
+    rt.vibrateTimers.push(setTimeout(function () {
+      try { vibrator.vibrate({ mode: 'short' }) } catch (error) {}
+    }, 350))
+    rt.vibrateTimers.push(setTimeout(function () {
+      try { vibrator.vibrate({ mode: 'short' }) } catch (error) {}
+    }, 700))
   },
 
   updateClock() {
@@ -735,12 +617,13 @@ export default {
       this.todayIndex = today
       this.selectedDayIndex = today
     }
-    const week = currentWeekNumber(now)
-    if (week !== this.currentWeek) {
-      this.currentWeek = week
+    const prevActual = rt.actualWeek
+    const prevDisplay = this.currentWeek
+    this.syncWeekNumbers(now)
+    if (rt.actualWeek !== prevActual || this.currentWeek !== prevDisplay) {
       this.refreshWeekData()
     } else {
-      this.nextClass = buildHero(this.weekData, now)
+      this.nextClass = buildHero(rt.engineState, rt.weekData, now, rt.actualWeek)
       this.applySelectedDay()
     }
     this.checkReminders(now)
@@ -822,7 +705,7 @@ export default {
   height: 24px;
   margin-bottom: 5px;
   flex-direction: row;
-  justify-content: flex-start;
+  justify-content: space-between;
   align-items: center;
 }
 .status-pill {
@@ -851,19 +734,19 @@ export default {
   width: 156px;
   height: 18px;
   flex-direction: row;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
 }
 .hero-detail {
-  width: 94px;
+  width: 156px;
   font-size: 12.5px;
   color: #D1D1D6;
   lines: 1;
   text-overflow: ellipsis;
 }
 .hero-time {
-  width: 60px;
-  font-size: 13px;
+  width: 74px;
+  font-size: 12px;
   font-weight: bold;
   color: #A1A1A6;
   text-align: right;
@@ -879,22 +762,26 @@ export default {
   color: #FFFFFF;
 }
 .empty-sub {
+  width: 164px;
   font-size: 12px;
   color: #8E8E93;
   margin-top: 3px;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
 }
 .day-row {
   width: 184px;
-  height: 28px;
+  height: 34px;
   margin-bottom: 6px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 .day-item {
-  width: 26px;
-  height: 26px;
-  border-radius: 13px;
+  width: 24px;
+  height: 32px;
+  border-radius: 12px;
   background-color: #1C1C1E;
   justify-content: center;
   align-items: center;
@@ -940,7 +827,7 @@ export default {
 }
 .schedule-list {
   width: 184px;
-  height: 220px;
+  height: 214px;
 }
 .schedule-item {
   width: 184px;
@@ -980,14 +867,14 @@ export default {
   align-items: center;
 }
 .card-start {
-  width: 56px;
+  width: 64px;
   font-size: 20px;
   font-weight: bold;
   color: #FFFFFF;
   lines: 1;
 }
 .card-end {
-  width: 82px;
+  width: 84px;
   font-size: 14px;
   color: #B5B5BA;
   lines: 1;
@@ -1013,7 +900,7 @@ export default {
 }
 .empty-day {
   width: 184px;
-  height: 220px;
+  height: 214px;
   flex-direction: column;
   justify-content: center;
   align-items: center;
@@ -1035,9 +922,9 @@ export default {
 .reminder-banner {
   position: absolute;
   left: 14px;
-  top: 58px;
+  top: 22px;
   width: 184px;
-  height: 34px;
+  height: 32px;
   border-radius: 12px;
   background-color: #FF9F0A;
   z-index: 20;

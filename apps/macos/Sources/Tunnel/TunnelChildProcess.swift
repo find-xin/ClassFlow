@@ -261,17 +261,23 @@ private final class ProcessState: @unchecked Sendable {
     func dispose() {
         var procToCancel: DispatchSourceProcess?
         var readToCancel: DispatchSourceRead?
+        var exitCallback: (@Sendable (Int32) -> Void)?
         lock.lock()
         procToCancel = procSource
         procSource = nil
         readToCancel = readSource
         readSource = nil
+        if !exited {
+            exited = true
+            exitCallback = onExit
+        }
         onExit = nil
         onIssue = nil
         lock.unlock()
 
         procToCancel?.cancel()
         readToCancel?.cancel()
+        exitCallback?(-1)
     }
 
     private func drainOutput(cancelOnEOF: Bool) {

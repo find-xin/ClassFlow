@@ -139,6 +139,11 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
         if (zip_stat_index(za, static_cast<zip_uint64_t>(i), 0, &st) != 0) continue;
         std::string name = st.name ? st.name : "";
         if (name.empty() || name.back() == '/') continue;
+        if (!(st.valid & ZIP_STAT_SIZE)) {
+            zip_close(za);
+            zip_error_fini(&err);
+            throw std::runtime_error("ZIP entry missing size metadata: " + name);
+        }
         if (st.size > kMaxEntryBytes) {
             zip_close(za);
             zip_error_fini(&err);
@@ -161,10 +166,11 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
             zip_error_fini(&err);
             throw std::runtime_error("zip_fopen_index failed for " + name);
         }
-        std::string content(static_cast<size_t>(st.size), '\0');
+        std::string content;
+        char chunk[65536];
         size_t total = 0;
-        while (total < content.size()) {
-            zip_int64_t n = zip_fread(zf, content.data() + total, content.size() - total);
+        while (true) {
+            zip_int64_t n = zip_fread(zf, chunk, sizeof(chunk));
             if (n < 0) {
                 zip_fclose(zf);
                 zip_close(za);
@@ -172,9 +178,21 @@ std::map<std::string, std::string> ZipArchive::extractArchive(const std::vector<
                 throw std::runtime_error("zip_fread failed for " + name);
             }
             if (n == 0) break;
+            if (static_cast<size_t>(n) > kMaxEntryBytes - total) {
+                zip_fclose(zf);
+                zip_close(za);
+                zip_error_fini(&err);
+                throw std::runtime_error("ZIP entry exceeds 128 MB decompressed limit: " + name);
+            }
+            if (static_cast<size_t>(n) > kMaxTotalBytes - (totalBytes + total)) {
+                zip_fclose(zf);
+                zip_close(za);
+                zip_error_fini(&err);
+                throw std::runtime_error("ZIP archive exceeds 256 MB total decompressed limit");
+            }
+            content.append(chunk, static_cast<size_t>(n));
             total += static_cast<size_t>(n);
         }
-        content.resize(total);
         const int closeResult = zip_fclose(zf);
         if (total != st.size) {
             zip_close(za);

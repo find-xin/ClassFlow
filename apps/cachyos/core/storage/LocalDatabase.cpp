@@ -244,7 +244,7 @@ void LocalDatabase::save(const DatabasePayload& payload) const {
     }
     FileLockGuard flockGuard(filePath_.parent_path() / ".database.lock");
     nlohmann::json j = payload;
-    atomicWriteFile(filePath_, j.dump(), false);
+    atomicWriteFile(filePath_, j.dump(), true);
 }
 
 std::filesystem::path LocalDatabase::applyCalendarCancellationCleanup(
@@ -252,7 +252,14 @@ std::filesystem::path LocalDatabase::applyCalendarCancellationCleanup(
     if (workspace_) {
         throw std::runtime_error("Cannot run maintenance backup inside an in-memory workspace");
     }
-    auto payload = loadForAutomation();
+    FileLockGuard flockGuard(filePath_.parent_path() / ".database.lock");
+    DatabasePayload payload;
+    if (!std::filesystem::exists(filePath_)) {
+        payload = makeBootstrapData();
+    } else {
+        auto raw = readWholeFile(filePath_);
+        payload = nlohmann::json::parse(raw).get<DatabasePayload>();
+    }
     std::set<std::string> scheduleIds;
     for (const auto& c : payload.courses) {
         for (const auto& s : c.schedules) {
@@ -286,7 +293,8 @@ std::filesystem::path LocalDatabase::applyCalendarCancellationCleanup(
         t.entityType = "exception";
         payload.tombstones.push_back(std::move(t));
     }
-    save(payload);
+    nlohmann::json updatedJson = payload;
+    atomicWriteFile(filePath_, updatedJson.dump(), true);
     return backupPath;
 }
 

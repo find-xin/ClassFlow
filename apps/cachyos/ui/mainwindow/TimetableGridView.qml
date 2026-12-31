@@ -263,7 +263,7 @@ Item {
             readonly property var headerDays: gridRoot.visibleDays
             readonly property real headerColumnWidth: gridRoot.dayMode
                 ? Math.max(40, (gridRoot.width - gridRoot.horizontalPadding * 2
-                                - gridRoot.axisWidth - 7 * gridRoot.columnSpacing) / 7)
+                                - gridRoot.axisWidth - Math.max(1, headerDays.length) * gridRoot.columnSpacing) / Math.max(1, headerDays.length))
                 : gridRoot.columnWidth
             readonly property string headerMonth: {
                 var date = gridRoot.dayMode

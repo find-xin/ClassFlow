@@ -54,6 +54,7 @@ public struct TimetableProfilesSheet: View {
                                     }
                                     .buttonStyle(.plain)
                                     .help("编辑时间表")
+                                    .accessibilityLabel("编辑时间表")
 
                                     if appState.timetableProfiles.count > 1 {
                                         Button(action: {
@@ -69,6 +70,7 @@ public struct TimetableProfilesSheet: View {
                                         }
                                         .buttonStyle(.plain)
                                         .help("删除时间表")
+                                        .accessibilityLabel("删除时间表")
                                     }
                                 }
 

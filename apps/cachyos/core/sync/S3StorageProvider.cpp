@@ -3,18 +3,73 @@
 #include "core/utils/Uuid.h"
 
 #include <chrono>
+#include <cctype>
 #include <cstring>
 #include <curl/curl.h>
-#include <regex>
 
 namespace classflow {
 
 namespace {
 
+constexpr size_t kMaxHttpResponseBytes = 32 * 1024 * 1024;
+
 size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
     auto* str = static_cast<std::string*>(userp);
-    str->append(static_cast<const char*>(contents), size * nmemb);
-    return size * nmemb;
+    if (nmemb != 0 && size > kMaxHttpResponseBytes / nmemb) return 0;
+    size_t total = size * nmemb;
+    if (str->size() > kMaxHttpResponseBytes || total > kMaxHttpResponseBytes - str->size()) {
+        return 0;
+    }
+    str->append(static_cast<const char*>(contents), total);
+    return total;
+}
+
+std::string unescapeS3Xml(std::string_view input) {
+    std::string out;
+    out.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '&') {
+            auto semi = input.find(';', i + 1);
+            if (semi != std::string_view::npos && semi - i <= 8) {
+                std::string_view ent = input.substr(i + 1, semi - i - 1);
+                if (ent == "amp") { out.push_back('&'); i = semi; continue; }
+                if (ent == "lt") { out.push_back('<'); i = semi; continue; }
+                if (ent == "gt") { out.push_back('>'); i = semi; continue; }
+                if (ent == "quot") { out.push_back('"'); i = semi; continue; }
+                if (ent == "apos") { out.push_back('\''); i = semi; continue; }
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+std::string extractSimpleXmlTag(std::string_view block, std::string_view tag) {
+    std::string open = "<" + std::string(tag) + ">";
+    std::string close = "</" + std::string(tag) + ">";
+    size_t start = block.find(open);
+    if (start == std::string_view::npos) return "";
+    start += open.size();
+    size_t end = block.find(close, start);
+    if (end == std::string_view::npos) return "";
+    return trimAscii(unescapeS3Xml(block.substr(start, end - start)));
+}
+
+std::string encodeS3PathSegments(const std::string& key) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(key.size());
+    for (unsigned char c : key) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[(c >> 4) & 0x0F]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
 }
 
 size_t curlReadCallback(char* buffer, size_t size, size_t nitems, void* userdata) {
@@ -83,6 +138,9 @@ HttpResponse performCurlRequest(
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+#ifdef CURLOPT_PROTOCOLS_STR
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+#endif
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
@@ -111,6 +169,12 @@ HttpResponse performCurlRequest(
     }
 
     for (const auto& [k, v] : reqHeaders) {
+        if (k.find('\r') != std::string::npos || k.find('\n') != std::string::npos ||
+            v.find('\r') != std::string::npos || v.find('\n') != std::string::npos) {
+            if (headerList) curl_slist_free_all(headerList);
+            curl_easy_cleanup(curl);
+            throw StorageException(400, "Invalid CR/LF in S3 request header");
+        }
         std::string h = k + ": " + v;
         headerList = curl_slist_append(headerList, h.c_str());
     }
@@ -193,20 +257,21 @@ std::string S3StorageProvider::sanitizeKey(const std::string& key) const {
     // Compare against the normalized form to avoid nesting the prefix twice.
     std::string prefix = config_.pathPrefix;
     while (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
-    if (!prefix.empty() && trimmed.rfind(prefix, 0) == 0) {
+    if (!prefix.empty() && (trimmed == prefix || trimmed.rfind(prefix + "/", 0) == 0)) {
         return trimmed;
     }
     return config_.pathPrefix + trimmed;
 }
 
 std::string S3StorageProvider::makeObjectUrl(const std::string& sanitizedKey) const {
+    const std::string encodedKey = encodeS3PathSegments(sanitizedKey);
     if (config_.usePathStyle) {
-        return config_.endpoint + "/" + config_.bucket + "/" + sanitizedKey;
+        return config_.endpoint + "/" + config_.bucket + "/" + encodedKey;
     }
     auto schemeEnd = config_.endpoint.find("://");
     std::string scheme = (schemeEnd == std::string::npos) ? "https" : config_.endpoint.substr(0, schemeEnd);
     std::string host = (schemeEnd == std::string::npos) ? config_.endpoint : config_.endpoint.substr(schemeEnd + 3);
-    return scheme + "://" + config_.bucket + "." + host + "/" + sanitizedKey;
+    return scheme + "://" + config_.bucket + "." + host + "/" + encodedKey;
 }
 
 std::string S3StorageProvider::makeListUrl(const std::string& fullPrefix,
@@ -395,32 +460,31 @@ StorageObjectMetadata S3StorageProvider::getObjectMetadata(const std::string& pa
 
 std::vector<StorageObjectSummary> S3StorageProvider::parseListBucketXml(const std::string& xml) {
     std::vector<StorageObjectSummary> out;
-    static const std::regex kContentsRe("<Contents>([\\s\\S]*?)</Contents>");
-    static const std::regex kKeyRe("<Key>([^<]*)</Key>");
-    static const std::regex kSizeRe("<Size>([^<]*)</Size>");
-    static const std::regex kEtagRe("<ETag>([^<]*)</ETag>");
+    std::string_view view(xml);
+    size_t pos = 0;
+    static const std::string kOpen = "<Contents>";
+    static const std::string kClose = "</Contents>";
+    while (pos < view.size()) {
+        size_t start = view.find(kOpen, pos);
+        if (start == std::string_view::npos) break;
+        start += kOpen.size();
+        size_t end = view.find(kClose, start);
+        if (end == std::string_view::npos) break;
+        std::string_view block = view.substr(start, end - start);
+        pos = end + kClose.size();
 
-    auto begin = std::sregex_iterator(xml.begin(), xml.end(), kContentsRe);
-    auto end = std::sregex_iterator();
-    for (auto it = begin; it != end; ++it) {
-        std::string block = (*it)[1].str();
-        std::smatch km;
-        if (!std::regex_search(block, km, kKeyRe)) continue;
-        std::string key = trimAscii(km[1].str());
+        std::string key = extractSimpleXmlTag(block, "Key");
         if (key.empty()) continue;
 
         int64_t size = 0;
-        std::smatch sm;
-        if (std::regex_search(block, sm, kSizeRe)) {
+        std::string sizeStr = extractSimpleXmlTag(block, "Size");
+        if (!sizeStr.empty()) {
             try {
-                size = std::stoll(trimAscii(sm[1].str()));
+                size = std::stoll(sizeStr);
             } catch (...) {}
         }
-        std::optional<std::string> etag;
-        std::smatch em;
-        if (std::regex_search(block, em, kEtagRe)) {
-            etag = trimAscii(em[1].str());
-        }
+        std::string etagStr = extractSimpleXmlTag(block, "ETag");
+        std::optional<std::string> etag = etagStr.empty() ? std::nullopt : std::optional<std::string>(std::move(etagStr));
         out.push_back(StorageObjectSummary{std::move(key), size, std::nullopt, std::move(etag)});
     }
     return out;

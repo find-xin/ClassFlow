@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -11,6 +13,23 @@ PLUGIN_FILES = (
     '.codex-plugin/plugin.json', '.mcp.json',
     'scripts/classflow-mcp', 'skills/classflow/SKILL.md',
 )
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    if target.is_symlink():
+        raise ValueError(f'Refusing to overwrite symlink output: {target}')
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=target.name + '.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(data)
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def package(root: Path, output: Path) -> list[Path]:
@@ -36,22 +55,36 @@ def package(root: Path, output: Path) -> list[Path]:
         payload[name] = source.read_bytes()
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f'ClassFlow-Local-Plugin-{version}.zip'
-    with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as bundle:
-        for name, data in sorted(payload.items()):
-            info = ZipInfo(f'ClassFlow-Local-Plugin/{name}', date_time=(2020, 1, 1, 0, 0, 0))
-            info.create_system = 3
-            executable = name in ('scripts/install_mcp.sh', 'plugins/classflow/scripts/classflow-mcp')
-            info.external_attr = (0o100755 if executable else 0o100644) << 16
-            info.compress_type = ZIP_DEFLATED
-            bundle.writestr(info, data)
     guide = output / 'ClassFlow-ChatGPT-Setup.md'
-    guide.write_bytes(payload['README.md'])
+    for target in (archive, guide, archive.with_name(archive.name + '.sha256'), guide.with_name(guide.name + '.sha256')):
+        if target.is_symlink():
+            raise ValueError(f'Refusing to overwrite symlink output: {target}')
+    fd, tmp_zip = tempfile.mkstemp(dir=output, prefix=archive.name + '.', suffix='.tmp')
+    os.close(fd)
+    try:
+        with ZipFile(tmp_zip, 'w', compression=ZIP_DEFLATED) as bundle:
+            for name, data in sorted(payload.items()):
+                info = ZipInfo(f'ClassFlow-Local-Plugin/{name}', date_time=(2020, 1, 1, 0, 0, 0))
+                info.create_system = 3
+                executable = name in ('scripts/install_mcp.sh', 'plugins/classflow/scripts/classflow-mcp')
+                info.external_attr = (0o100755 if executable else 0o100644) << 16
+                info.compress_type = ZIP_DEFLATED
+                bundle.writestr(info, data)
+        os.chmod(tmp_zip, 0o644)
+        os.replace(tmp_zip, archive)
+    except Exception:
+        try:
+            os.unlink(tmp_zip)
+        except OSError:
+            pass
+        raise
+    _atomic_write_bytes(guide, payload['README.md'])
     artifacts = [archive, guide]
     checksums = []
     for artifact in artifacts:
         line = f'{hashlib.sha256(artifact.read_bytes()).hexdigest()}  {artifact.name}\n'
         checksum = artifact.with_name(artifact.name + '.sha256')
-        checksum.write_text(line)
+        _atomic_write_bytes(checksum, line.encode('utf-8'))
         checksums.append(checksum)
     return artifacts + checksums
 
