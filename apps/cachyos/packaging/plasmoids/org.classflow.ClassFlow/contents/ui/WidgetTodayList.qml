@@ -172,6 +172,7 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         Layout.alignment: Qt.AlignVCenter
                         spacing: 1.5
 
@@ -205,7 +206,8 @@ Item {
                     Rectangle {
                         visible: root.statusText(modelData).length > 0
                         Layout.alignment: Qt.AlignVCenter
-                        width: statusRow.implicitWidth + 10
+                        implicitWidth: statusRow.implicitWidth + 10
+                        Layout.preferredWidth: statusRow.implicitWidth + 10
                         height: 15
                         radius: 7.5
                         color: root.statusBackground(modelData)

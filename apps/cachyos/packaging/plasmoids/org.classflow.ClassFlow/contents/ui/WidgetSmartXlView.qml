@@ -40,7 +40,8 @@ Item {
                     }
 
                     Rectangle {
-                        width: weekBadgeXL.implicitWidth + 12
+                        implicitWidth: weekBadgeXL.implicitWidth + 12
+                        Layout.preferredWidth: weekBadgeXL.implicitWidth + 12
                         height: 16
                         radius: 6
                         color: host.headerColor

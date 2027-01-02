@@ -2156,3 +2156,9 @@ macOS (`ScheduleItemCreateSheet`) 与 Android (`ScheduleAddDialog`) 编辑日程
 
 - `openOccurrenceById` 仅查当前 selectedWeek 缓存，小组件条目跨周或应用停留在其他周时找不到 ID，导致不刷新详情/沿用旧弹窗；改为从 occurrence ID 尾部日期反推所在周、切换并重建缓存后精确匹配。新增 M4WidgetDeepLinkTest 回归。
 - 验证/产物：相关 GUI 测试 3/3 通过；`dist/classflow-1.2.0-154-x86_64.pkg.tar.zst`（SHA-256 `c33badcdbcc117804f9be44a896c9b4d29b20307f3881359f5218472e90dc897`）打包校验并安装为 `classflow 1.2.0-154`。未 commit/push/发布；macOS 未改动。
+
+
+### 2027-01-02 第五十五轮 旧实例小组件状态徽章溢出修复（CachyOS 2.0.1 build 156）
+
+- 旧 XL 小组件实例（元数据/状态文本按分钟变化）状态徽章显式 width 未纳入 RowLayout 重排，文字溢出被裁切；改为 implicitWidth/Layout.preferredWidth（今日列表、Small 徽章、Smart XL 周次徽章同理），标题列补 Layout.minimumWidth: 0。重启 plasmashell 即恢复，无需重新添加。
+- 验证/产物：`qmllint` 通过；`dist/classflow-2.0.1-156-x86_64.pkg.tar.zst` 打包校验、安装为 `classflow 2.0.1-156`，重启 plasmashell 后原有小组件截图确认显示正常。未 commit/push/发布。

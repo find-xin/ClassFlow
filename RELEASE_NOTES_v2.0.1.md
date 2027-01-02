@@ -65,9 +65,10 @@
 | `ClassFlow-Local-Plugin-2.0.1.zip` | `8147b21002e998515e5fb5f0d98ad869221ea0179a964ad25d7a6549f29412a0` | 本地 Work / Codex 插件 `2.0.1` |
 | `ClassFlow-ChatGPT-Setup.md` | `1674f563a75704f2172134c3307356519fe675c2fb67338434bd53538a0558ef` | ChatGPT / Work / Codex 接入说明 |
 | `ClassFlow-2.0.1-xiaomi-band.zip` | `647e5f26785f1152f8373e690cd60c4e293dc6eb191a250e15029d768ed2fe4c` | 小米手环快应用 `2.0.1` 源码包（不含签名密钥） |
+| `classflow-2.0.1-156-x86_64.pkg.tar.zst` | `fe7addef9dae1035e779d1cfe2755d84dff6b430183cd08aca4dc1dc1f55865c` | CachyOS / Arch Linux `2.0.1` build 156 安装包（Qt 6 + Kirigami 6，`x86_64`；含旧小组件状态徽章溢出修复） |
 | `SHA256SUMS.txt` | — | 以上附件校验汇总 |
 
-CachyOS `.pkg.tar.zst`、Android APK 与手环 `.rpk` 需在对应工具链环境编译，上一版预编译包见 [v1.2.0](https://github.com/find-xin/ClassFlow/releases/tag/v1.2.0)。
+CachyOS / Arch Linux 预编译包为 build 156（`classflow-2.0.1-156-x86_64.pkg.tar.zst`，修复旧小组件实例状态徽章与标题溢出，旧实例重启 plasmashell 或重新登录后生效）。Android APK 与手环 `.rpk` 需在对应工具链环境编译，上一版预编译包见 [v1.2.0](https://github.com/find-xin/ClassFlow/releases/tag/v1.2.0)。
 
 ## 八、验证状态
 
@@ -75,5 +76,6 @@ CachyOS `.pkg.tar.zst`、Android APK 与手环 `.rpk` 需在对应工具链环�
 - `[VERIFIED]` macOS `2.0.1` Build 66：`ClassFlow.app` 与 `ClassFlowWidgets.appex` 版本号一致，WidgetKit `LC_MAIN` 校验与 `codesign --verify --deep --strict` 通过；MCP stdio 冒烟测试（30 个工具）通过；未覆盖本机 `/Applications/ClassFlow.app`。
 - `[VERIFIED]` 48 屏 Showcase 重新导出，关于页显示 `v2.0.1` 与 `ClassFlowCore 2.0.1`，无 Build 号。
 - `[VERIFIED]` 手环引擎与页面脚本 `node --check` 及引擎单元断言、`manifest.json` 校验、生成脚本断言、插件打包单元测试（4/4）通过；Android Manifest XML 与 Kotlin 括号 / import 静态检查通过。
-- `[UNVERIFIED]` CachyOS Qt 6 构建、Android Gradle 构建、手环 `.rpk` 打包及三端真机运行（本机无对应工具链）。
+- `[VERIFIED]` CachyOS `2.0.1` build 156：`qmllint` 通过，`scripts/package_cachyos.sh` 构建及桌面文件 / MCP 30 工具校验通过，本机安装为 `classflow 2.0.1-156`；重启 `plasma-plasmashell.service` 后原有 XL 小组件实例无需重新添加即正确显示「进行中 / 17分后 / 137分后 / 167分后」徽章且标题正常省略（全屏截图核对，日志无 QML 报错）。
+- `[UNVERIFIED]` Android Gradle 构建、手环 `.rpk` 打包及 Android / 手环真机运行（本发布说明未在对应工具链环境复核）。
 - `[UNVERIFIED]` macOS 真实 EventKit、长期后台功耗、真实 tunnel-client 与桌面小组件实机交互。

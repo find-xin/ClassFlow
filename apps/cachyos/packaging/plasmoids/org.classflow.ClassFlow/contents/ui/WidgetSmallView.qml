@@ -30,7 +30,8 @@ Item {
             }
 
             Rectangle {
-                width: smallStatusRow.implicitWidth + 14
+                implicitWidth: smallStatusRow.implicitWidth + 14
+                Layout.preferredWidth: smallStatusRow.implicitWidth + 14
                 height: 19
                 radius: 9.5
                 color: host.smallEntry && host.smallEntry.isOngoing

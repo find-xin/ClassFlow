@@ -580,3 +580,10 @@
 - 用户反馈点击桌面小组件具体课程/日程后，主窗口「课程」页弹出的是别的详情：`AppState::openOccurrenceById` 只在当前 `selectedWeek_` 的 `cachedWeekOccurrences_` 中查找 ID；小组件展示当前周（或跨周本地滚动到下一周）的条目，当运行中应用处于其他周（或跨周后仍缓存旧周）时查找失败，不会更新弹窗，旧弹窗/旧选中态被重新显示成「别的详情」。
 - 修复：未在当前周缓存命中时，从 occurrence ID 末尾的 `_YYYY-MM-DD` 解析日期，利用学期时区 `WeekCalculator` 计算所在周并 `selectWeek` 重建缓存后再次精确匹配 ID，再按 `weekNumber/dayOfWeek` 定位并延迟打开详情；新增回归 `M4WidgetDeepLinkTest.OpenOccurrenceByIdSwitchesToOccurrenceWeekAndEmitsMatchingPlan`。
 - 验证/产物：相关 GUI 测试 3/3 通过；`qmllint` 通过（无 QML 改动）；`dist/classflow-1.2.0-154-x86_64.pkg.tar.zst`（SHA-256 `c33badcdbcc117804f9be44a896c9b4d29b20307f3881359f5218472e90dc897`）打包校验并安装为 `classflow 1.2.0-154`。未 commit/push/发布；macOS 未改动。
+
+
+### 13.42 CachyOS build 156（2.0.1）：修复旧小组件实例「进行中/多少分后」徽章与文字溢出裁切
+
+- 用户对比未重新添加与重新添加的 XL 小组件：旧实例左栏「进行中 / 17分后」等状态徽章被卡片右缘裁切、标题未省略；旧实例在 plasmashell 启动时加载，状态文字随分钟刷新从短文本变为更长文本（如「课程」→「167分后」），而 `WidgetTodayList` 状态徽章使用显式 `width: statusRow.implicitWidth + 10` 而未向 `RowLayout` 暴露 `implicitWidth/Layout.preferredWidth`，布局不会因文本宽度变化重新排版，标题列也无法及时收缩省略。
+- 修复：`WidgetTodayList` 状态徽章改用 `implicitWidth` + `Layout.preferredWidth` 并给标题 `ColumnLayout` 补 `Layout.minimumWidth: 0`；同类的 `WidgetSmallView` 状态徽章与 `WidgetSmartXlView` 周次徽章也统一为 `implicitWidth` / `Layout.preferredWidth`，确保文本/周次变化时布局自动重排。
+- 验证/产物：`qmllint` 通过；`scripts/package_cachyos.sh` 生成 `dist/classflow-2.0.1-156-x86_64.pkg.tar.zst`（SHA-256 `fe7addef9dae1035e779d1cfe2755d84dff6b430183cd08aca4dc1dc1f55865c`）并校验通过，安装为 `classflow 2.0.1-156`；重启 `plasma-plasmashell.service` 后原有 XL 小组件实例无需重新添加即正确显示「进行中」「17分后/137分后/167分后」徽章且标题省略正常（已用全屏截图核对），日志无 QML 报错。未 commit/push/发布；macOS / Android 未改动。
